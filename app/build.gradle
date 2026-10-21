@@ -83,10 +83,6 @@ dependencies {
     implementation libs.slf4j.nop
     implementation libs.preference
 
-    // LSP data model types (in-process, no JSON-RPC transport used)
-    implementation libs.lsp4j
-
-
     implementation libs.security.crypto
     implementation libs.documentfile
 

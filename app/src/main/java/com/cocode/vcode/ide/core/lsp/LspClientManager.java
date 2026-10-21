@@ -441,6 +441,9 @@ public final class LspClientManager {
     public void didClose(TextDocumentIdentifier docId, String languageId) {
         if (docId == null) return;
         LspDocumentManager.getInstance().closeDocument(docId);
+        if (FeatureFlags.P0_SAFETY_FIXES_ENABLED && docId.uri != null) {
+            WorkspaceIndexService.getInstance().closeDocument(docId.uri);
+        }
         ExecutorProvider.getInstance().runOnCpu(() -> {
             try {
                 LspServer server = getOrStartServer(languageId);

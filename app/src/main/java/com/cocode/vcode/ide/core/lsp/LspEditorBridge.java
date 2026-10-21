@@ -70,7 +70,7 @@ public final class LspEditorBridge {
     /**
      * Monotonically increasing document version counter — invalidates stale responses.
      */
-    private final AtomicInteger docVersion = new AtomicInteger(0);
+    final AtomicInteger docVersion = new AtomicInteger(0);
     private CodeEditText editor;
     private File currentFile;
     private FileType fileType;
@@ -119,7 +119,12 @@ public final class LspEditorBridge {
     private boolean hasLspServer = false;
     private boolean lastActionWasTextChange = false;
     private PathAutoCompleteEngine pathEngine;
-    private final Runnable completionRunnable = this::performCompletion;    /**
+    private final Runnable completionRunnable = this::performCompletion;
+
+    // Cached snapshot of the active document to eliminate redundant String allocations
+    private LspDocument cachedSnapshotDoc = null;
+    private int lastSnapshotVersion = -1;
+    private String lastSnapshotUri = null;    /**
      * Fires when {@link CodeEditText#setText} finishes loading new content into the editor.
      * Used to detect the moment a file switch's content has landed (see
      * {@link #contentSyncPending}) and to run the diagnostic pass that {@link #setFile(File)}
@@ -640,6 +645,7 @@ public final class LspEditorBridge {
         // Switch to the new file
         this.currentFile = file;
         this.fileType = editor != null ? editor.getFileType() : fileType;
+        invalidateSnapshotCache();
         if (pathEngine != null) {
             pathEngine.setCurrentFile(file);
         }
@@ -878,6 +884,7 @@ public final class LspEditorBridge {
             editor = null;
         }
         this.pathEngine = null;
+        invalidateSnapshotCache();
         // DO NOT clear currentFile here — it is needed by setFile() to detect the previous file
     }
 
@@ -892,6 +899,7 @@ public final class LspEditorBridge {
         }
         detach();
         currentFile = null;
+        invalidateSnapshotCache();
         // Do NOT reset hasIndexedProject here — it is session-level state shared
         // across all tabs. Only resetProjectSession() should reset it.
     }
@@ -1225,15 +1233,50 @@ public final class LspEditorBridge {
         return out;
     }
 
+    private void invalidateSnapshotCache() {
+        cachedSnapshotDoc = null;
+        lastSnapshotVersion = -1;
+        lastSnapshotUri = null;
+    }
+
     /**
      * Builds an immutable {@link LspDocument} snapshot from the editor's current content.
+     * Reuses the existing cached snapshot if the document version and URI have not changed,
+     * avoiding expensive full-text String allocations on cursor moves or selection changes.
      * Returns null if the editor or file is not available.
      */
-    private LspDocument buildSnapshot() {
+    LspDocument buildSnapshot() {
         if (editor == null || currentFile == null) return null;
+        int currentVersion = docVersion.get();
+        String currentUri = currentFile.getAbsolutePath();
+
+        if (FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
+            if (cachedSnapshotDoc != null
+                    && currentVersion == lastSnapshotVersion
+                    && currentUri.equals(lastSnapshotUri)) {
+                return cachedSnapshotDoc;
+            }
+        }
+
         String text = editor.getText() != null ? editor.getText().toString() : "";
         String languageId = fileType != null ? fileType.getLspLanguageId() : "plaintext";
-        return new LspDocument(currentFile.getAbsolutePath(), text, languageId, docVersion.get());
+        LspDocument doc = new LspDocument(currentUri, text, languageId, currentVersion);
+
+        if (FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
+            cachedSnapshotDoc = doc;
+            lastSnapshotVersion = currentVersion;
+            lastSnapshotUri = currentUri;
+        }
+
+        return doc;
+    }
+
+    LspDocument getCachedSnapshotDoc() {
+        return cachedSnapshotDoc;
+    }
+
+    int getLastSnapshotVersion() {
+        return lastSnapshotVersion;
     }
 
     /**

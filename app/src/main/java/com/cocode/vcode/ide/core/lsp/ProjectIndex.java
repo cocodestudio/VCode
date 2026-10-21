@@ -109,6 +109,10 @@ public final class ProjectIndex {
         return WorkspaceIndexService.getInstance().getDocument(uri);
     }
 
+    public void closeDocument(String uri) {
+        WorkspaceIndexService.getInstance().closeDocument(uri);
+    }
+
     public List<SymbolEntry> findSymbolsByPrefix(String prefix) {
         return WorkspaceIndexService.getInstance().findSymbolsByPrefix(prefix);
     }

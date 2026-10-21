@@ -1,0 +1,19 @@
+package com.cocode.vcode.ide.core.lsp;
+
+/**
+ * Feature flags for the Language Server Protocol and language intelligence subsystems.
+ * Governs staged rollouts and provides instant rollback mechanisms for each architectural phase.
+ */
+public final class FeatureFlags {
+
+    /**
+     * Phase 0: Memory eviction of closed documents from WorkspaceIndexService,
+     * thread-safe symbol and member collections with atomic snapshot swapping,
+     * and cheap main-thread editor snapshot reuse.
+     */
+    public static boolean P0_SAFETY_FIXES_ENABLED = true;
+
+    private FeatureFlags() {
+        // Prevent instantiation of utility class
+    }
+}

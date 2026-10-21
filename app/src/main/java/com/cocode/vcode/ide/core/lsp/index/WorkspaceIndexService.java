@@ -22,6 +22,7 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
@@ -72,7 +73,7 @@ public class WorkspaceIndexService {
     private static final int MAX_CACHED_AST_COUNT = 8;
 
     // Full text of every indexed file, keyed by canonical absolute file path.
-    private final ConcurrentHashMap<String, LspDocument> documents = new ConcurrentHashMap<>();
+    final ConcurrentHashMap<String, LspDocument> documents = new ConcurrentHashMap<>();
 
     // Symbols declared in each file, keyed by canonical absolute file path.
     private final ConcurrentHashMap<String, List<SymbolEntry>> fileSymbols = new ConcurrentHashMap<>();
@@ -93,18 +94,18 @@ public class WorkspaceIndexService {
     private final ConcurrentHashMap<String, JsExportTable> exportTables = new ConcurrentHashMap<>();
 
     // Cross-file autocomplete member caches
-    private final Map<String, List<CompletionItem>> classMembers = new HashMap<>();
-    private final Map<String, Map<String, List<CompletionItem>>> fileClassMembers = new HashMap<>();
-    private final List<CompletionItem> cssClassItems = new ArrayList<>();
-    private final List<CompletionItem> cssIdItems = new ArrayList<>();
-    private final List<CompletionItem> htmlIdItems = new ArrayList<>();
-    private final Map<String, Set<String>> fileCssClasses = new HashMap<>();
-    private final Map<String, Set<String>> fileCssIds = new HashMap<>();
-    private final Map<String, Set<String>> fileHtmlIds = new HashMap<>();
-    private final Map<String, Map<String, CompletionItem>> fileJsSymbols = new HashMap<>();
-    private final Map<String, List<CompletionItem>> jsFileExports = new HashMap<>();
-    private final Map<String, List<CompletionItem>> dependencyExports = new HashMap<>();
-    private final Map<String, List<CompletionItem>> dependencyMembers = new HashMap<>();
+    private final ConcurrentHashMap<String, List<CompletionItem>> classMembers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Map<String, List<CompletionItem>>> fileClassMembers = new ConcurrentHashMap<>();
+    private volatile List<CompletionItem> cssClassItems = Collections.emptyList();
+    private volatile List<CompletionItem> cssIdItems = Collections.emptyList();
+    private volatile List<CompletionItem> htmlIdItems = Collections.emptyList();
+    private final ConcurrentHashMap<String, Set<String>> fileCssClasses = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> fileCssIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> fileHtmlIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Map<String, CompletionItem>> fileJsSymbols = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<CompletionItem>> jsFileExports = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<CompletionItem>> dependencyExports = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<CompletionItem>> dependencyMembers = new ConcurrentHashMap<>();
     private final Map<SymbolScope, Map<String, List<CompletionItem>>> scopedSymbols = new ConcurrentHashMap<>();
 
     private final List<IndexingProgressListener> progressListeners = new CopyOnWriteArrayList<>();
@@ -324,7 +325,10 @@ public class WorkspaceIndexService {
                 });
 
                 for (File f : candidateFiles) {
-                    if (!documents.containsKey(f.getAbsolutePath())) {
+                    boolean alreadyIndexed = FeatureFlags.P0_SAFETY_FIXES_ENABLED
+                            ? (fileSymbols.containsKey(f.getAbsolutePath()) || persistentRecords.containsKey(f.getAbsolutePath()))
+                            : documents.containsKey(f.getAbsolutePath());
+                    if (!alreadyIndexed) {
                         indexFile(f);
                     }
                 }
@@ -389,7 +393,10 @@ public class WorkspaceIndexService {
                 }, true);
 
                 for (File f : candidateFiles) {
-                    if (!documents.containsKey(f.getAbsolutePath())) {
+                    boolean alreadyIndexed = FeatureFlags.P0_SAFETY_FIXES_ENABLED
+                            ? (fileSymbols.containsKey(f.getAbsolutePath()) || persistentRecords.containsKey(f.getAbsolutePath()))
+                            : documents.containsKey(f.getAbsolutePath());
+                    if (!alreadyIndexed) {
                         indexFile(f);
                     }
                 }
@@ -535,9 +542,9 @@ public class WorkspaceIndexService {
         fileCssIds.clear();
         fileHtmlIds.clear();
         fileJsSymbols.clear();
-        cssClassItems.clear();
-        cssIdItems.clear();
-        htmlIdItems.clear();
+        cssClassItems = Collections.emptyList();
+        cssIdItems = Collections.emptyList();
+        htmlIdItems = Collections.emptyList();
         jsFileExports.clear();
         dependencyExports.clear();
         dependencyMembers.clear();
@@ -614,16 +621,37 @@ public class WorkspaceIndexService {
                     String text = FileUtils.readFile(f);
                     String lang = getLanguageId(f.getName());
                     doc = new LspDocument(f.getAbsolutePath(), text, lang, 0);
-                    documents.put(f.getAbsolutePath(), doc);
-                    String canon = canonicalize(f.getAbsolutePath());
-                    if (canon != null && !canon.equals(f.getAbsolutePath())) {
-                        documents.put(canon, doc);
+                    if (!FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
+                        documents.put(f.getAbsolutePath(), doc);
+                        String canon = canonicalize(f.getAbsolutePath());
+                        if (canon != null && !canon.equals(f.getAbsolutePath())) {
+                            documents.put(canon, doc);
+                        }
                     }
                 } catch (Exception ignored) {
                 }
             }
         }
         return doc;
+    }
+
+    /**
+     * Evicts document text from the in-memory cache when closed in the editor.
+     * Extracted symbols remain in memory and the segmented store for cross-file intelligence.
+     *
+     * @param uri file path or URI of the document to close
+     */
+    public void closeDocument(String uri) {
+        if (uri == null) return;
+        documents.remove(uri);
+        String canon = canonicalize(uri);
+        if (canon != null) {
+            documents.remove(canon);
+        }
+    }
+
+    ConcurrentHashMap<String, LspDocument> getDocumentsMap() {
+        return documents;
     }
 
     public Collection<LspDocument> getDocuments() {
@@ -973,25 +1001,25 @@ public class WorkspaceIndexService {
     // Autocomplete & Cross-file Member Resolution
     // -------------------------------------------------------------------------
 
-    public synchronized List<CompletionItem> getCssClassItems() {
-        return new ArrayList<>(cssClassItems);
+    public List<CompletionItem> getCssClassItems() {
+        return cssClassItems;
     }
 
-    public synchronized List<CompletionItem> getCssIdItems() {
-        return new ArrayList<>(cssIdItems);
+    public List<CompletionItem> getCssIdItems() {
+        return cssIdItems;
     }
 
-    public synchronized List<CompletionItem> getHtmlIdItems() {
-        return new ArrayList<>(htmlIdItems);
+    public List<CompletionItem> getHtmlIdItems() {
+        return htmlIdItems;
     }
 
-    public synchronized List<CompletionItem> getClassMembers(String className) {
+    public List<CompletionItem> getClassMembers(String className) {
         if (className == null) return Collections.emptyList();
         List<CompletionItem> members = classMembers.get(className);
         return members != null ? new ArrayList<>(members) : Collections.emptyList();
     }
 
-    public synchronized Set<String> getAllClassNames() {
+    public Set<String> getAllClassNames() {
         return new HashSet<>(classMembers.keySet());
     }
 
@@ -1108,9 +1136,9 @@ public class WorkspaceIndexService {
             fileCssIds.clear();
             fileHtmlIds.clear();
             fileJsSymbols.clear();
-            cssClassItems.clear();
-            cssIdItems.clear();
-            htmlIdItems.clear();
+            cssClassItems = Collections.emptyList();
+            cssIdItems = Collections.emptyList();
+            htmlIdItems = Collections.emptyList();
             jsFileExports.clear();
         }
     }
@@ -1300,9 +1328,11 @@ public class WorkspaceIndexService {
             if (text == null) return;
             String languageId = getLanguageId(file.getName());
             LspDocument doc = new LspDocument(uri, text, languageId, 0);
-            documents.put(uri, doc);
-            if (canon != null && !canon.equals(uri)) {
-                documents.put(canon, doc);
+            if (!FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
+                documents.put(uri, doc);
+                if (canon != null && !canon.equals(uri)) {
+                    documents.put(canon, doc);
+                }
             }
             List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
             fileSymbols.put(uri, symbols);
@@ -1318,6 +1348,12 @@ public class WorkspaceIndexService {
                     ParseResult pr = new ParseResult(file, text, tokens, tree, null, ParseResult.MODE_FULL);
                     updateParseResult(uri, pr);
                 } catch (Exception ignored) {
+                }
+            }
+            if (FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
+                documents.remove(uri);
+                if (canon != null) {
+                    documents.remove(canon);
                 }
             }
         } catch (Exception ignored) {
@@ -1764,24 +1800,27 @@ public class WorkspaceIndexService {
             }
         }
 
-        synchronized (this) {
-            cssClassItems.clear();
-            for (String c : classNames) {
-                cssClassItems.add(new CompletionItem(c, c, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
-            }
-            cssIdItems.clear();
-            for (String id : cssIds) {
-                cssIdItems.add(new CompletionItem(id, id, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
-            }
-            htmlIdItems.clear();
-            for (String id : htmlIds) {
-                htmlIdItems.add(new CompletionItem(id, id, "HTML ID", CompletionItem.Type.VALUE, 0));
-            }
-            jsFileExports.clear();
-            jsFileExports.putAll(exportsMap);
-            classMembers.clear();
-            classMembers.putAll(classMembersMap);
+        List<CompletionItem> newCssClasses = new ArrayList<>(classNames.size());
+        for (String c : classNames) {
+            newCssClasses.add(new CompletionItem(c, c, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
         }
+        List<CompletionItem> newCssIds = new ArrayList<>(cssIds.size());
+        for (String id : cssIds) {
+            newCssIds.add(new CompletionItem(id, id, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
+        }
+        List<CompletionItem> newHtmlIds = new ArrayList<>(htmlIds.size());
+        for (String id : htmlIds) {
+            newHtmlIds.add(new CompletionItem(id, id, "HTML ID", CompletionItem.Type.VALUE, 0));
+        }
+
+        this.cssClassItems = Collections.unmodifiableList(newCssClasses);
+        this.cssIdItems = Collections.unmodifiableList(newCssIds);
+        this.htmlIdItems = Collections.unmodifiableList(newHtmlIds);
+
+        jsFileExports.clear();
+        jsFileExports.putAll(exportsMap);
+        classMembers.clear();
+        classMembers.putAll(classMembersMap);
 
         if (projectRoot != null) {
             File rootDir = new File(projectRoot);
@@ -1792,33 +1831,43 @@ public class WorkspaceIndexService {
         }
     }
 
-    private synchronized void rebuildInMemorySelectorLists() {
-        cssClassItems.clear();
+    private void rebuildInMemorySelectorLists() {
         Set<String> allClasses = new LinkedHashSet<>();
         for (Set<String> set : fileCssClasses.values()) {
-            allClasses.addAll(set);
+            if (set != null) {
+                allClasses.addAll(set);
+            }
         }
+        List<CompletionItem> newCssClasses = new ArrayList<>(allClasses.size());
         for (String c : allClasses) {
-            cssClassItems.add(new CompletionItem(c, c, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+            newCssClasses.add(new CompletionItem(c, c, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
         }
 
-        cssIdItems.clear();
         Set<String> allCssIds = new LinkedHashSet<>();
         for (Set<String> set : fileCssIds.values()) {
-            allCssIds.addAll(set);
+            if (set != null) {
+                allCssIds.addAll(set);
+            }
         }
+        List<CompletionItem> newCssIds = new ArrayList<>(allCssIds.size());
         for (String id : allCssIds) {
-            cssIdItems.add(new CompletionItem(id, id, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
+            newCssIds.add(new CompletionItem(id, id, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
         }
 
-        htmlIdItems.clear();
         Set<String> allHtmlIds = new LinkedHashSet<>();
         for (Set<String> set : fileHtmlIds.values()) {
-            allHtmlIds.addAll(set);
+            if (set != null) {
+                allHtmlIds.addAll(set);
+            }
         }
+        List<CompletionItem> newHtmlIds = new ArrayList<>(allHtmlIds.size());
         for (String id : allHtmlIds) {
-            htmlIdItems.add(new CompletionItem(id, id, "HTML ID", CompletionItem.Type.VALUE, 0));
+            newHtmlIds.add(new CompletionItem(id, id, "HTML ID", CompletionItem.Type.VALUE, 0));
         }
+
+        this.cssClassItems = Collections.unmodifiableList(newCssClasses);
+        this.cssIdItems = Collections.unmodifiableList(newCssIds);
+        this.htmlIdItems = Collections.unmodifiableList(newHtmlIds);
     }
 
     public void ensureDependencyLoaded(File currentFile, String packageName) {
