@@ -1857,12 +1857,15 @@ public class JsParser {
                 int child = tree.nodeChild[classNode];
                 while (child != 0) {
                     if (tree.nodeType[child] == JsSyntaxTree.N_METHOD || tree.nodeType[child] == JsSyntaxTree.N_PROPERTY) {
-                        String childName = tree.nodeName[child];
-                        if (childName != null && !childName.isEmpty()) {
-                            if ("constructor".equals(childName)) {
-                                scanConstructorForThisAssignments(tree, child, keys);
-                            } else if (!"prototype".equals(childName) && !isClassMemberModifierOrDecl(childName)) {
-                                keys.add(childName);
+                        boolean isStaticMember = (tree.nodeExtra[child] & JsSyntaxTree.FLAG_STATIC) != 0;
+                        if (!isStaticMember) {
+                            String childName = tree.nodeName[child];
+                            if (childName != null && !childName.isEmpty()) {
+                                if ("constructor".equals(childName)) {
+                                    scanConstructorForThisAssignments(tree, child, keys);
+                                } else if (!"prototype".equals(childName) && !isClassMemberModifierOrDecl(childName)) {
+                                    keys.add(childName);
+                                }
                             }
                         }
                     }
@@ -2080,14 +2083,13 @@ public class JsParser {
 
         int nodeStart = stream.tokenStart[i];
         boolean isPrivate = false;
-
+        boolean isStatic = false;
 
         while (i < stream.length) {
 
             i = skipWhitespaceAndComments(stream, i);
 
             if (i >= stream.length) break;
-
 
             byte t = stream.types[i];
 
@@ -2124,6 +2126,7 @@ public class JsParser {
                 if (name != null) {
                     if (!isClassMemberModifierOrDecl(name)) {
                         int propNode = tree.addNode(JsSyntaxTree.N_PROPERTY, nodeStart, 0, parent, name);
+                        if (isStatic) tree.nodeExtra[propNode] |= JsSyntaxTree.FLAG_STATIC;
                         tree.nodeEnd[propNode] = stream.tokenStart[i];
                     }
                     return i;
@@ -2154,6 +2157,9 @@ public class JsParser {
                     if (next < stream.length && (stream.types[next] == TokenStream.TK_IDENTIFIER
                             || stream.types[next] == TokenStream.TK_KEYWORD
                             || (stream.types[next] == TokenStream.TK_OPERATOR && (source.charAt(stream.tokenStart[next]) == '*' || source.charAt(stream.tokenStart[next]) == '#')))) {
+                        if ("static".equals(word)) {
+                            isStatic = true;
+                        }
                         // skip modifier / declaration keyword
                     } else {
                         name = word;
@@ -2168,6 +2174,13 @@ public class JsParser {
                 i = skipGenericArguments(source, stream, tree, i, parent);
             } else if (t == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[i]) == '=') {
                 int propNode = tree.addNode(JsSyntaxTree.N_PROPERTY, nodeStart, 0, parent, name);
+                if (isStatic) tree.nodeExtra[propNode] |= JsSyntaxTree.FLAG_STATIC;
+                int rhsStart = skipWhitespaceAndComments(stream, skipToken(stream, i));
+                int rhsEnd = findExprEnd(source, stream, rhsStart, STOP_STMT);
+                String inferredPropType = inferBaseType(source, stream, rhsStart, rhsEnd, tree, null);
+                if (inferredPropType != null && tree.nodeTypeAnn[propNode] == null) {
+                    tree.nodeTypeAnn[propNode] = inferredPropType;
+                }
                 i = skipToNextStatement(source, stream, tree, i, propNode);
                 tree.nodeEnd[propNode] = getOffset(stream, source, i);
                 return i;
@@ -2176,6 +2189,7 @@ public class JsParser {
                 if (c == '}') {
                     if (name != null && !isClassMemberModifierOrDecl(name)) {
                         int propNode = tree.addNode(JsSyntaxTree.N_PROPERTY, nodeStart, 0, parent, name);
+                        if (isStatic) tree.nodeExtra[propNode] |= JsSyntaxTree.FLAG_STATIC;
                         tree.nodeEnd[propNode] = getOffset(stream, source, i);
                     }
                     return i;
@@ -2204,6 +2218,7 @@ public class JsParser {
                 }
                 if (c == '(') {
                     int methodNode = tree.addNode(nodeType, nodeStart, 0, parent, name);
+                    if (isStatic) tree.nodeExtra[methodNode] |= JsSyntaxTree.FLAG_STATIC;
                     i = parseParams(source, stream, tree, i, methodNode);
                     while (i < stream.length) {
                         i = skipWhitespaceAndComments(stream, i);
@@ -2238,11 +2253,23 @@ public class JsParser {
                     return i;
                 } else if (c == '=' || c == ';' || c == ':') {
                     int propNode = tree.addNode(JsSyntaxTree.N_PROPERTY, nodeStart, 0, parent, name);
+                    if (isStatic) tree.nodeExtra[propNode] |= JsSyntaxTree.FLAG_STATIC;
                     if (c == ':') {
                         int typeStart = skipWhitespaceAndComments(stream, skipToken(stream, i));
                         i = parseTypeAnnotation(source, stream, tree, typeStart, propNode);
                         if (i > typeStart) {
                             tree.nodeTypeAnn[propNode] = cleanTypeAnnotation(source.substring(getOffset(stream, source, typeStart), getOffset(stream, source, i)));
+                        }
+                    }
+                    if (tree.nodeTypeAnn[propNode] == null) {
+                        int nextTok = skipWhitespaceAndComments(stream, i);
+                        if (nextTok < stream.length && stream.types[nextTok] == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[nextTok]) == '=') {
+                            int rhsStart = skipWhitespaceAndComments(stream, skipToken(stream, nextTok));
+                            int rhsEnd = findExprEnd(source, stream, rhsStart, STOP_STMT);
+                            String inferredPropType = inferBaseType(source, stream, rhsStart, rhsEnd, tree, null);
+                            if (inferredPropType != null) {
+                                tree.nodeTypeAnn[propNode] = inferredPropType;
+                            }
                         }
                     }
                     i = skipToNextStatement(source, stream, tree, i, propNode);

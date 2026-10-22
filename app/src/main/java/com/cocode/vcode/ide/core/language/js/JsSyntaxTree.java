@@ -58,6 +58,7 @@ public final class JsSyntaxTree {
     public static final int FLAG_REST = 4;
     public static final int FLAG_PARAM_PROP = 8;
     public static final int FLAG_DEFAULT = 16;
+    public static final int FLAG_STATIC = 32;
     public final Map<Integer, String[]> shapeTable = new HashMap<>();
     public int[] nodesByOffset; // Sorted node IDs
     // Parallel arrays for nodes. The index into these arrays is the "node ID".

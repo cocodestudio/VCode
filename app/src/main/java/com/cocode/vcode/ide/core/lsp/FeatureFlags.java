@@ -23,6 +23,12 @@ public final class FeatureFlags {
      */
     public static boolean TREE_SITTER_PARSER_ENABLED = true;
 
+    /**
+     * Phase 3: Left-to-right chained member receiver evaluation, super. completion,
+     * object literal this., cross-file class inheritance, and private identifier isolation.
+     */
+    public static boolean CHAINED_MEMBER_RESOLUTION_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }
