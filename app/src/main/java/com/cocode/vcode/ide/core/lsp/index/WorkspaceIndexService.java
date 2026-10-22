@@ -33,6 +33,10 @@ import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.SearchResult;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.IVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -80,6 +84,9 @@ public class WorkspaceIndexService {
 
     // File metadata and symbols cached in memory.
     private final ConcurrentHashMap<String, FileSymbolRecord> persistentRecords = new ConcurrentHashMap<>();
+
+    // Inverted symbol index for instant cross-file lookups
+    private final InvertedSymbolIndex invertedIndex = new InvertedSymbolIndex();
 
     // Bounded LRU cache of latest AST ParseResults (max 8 entries).
     private final Map<String, ParseResult> parseResults =
@@ -152,6 +159,10 @@ public class WorkspaceIndexService {
         return segmentedStore;
     }
 
+    public InvertedSymbolIndex getInvertedIndex() {
+        return invertedIndex;
+    }
+
     public void addProgressListener(IndexingProgressListener listener) {
         if (listener != null && !progressListeners.contains(listener)) {
             progressListeners.add(listener);
@@ -203,6 +214,13 @@ public class WorkspaceIndexService {
 
     private String readFile(File file) {
         if (file == null) return null;
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            IVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+            VirtualFile vf = vfs.findFile(file.getAbsolutePath());
+            if (vf != null) {
+                return vfs.readText(vf).toString();
+            }
+        }
         String queryPath = file.getAbsolutePath();
         try {
             queryPath = file.getCanonicalPath();
@@ -523,8 +541,10 @@ public class WorkspaceIndexService {
         parseResults.clear();
         exportTables.clear();
         persistentRecords.clear();
+        invertedIndex.clear();
         clearInMemorySymbols();
         VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
         if (segmentedStore != null) {
             segmentedStore.close();
             segmentedStore = null;
@@ -618,7 +638,7 @@ public class WorkspaceIndexService {
             File f = new File(cleanUri);
             if (f.exists() && f.isFile() && isSupportedFile(f)) {
                 try {
-                    String text = FileUtils.readFile(f);
+                    String text = readFile(f);
                     String lang = getLanguageId(f.getName());
                     doc = new LspDocument(f.getAbsolutePath(), text, lang, 0);
                     if (!FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
@@ -716,9 +736,23 @@ public class WorkspaceIndexService {
         if (canon != null && !canon.equals(uri)) {
             fileSymbols.put(canon, symbols);
         }
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            invertedIndex.indexFile(uri, symbols);
+            if (canon != null && !canon.equals(uri)) {
+                invertedIndex.indexFile(canon, symbols);
+            }
+        }
         File f = new File(uri);
         if (f.exists()) {
-            persistentRecords.put(uri, new FileSymbolRecord(f.lastModified(), f.length(), symbols));
+            int segId = 0;
+            if (segmentedStore != null && projectRoot != null) {
+                String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), f);
+                IndexCatalog.FileFingerprint fp = segmentedStore.getCatalog().getFingerprint(rel);
+                if (fp != null) {
+                    segId = fp.segmentId;
+                }
+            }
+            persistentRecords.put(uri, new FileSymbolRecord(f.lastModified(), f.length(), symbols, segId));
         }
     }
 
@@ -726,15 +760,24 @@ public class WorkspaceIndexService {
         if (uri == null) return;
         fileSymbols.remove(uri);
         persistentRecords.remove(uri);
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            invertedIndex.removeFile(uri);
+        }
         String canon = canonicalize(uri);
         if (canon != null) {
             fileSymbols.remove(canon);
             persistentRecords.remove(canon);
+            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+                invertedIndex.removeFile(canon);
+            }
         }
     }
 
     public synchronized void invalidateFile(String absolutePath) {
         if (absolutePath == null) return;
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            invertedIndex.removeFile(absolutePath);
+        }
         try {
             String canonical = new File(absolutePath).getCanonicalPath();
             jsFileExports.remove(canonical);
@@ -743,6 +786,9 @@ public class WorkspaceIndexService {
             fileCssIds.remove(canonical);
             fileHtmlIds.remove(canonical);
             fileJsSymbols.remove(canonical);
+            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+                invertedIndex.removeFile(canonical);
+            }
         } catch (Exception ignored) {
         }
         jsFileExports.remove(absolutePath);
@@ -950,6 +996,26 @@ public class WorkspaceIndexService {
     public List<LspLocation> findDefinitions(String name) {
         if (name == null || name.isEmpty()) return Collections.emptyList();
         List<LspLocation> locations = new ArrayList<>();
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            List<InvertedSymbolIndex.Location> occs = invertedIndex.findOccurrences(name);
+            if (!occs.isEmpty()) {
+                for (InvertedSymbolIndex.Location loc : occs) {
+                    List<SymbolEntry> symbols = fileSymbols.get(loc.uri);
+                    if (symbols != null) {
+                        for (SymbolEntry s : symbols) {
+                            if (name.equals(s.name)) {
+                                locations.add(new LspLocation(s.uri, s.range));
+                            }
+                        }
+                    } else {
+                        locations.add(loc.toLspLocation());
+                    }
+                }
+                if (!locations.isEmpty()) {
+                    return locations;
+                }
+            }
+        }
         for (List<SymbolEntry> symbols : fileSymbols.values()) {
             for (SymbolEntry s : symbols) {
                 if (name.equals(s.name)) {
@@ -969,6 +1035,21 @@ public class WorkspaceIndexService {
         if (filename == null || filename.isEmpty()) return locations;
 
         SearchEngine searchEngine = new SearchEngine();
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED && projectRoot != null) {
+            List<SearchEngine.WorkspaceMatch> matches = searchEngine.searchWorkspace(
+                    new File(projectRoot), filename, false, false, false, invertedIndex, DefaultVirtualFileSystem.getInstance());
+            for (SearchEngine.WorkspaceMatch wm : matches) {
+                for (SearchResult r : wm.matches) {
+                    LspRange range = new LspRange(
+                            new LspPosition(r.lineNumber - 1, r.columnStart - 1),
+                            new LspPosition(r.lineNumber - 1, r.columnStart - 1 + filename.length())
+                    );
+                    locations.add(new LspLocation(wm.uri, range));
+                }
+            }
+            return locations;
+        }
+
         for (LspDocument doc : documents.values()) {
             if (doc.text != null && doc.text.contains(filename)) {
                 List<SearchResult> results = searchEngine.find(filename, doc.text, false, false, false);
@@ -1321,7 +1402,21 @@ public class WorkspaceIndexService {
                 if (canon != null && !canon.equals(uri)) {
                     fileSymbols.put(canon, symbols);
                 }
-                persistentRecords.put(uri, new FileSymbolRecord(file.lastModified(), file.length(), symbols));
+                int segId = 0;
+                if (segmentedStore != null && projectRoot != null) {
+                    String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), file);
+                    IndexCatalog.FileFingerprint fp = segmentedStore.getCatalog().getFingerprint(rel);
+                    if (fp != null) {
+                        segId = fp.segmentId;
+                    }
+                }
+                persistentRecords.put(uri, new FileSymbolRecord(file.lastModified(), file.length(), symbols, segId));
+                if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+                    invertedIndex.indexFile(uri, symbols);
+                    if (canon != null && !canon.equals(uri)) {
+                        invertedIndex.indexFile(canon, symbols);
+                    }
+                }
                 return;
             }
             String text = readFile(file);
@@ -1339,7 +1434,21 @@ public class WorkspaceIndexService {
             if (canon != null && !canon.equals(uri)) {
                 fileSymbols.put(canon, symbols);
             }
-            persistentRecords.put(uri, new FileSymbolRecord(file.lastModified(), file.length(), symbols));
+            int segId = 0;
+            if (segmentedStore != null && projectRoot != null) {
+                String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), file);
+                IndexCatalog.FileFingerprint fp = segmentedStore.getCatalog().getFingerprint(rel);
+                if (fp != null) {
+                    segId = fp.segmentId;
+                }
+            }
+            persistentRecords.put(uri, new FileSymbolRecord(file.lastModified(), file.length(), symbols, segId));
+            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+                invertedIndex.indexFile(uri, symbols);
+                if (canon != null && !canon.equals(uri)) {
+                    invertedIndex.indexFile(canon, symbols);
+                }
+            }
 
             if ("javascript".equals(languageId) || "typescript".equals(languageId)) {
                 try {
@@ -1351,9 +1460,11 @@ public class WorkspaceIndexService {
                 }
             }
             if (FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
-                documents.remove(uri);
-                if (canon != null) {
-                    documents.remove(canon);
+                if (!DocumentStore.getInstance().isDocumentOpen(uri)) {
+                    documents.remove(uri);
+                    if (canon != null) {
+                        documents.remove(canon);
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -1821,6 +1932,33 @@ public class WorkspaceIndexService {
         jsFileExports.putAll(exportsMap);
         classMembers.clear();
         classMembers.putAll(classMembersMap);
+
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED && projectRoot != null) {
+            IndexCatalog cat = segmentedStore.getCatalog();
+            if (cat != null) {
+                for (String rel : cat.getTrackedFiles()) {
+                    File f = new File(projectRoot, rel);
+                    IndexCatalog.FileFingerprint fp = cat.getFingerprint(rel);
+                    int fileId = fp != null ? fp.fileId : cat.getOrAssignFileId(rel);
+                    invertedIndex.getOrCreateFileId(f.getAbsolutePath());
+                }
+            }
+            for (IndexSymbolEntry e : cachedClasses) {
+                invertedIndex.indexSymbol(e.getName(), e.getFileId(), (e.getLine() << 16), e.getKind());
+            }
+            for (IndexSymbolEntry e : cachedCssIds) {
+                invertedIndex.indexSymbol(e.getName(), e.getFileId(), (e.getLine() << 16), e.getKind());
+            }
+            for (IndexSymbolEntry e : cachedHtmlIds) {
+                invertedIndex.indexSymbol(e.getName(), e.getFileId(), (e.getLine() << 16), e.getKind());
+            }
+            for (IndexSymbolEntry e : cachedExports) {
+                invertedIndex.indexSymbol(e.getName(), e.getFileId(), (e.getLine() << 16), e.getKind());
+            }
+            for (IndexSymbolEntry e : cachedMembers) {
+                invertedIndex.indexSymbol(e.getName(), e.getFileId(), (e.getLine() << 16), e.getKind());
+            }
+        }
 
         if (projectRoot != null) {
             File rootDir = new File(projectRoot);

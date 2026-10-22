@@ -54,6 +54,10 @@ public class SegmentedSymbolStore {
         return projectRoot;
     }
 
+    public IndexCatalog getCatalog() {
+        return catalog;
+    }
+
     private void openExistingSegments() {
         synchronized (indexLock) {
             // 1. Clean up stray temporary files (.tmp) left behind by aborted writes or crashes

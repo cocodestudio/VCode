@@ -29,6 +29,12 @@ public final class FeatureFlags {
      */
     public static boolean CHAINED_MEMBER_RESOLUTION_ENABLED = true;
 
+    /**
+     * Phase 4: Virtual File System (IVirtualFileSystem), MemoryBufferOverlay,
+     * in-memory InvertedSymbolIndex, and indexed workspace search.
+     */
+    public static boolean VFS_INDEX_REFACTOR_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

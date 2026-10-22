@@ -12,10 +12,22 @@ public final class FileSymbolRecord {
     public final long lastModified;
     public final long fileLength;
     public final List<SymbolEntry> symbols;
+    public final int segmentId;
+    public final long segmentOffset;
 
-    public FileSymbolRecord(long lastModified, long fileLength, List<SymbolEntry> symbols) {
+    public FileSymbolRecord(long lastModified, long fileLength, List<SymbolEntry> symbols, int segmentId, long segmentOffset) {
         this.lastModified = lastModified;
         this.fileLength = fileLength;
         this.symbols = symbols != null ? symbols : Collections.emptyList();
+        this.segmentId = segmentId;
+        this.segmentOffset = segmentOffset;
+    }
+
+    public FileSymbolRecord(long lastModified, long fileLength, List<SymbolEntry> symbols, int segmentId) {
+        this(lastModified, fileLength, symbols, segmentId, 0L);
+    }
+
+    public FileSymbolRecord(long lastModified, long fileLength, List<SymbolEntry> symbols) {
+        this(lastModified, fileLength, symbols, 0, 0L);
     }
 }

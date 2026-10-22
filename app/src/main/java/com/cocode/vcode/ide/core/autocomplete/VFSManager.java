@@ -144,6 +144,19 @@ public class VFSManager {
     public List<File> listCachedFiles(File directory, boolean includeHidden) {
         if (directory == null) return null;
 
+        if (com.cocode.vcode.ide.core.lsp.FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            com.cocode.vcode.ide.core.vfs.VirtualFile vDir = com.cocode.vcode.ide.core.vfs.VirtualFile.fromFile(directory);
+            List<com.cocode.vcode.ide.core.vfs.VirtualFile> vFiles = com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().listFiles(vDir, includeHidden);
+            if (vFiles != null) {
+                List<File> list = new ArrayList<>(vFiles.size());
+                for (com.cocode.vcode.ide.core.vfs.VirtualFile vf : vFiles) {
+                    File jf = vf.toJavaFile();
+                    if (jf != null) list.add(jf);
+                }
+                return Collections.unmodifiableList(list);
+            }
+        }
+
         if (!includeHidden) {
             List<File> cached = directoryCache.get(directory.getAbsolutePath());
             if (cached != null) {
@@ -193,6 +206,9 @@ public class VFSManager {
      */
     public void invalidateDirectory(File directory) {
         if (directory != null) {
+            if (com.cocode.vcode.ide.core.lsp.FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+                com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().invalidateDirectory(com.cocode.vcode.ide.core.vfs.VirtualFile.fromFile(directory));
+            }
             directoryCache.remove(directory.getAbsolutePath());
             allDirectoryCache.remove(directory.getAbsolutePath());
         }
@@ -202,6 +218,9 @@ public class VFSManager {
      * Clears all cached directory listings and resets the project root.
      */
     public void clear() {
+        if (com.cocode.vcode.ide.core.lsp.FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().clearCache();
+        }
         directoryCache.clear();
         allDirectoryCache.clear();
         projectRoot = null;

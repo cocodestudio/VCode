@@ -15,10 +15,14 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
+import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.model.SearchResult;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.databinding.BottomSheetProjectSearchBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
@@ -28,6 +32,7 @@ import com.cocode.vcode.ide.views.span.SolidHighlightSpan;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -295,7 +300,21 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
         binding.progressSearch.setVisibility(View.VISIBLE);
         ExecutorProvider.getInstance().runOnCpu(() -> {
             List<FileGroup> allResults = new ArrayList<>();
-            searchInDirectory(projectRoot, query, allResults);
+            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED && !isRegex && SearchEngine.isSymbolQuery(query)) {
+                Set<String> candidatePaths = WorkspaceIndexService.getInstance().getInvertedIndex().findCandidateFiles(query);
+                if (!candidatePaths.isEmpty()) {
+                    for (String path : candidatePaths) {
+                        File candidate = new File(path);
+                        if (candidate.exists() && candidate.isFile()) {
+                            searchSingleFile(candidate, query, allResults);
+                            if (allResults.size() > 100) break;
+                        }
+                    }
+                }
+            }
+            if (allResults.isEmpty()) {
+                searchInDirectory(projectRoot, query, allResults);
+            }
 
             ExecutorProvider.getInstance().runOnMain(() -> {
                 if (!isAdded()) return;
@@ -458,37 +477,44 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                     continue;
                 }
 
-                try {
-                    // Only read reasonably sized files, skip files > 500kb
-                    if (f.length() > 1024 * 500) continue;
-
-                    StringBuilder sb = new StringBuilder();
-                    try (java.io.BufferedReader br = new java.io.BufferedReader(
-                            new java.io.InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
-                        char[] buf = new char[4096];
-                        int read;
-                        while ((read = br.read(buf)) != -1) sb.append(buf, 0, read);
-                    }
-                    String content = sb.toString();
-                    List<SearchResult> results = searchEngine.find(query, content, isCaseSensitive, isRegex, isWholeWord);
-                    if (!results.isEmpty()) {
-                        FileGroup group = new FileGroup();
-                        group.file = f;
-                        for (SearchResult r : results) {
-                            int start = Math.max(0, r.absoluteStart - 30);
-                            int end = Math.min(content.length(), r.absoluteEnd + 30);
-                            String rawSnippet = content.substring(start, end);
-                            String snippet = rawSnippet.replace('\n', ' ');
-                            int matchStart = r.absoluteStart - start;
-                            int matchEnd = r.absoluteEnd - start;
-                            group.matches.add(new ProjectSearchResult(f, r.lineNumber, r.columnStart, snippet, matchStart, matchEnd));
-                        }
-                        outResults.add(group);
-                        if (outResults.size() > 100) return; // limit files
-                    }
-                } catch (Exception ignored) {
-                }
+                searchSingleFile(f, query, outResults);
+                if (outResults.size() > 100) return; // limit files
             }
+        }
+    }
+
+    private void searchSingleFile(File f, String query, List<FileGroup> outResults) {
+        try {
+            if (f.length() > 1024 * 500) return;
+            String content;
+            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+                content = DefaultVirtualFileSystem.getInstance().readText(VirtualFile.fromFile(f)).toString();
+            } else {
+                StringBuilder sb = new StringBuilder();
+                try (java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
+                    char[] buf = new char[4096];
+                    int read;
+                    while ((read = br.read(buf)) != -1) sb.append(buf, 0, read);
+                }
+                content = sb.toString();
+            }
+            List<SearchResult> results = searchEngine.find(query, content, isCaseSensitive, isRegex, isWholeWord);
+            if (!results.isEmpty()) {
+                FileGroup group = new FileGroup();
+                group.file = f;
+                for (SearchResult r : results) {
+                    int start = Math.max(0, r.absoluteStart - 30);
+                    int end = Math.min(content.length(), r.absoluteEnd + 30);
+                    String rawSnippet = content.substring(start, end);
+                    String snippet = rawSnippet.replace('\n', ' ');
+                    int matchStart = r.absoluteStart - start;
+                    int matchEnd = r.absoluteEnd - start;
+                    group.matches.add(new ProjectSearchResult(f, r.lineNumber, r.columnStart, snippet, matchStart, matchEnd));
+                }
+                outResults.add(group);
+            }
+        } catch (Exception ignored) {
         }
     }
 
