@@ -334,6 +334,19 @@ public final class JsSyntaxTree {
     }
 
     /**
+     * Inserts a node with optional type annotation and extra flag data.
+     * Supports tree-sitter adapter populating TypeScript types and declaration flags.
+     */
+    public int addNode(int type, int start, int end, int parent, String name, String typeAnn, int extra) {
+        int id = addNode(type, start, end, parent, name);
+        if (id > 0 && id < nodeCount) {
+            nodeTypeAnn[id] = typeAnn;
+            nodeExtra[id] = extra;
+        }
+        return id;
+    }
+
+    /**
      * Finds the narrowest/deepest AST node covering the given offset.
      * Returns 0 if no node covers the offset.
      */

@@ -29,4 +29,14 @@ public interface LanguageModule {
      * @param registry target provider registry
      */
     void registerProviders(@NonNull LanguageServiceProviderRegistry registry);
+
+    /**
+     * Creates a syntax parser instance configured for this language module.
+     *
+     * @return configured syntax parser
+     */
+    @NonNull
+    default com.cocode.vcode.ide.core.language.SyntaxParser createParser() {
+        return new com.cocode.vcode.ide.core.language.JavaSyntaxParser(getLanguageId());
+    }
 }

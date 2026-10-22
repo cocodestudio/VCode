@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(vcode_pty C)
+project(vcode C)
 
+find_library(log-lib log)
+
+# Terminal PTY native bridge
 add_library(vcode-pty SHARED
     vcode-pty.c
 )
-
-find_library(log-lib log)
 
 target_compile_options(vcode-pty PRIVATE
     -O3
@@ -24,5 +25,40 @@ target_link_options(vcode-pty PRIVATE
 )
 
 target_link_libraries(vcode-pty
+    ${log-lib}
+)
+
+# Tree-sitter C99 runtime and JavaScript / TypeScript grammars (TSX excluded)
+add_library(vcode-treesitter SHARED
+    treesitter/tree-sitter/lib/src/lib.c
+    treesitter/grammars/javascript/src/parser.c
+    treesitter/grammars/javascript/src/scanner.c
+    treesitter/grammars/typescript/src/parser.c
+    treesitter/grammars/typescript/src/scanner.c
+    vcode_treesitter_jni.c
+)
+
+target_include_directories(vcode-treesitter PRIVATE
+    treesitter/include
+    treesitter/tree-sitter/lib/src
+    treesitter/grammars/typescript/src
+    treesitter/grammars/javascript/src
+)
+
+target_compile_options(vcode-treesitter PRIVATE
+    -O3
+    -std=c99
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
+)
+
+target_link_options(vcode-treesitter PRIVATE
+    -Wl,--gc-sections
+    -Wl,-z,relro
+    -Wl,-z,now
+)
+
+target_link_libraries(vcode-treesitter
     ${log-lib}
 )

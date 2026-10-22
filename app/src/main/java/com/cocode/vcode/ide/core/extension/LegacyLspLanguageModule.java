@@ -242,5 +242,8 @@ public abstract class LegacyLspLanguageModule implements LanguageModule {
                 }
             }
         });
+
+        // Parser Provider
+        registry.registerParserProvider(languageId, this::createParser);
     }
 }

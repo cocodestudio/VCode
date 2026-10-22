@@ -73,12 +73,19 @@ public final class LanguageServiceProviderRegistry {
         default void didClose(@NonNull String uri) {}
     }
 
+    @FunctionalInterface
+    public interface ParserProvider {
+        @NonNull
+        com.cocode.vcode.ide.core.language.SyntaxParser createParser();
+    }
+
     private final Map<String, CompletionProvider> completionProviders = new ConcurrentHashMap<>();
     private final Map<String, DiagnosticProvider> diagnosticProviders = new ConcurrentHashMap<>();
     private final Map<String, HoverProvider> hoverProviders = new ConcurrentHashMap<>();
     private final Map<String, DefinitionProvider> definitionProviders = new ConcurrentHashMap<>();
     private final Map<String, CodeActionProvider> codeActionProviders = new ConcurrentHashMap<>();
     private final Map<String, DocumentSyncProvider> syncProviders = new ConcurrentHashMap<>();
+    private final Map<String, ParserProvider> parserProviders = new ConcurrentHashMap<>();
 
     private static String normalize(@Nullable String languageId) {
         return (languageId != null) ? languageId.toLowerCase(Locale.ROOT).trim() : "plaintext";
@@ -138,6 +145,15 @@ public final class LanguageServiceProviderRegistry {
         return syncProviders.get(normalize(languageId));
     }
 
+    public void registerParserProvider(@NonNull String languageId, @NonNull ParserProvider provider) {
+        parserProviders.put(normalize(languageId), provider);
+    }
+
+    @Nullable
+    public ParserProvider getParserProvider(@Nullable String languageId) {
+        return parserProviders.get(normalize(languageId));
+    }
+
     public void clear() {
         completionProviders.clear();
         diagnosticProviders.clear();
@@ -145,5 +161,6 @@ public final class LanguageServiceProviderRegistry {
         definitionProviders.clear();
         codeActionProviders.clear();
         syncProviders.clear();
+        parserProviders.clear();
     }
 }

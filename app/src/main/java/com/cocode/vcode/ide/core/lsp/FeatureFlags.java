@@ -18,6 +18,11 @@ public final class FeatureFlags {
      */
     public static boolean LANGUAGE_FACADE_ENABLED = true;
 
+    /**
+     * Phase 2: Native Tree-sitter C99 runtime bridge spike and in-memory AST adapter.
+     */
+    public static boolean TREE_SITTER_PARSER_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

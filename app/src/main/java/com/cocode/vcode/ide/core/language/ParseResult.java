@@ -1,0 +1,64 @@
+package com.cocode.vcode.ide.core.language;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+
+/**
+ * Encapsulates the output of a syntax parse pass.
+ * Holds the in-memory {@link JsSyntaxTree} for downstream analysis (scoping, linting, completion),
+ * the native tree pointer for incremental re-parsing, and lifecycle cleanup hooks.
+ */
+public final class ParseResult implements AutoCloseable {
+
+    private final JsSyntaxTree syntaxTree;
+    private final long nativeTreeHandle;
+    private final boolean isIncremental;
+    private final Runnable closeHook;
+    private boolean closed = false;
+
+    public ParseResult(@NonNull JsSyntaxTree syntaxTree,
+                       long nativeTreeHandle,
+                       boolean isIncremental,
+                       @Nullable Runnable closeHook) {
+        this.syntaxTree = syntaxTree;
+        this.nativeTreeHandle = nativeTreeHandle;
+        this.isIncremental = isIncremental;
+        this.closeHook = closeHook;
+    }
+
+    public ParseResult(@NonNull JsSyntaxTree syntaxTree) {
+        this(syntaxTree, 0L, false, null);
+    }
+
+    @NonNull
+    public JsSyntaxTree getSyntaxTree() {
+        return syntaxTree;
+    }
+
+    public long getNativeTreeHandle() {
+        return nativeTreeHandle;
+    }
+
+    public boolean isIncremental() {
+        return isIncremental;
+    }
+
+    public synchronized boolean isClosed() {
+        return closed;
+    }
+
+    @Override
+    public synchronized void close() {
+        if (!closed) {
+            closed = true;
+            if (closeHook != null) {
+                try {
+                    closeHook.run();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+}

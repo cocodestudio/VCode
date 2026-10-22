@@ -1,5 +1,13 @@
 package com.cocode.vcode.ide.core.extension;
 
+import androidx.annotation.NonNull;
+
+import com.cocode.vcode.ide.core.language.JavaSyntaxParser;
+import com.cocode.vcode.ide.core.language.SyntaxParser;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser;
+import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import java.util.Arrays;
 
 /**
@@ -11,5 +19,20 @@ public final class JsLanguageModule extends LegacyLspLanguageModule {
 
     public JsLanguageModule() {
         super("javascript", Arrays.asList("js", "mjs", "cjs"));
+    }
+
+    @NonNull
+    @Override
+    public SyntaxParser createParser() {
+        if (FeatureFlags.TREE_SITTER_PARSER_ENABLED && NativeTreeSitterBridge.isAvailable()) {
+            try {
+                TreeSitterSyntaxParser parser = new TreeSitterSyntaxParser(getLanguageId());
+                if (parser.isNativeActive()) {
+                    return parser;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new JavaSyntaxParser(getLanguageId());
     }
 }
