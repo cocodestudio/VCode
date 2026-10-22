@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.language.svg;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.autocomplete.FastTrie;
+import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.language.html.HtmlTagParser;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
@@ -32,8 +32,8 @@ public class SvgAutoCompleteEngine extends AutoCompleteEngine {
     private final Map<String, String[]> attrValues = new HashMap<>();
     private final List<CompletionItem> staticSnippets = new ArrayList<>();
 
-    private final FastTrie tagTrie = new FastTrie();
-    private final FastTrie attrTrie = new FastTrie();
+    private TwoTierIndex tagIndex;
+    private TwoTierIndex attrIndex;
 
     public SvgAutoCompleteEngine(Context context) {
         super(context);
@@ -50,23 +50,27 @@ public class SvgAutoCompleteEngine extends AutoCompleteEngine {
             String json = loadAssetJson("completions/svg_completions.json");
             org.json.JSONObject root = new org.json.JSONObject(json);
 
+            List<CompletionItem> tagItems = new ArrayList<>();
             org.json.JSONArray tagsArr = root.optJSONArray("tags");
             if (tagsArr != null) {
                 for (int i = 0; i < tagsArr.length(); i++) {
                     String tag = tagsArr.getString(i);
                     svgTags.add(tag);
-                    tagTrie.insert(new CompletionItem(tag, tag, "SVG element", CompletionItem.Type.TAG, 0));
+                    tagItems.add(new CompletionItem(tag, tag, "SVG element", CompletionItem.Type.TAG, 0));
                 }
             }
+            tagIndex = new TwoTierIndex(tagItems);
 
+            List<CompletionItem> attrItems = new ArrayList<>();
             org.json.JSONArray presAttrsArr = root.optJSONArray("presentationAttributes");
             if (presAttrsArr != null) {
                 for (int i = 0; i < presAttrsArr.length(); i++) {
                     String attr = presAttrsArr.getString(i);
                     commonPresentationAttrs.add(attr);
-                    attrTrie.insert(new CompletionItem(attr, attr + "=\"\"", "SVG attribute", CompletionItem.Type.ATTRIBUTE, -1));
+                    attrItems.add(new CompletionItem(attr, attr + "=\"\"", "SVG attribute", CompletionItem.Type.ATTRIBUTE, -1));
                 }
             }
+            attrIndex = new TwoTierIndex(attrItems);
 
             org.json.JSONObject specificObj = root.optJSONObject("elementSpecificAttributes");
             if (specificObj != null) {
@@ -238,6 +242,16 @@ public class SvgAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private List<CompletionItem> getTagSuggestions(String word) {
+        if (tagIndex != null) {
+            List<CompletionItem> matches = tagIndex.filter(word, MAX_SUGGESTIONS);
+            List<CompletionItem> result = new ArrayList<>(matches.size());
+            for (CompletionItem item : matches) {
+                CompletionItem copy = new CompletionItem(item);
+                copy.setReplaceLength(word.length());
+                result.add(copy);
+            }
+            return result;
+        }
         List<CompletionItem> result = new ArrayList<>();
         String lowerWord = word.toLowerCase();
         for (String tag : svgTags) {

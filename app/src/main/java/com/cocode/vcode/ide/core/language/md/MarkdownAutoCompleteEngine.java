@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.language.md;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.autocomplete.FastTrie;
+import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.html.HtmlAutoCompleteEngine;
@@ -60,7 +60,7 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
     };
 
     private final PathAutoCompleteEngine pathEngine;
-    private final FastTrie snippetTrie = new FastTrie();
+    private TwoTierIndex snippetIndex;
     private final List<CompletionItem> staticSnippets = new ArrayList<>();
 
     // Lazy sub-engines for code blocks
@@ -134,12 +134,12 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
             }
         } catch (Exception ignored) {
         }
+        snippetIndex = new TwoTierIndex(staticSnippets);
     }
 
     private void addSnippet(String label, String insertText, String detail, CompletionItem.Type type) {
         CompletionItem item = new CompletionItem(label, insertText, detail, type, 0);
         staticSnippets.add(item);
-        snippetTrie.insert(item);
     }
 
     @Override

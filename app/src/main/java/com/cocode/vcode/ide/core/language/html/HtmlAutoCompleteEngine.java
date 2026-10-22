@@ -4,7 +4,7 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.EmmetParser;
-import com.cocode.vcode.ide.core.autocomplete.FastTrie;
+import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.VFSManager;
@@ -49,7 +49,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     // Patterns removed in favor of high-performance State Machine parser
 
     // Instance state
-    private static final FastTrie TAG_TRIE = new FastTrie();
+    private TwoTierIndex tagIndex;
     private final List<CompletionItem> tagItems = new ArrayList<>();
     private final HtmlTagParser tagParser = new HtmlTagParser();
     private final Map<String, List<CompletionItem>> attrMap = new HashMap<>();
@@ -93,9 +93,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     private void loadTags() {
         tagItems.clear();
         tagItems.addAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagCompletionItems());
-        for (CompletionItem item : tagItems) {
-            TAG_TRIE.insert(item);
-        }
+        tagIndex = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagIndex();
         attrMap.clear();
         attrMap.putAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagAttributeMap());
         htmlBoilerplate = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlBoilerplate();

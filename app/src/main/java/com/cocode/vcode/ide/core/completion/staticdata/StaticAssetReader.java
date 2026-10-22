@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
 import android.content.Context;
+import androidx.annotation.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -33,6 +34,11 @@ public final class StaticAssetReader {
         if (context != null) {
             appContext = context.getApplicationContext();
         }
+    }
+
+    @Nullable
+    public static Context getAppContext() {
+        return appContext;
     }
 
     /**
@@ -112,5 +118,35 @@ public final class StaticAssetReader {
             }
         }
         return "";
+    }
+
+    /**
+     * Opens an input stream for the given asset path. Checks test overrides first,
+     * then Android Context assets, then local disk assets directory for unit tests.
+     */
+    public static java.io.InputStream openAssetStream(String assetPath) throws java.io.IOException {
+        if (assetPath == null) throw new java.io.FileNotFoundException("Asset path is null");
+        String ovr = overrides.get(assetPath);
+        if (ovr != null) {
+            return new java.io.ByteArrayInputStream(ovr.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        Context ctx = appContext;
+        if (ctx != null) {
+            try {
+                return ctx.getAssets().open(assetPath);
+            } catch (Exception ignored) {
+            }
+        }
+
+        java.io.File file = new java.io.File("app/src/main/assets/" + assetPath);
+        if (!file.exists()) {
+            file = new java.io.File("src/main/assets/" + assetPath);
+        }
+        if (file.exists()) {
+            return new java.io.FileInputStream(file);
+        }
+
+        throw new java.io.FileNotFoundException("Asset not found: " + assetPath);
     }
 }

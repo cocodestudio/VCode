@@ -4,7 +4,7 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.EmmetParser;
-import com.cocode.vcode.ide.core.autocomplete.FastTrie;
+import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.CssStaticCompletionDispatcher;
@@ -65,7 +65,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
     private final List<CompletionItem> cachedDocIds = new ArrayList<>();
     private List<CompletionItem> scopedHtmlClasses = null;
     private List<CompletionItem> scopedHtmlIds = null;
-    private final FastTrie propertyTrie = new FastTrie();
+    private TwoTierIndex propertyIndex;
     private int lastTextHash = 0;
     private int lastDocClassTextHash = 0;
 
@@ -115,9 +115,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
     private void loadProperties() {
         propertyItems.clear();
         propertyItems.addAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyCompletionItems());
-        for (CompletionItem item : propertyItems) {
-            propertyTrie.insert(item);
-        }
+        propertyIndex = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyIndex();
         valueMap.clear();
         valueMap.putAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyValueMap());
     }

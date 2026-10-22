@@ -80,7 +80,9 @@ public final class TwoTierIndex {
         String lowerPrefix = prefix.toLowerCase();
         char firstChar = lowerPrefix.charAt(0);
         List<CompletionItem> results = new ArrayList<>(Math.min(maxResults, 32));
-        boolean[] matched = new boolean[items.length];
+        int matchStart = -1;
+        int matchEnd = -1;
+        int prefixLen = lowerPrefix.length();
 
         // Tier 1: O(1) jump to first-character bucket + binary search lower bound
         if (firstChar < 128 && firstCharCount[firstChar] > 0) {
@@ -88,15 +90,14 @@ public final class TwoTierIndex {
             int count = firstCharCount[firstChar];
             int low = offset;
             int high = offset + count - 1;
-            int matchStart = -1;
 
             while (low <= high) {
                 int mid = (low + high) >>> 1;
-                String midLabel = items[mid].getLabel().toLowerCase();
-                if (midLabel.startsWith(lowerPrefix)) {
+                String midLabel = items[mid].getLabel();
+                if (midLabel.regionMatches(true, 0, lowerPrefix, 0, prefixLen)) {
                     matchStart = mid;
                     high = mid - 1;
-                } else if (midLabel.compareTo(lowerPrefix) < 0) {
+                } else if (midLabel.compareToIgnoreCase(lowerPrefix) < 0) {
                     low = mid + 1;
                 } else {
                     high = mid - 1;
@@ -104,10 +105,11 @@ public final class TwoTierIndex {
             }
 
             if (matchStart != -1) {
-                for (int i = matchStart; i < offset + count; i++) {
-                    if (items[i].getLabel().toLowerCase().startsWith(lowerPrefix)) {
+                int limit = offset + count;
+                for (int i = matchStart; i < limit; i++) {
+                    if (items[i].getLabel().regionMatches(true, 0, lowerPrefix, 0, prefixLen)) {
                         results.add(items[i]);
-                        matched[i] = true;
+                        matchEnd = i + 1;
                         if (results.size() >= maxResults) {
                             return results;
                         }
@@ -123,7 +125,9 @@ public final class TwoTierIndex {
         if (results.size() < threshold) {
             List<ScoredEntry> fuzzyMatches = new ArrayList<>();
             for (int i = 0; i < items.length; i++) {
-                if (matched[i]) continue;
+                if (matchStart != -1 && i >= matchStart && i < matchEnd) {
+                    continue;
+                }
                 int score = AutoCompleteEngine.computeFuzzyScore(items[i].getLabel(), lowerPrefix);
                 if (score > 0) {
                     fuzzyMatches.add(new ScoredEntry(items[i], score));
@@ -157,12 +161,9 @@ public final class TwoTierIndex {
         int count = firstCharCount[firstChar];
         int low = offset;
         int high = offset + count - 1;
-        String target = label.toLowerCase();
-
         while (low <= high) {
             int mid = (low + high) >>> 1;
-            String midLabel = items[mid].getLabel().toLowerCase();
-            int cmp = midLabel.compareTo(target);
+            int cmp = items[mid].getLabel().compareToIgnoreCase(label);
             if (cmp == 0) {
                 return items[mid];
             } else if (cmp < 0) {

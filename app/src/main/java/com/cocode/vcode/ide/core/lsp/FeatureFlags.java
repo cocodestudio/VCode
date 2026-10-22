@@ -35,6 +35,13 @@ public final class FeatureFlags {
      */
     public static boolean VFS_INDEX_REFACTOR_ENABLED = true;
 
+    /**
+     * Phase 5: TwoTierIndex zero-allocation prefix queries, replacement of FastTrie
+     * across all language engines, context-keyed schema restructuring, streaming
+     * completion asset reader, and runtime binary cache generation.
+     */
+    public static boolean USE_REFACTORED_COMPLETION_INDEX = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

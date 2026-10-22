@@ -3,7 +3,6 @@ package com.cocode.vcode.ide.core.language.json;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.autocomplete.FastTrie;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.completion.staticdata.JsonStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
@@ -66,7 +65,7 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
 
     private final List<CompletionItem> snippetItems = new ArrayList<>();
     private final List<CompletionItem> cachedDocKeys = new ArrayList<>();
-    private final FastTrie docKeysTrie = new FastTrie();
+    private CompletionItem[] docKeysRadixArray = new CompletionItem[0];
     /**
      * Cache for keys extracted from the document itself.
      */
@@ -137,7 +136,6 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
         if (hash == lastTextHash) return;
         lastTextHash = hash;
         cachedDocKeys.clear();
-        docKeysTrie.clear();
 
         java.util.Set<String> seen = new java.util.HashSet<>();
         JsonTokenStream stream = JsonLexer.tokenize(text);
@@ -155,11 +153,13 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                                 "Document key",
                                 CompletionItem.Type.JSON_KEY, 0);
                         cachedDocKeys.add(item);
-                        docKeysTrie.insert(item);
                     }
                 }
             }
         }
+        CompletionItem[] sorted = cachedDocKeys.toArray(new CompletionItem[0]);
+        java.util.Arrays.sort(sorted, (a, b) -> a.getLabel().compareToIgnoreCase(b.getLabel()));
+        docKeysRadixArray = sorted;
     }
 
     // Main entry point

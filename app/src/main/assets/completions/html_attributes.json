@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "language": "html",
+  "context": "attributes",
+  "items": [
+    {
+      "attribute": "type",
+      "detail": "Input or element type",
+      "documentation": "Defines the type of the element, such as input control behavior, button behavior, or resource MIME type.",
+      "elements": ["input", "button", "link", "script", "style", "source", "embed", "object"],
+      "values": ["text", "password", "email", "number", "tel", "url", "search", "date", "time", "datetime-local", "month", "week", "checkbox", "radio", "file", "submit", "reset", "button", "hidden", "color", "range", "image"]
+    },
+    {
+      "attribute": "rel",
+      "detail": "Relationship to linked resource",
+      "documentation": "Specifies the relationship between the current document and the linked resource.",
+      "elements": ["link", "a", "form", "area"],
+      "values": ["stylesheet", "icon", "apple-touch-icon", "manifest", "preload", "prefetch", "preconnect", "dns-prefetch", "modulepreload", "noopener", "noreferrer", "author", "license", "canonical", "alternate", "next", "prev", "help", "search"]
+    },
+    {
+      "attribute": "target",
+      "detail": "Browsing context",
+      "documentation": "Specifies where to display the linked resource.",
+      "elements": ["a", "form", "base", "area"],
+      "values": ["_blank", "_self", "_parent", "_top"]
+    },
+    {
+      "attribute": "as",
+      "detail": "Preload content type",
+      "documentation": "Specifies the type of content being loaded by a link preload, matching the request destination.",
+      "elements": ["link"],
+      "values": ["style", "script", "image", "font", "fetch", "audio", "video", "track", "document"]
+    },
+    {
+      "attribute": "loading",
+      "detail": "Resource loading strategy",
+      "documentation": "Indicates how the browser should load the resource (e.g. eagerly or lazily when near viewport).",
+      "elements": ["img", "iframe"],
+      "values": ["lazy", "eager"]
+    },
+    {
+      "attribute": "decoding",
+      "detail": "Image decoding mode",
+      "documentation": "Provides an image decoding hint to the browser.",
+      "elements": ["img"],
+      "values": ["async", "sync", "auto"]
+    },
+    {
+      "attribute": "fetchpriority",
+      "detail": "Fetch priority hint",
+      "documentation": "Provides a hint of the relative priority when fetching the resource.",
+      "elements": ["img", "link", "script"],
+      "values": ["high", "low", "auto"]
+    },
+    {
+      "attribute": "method",
+      "detail": "HTTP request method",
+      "documentation": "The HTTP method that the browser uses to submit the form data.",
+      "elements": ["form"],
+      "values": ["get", "post", "dialog"]
+    },
+    {
+      "attribute": "enctype",
+      "detail": "Form encoding type",
+      "documentation": "Specifies the MIME type of the form submission payload.",
+      "elements": ["form"],
+      "values": ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]
+    },
+    {
+      "attribute": "crossorigin",
+      "detail": "CORS configuration",
+      "documentation": "Configures Cross-Origin Resource Sharing (CORS) credentials mode.",
+      "elements": ["script", "link", "img", "video", "audio"],
+      "values": ["anonymous", "use-credentials"]
+    },
+    {
+      "attribute": "autocomplete",
+      "detail": "Autofill hint",
+      "documentation": "Indicates whether input values can be automatically completed by the browser.",
+      "elements": ["input", "form", "select", "textarea"],
+      "values": ["on", "off", "name", "email", "username", "current-password", "new-password", "one-time-code", "organization", "street-address", "address-line1", "address-line2", "address-level1", "address-level2", "postal-code", "country", "cc-name", "cc-number", "cc-exp", "cc-csc", "tel"]
+    },
+    {
+      "attribute": "inputmode",
+      "detail": "Virtual keyboard layout",
+      "documentation": "Provides a hint to browsers about what type of virtual keyboard to display.",
+      "elements": ["input", "textarea"],
+      "values": ["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]
+    },
+    {
+      "attribute": "dir",
+      "detail": "Text directionality",
+      "documentation": "Specifies the text directionality of the element's text content.",
+      "elements": ["*"],
+      "values": ["ltr", "rtl", "auto"]
+    },
+    {
+      "attribute": "kind",
+      "detail": "Text track kind",
+      "documentation": "Specifies the kind of text track.",
+      "elements": ["track"],
+      "values": ["subtitles", "captions", "descriptions", "chapters", "metadata"]
+    },
+    {
+      "attribute": "wrap",
+      "detail": "Text wrapping mode",
+      "documentation": "Indicates how textarea text should be wrapped upon form submission.",
+      "elements": ["textarea"],
+      "values": ["soft", "hard"]
+    },
+    {
+      "attribute": "preload",
+      "detail": "Audio/video preloading hint",
+      "documentation": "Provides a hint to the browser about how much media to buffer before playback.",
+      "elements": ["video", "audio"],
+      "values": ["none", "metadata", "auto"]
+    },
+    {
+      "attribute": "popover",
+      "detail": "Popover state",
+      "documentation": "Designates the element as a popover surface.",
+      "elements": ["*"],
+      "values": ["auto", "manual"]
+    },
+    {
+      "attribute": "contenteditable",
+      "detail": "Inline editing capability",
+      "documentation": "Indicates whether the element content is editable by the user.",
+      "elements": ["*"],
+      "values": ["true", "false", "plaintext-only"]
+    },
+    {
+      "attribute": "spellcheck",
+      "detail": "Spellcheck toggle",
+      "documentation": "Specifies whether spelling and grammar checking is enabled for this element.",
+      "elements": ["*"],
+      "values": ["true", "false"]
+    },
+    {
+      "attribute": "draggable",
+      "detail": "Drag-and-drop capability",
+      "documentation": "Specifies whether the element is draggable using the HTML Drag and Drop API.",
+      "elements": ["*"],
+      "values": ["true", "false"]
+    },
+    {
+      "attribute": "translate",
+      "detail": "Translation toggle",
+      "documentation": "Specifies whether the element's text content should be translated when the page is localized.",
+      "elements": ["*"],
+      "values": ["yes", "no"]
+    },
+    {
+      "attribute": "enterkeyhint",
+      "detail": "Virtual keyboard enter action label",
+      "documentation": "Customizes the label or icon of the enter key on mobile virtual keyboards.",
+      "elements": ["input", "textarea"],
+      "values": ["enter", "done", "go", "next", "previous", "search", "send"]
+    },
+    {
+      "attribute": "autocapitalize",
+      "detail": "Auto-capitalization mode",
+      "documentation": "Controls automatic capitalization behavior on mobile keyboards during typing.",
+      "elements": ["input", "textarea"],
+      "values": ["off", "none", "on", "sentences", "words", "characters"]
+    },
+    {
+      "attribute": "sandbox",
+      "detail": "Iframe security restrictions",
+      "documentation": "Applies extra security restrictions to content embedded in the iframe.",
+      "elements": ["iframe"],
+      "values": ["allow-downloads", "allow-forms", "allow-modals", "allow-orientation-lock", "allow-pointer-lock", "allow-popups", "allow-popups-to-escape-sandbox", "allow-presentation", "allow-same-origin", "allow-scripts", "allow-top-navigation", "allow-top-navigation-by-user-activation"]
+    },
+    {
+      "attribute": "referrerpolicy",
+      "detail": "Referrer transmission policy",
+      "documentation": "Specifies which referrer information to send when fetching resources.",
+      "elements": ["a", "area", "iframe", "img", "link", "script"],
+      "values": ["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"]
+    },
+    {
+      "attribute": "id",
+      "detail": "Unique element identifier",
+      "documentation": "Defines a unique identifier (ID) which must be unique in the whole document.",
+      "elements": ["*"],
+      "values": []
+    },
+    {
+      "attribute": "class",
+      "detail": "Element CSS class name",
+      "documentation": "A space-separated list of the case-sensitive classes of the element.",
+      "elements": ["*"],
+      "values": []
+    },
+    {
+      "attribute": "style",
+      "detail": "Inline CSS styling declaration",
+      "documentation": "Contains CSS styling declarations to be applied to the element.",
+      "elements": ["*"],
+      "values": []
+    },
+    {
+      "attribute": "title",
+      "detail": "Advisory tooltip information",
+      "documentation": "Contains text representing advisory information related to the element it belongs to.",
+      "elements": ["*"],
+      "values": []
+    },
+    {
+      "attribute": "role",
+      "detail": "ARIA landmark or widget role",
+      "documentation": "Defines the purpose and semantic role of an element in the accessibility tree.",
+      "elements": ["*"],
+      "values": ["button", "dialog", "navigation", "main", "banner", "complementary", "contentinfo", "alert", "region", "search", "tab", "tabpanel"]
+    },
+    {
+      "attribute": "href",
+      "detail": "Hyperlink URL target",
+      "documentation": "The URL that the hyperlink points to.",
+      "elements": ["a", "area", "link", "base"],
+      "values": []
+    },
+    {
+      "attribute": "src",
+      "detail": "Embedded resource URL",
+      "documentation": "The URL of the embeddable content or resource.",
+      "elements": ["img", "iframe", "script", "audio", "video", "source", "track", "embed"],
+      "values": []
+    },
+    {
+      "attribute": "alt",
+      "detail": "Alternative text description",
+      "documentation": "Defines an alternative text description for non-text content (e.g. images).",
+      "elements": ["img", "area", "input"],
+      "values": []
+    },
+    {
+      "attribute": "width",
+      "detail": "Display width in CSS pixels",
+      "documentation": "The intrinsic or display width of the element in CSS pixels.",
+      "elements": ["img", "iframe", "video", "canvas", "input"],
+      "values": []
+    },
+    {
+      "attribute": "height",
+      "detail": "Display height in CSS pixels",
+      "documentation": "The intrinsic or display height of the element in CSS pixels.",
+      "elements": ["img", "iframe", "video", "canvas", "input"],
+      "values": []
+    },
+    {
+      "attribute": "placeholder",
+      "detail": "Input placeholder hint",
+      "documentation": "Provides a brief hint to the user as to what kind of information is expected in the field.",
+      "elements": ["input", "textarea"],
+      "values": []
+    },
+    {
+      "attribute": "value",
+      "detail": "Input or element form value",
+      "documentation": "Defines the initial or submitted value associated with the element.",
+      "elements": ["input", "button", "option", "param", "li"],
+      "values": []
+    },
+    {
+      "attribute": "tabindex",
+      "detail": "Focus navigation order",
+      "documentation": "Controls if the element is keyboard-focusable, and its sequential navigation order.",
+      "elements": ["*"],
+      "values": ["0", "-1"]
+    },
+    {
+      "attribute": "aria-hidden",
+      "detail": "Hide from accessibility tree",
+      "documentation": "Indicates whether the element is exposed to an accessibility API.",
+      "elements": ["*"],
+      "values": ["true", "false"]
+    },
+    {
+      "attribute": "aria-label",
+      "detail": "Accessible text label",
+      "documentation": "Defines a string value that labels the current element for assistive technologies.",
+      "elements": ["*"],
+      "values": []
+    }
+  ]
+}

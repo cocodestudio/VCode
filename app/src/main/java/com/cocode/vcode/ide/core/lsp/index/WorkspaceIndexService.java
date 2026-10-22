@@ -214,13 +214,6 @@ public class WorkspaceIndexService {
 
     private String readFile(File file) {
         if (file == null) return null;
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-            IVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
-            VirtualFile vf = vfs.findFile(file.getAbsolutePath());
-            if (vf != null) {
-                return vfs.readText(vf).toString();
-            }
-        }
         String queryPath = file.getAbsolutePath();
         try {
             queryPath = file.getCanonicalPath();
@@ -233,6 +226,17 @@ public class WorkspaceIndexService {
         }
         if (doc != null && doc.text != null) {
             return doc.text;
+        }
+
+        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
+            IVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+            VirtualFile vf = vfs.findFile(file.getAbsolutePath());
+            if (vf != null) {
+                CharSequence text = vfs.readText(vf);
+                if (text != null && text.length() > 0) {
+                    return text.toString();
+                }
+            }
         }
 
         try {

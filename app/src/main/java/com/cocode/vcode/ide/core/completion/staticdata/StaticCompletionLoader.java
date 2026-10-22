@@ -1,11 +1,19 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
+import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -25,12 +33,19 @@ public final class StaticCompletionLoader {
 
     // Asset paths (relative to the assets root).
     public static final String JS_KEYWORDS_ASSET = "completions/js_keywords.json";
+    public static final String JS_BUILTINS_ASSET = "completions/js_builtins.json";
     public static final String HTML_TAGS_ASSET = "completions/html_tags.json";
+    public static final String HTML_ATTRIBUTES_ASSET = "completions/html_attributes.json";
     public static final String CSS_PROPERTIES_ASSET = "completions/css_properties.json";
+    public static final String CSS_VALUES_ASSET = "completions/css_values.json";
     public static final String CSS_COLORS_ASSET = "completions/css_colors.json";
     public static final String JSON_SNIPPETS_ASSET = "completions/json_snippets.json";
     public static final String JSON_SCHEMAS_ASSET = "completions/json_schemas.json";
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
+
+    private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
+    private static final int BINARY_CACHE_VERSION = 1;
+    private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
     // --- Cached raw static state ----------------------------------------
@@ -45,6 +60,9 @@ public final class StaticCompletionLoader {
     private static volatile String[] cssColorFunctionsCache;
     private static volatile String[] cssGlobalFunctionsCache;
     private static volatile StaticCompletionItem[] jsonSnippetsCache;
+    private static volatile List<StreamingCompletionReader.HtmlAttributeEntry> htmlAttributesCache;
+    private static volatile List<StreamingCompletionReader.JsBuiltinEntry> jsBuiltinsCache;
+    private static volatile StreamingCompletionReader.CssValuesData cssValuesDataCache;
 
     // --- Consolidated CompletionItem registries & TwoTierIndex caches ---
     private static volatile List<CompletionItem> htmlTagCompletionItemsCache;
@@ -150,6 +168,63 @@ public final class StaticCompletionLoader {
     public static StaticCompletionItem[] getJsonSnippets() {
         if (jsonSnippetsCache == null) loadJsonSnippetsFromAssets();
         return jsonSnippetsCache;
+    }
+
+    public static List<StreamingCompletionReader.HtmlAttributeEntry> getHtmlAttributes() {
+        if (htmlAttributesCache == null) {
+            synchronized (lock) {
+                if (htmlAttributesCache == null) {
+                    try (java.io.InputStream is = StaticAssetReader.openAssetStream(HTML_ATTRIBUTES_ASSET)) {
+                        if (is != null) {
+                            htmlAttributesCache = Collections.unmodifiableList(StreamingCompletionReader.readHtmlAttributes(is));
+                        } else {
+                            htmlAttributesCache = Collections.emptyList();
+                        }
+                    } catch (Exception e) {
+                        htmlAttributesCache = Collections.emptyList();
+                    }
+                }
+            }
+        }
+        return htmlAttributesCache;
+    }
+
+    public static List<StreamingCompletionReader.JsBuiltinEntry> getJsBuiltins() {
+        if (jsBuiltinsCache == null) {
+            synchronized (lock) {
+                if (jsBuiltinsCache == null) {
+                    try (java.io.InputStream is = StaticAssetReader.openAssetStream(JS_BUILTINS_ASSET)) {
+                        if (is != null) {
+                            jsBuiltinsCache = Collections.unmodifiableList(StreamingCompletionReader.readJsBuiltins(is));
+                        } else {
+                            jsBuiltinsCache = Collections.emptyList();
+                        }
+                    } catch (Exception e) {
+                        jsBuiltinsCache = Collections.emptyList();
+                    }
+                }
+            }
+        }
+        return jsBuiltinsCache;
+    }
+
+    public static StreamingCompletionReader.CssValuesData getCssValuesData() {
+        if (cssValuesDataCache == null) {
+            synchronized (lock) {
+                if (cssValuesDataCache == null) {
+                    try (java.io.InputStream is = StaticAssetReader.openAssetStream(CSS_VALUES_ASSET)) {
+                        if (is != null) {
+                            cssValuesDataCache = StreamingCompletionReader.readCssValues(is);
+                        } else {
+                            cssValuesDataCache = new StreamingCompletionReader.CssValuesData(null, null, null, null);
+                        }
+                    } catch (Exception e) {
+                        cssValuesDataCache = new StreamingCompletionReader.CssValuesData(null, null, null, null);
+                    }
+                }
+            }
+        }
+        return cssValuesDataCache;
     }
 
     // --- Consolidated CompletionItem Registries & TwoTierIndexes -------
@@ -540,7 +615,12 @@ public final class StaticCompletionLoader {
         jsonSnippetCompletionItemsCache = null;
         jsonSnippetIndexCache = null;
         jsonSchemaKeysMapCache = null;
+        htmlAttributesCache = null;
+        jsBuiltinsCache = null;
+        cssValuesDataCache = null;
+        StreamingCompletionReader.clearDocumentationCacheForTest();
 
+        customCacheDirForTest = null;
         JsStaticCompletionDispatcher.clearCachesForTest();
         HtmlStaticCompletionDispatcher.clearCachesForTest();
         CssStaticCompletionDispatcher.clearCachesForTest();
@@ -553,48 +633,120 @@ public final class StaticCompletionLoader {
     private static void loadJsKeywordsFromAssets() {
         synchronized (lock) {
             if (jsKeywordsCache != null) return;
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
+                File cacheFile = getBinaryCacheFile("v1_js_keywords.bin");
+                StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
+                if (cached != null && cached.length > 0) {
+                    jsKeywordsCache = cached;
+                    return;
+                }
+            }
             String json = StaticAssetReader.readAsset(JS_KEYWORDS_ASSET);
             jsKeywordsCache = parseFlatItemArray(json, /*acceptsColor*/false);
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && jsKeywordsCache != null) {
+                final StaticCompletionItem[] items = jsKeywordsCache;
+                scheduleBinaryCacheSave("v1_js_keywords.bin", () ->
+                        saveFlatItemsToBinaryCache(getBinaryCacheFile("v1_js_keywords.bin"), items));
+            }
         }
     }
 
     private static void loadHtmlTagsFromAssets() {
         synchronized (lock) {
             if (htmlTagsCache != null) return;
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
+                File cacheFile = getBinaryCacheFile("v1_html_tags.bin");
+                HtmlTagsBinaryResult cached = loadHtmlTagsFromBinaryCache(cacheFile);
+                if (cached != null && cached.tags.length > 0) {
+                    htmlTagsCache = cached.tags;
+                    htmlGlobalAttributesCache = cached.globalAttributes;
+                    htmlGlobalAttributePrefixesCache = cached.globalAttributePrefixes;
+                    return;
+                }
+            }
             String json = StaticAssetReader.readAsset(HTML_TAGS_ASSET);
             List<String> globalAttrs = new ArrayList<>();
             List<String> globalPrefixes = new ArrayList<>();
             htmlTagsCache = parseHtmlTags(json, globalAttrs, globalPrefixes);
             htmlGlobalAttributesCache = globalAttrs.toArray(new String[0]);
             htmlGlobalAttributePrefixesCache = globalPrefixes.toArray(new String[0]);
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && htmlTagsCache != null) {
+                final StaticCompletionItem[] tags = htmlTagsCache;
+                final String[] gAttrs = htmlGlobalAttributesCache;
+                final String[] prefixes = htmlGlobalAttributePrefixesCache;
+                scheduleBinaryCacheSave("v1_html_tags.bin", () ->
+                        saveHtmlTagsToBinaryCache(getBinaryCacheFile("v1_html_tags.bin"), tags, gAttrs, prefixes));
+            }
         }
     }
 
     private static void loadCssPropertiesFromAssets() {
         synchronized (lock) {
             if (cssPropertiesCache != null) return;
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
+                File cacheFile = getBinaryCacheFile("v1_css_properties.bin");
+                StaticCompletionItem[] cached = loadCssPropertiesFromBinaryCache(cacheFile);
+                if (cached != null && cached.length > 0) {
+                    cssPropertiesCache = cached;
+                    cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
+                    return;
+                }
+            }
             String json = StaticAssetReader.readAsset(CSS_PROPERTIES_ASSET);
             cssPropertiesCache = parseCssProperties(json);
             cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && cssPropertiesCache != null) {
+                final StaticCompletionItem[] props = cssPropertiesCache;
+                scheduleBinaryCacheSave("v1_css_properties.bin", () ->
+                        saveCssPropertiesToBinaryCache(getBinaryCacheFile("v1_css_properties.bin"), props));
+            }
         }
     }
 
     private static void loadCssColorsFromAssets() {
         synchronized (lock) {
             if (cssColorsCache != null) return;
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
+                File cacheFile = getBinaryCacheFile("v1_css_colors.bin");
+                CssColorSets cached = loadCssColorsFromBinaryCache(cacheFile);
+                if (cached != null && cached.colors.length > 0) {
+                    cssColorsCache = cached.colors;
+                    cssColorFunctionsCache = cached.colorFunctions;
+                    cssGlobalFunctionsCache = cached.globalFunctions;
+                    return;
+                }
+            }
             String json = StaticAssetReader.readAsset(CSS_COLORS_ASSET);
             CssColorSets s = parseCssColors(json);
             cssColorsCache = s.colors;
             cssColorFunctionsCache = s.colorFunctions;
             cssGlobalFunctionsCache = s.globalFunctions;
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && cssColorsCache != null) {
+                final CssColorSets sets = s;
+                scheduleBinaryCacheSave("v1_css_colors.bin", () ->
+                        saveCssColorsToBinaryCache(getBinaryCacheFile("v1_css_colors.bin"), sets));
+            }
         }
     }
 
     private static void loadJsonSnippetsFromAssets() {
         synchronized (lock) {
             if (jsonSnippetsCache != null) return;
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
+                File cacheFile = getBinaryCacheFile("v1_json_snippets.bin");
+                StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
+                if (cached != null && cached.length > 0) {
+                    jsonSnippetsCache = cached;
+                    return;
+                }
+            }
             String json = StaticAssetReader.readAsset(JSON_SNIPPETS_ASSET);
             jsonSnippetsCache = parseFlatItemArray(json, /*acceptsColor*/false);
+            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && jsonSnippetsCache != null) {
+                final StaticCompletionItem[] snips = jsonSnippetsCache;
+                scheduleBinaryCacheSave("v1_json_snippets.bin", () ->
+                        saveFlatItemsToBinaryCache(getBinaryCacheFile("v1_json_snippets.bin"), snips));
+            }
         }
     }
 
@@ -610,9 +762,6 @@ public final class StaticCompletionLoader {
 
     /**
      * Public for test injection: parse an HTML tags JSON string.
-     * The string may be either a top-level array (legacy) or a
-     * top-level object with {@code tags}, {@code globalAttributes},
-     * {@code globalAttributePrefixes} keys.
      */
     public static StaticCompletionItem[] parseHtmlTags(String json) {
         return parseHtmlTags(json, new java.util.ArrayList<>(), new java.util.ArrayList<>());
@@ -633,7 +782,9 @@ public final class StaticCompletionLoader {
                 arr = new JSONArray(trimmed);
             } else {
                 JSONObject root = new JSONObject(trimmed);
-                arr = root.getJSONArray("tags");
+                arr = root.optJSONArray("tags");
+                if (arr == null) arr = root.optJSONArray("items");
+                if (arr == null) arr = new JSONArray();
                 JSONArray g = root.optJSONArray("globalAttributes");
                 if (g != null) {
                     for (int i = 0; i < g.length(); i++) {
@@ -649,7 +800,8 @@ public final class StaticCompletionLoader {
             }
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                String tag = o.getString("tag");
+                String tag = o.optString("tag", null);
+                if (tag == null) tag = o.optString("element", "");
                 String snippet = o.optString("snippet", "<" + tag + ">|</" + tag + ">");
                 String detail = o.optString("detail", "");
                 boolean selfClosing = o.optBoolean("selfClosing", false);
@@ -670,10 +822,20 @@ public final class StaticCompletionLoader {
     public static StaticCompletionItem[] parseCssProperties(String json) {
         List<StaticCompletionItem> out = new ArrayList<>();
         try {
-            JSONArray arr = new JSONArray(json);
+            String trimmed = json.trim();
+            JSONArray arr;
+            if (trimmed.startsWith("[")) {
+                arr = new JSONArray(trimmed);
+            } else {
+                JSONObject root = new JSONObject(trimmed);
+                arr = root.optJSONArray("items");
+                if (arr == null) arr = root.optJSONArray("properties");
+                if (arr == null) arr = new JSONArray();
+            }
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                String property = o.getString("property");
+                String property = o.optString("property", null);
+                if (property == null) property = o.optString("label", "");
                 String detail = o.optString("detail", "");
                 String[] values = readStringArray(o, "values");
                 boolean acceptsColor = o.optBoolean("acceptsColor", false);
@@ -695,8 +857,12 @@ public final class StaticCompletionLoader {
         try {
             JSONObject o = new JSONObject(json);
             s.colors = readStringArray(o, "colors");
-            s.colorFunctions = readStringArray(o, "color_functions");
-            s.globalFunctions = readStringArray(o, "global_functions");
+            String[] colorFuncs = readStringArray(o, "color_functions");
+            if (colorFuncs.length == 0) colorFuncs = readStringArray(o, "colorFunctions");
+            s.colorFunctions = colorFuncs;
+            String[] globalFuncs = readStringArray(o, "global_functions");
+            if (globalFuncs.length == 0) globalFuncs = readStringArray(o, "globalFunctions");
+            s.globalFunctions = globalFuncs;
         } catch (JSONException ignored) {
             // Leave defaults.
         }
@@ -706,15 +872,20 @@ public final class StaticCompletionLoader {
     private static StaticCompletionItem[] parseFlatItemArray(String json, boolean acceptsColorDefault) {
         List<StaticCompletionItem> out = new ArrayList<>();
         try {
-            JSONArray arr = new JSONArray(json);
+            String trimmed = json.trim();
+            JSONArray arr;
+            if (trimmed.startsWith("[")) {
+                arr = new JSONArray(trimmed);
+            } else {
+                JSONObject root = new JSONObject(trimmed);
+                arr = root.optJSONArray("items");
+                if (arr == null) arr = new JSONArray();
+            }
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 String label = o.getString("label");
                 String detail = o.optString("detail", "");
                 String type = o.optString("type", "KEYWORD");
-                // Two accepted field names: js_keywords uses
-                // "insertText", json_snippets uses "snippet". Both
-                // contain a single '|' cursor marker.
                 String insertText = o.optString("insertText", null);
                 if (insertText == null) {
                     insertText = o.optString("snippet", label);
@@ -729,7 +900,273 @@ public final class StaticCompletionLoader {
         return out.toArray(new StaticCompletionItem[0]);
     }
 
-    // --- Internal parsers ------------------------------------------------
+    // --- Internal parsers & binary cache management --------------------
+
+    public static void setCustomCacheDirForTest(File dir) {
+        customCacheDirForTest = dir;
+    }
+
+    public static File getCacheDirectory() {
+        if (customCacheDirForTest != null) {
+            if (!customCacheDirForTest.exists()) customCacheDirForTest.mkdirs();
+            return customCacheDirForTest;
+        }
+        android.content.Context ctx = StaticAssetReader.getAppContext();
+        File baseDir = (ctx != null && ctx.getFilesDir() != null)
+                ? ctx.getFilesDir()
+                : new File(System.getProperty("java.io.tmpdir", "."));
+        File cacheDir = new File(baseDir, ".vcode/cache/completions");
+        if (!cacheDir.exists()) {
+            cacheDir.mkdirs();
+        }
+        return cacheDir;
+    }
+
+    private static File getBinaryCacheFile(String fileName) {
+        return new File(getCacheDirectory(), fileName);
+    }
+
+    private static void scheduleBinaryCacheSave(String name, Runnable task) {
+        try {
+            com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnIo(task);
+        } catch (Throwable t) {
+            new Thread(task, "vcode-cache-" + name).start();
+        }
+    }
+
+    public static final class HtmlTagsBinaryResult {
+        public final StaticCompletionItem[] tags;
+        public final String[] globalAttributes;
+        public final String[] globalAttributePrefixes;
+
+        public HtmlTagsBinaryResult(StaticCompletionItem[] tags, String[] globalAttributes, String[] globalAttributePrefixes) {
+            this.tags = tags;
+            this.globalAttributes = globalAttributes;
+            this.globalAttributePrefixes = globalAttributePrefixes;
+        }
+    }
+
+    public static HtmlTagsBinaryResult loadHtmlTagsFromBinaryCache(File file) {
+        if (!file.exists() || file.length() < 8) return null;
+        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
+            int magic = dis.readInt();
+            int version = dis.readInt();
+            if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
+                return null;
+            }
+            int tagCount = dis.readInt();
+            StaticCompletionItem[] tags = new StaticCompletionItem[tagCount];
+            for (int i = 0; i < tagCount; i++) {
+                String label = dis.readUTF();
+                String insertText = dis.readUTF();
+                String detail = dis.readUTF();
+                String type = dis.readUTF();
+                boolean selfClosing = dis.readBoolean();
+                int attrCount = dis.readShort();
+                String[] attrs = new String[attrCount];
+                for (int j = 0; j < attrCount; j++) {
+                    attrs[j] = dis.readUTF();
+                }
+                tags[i] = new StaticCompletionItem(label, insertText, detail, type, attrs, null, false, selfClosing);
+            }
+            int globalCount = dis.readShort();
+            String[] globalAttrs = new String[globalCount];
+            for (int i = 0; i < globalCount; i++) {
+                globalAttrs[i] = dis.readUTF();
+            }
+            int prefixCount = dis.readShort();
+            String[] prefixes = new String[prefixCount];
+            for (int i = 0; i < prefixCount; i++) {
+                prefixes[i] = dis.readUTF();
+            }
+            return new HtmlTagsBinaryResult(tags, globalAttrs, prefixes);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void saveHtmlTagsToBinaryCache(File file, StaticCompletionItem[] tags, String[] globalAttrs, String[] prefixes) {
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+            dos.writeInt(BINARY_CACHE_MAGIC);
+            dos.writeInt(BINARY_CACHE_VERSION);
+            dos.writeInt(tags.length);
+            for (StaticCompletionItem item : tags) {
+                dos.writeUTF(item.label != null ? item.label : "");
+                dos.writeUTF(item.insertText != null ? item.insertText : "");
+                dos.writeUTF(item.detail != null ? item.detail : "");
+                dos.writeUTF(item.type != null ? item.type : "");
+                dos.writeBoolean(item.selfClosing);
+                if (item.attributes != null) {
+                    dos.writeShort(item.attributes.length);
+                    for (String a : item.attributes) {
+                        dos.writeUTF(a != null ? a : "");
+                    }
+                } else {
+                    dos.writeShort(0);
+                }
+            }
+            dos.writeShort(globalAttrs.length);
+            for (String ga : globalAttrs) {
+                dos.writeUTF(ga != null ? ga : "");
+            }
+            dos.writeShort(prefixes.length);
+            for (String p : prefixes) {
+                dos.writeUTF(p != null ? p : "");
+            }
+            dos.flush();
+            if (file.exists()) file.delete();
+            tmp.renameTo(file);
+        } catch (Exception ignored) {
+            tmp.delete();
+        }
+    }
+
+    public static StaticCompletionItem[] loadCssPropertiesFromBinaryCache(File file) {
+        if (!file.exists() || file.length() < 8) return null;
+        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
+            int magic = dis.readInt();
+            int version = dis.readInt();
+            if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
+                return null;
+            }
+            int count = dis.readInt();
+            StaticCompletionItem[] items = new StaticCompletionItem[count];
+            for (int i = 0; i < count; i++) {
+                String label = dis.readUTF();
+                String detail = dis.readUTF();
+                boolean acceptsColor = dis.readBoolean();
+                int valCount = dis.readShort();
+                String[] vals = new String[valCount];
+                for (int j = 0; j < valCount; j++) {
+                    vals[j] = dis.readUTF();
+                }
+                items[i] = new StaticCompletionItem(label, label, detail, "PROPERTY", null, vals, acceptsColor, false);
+            }
+            return items;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void saveCssPropertiesToBinaryCache(File file, StaticCompletionItem[] props) {
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+            dos.writeInt(BINARY_CACHE_MAGIC);
+            dos.writeInt(BINARY_CACHE_VERSION);
+            dos.writeInt(props.length);
+            for (StaticCompletionItem p : props) {
+                dos.writeUTF(p.label != null ? p.label : "");
+                dos.writeUTF(p.detail != null ? p.detail : "");
+                dos.writeBoolean(p.acceptsColor);
+                if (p.values != null) {
+                    dos.writeShort(p.values.length);
+                    for (String v : p.values) {
+                        dos.writeUTF(v != null ? v : "");
+                    }
+                } else {
+                    dos.writeShort(0);
+                }
+            }
+            dos.flush();
+            if (file.exists()) file.delete();
+            tmp.renameTo(file);
+        } catch (Exception ignored) {
+            tmp.delete();
+        }
+    }
+
+    public static CssColorSets loadCssColorsFromBinaryCache(File file) {
+        if (!file.exists() || file.length() < 8) return null;
+        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
+            int magic = dis.readInt();
+            int version = dis.readInt();
+            if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
+                return null;
+            }
+            CssColorSets s = new CssColorSets();
+            int colorCount = dis.readShort();
+            s.colors = new String[colorCount];
+            for (int i = 0; i < colorCount; i++) {
+                s.colors[i] = dis.readUTF();
+            }
+            int funcCount = dis.readShort();
+            s.colorFunctions = new String[funcCount];
+            for (int i = 0; i < funcCount; i++) {
+                s.colorFunctions[i] = dis.readUTF();
+            }
+            int gFuncCount = dis.readShort();
+            s.globalFunctions = new String[gFuncCount];
+            for (int i = 0; i < gFuncCount; i++) {
+                s.globalFunctions[i] = dis.readUTF();
+            }
+            return s;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void saveCssColorsToBinaryCache(File file, CssColorSets sets) {
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+            dos.writeInt(BINARY_CACHE_MAGIC);
+            dos.writeInt(BINARY_CACHE_VERSION);
+            dos.writeShort(sets.colors.length);
+            for (String c : sets.colors) dos.writeUTF(c != null ? c : "");
+            dos.writeShort(sets.colorFunctions.length);
+            for (String cf : sets.colorFunctions) dos.writeUTF(cf != null ? cf : "");
+            dos.writeShort(sets.globalFunctions.length);
+            for (String gf : sets.globalFunctions) dos.writeUTF(gf != null ? gf : "");
+            dos.flush();
+            if (file.exists()) file.delete();
+            tmp.renameTo(file);
+        } catch (Exception ignored) {
+            tmp.delete();
+        }
+    }
+
+    public static StaticCompletionItem[] loadFlatItemsFromBinaryCache(File file) {
+        if (!file.exists() || file.length() < 8) return null;
+        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
+            int magic = dis.readInt();
+            int version = dis.readInt();
+            if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
+                return null;
+            }
+            int count = dis.readInt();
+            StaticCompletionItem[] items = new StaticCompletionItem[count];
+            for (int i = 0; i < count; i++) {
+                String label = dis.readUTF();
+                String insertText = dis.readUTF();
+                String detail = dis.readUTF();
+                String type = dis.readUTF();
+                items[i] = new StaticCompletionItem(label, insertText, detail, type, null, null, false, false);
+            }
+            return items;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void saveFlatItemsToBinaryCache(File file, StaticCompletionItem[] items) {
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+            dos.writeInt(BINARY_CACHE_MAGIC);
+            dos.writeInt(BINARY_CACHE_VERSION);
+            dos.writeInt(items.length);
+            for (StaticCompletionItem item : items) {
+                dos.writeUTF(item.label != null ? item.label : "");
+                dos.writeUTF(item.insertText != null ? item.insertText : "");
+                dos.writeUTF(item.detail != null ? item.detail : "");
+                dos.writeUTF(item.type != null ? item.type : "");
+            }
+            dos.flush();
+            if (file.exists()) file.delete();
+            tmp.renameTo(file);
+        } catch (Exception ignored) {
+            tmp.delete();
+        }
+    }
 
     private static String[] readStringArray(JSONObject o, String key) {
         JSONArray arr = o.optJSONArray(key);
@@ -742,9 +1179,6 @@ public final class StaticCompletionLoader {
     }
 
     private static Map<String, StaticCompletionItem> indexCssProperties(StaticCompletionItem[] items) {
-        // Case-insensitive: properties in the wild are case-
-        // insensitive per CSS spec. Using a plain HashMap with
-        // toLowerCase() keys.
         Map<String, StaticCompletionItem> map = new LinkedHashMap<>(items.length * 2);
         Set<String> seen = new HashSet<>();
         for (StaticCompletionItem item : items) {
