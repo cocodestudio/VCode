@@ -13,6 +13,11 @@ public final class FeatureFlags {
      */
     public static boolean P0_SAFETY_FIXES_ENABLED = true;
 
+    /**
+     * Phase 1: DocumentStore, Scheduler, LanguageExtensionRegistry, and LanguageServiceFacade.
+     */
+    public static boolean LANGUAGE_FACADE_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

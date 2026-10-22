@@ -1,0 +1,32 @@
+package com.cocode.vcode.ide.core.extension;
+
+import androidx.annotation.NonNull;
+
+import java.util.List;
+
+/**
+ * Architectural contract for pluggable language intelligence modules.
+ * Decouples language servers, parsers, and custom feature providers from the core editor.
+ */
+public interface LanguageModule {
+
+    /**
+     * Unique LSP language identifier for this module (e.g. "javascript", "html", "gitignore").
+     */
+    @NonNull
+    String getLanguageId();
+
+    /**
+     * List of file extensions handled by this module (without leading dot, e.g. "js", "html").
+     */
+    @NonNull
+    List<String> getFileExtensions();
+
+    /**
+     * Registers completion, diagnostic, hover, definition, code action, and synchronization
+     * providers with the unified registry.
+     *
+     * @param registry target provider registry
+     */
+    void registerProviders(@NonNull LanguageServiceProviderRegistry registry);
+}

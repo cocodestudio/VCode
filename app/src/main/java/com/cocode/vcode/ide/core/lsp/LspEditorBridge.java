@@ -22,6 +22,8 @@ import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.service.Callback;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.views.CodeEditText;
 
@@ -746,6 +748,20 @@ public final class LspEditorBridge {
             if (callback != null) callback.onError("No document");
             return;
         }
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            LanguageServiceFacade.getInstance().requestDefinition(doc.uri, cursorPosition(), null, new Callback<LspLocation>() {
+                @Override
+                public void onResult(LspLocation result) {
+                    if (callback != null) callback.onResult(result);
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (callback != null) callback.onError(errorMessage);
+                }
+            });
+            return;
+        }
         LspClientManager.getInstance().requestDefinition(doc, cursorPosition(), callback);
     }
 
@@ -820,6 +836,20 @@ public final class LspEditorBridge {
         LspDocument doc = buildSnapshot();
         if (doc == null) {
             if (callback != null) callback.onError("No document");
+            return;
+        }
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            LanguageServiceFacade.getInstance().requestHover(doc.uri, cursorPosition(), null, new Callback<HoverInfo>() {
+                @Override
+                public void onResult(HoverInfo result) {
+                    if (callback != null) callback.onResult(result);
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (callback != null) callback.onError(errorMessage);
+                }
+            });
             return;
         }
         LspClientManager.getInstance().requestHover(doc, cursorPosition(), callback);
@@ -930,7 +960,11 @@ public final class LspEditorBridge {
         List<TextDocumentContentChangeEvent> changes = Collections.singletonList(
                 new TextDocumentContentChangeEvent(doc.text)
         );
-        LspClientManager.getInstance().didChange(docId, changes, doc.languageId, doc.text);
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            LanguageServiceFacade.getInstance().didChange(doc.uri, currentVer, null, 0, doc.text);
+        } else {
+            LspClientManager.getInstance().didChange(docId, changes, doc.languageId, doc.text);
+        }
     }
 
     private void streamDidOpen() {
@@ -939,7 +973,11 @@ public final class LspEditorBridge {
         if (doc == null) return;
         lastSyncedVersion = doc.version;
         TextDocumentItem item = new TextDocumentItem(doc.uri, doc.languageId, doc.version, doc.text);
-        LspClientManager.getInstance().didOpen(item);
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            LanguageServiceFacade.getInstance().didOpen(item.uri, item.languageId, item.version, item.text);
+        } else {
+            LspClientManager.getInstance().didOpen(item);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -985,6 +1023,41 @@ public final class LspEditorBridge {
 
         if (editorCallback != null && currentFile != null) {
             editorCallback.reportDiagnosticLoading(currentFile);
+        }
+
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            LanguageServiceFacade.getInstance().requestProblems(doc.uri, token, new Callback<List<Problem>>() {
+                @Override
+                public void onResult(List<Problem> result) {
+                    if (!attached || editor == null || (token != null && token.isCancelled())) return;
+                    List<Problem> finalResult = result != null ? result : Collections.emptyList();
+                    if (capturedVersion != docVersion.get()) {
+                        mainHandler.removeCallbacks(diagnosticRunnable);
+                        mainHandler.postDelayed(diagnosticRunnable, DIAGNOSTIC_DEBOUNCE_MS);
+                        return;
+                    }
+                    editor.applyDiagnostics(finalResult);
+                    if (editorCallback != null && currentFile != null) {
+                        editorCallback.reportProblems(currentFile, finalResult);
+                    }
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (token != null && token.isCancelled()) return;
+                    if (attached && editor != null) {
+                        editor.applyDiagnostics(new ArrayList<>());
+                        if (editorCallback != null && currentFile != null) {
+                            editorCallback.reportProblems(currentFile, new ArrayList<>());
+                        }
+                    }
+                    if (capturedVersion != docVersion.get()) {
+                        mainHandler.removeCallbacks(diagnosticRunnable);
+                        mainHandler.postDelayed(diagnosticRunnable, DIAGNOSTIC_DEBOUNCE_MS);
+                    }
+                }
+            });
+            return;
         }
 
         LspClientManager.getInstance().requestDiagnostics(doc, token, new LspCallback<List<Problem>>() {
@@ -1061,6 +1134,49 @@ public final class LspEditorBridge {
         String lineBefore = doc.text.substring(lineStart, flatCursor);
         if (lineBefore.trim().startsWith("#")) {
             editor.dismissAutoCompletePopup();
+            return;
+        }
+
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            final int capturedVersion = docVersion.get();
+            activeCompletionToken = new CancellationToken();
+            final CancellationToken token = activeCompletionToken;
+
+            LanguageServiceFacade.getInstance().didOpen(doc.uri, "gitignore", doc.version, doc.text);
+            com.cocode.vcode.ide.core.lsp.model.LspPosition pos = cursorPosition();
+            LanguageServiceFacade.getInstance().requestCompletion(doc.uri, pos, token, new Callback<List<com.cocode.vcode.ide.core.lsp.model.CompletionItem>>() {
+                @Override
+                public void onResult(List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> result) {
+                    if (capturedVersion != docVersion.get() || !attached || editor == null || (token != null && token.isCancelled())) {
+                        return;
+                    }
+                    if (result != null && !result.isEmpty()) {
+                        List<CompletionItem> items = new ArrayList<>(result.size());
+                        for (com.cocode.vcode.ide.core.lsp.model.CompletionItem ci : result) {
+                            CompletionItem.Type type = (ci.kind == com.cocode.vcode.ide.core.lsp.model.CompletionItemKind.FOLDER)
+                                    ? CompletionItem.Type.FOLDER
+                                    : CompletionItem.Type.FILE;
+                            items.add(new CompletionItem(
+                                    ci.label,
+                                    ci.insertText != null ? ci.insertText : ci.label,
+                                    ci.detail,
+                                    type,
+                                    0
+                            ));
+                        }
+                        editor.showLspCompletions(items);
+                    } else {
+                        editor.dismissAutoCompletePopup();
+                    }
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (attached && editor != null && capturedVersion == docVersion.get()) {
+                        editor.dismissAutoCompletePopup();
+                    }
+                }
+            });
             return;
         }
 
@@ -1142,6 +1258,34 @@ public final class LspEditorBridge {
         final int capturedVersion = docVersion.get();
         activeCompletionToken = new CancellationToken();
         final CancellationToken token = activeCompletionToken;
+
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            LanguageServiceFacade.getInstance().requestCompletionItems(doc.uri, pos, token, new Callback<List<LspCompletionItem>>() {
+                @Override
+                public void onResult(List<LspCompletionItem> result) {
+                    if (capturedVersion != docVersion.get() || !attached || editor == null || (token != null && token.isCancelled())) return;
+
+                    if (result != null && isInsideCallArgs) {
+                        result = filterForArgumentContext(result);
+                    }
+
+                    if (result != null && !result.isEmpty()) {
+                        editor.showLspCompletions(convertToLegacy(result));
+                    } else {
+                        editor.dismissAutoCompletePopup();
+                    }
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (token != null && token.isCancelled()) return;
+                    if (attached && editor != null && capturedVersion == docVersion.get()) {
+                        editor.dismissAutoCompletePopup();
+                    }
+                }
+            });
+            return;
+        }
 
         LspClientManager.getInstance().requestCompletion(doc, pos, token, new LspCallback<List<LspCompletionItem>>() {
             @Override

@@ -14,8 +14,8 @@ public final class OffsetIndexCache {
     private final int[] lineStarts;
     private final int textLength;
 
-    public OffsetIndexCache(String text) {
-        if (text == null || text.isEmpty()) {
+    public OffsetIndexCache(CharSequence text) {
+        if (text == null || text.length() == 0) {
             this.lineStarts = new int[]{0};
             this.textLength = 0;
             return;
@@ -38,6 +38,10 @@ public final class OffsetIndexCache {
             }
         }
         this.lineStarts = starts;
+    }
+
+    public OffsetIndexCache(String text) {
+        this((CharSequence) text);
     }
 
     /**
@@ -74,7 +78,7 @@ public final class OffsetIndexCache {
     /**
      * Returns the line text without trailing line terminator.
      */
-    public String getLine(String text, int line) {
+    public String getLine(CharSequence text, int line) {
         if (text == null || line < 0 || line >= lineStarts.length) return "";
         int start = lineStarts[line];
         int end = (line + 1 < lineStarts.length) ? lineStarts[line + 1] : text.length();
@@ -84,7 +88,11 @@ public final class OffsetIndexCache {
                 end--;
             }
         }
-        return (start <= end && end <= text.length()) ? text.substring(start, end) : "";
+        return (start <= end && end <= text.length()) ? text.subSequence(start, end).toString() : "";
+    }
+
+    public String getLine(String text, int line) {
+        return getLine((CharSequence) text, line);
     }
 
     /**
