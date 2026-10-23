@@ -1,5 +1,8 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.language.html.HtmlLexer;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
@@ -8,6 +11,7 @@ import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspPosition;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -184,63 +188,99 @@ public final class HtmlEmbeddedProjector {
     }
 
     /**
-     * Builds a virtual CSS document where all characters outside <style> blocks are replaced
-     * with whitespace, preserving line and column coordinates 1:1.
+     * Projects HTML source into a space-padded virtual string for the requested embedded type.
+     * All characters outside the requested embedded blocks are replaced with whitespace (' '),
+     * preserving all newlines (\n and \r) to maintain 1:1 line and column coordinate alignment.
+     *
+     * @param html source HTML text
+     * @param region specific embedded region
+     * @return projected virtual document string
      */
-    public static LspDocument createVirtualCssDocument(LspDocument htmlDoc, List<EmbeddedRegion> regions) {
-        if (htmlDoc == null || htmlDoc.text == null) return null;
-        String text = htmlDoc.text;
-        char[] mask = new char[text.length()];
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
+    @Nullable
+    public static String projectVirtualText(@Nullable String html, @Nullable EmbeddedRegion region) {
+        if (region == null) return null;
+        return projectVirtualText(html, Collections.singletonList(region), region.type);
+    }
+
+    /**
+     * Projects HTML source into a space-padded virtual string for the requested embedded type.
+     * All characters outside the requested embedded blocks are replaced with whitespace (' '),
+     * preserving all newlines (\n and \r) to maintain 1:1 line and column coordinate alignment.
+     *
+     * @param html source HTML text
+     * @param regions detected embedded regions (style/script)
+     * @param targetType EmbeddedRegion.TYPE_CSS or EmbeddedRegion.TYPE_JS
+     * @return projected virtual document string, or null if no regions of the target type exist
+     */
+    @Nullable
+    public static String projectVirtualText(@Nullable String html, @Nullable List<EmbeddedRegion> regions, int targetType) {
+        if (html == null || html.isEmpty()) return null;
+        char[] mask = new char[html.length()];
+        for (int i = 0; i < html.length(); i++) {
+            char c = html.charAt(i);
             mask[i] = (c == '\n' || c == '\r') ? c : ' ';
         }
 
-        boolean hasCss = false;
+        boolean hasRegion = false;
         if (regions != null) {
             for (EmbeddedRegion r : regions) {
-                if (r.type == EmbeddedRegion.TYPE_CSS) {
-                    int s = Math.max(0, Math.min(r.startOffset, text.length()));
-                    int e = Math.max(s, Math.min(r.endOffset, text.length()));
+                if (r.type == targetType) {
+                    int s = Math.max(0, Math.min(r.startOffset, html.length()));
+                    int e = Math.max(s, Math.min(r.endOffset, html.length()));
                     for (int k = s; k < e; k++) {
-                        mask[k] = text.charAt(k);
+                        mask[k] = html.charAt(k);
                     }
-                    if (s < e) hasCss = true;
+                    if (s < e) hasRegion = true;
                 }
             }
         }
-        if (!hasCss) return null;
-        return new LspDocument(htmlDoc.uri, new String(mask), "css", htmlDoc.version);
+        return hasRegion ? new String(mask) : null;
+    }
+
+    /**
+     * Builds a virtual CSS document where all characters outside <style> blocks are replaced
+     * with whitespace, preserving line and column coordinates 1:1.
+     */
+    @Nullable
+    public static LspDocument createVirtualCssDocument(@Nullable LspDocument htmlDoc, @Nullable List<EmbeddedRegion> regions) {
+        if (htmlDoc == null || htmlDoc.text == null) return null;
+        String virtual = projectVirtualText(htmlDoc.text, regions, EmbeddedRegion.TYPE_CSS);
+        if (virtual == null) return null;
+        return new LspDocument(htmlDoc.uri, virtual, "css", htmlDoc.version);
     }
 
     /**
      * Builds a virtual JS document where all characters outside <script> blocks are replaced
      * with whitespace, preserving line and column coordinates 1:1.
      */
-    public static LspDocument createVirtualJsDocument(LspDocument htmlDoc, List<EmbeddedRegion> regions) {
+    @Nullable
+    public static LspDocument createVirtualJsDocument(@Nullable LspDocument htmlDoc, @Nullable List<EmbeddedRegion> regions) {
         if (htmlDoc == null || htmlDoc.text == null) return null;
-        String text = htmlDoc.text;
-        char[] mask = new char[text.length()];
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            mask[i] = (c == '\n' || c == '\r') ? c : ' ';
-        }
+        String virtual = projectVirtualText(htmlDoc.text, regions, EmbeddedRegion.TYPE_JS);
+        if (virtual == null) return null;
+        return new LspDocument(htmlDoc.uri, virtual, "javascript", htmlDoc.version);
+    }
 
-        boolean hasJs = false;
-        if (regions != null) {
-            for (EmbeddedRegion r : regions) {
-                if (r.type == EmbeddedRegion.TYPE_JS) {
-                    int s = Math.max(0, Math.min(r.startOffset, text.length()));
-                    int e = Math.max(s, Math.min(r.endOffset, text.length()));
-                    for (int k = s; k < e; k++) {
-                        mask[k] = text.charAt(k);
-                    }
-                    if (s < e) hasJs = true;
-                }
-            }
-        }
-        if (!hasJs) return null;
-        return new LspDocument(htmlDoc.uri, new String(mask), "javascript", htmlDoc.version);
+    /**
+     * Builds a virtual CSS TextSnapshot where all characters outside <style> blocks are replaced
+     * with whitespace, preserving line and column coordinates 1:1.
+     */
+    @Nullable
+    public static TextSnapshot createVirtualCssSnapshot(@NonNull TextSnapshot htmlSnapshot, @Nullable List<EmbeddedRegion> regions) {
+        String virtualText = projectVirtualText(htmlSnapshot.getText(), regions, EmbeddedRegion.TYPE_CSS);
+        if (virtualText == null) return null;
+        return new TextSnapshot(htmlSnapshot.getUri(), htmlSnapshot.getVersion(), "css", virtualText, null);
+    }
+
+    /**
+     * Builds a virtual JS TextSnapshot where all characters outside <script> blocks are replaced
+     * with whitespace, preserving line and column coordinates 1:1.
+     */
+    @Nullable
+    public static TextSnapshot createVirtualJsSnapshot(@NonNull TextSnapshot htmlSnapshot, @Nullable List<EmbeddedRegion> regions) {
+        String virtualText = projectVirtualText(htmlSnapshot.getText(), regions, EmbeddedRegion.TYPE_JS);
+        if (virtualText == null) return null;
+        return new TextSnapshot(htmlSnapshot.getUri(), htmlSnapshot.getVersion(), "javascript", virtualText, null);
     }
 
     /**

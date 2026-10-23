@@ -1,5 +1,9 @@
 package com.cocode.vcode.ide.core.extension;
 
+import androidx.annotation.NonNull;
+
+import com.cocode.vcode.ide.core.hover.HtmlHoverProvider;
+
 import java.util.Arrays;
 
 /**
@@ -11,5 +15,11 @@ public final class HtmlLanguageModule extends LegacyLspLanguageModule {
 
     public HtmlLanguageModule() {
         super("html", Arrays.asList("html", "htm"));
+    }
+
+    @Override
+    public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
+        super.registerProviders(registry);
+        registry.registerHoverProvider("html", new HtmlHoverProvider());
     }
 }

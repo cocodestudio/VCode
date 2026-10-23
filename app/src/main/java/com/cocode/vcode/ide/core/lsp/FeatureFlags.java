@@ -49,6 +49,13 @@ public final class FeatureFlags {
      */
     public static boolean MODULAR_DIAGNOSTICS_ENABLED = true;
 
+    /**
+     * Phase 7: Navigation overhaul routing Go to Definition, Find References, Rich Hover,
+     * Signature Help, and Symbol Rename through LanguageServiceFacade, with cross-language
+     * navigation and space-padded virtual embedded language projection.
+     */
+    public static boolean NAVIGATION_OVERHAUL_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

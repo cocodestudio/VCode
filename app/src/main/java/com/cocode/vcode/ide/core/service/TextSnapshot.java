@@ -5,8 +5,8 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
+import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
-import com.cocode.vcode.ide.core.lsp.model.LspRange;
 
 import java.util.Objects;
 
@@ -22,6 +22,13 @@ public final class TextSnapshot {
     private final String languageId;
     private final String text;
     private final OffsetIndexCache offsetIndexCache;
+
+    public TextSnapshot(@NonNull String uri,
+                        int version,
+                        @Nullable String languageId,
+                        @Nullable String text) {
+        this(uri, version, languageId, text, null);
+    }
 
     public TextSnapshot(@NonNull String uri,
                         int version,

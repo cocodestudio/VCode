@@ -256,7 +256,13 @@ public final class JsSymbolRenamer {
         if (scopeId == -1) return;
 
         int[] entry = scopeTree.lookupSymbol(word, scopeId);
-        if (entry == null) return;
+        if (entry == null) {
+            // Check for generic type parameter in enclosing function, interface, class, or method
+            if (renameGenericTypeParameter(doc, text, word, wordStart, tree, scopeTree, tokens, locations)) {
+                return;
+            }
+            return;
+        }
 
         int declScopeId = entry[0];
         int declNodeId = entry[1];
@@ -287,6 +293,94 @@ public final class JsSymbolRenamer {
             if (charOffset + wLen <= text.length() && text.regionMatches(charOffset, word, 0, wLen)) {
                 addLocation(doc, text, charOffset, wLen, locations);
             }
+        }
+
+        // For interfaces and type aliases, scan file for all type reference occurrences
+        if (declType == JsSyntaxTree.N_INTERFACE || declType == JsSyntaxTree.N_TYPE_ALIAS) {
+            scanTypeOccurrences(doc, text, word, 0, text.length(), tokens, locations);
+        }
+    }
+
+    private static boolean renameGenericTypeParameter(LspDocument doc, String text, String word, int wordStart,
+                                                      JsSyntaxTree tree, ScopeTree scopeTree, TokenStream tokens,
+                                                      List<LspLocation> locations) {
+        if (tree == null || text == null || word == null) return false;
+        int wLen = word.length();
+
+        // 1. Find enclosing construct (interface, class, function, method, type alias)
+        int enclosingNodeId = -1;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int type = tree.nodeType[i];
+            if (type == JsSyntaxTree.N_INTERFACE || type == JsSyntaxTree.N_CLASS_DECL ||
+                    type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC ||
+                    type == JsSyntaxTree.N_METHOD || type == JsSyntaxTree.N_TYPE_ALIAS) {
+                int s = tree.nodeStart[i];
+                int e = tree.nodeEnd[i] > s ? tree.nodeEnd[i] : text.length();
+                if (wordStart >= s && wordStart <= e) {
+                    if (enclosingNodeId == -1 || (e - s < (tree.nodeEnd[enclosingNodeId] - tree.nodeStart[enclosingNodeId]))) {
+                        enclosingNodeId = i;
+                    }
+                }
+            }
+        }
+
+        if (enclosingNodeId <= 0) return false;
+
+        int nodeStart = tree.nodeStart[enclosingNodeId];
+        int nodeEnd = tree.nodeEnd[enclosingNodeId] > nodeStart ? tree.nodeEnd[enclosingNodeId] : text.length();
+
+        // 2. Find generic parameter declaration <...word...> in the header of the construct
+        int braceIdx = text.indexOf('{', nodeStart);
+        if (braceIdx == -1 || braceIdx > nodeEnd) braceIdx = nodeEnd;
+        int arrowIdx = text.indexOf("=>", nodeStart);
+        if (arrowIdx != -1 && arrowIdx < braceIdx) braceIdx = arrowIdx;
+
+        int angleOpen = text.indexOf('<', nodeStart);
+        if (angleOpen == -1 || angleOpen > braceIdx) return false;
+        int angleClose = text.indexOf('>', angleOpen);
+        if (angleClose == -1 || angleClose > braceIdx) return false;
+
+        String genericClause = text.substring(angleOpen, angleClose + 1);
+        int declIdxInClause = findExactWord(genericClause, word, 0, genericClause.length());
+        if (declIdxInClause == -1) return false;
+
+        // 3. Declaration location found
+        int declCharOffset = angleOpen + declIdxInClause;
+        addLocation(doc, text, declCharOffset, wLen, locations);
+
+        // 4. Find all usages of word within the enclosing construct scope [nodeStart, nodeEnd]
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_TYPE_REF || tree.nodeType[i] == JsSyntaxTree.N_IDENTIFIER) {
+                int s = tree.nodeStart[i];
+                if (s >= nodeStart && s < nodeEnd && word.equals(tree.nodeName[i])) {
+                    if (!isPrecededByDot(tokens, text, s)) {
+                        addLocation(doc, text, s, wLen, locations);
+                    }
+                }
+            }
+        }
+
+        // Token scan within [nodeStart, nodeEnd] to capture type reference positions
+        scanTypeOccurrences(doc, text, word, nodeStart, nodeEnd, tokens, locations);
+
+        return true;
+    }
+
+    private static void scanTypeOccurrences(LspDocument doc, String text, String word,
+                                            int startOffset, int endOffset,
+                                            TokenStream tokens, List<LspLocation> locations) {
+        int wLen = word.length();
+        int s = Math.max(0, startOffset);
+        int e = Math.min(text.length(), endOffset);
+        while (s < e) {
+            int idx = text.indexOf(word, s);
+            if (idx == -1 || idx >= e) break;
+            boolean validBefore = (idx == 0 || !Character.isJavaIdentifierPart(text.charAt(idx - 1)));
+            boolean validAfter = (idx + wLen >= text.length() || !Character.isJavaIdentifierPart(text.charAt(idx + wLen)));
+            if (validBefore && validAfter && !isPrecededByDot(tokens, text, idx)) {
+                addLocation(doc, text, idx, wLen, locations);
+            }
+            s = idx + wLen;
         }
     }
 

@@ -776,6 +776,21 @@ public final class LspEditorBridge {
             if (callback != null) callback.onError("No document");
             return;
         }
+        if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+            LanguageServiceFacade.getInstance().requestReferences(doc.uri, cursorPosition(), null, new Callback<List<LspLocation>>() {
+                @Override
+                public void onResult(List<LspLocation> result) {
+                    if (callback == null) return;
+                    callback.onResult(result != null ? result : Collections.emptyList());
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (callback != null) callback.onError(errorMessage);
+                }
+            });
+            return;
+        }
         LspClientManager.getInstance().requestReferences(doc, cursorPosition(), new LspCallback<List<LspLocation>>() {
             @Override
             public void onResult(List<LspLocation> result) {
@@ -807,6 +822,21 @@ public final class LspEditorBridge {
         LspDocument doc = buildSnapshot();
         if (doc == null) {
             if (callback != null) callback.onError("No document");
+            return;
+        }
+        if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+            LanguageServiceFacade.getInstance().requestRename(doc.uri, cursorPosition(), null, new Callback<List<LspLocation>>() {
+                @Override
+                public void onResult(List<LspLocation> result) {
+                    if (callback == null) return;
+                    callback.onResult(result != null ? result : Collections.emptyList());
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (callback != null) callback.onError(errorMessage);
+                }
+            });
             return;
         }
         LspClientManager.getInstance().requestRename(doc, cursorPosition(), new LspCallback<List<LspLocation>>() {
@@ -865,6 +895,20 @@ public final class LspEditorBridge {
         LspDocument doc = buildSnapshot();
         if (doc == null) {
             if (callback != null) callback.onResult(null);
+            return;
+        }
+        if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+            LanguageServiceFacade.getInstance().requestSignatureHelp(doc.uri, cursorPosition(), null, new Callback<LspSignatureHelp>() {
+                @Override
+                public void onResult(LspSignatureHelp result) {
+                    if (callback != null) callback.onResult(result);
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (callback != null) callback.onError(errorMessage);
+                }
+            });
             return;
         }
         LspClientManager.getInstance().requestSignatureHelp(doc, cursorPosition(), callback);
@@ -1328,6 +1372,32 @@ public final class LspEditorBridge {
         final int capturedVersion = docVersion.get();
         final boolean isTextChange = lastActionWasTextChange;
         final boolean isAlreadyVisible = editor.isSignatureHintVisible();
+
+        if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+            LanguageServiceFacade.getInstance().requestSignatureHelp(doc.uri, pos, null, new Callback<LspSignatureHelp>() {
+                @Override
+                public void onResult(LspSignatureHelp result) {
+                    if (capturedVersion != docVersion.get() || !attached || editor == null) return;
+                    if (result != null) {
+                        int flatOffset = getCursorFlatOffset();
+                        if (com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser.shouldTriggerSignatureHelp(
+                                doc.text, result.openParenOffset, flatOffset, isTextChange, isAlreadyVisible)) {
+                            editor.showSignatureHint(result);
+                            return;
+                        }
+                    }
+                    editor.dismissSignatureHint();
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (attached && editor != null && capturedVersion == docVersion.get()) {
+                        editor.dismissSignatureHint();
+                    }
+                }
+            });
+            return;
+        }
 
         LspClientManager.getInstance().requestSignatureHelp(doc, pos, new LspCallback<LspSignatureHelp>() {
             @Override

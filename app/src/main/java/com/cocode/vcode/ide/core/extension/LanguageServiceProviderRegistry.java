@@ -66,6 +66,30 @@ public final class LanguageServiceProviderRegistry {
                                             @Nullable CancellationToken token);
     }
 
+    @FunctionalInterface
+    public interface ReferencesProvider {
+        @NonNull
+        List<LspLocation> provideReferences(@NonNull TextSnapshot snapshot,
+                                            @NonNull LspPosition position,
+                                            @Nullable CancellationToken token);
+    }
+
+    @FunctionalInterface
+    public interface SignatureHelpProvider {
+        @Nullable
+        com.cocode.vcode.ide.core.lsp.LspSignatureHelp provideSignatureHelp(@NonNull TextSnapshot snapshot,
+                                                                          @NonNull LspPosition position,
+                                                                          @Nullable CancellationToken token);
+    }
+
+    @FunctionalInterface
+    public interface RenameProvider {
+        @NonNull
+        List<LspLocation> provideRename(@NonNull TextSnapshot snapshot,
+                                        @NonNull LspPosition position,
+                                        @Nullable CancellationToken token);
+    }
+
     public interface DocumentSyncProvider {
         default void didOpen(@NonNull TextSnapshot snapshot) {}
         default void didChange(@NonNull TextSnapshot snapshot, @NonNull DocumentStore.EditDiff editDiff) {}
@@ -84,6 +108,9 @@ public final class LanguageServiceProviderRegistry {
     private final Map<String, HoverProvider> hoverProviders = new ConcurrentHashMap<>();
     private final Map<String, DefinitionProvider> definitionProviders = new ConcurrentHashMap<>();
     private final Map<String, CodeActionProvider> codeActionProviders = new ConcurrentHashMap<>();
+    private final Map<String, ReferencesProvider> referencesProviders = new ConcurrentHashMap<>();
+    private final Map<String, SignatureHelpProvider> signatureHelpProviders = new ConcurrentHashMap<>();
+    private final Map<String, RenameProvider> renameProviders = new ConcurrentHashMap<>();
     private final Map<String, DocumentSyncProvider> syncProviders = new ConcurrentHashMap<>();
     private final Map<String, ParserProvider> parserProviders = new ConcurrentHashMap<>();
 
@@ -136,6 +163,33 @@ public final class LanguageServiceProviderRegistry {
         return codeActionProviders.get(normalize(languageId));
     }
 
+    public void registerReferencesProvider(@NonNull String languageId, @NonNull ReferencesProvider provider) {
+        referencesProviders.put(normalize(languageId), provider);
+    }
+
+    @Nullable
+    public ReferencesProvider getReferencesProvider(@Nullable String languageId) {
+        return referencesProviders.get(normalize(languageId));
+    }
+
+    public void registerSignatureHelpProvider(@NonNull String languageId, @NonNull SignatureHelpProvider provider) {
+        signatureHelpProviders.put(normalize(languageId), provider);
+    }
+
+    @Nullable
+    public SignatureHelpProvider getSignatureHelpProvider(@Nullable String languageId) {
+        return signatureHelpProviders.get(normalize(languageId));
+    }
+
+    public void registerRenameProvider(@NonNull String languageId, @NonNull RenameProvider provider) {
+        renameProviders.put(normalize(languageId), provider);
+    }
+
+    @Nullable
+    public RenameProvider getRenameProvider(@Nullable String languageId) {
+        return renameProviders.get(normalize(languageId));
+    }
+
     public void registerDocumentSyncProvider(@NonNull String languageId, @NonNull DocumentSyncProvider provider) {
         syncProviders.put(normalize(languageId), provider);
     }
@@ -160,6 +214,9 @@ public final class LanguageServiceProviderRegistry {
         hoverProviders.clear();
         definitionProviders.clear();
         codeActionProviders.clear();
+        referencesProviders.clear();
+        signatureHelpProviders.clear();
+        renameProviders.clear();
         syncProviders.clear();
         parserProviders.clear();
     }

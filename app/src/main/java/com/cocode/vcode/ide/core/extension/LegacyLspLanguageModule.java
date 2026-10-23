@@ -198,6 +198,44 @@ public abstract class LegacyLspLanguageModule implements LanguageModule {
             return actions != null ? actions : Collections.emptyList();
         });
 
+        // References Provider
+        registry.registerReferencesProvider(languageId, (snapshot, position, token) -> {
+            if (token != null && token.isCancelled()) return Collections.emptyList();
+            LspServer server = getServer();
+            if (server == null || !server.isReady()) return Collections.emptyList();
+
+            LspDocument doc = snapshot.toLspDocument();
+            com.cocode.vcode.ide.core.lsp.LspPosition pos =
+                    new com.cocode.vcode.ide.core.lsp.LspPosition(position.line, position.character);
+            List<LspLocation> refs = server.references(doc, pos);
+            return refs != null ? refs : Collections.emptyList();
+        });
+
+        // Signature Help Provider
+        registry.registerSignatureHelpProvider(languageId, (snapshot, position, token) -> {
+            if (token != null && token.isCancelled()) return null;
+            LspServer server = getServer();
+            if (server == null || !server.isReady()) return null;
+
+            LspDocument doc = snapshot.toLspDocument();
+            com.cocode.vcode.ide.core.lsp.LspPosition pos =
+                    new com.cocode.vcode.ide.core.lsp.LspPosition(position.line, position.character);
+            return server.signatureHelp(doc, pos);
+        });
+
+        // Rename Provider
+        registry.registerRenameProvider(languageId, (snapshot, position, token) -> {
+            if (token != null && token.isCancelled()) return Collections.emptyList();
+            LspServer server = getServer();
+            if (server == null || !server.isReady()) return Collections.emptyList();
+
+            LspDocument doc = snapshot.toLspDocument();
+            com.cocode.vcode.ide.core.lsp.LspPosition pos =
+                    new com.cocode.vcode.ide.core.lsp.LspPosition(position.line, position.character);
+            List<LspLocation> renames = server.rename(doc, pos);
+            return renames != null ? renames : Collections.emptyList();
+        });
+
         // Document Sync Provider
         registry.registerDocumentSyncProvider(languageId, new LanguageServiceProviderRegistry.DocumentSyncProvider() {
             @Override

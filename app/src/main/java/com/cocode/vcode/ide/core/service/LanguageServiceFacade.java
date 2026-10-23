@@ -37,15 +37,29 @@ import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
+import com.cocode.vcode.ide.core.hover.CssHoverProvider;
+import com.cocode.vcode.ide.core.hover.HtmlHoverProvider;
+import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
+import com.cocode.vcode.ide.core.lsp.index.InvertedSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
+import com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser;
+import com.cocode.vcode.ide.core.lsp.servers.JsSymbolRenamer;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Unified facade coordinating language intelligence operations between editor views
@@ -425,6 +439,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests hover documentation at the specified caret coordinate.
+     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, routes directly to dedicated
+     * rich hover providers for HTML, CSS, and JSON before delegating to extension providers.
      */
     public void requestHover(@NonNull String uri,
                              @NonNull LspPosition pos,
@@ -437,6 +453,29 @@ public final class LanguageServiceFacade {
                 if (snapshot == null) {
                     deliverResult(cb, null);
                     return;
+                }
+
+                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+                    String langId = snapshot.getLanguageId();
+                    if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
+                        HoverInfo hover = new HtmlHoverProvider().provideHover(snapshot, pos, token);
+                        if (hover != null) {
+                            deliverResult(cb, hover);
+                            return;
+                        }
+                    } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css") || uri.endsWith(".scss")) {
+                        HoverInfo hover = new CssHoverProvider().provideHover(snapshot, pos, token);
+                        if (hover != null) {
+                            deliverResult(cb, hover);
+                            return;
+                        }
+                    } else if ("json".equalsIgnoreCase(langId) || uri.endsWith(".json") || uri.endsWith(".jsonc")) {
+                        HoverInfo hover = new JsonHoverProvider().provideHover(snapshot, pos, token);
+                        if (hover != null) {
+                            deliverResult(cb, hover);
+                            return;
+                        }
+                    }
                 }
 
                 LanguageServiceProviderRegistry.HoverProvider provider =
@@ -456,6 +495,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests the definition location of the symbol at the given position.
+     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, executes cross-language navigation
+     * jumping from HTML class/id attributes to CSS selectors and JavaScript element lookups.
      */
     public void requestDefinition(@NonNull String uri,
                                   @NonNull LspPosition pos,
@@ -468,6 +509,14 @@ public final class LanguageServiceFacade {
                 if (snapshot == null) {
                     deliverResult(cb, null);
                     return;
+                }
+
+                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+                    LspLocation crossLoc = resolveCrossLanguageDefinition(snapshot, pos, token);
+                    if (crossLoc != null) {
+                        deliverResult(cb, crossLoc);
+                        return;
+                    }
                 }
 
                 LanguageServiceProviderRegistry.DefinitionProvider provider =
@@ -483,6 +532,616 @@ public final class LanguageServiceFacade {
                 deliverError(cb, t.getMessage());
             }
         });
+    }
+
+    /**
+     * Requests all references to the symbol at the given position across project files.
+     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, connects references across HTML,
+     * CSS, and JavaScript files via inverted symbol indexing and lexical AST analysis.
+     */
+    public void requestReferences(@NonNull String uri,
+                                  @NonNull LspPosition pos,
+                                  @Nullable CancellationToken token,
+                                  @NonNull Callback<List<LspLocation>> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+
+                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+                    List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
+                    if (crossRefs != null && !crossRefs.isEmpty()) {
+                        deliverResult(cb, crossRefs);
+                        return;
+                    }
+                }
+
+                LanguageServiceProviderRegistry.ReferencesProvider provider =
+                        extensionRegistry.getProviderRegistry().getReferencesProvider(snapshot.getLanguageId());
+                if (provider != null) {
+                    List<LspLocation> refs = provider.provideReferences(snapshot, pos, token);
+                    if (token != null && token.isCancelled()) return;
+                    deliverResult(cb, refs != null ? refs : Collections.emptyList());
+                } else {
+                    deliverResult(cb, Collections.emptyList());
+                }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Requests signature help for function calls at the given position.
+     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, evaluates function parameter lists
+     * from AST scope declarations, ECMAScript built-ins, and space-padded virtual script projections.
+     */
+    public void requestSignatureHelp(@NonNull String uri,
+                                     @NonNull LspPosition pos,
+                                     @Nullable CancellationToken token,
+                                     @NonNull Callback<LspSignatureHelp> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, null);
+                    return;
+                }
+
+                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+                    String langId = snapshot.getLanguageId();
+                    if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
+                        List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
+                                HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
+                        int offset = snapshot.toOffset(pos);
+                        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+                        if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                            TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
+                            if (vJs != null) {
+                                com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                                        new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                                LspSignatureHelp help = JsSignatureParser.parse(vJs.toLspDocument(), legPos);
+                                deliverResult(cb, help);
+                                return;
+                            }
+                        }
+                    } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
+                            uri.endsWith(".js") || uri.endsWith(".ts")) {
+                        com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                                new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                        LspSignatureHelp help = JsSignatureParser.parse(snapshot.toLspDocument(), legPos);
+                        deliverResult(cb, help);
+                        return;
+                    }
+                }
+
+                LanguageServiceProviderRegistry.SignatureHelpProvider provider =
+                        extensionRegistry.getProviderRegistry().getSignatureHelpProvider(snapshot.getLanguageId());
+                if (provider != null) {
+                    LspSignatureHelp help = provider.provideSignatureHelp(snapshot, pos, token);
+                    if (token != null && token.isCancelled()) return;
+                    deliverResult(cb, help);
+                } else {
+                    deliverResult(cb, null);
+                }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Requests rename candidate locations for the symbol under the caret.
+     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, supports TypeScript interfaces,
+     * generic type parameters, and cross-language HTML/CSS class and id renaming.
+     */
+    public void requestRename(@NonNull String uri,
+                              @NonNull LspPosition pos,
+                              @Nullable CancellationToken token,
+                              @NonNull Callback<List<LspLocation>> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+
+                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
+                    String langId = snapshot.getLanguageId();
+                    if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
+                        List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
+                                HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
+                        int offset = snapshot.toOffset(pos);
+                        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+                        if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                            TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
+                            if (vJs != null) {
+                                com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                                        new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                                List<LspLocation> renames = JsSymbolRenamer.rename(vJs.toLspDocument(), legPos);
+                                deliverResult(cb, renames != null ? renames : Collections.emptyList());
+                                return;
+                            }
+                        }
+                        List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
+                        if (crossRefs != null && !crossRefs.isEmpty()) {
+                            deliverResult(cb, crossRefs);
+                            return;
+                        }
+                    } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
+                            uri.endsWith(".js") || uri.endsWith(".ts")) {
+                        com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                                new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                        List<LspLocation> renames = JsSymbolRenamer.rename(snapshot.toLspDocument(), legPos);
+                        deliverResult(cb, renames != null ? renames : Collections.emptyList());
+                        return;
+                    } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css")) {
+                        List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
+                        if (crossRefs != null && !crossRefs.isEmpty()) {
+                            deliverResult(cb, crossRefs);
+                            return;
+                        }
+                    }
+                }
+
+                LanguageServiceProviderRegistry.RenameProvider provider =
+                        extensionRegistry.getProviderRegistry().getRenameProvider(snapshot.getLanguageId());
+                if (provider != null) {
+                    List<LspLocation> locs = provider.provideRename(snapshot, pos, token);
+                    if (token != null && token.isCancelled()) return;
+                    deliverResult(cb, locs != null ? locs : Collections.emptyList());
+                } else {
+                    deliverResult(cb, Collections.emptyList());
+                }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Cross-Language Navigation Internals
+    // -------------------------------------------------------------------------
+
+    public static final class HtmlAttrSpan {
+        public final String name;
+        public final String value;
+        public final int nameStart;
+        public final int valueOffset;
+
+        public HtmlAttrSpan(String name, String value, int nameStart, int valueOffset) {
+            this.name = name;
+            this.value = value;
+            this.nameStart = nameStart;
+            this.valueOffset = valueOffset;
+        }
+    }
+
+    @Nullable
+    public LspLocation resolveCrossLanguageDefinition(@NonNull TextSnapshot snapshot,
+                                                      @NonNull LspPosition pos,
+                                                      @Nullable CancellationToken token) {
+        String lang = snapshot.getLanguageId();
+        int offset = snapshot.toOffset(pos);
+        if (offset < 0) return null;
+
+        if ("html".equalsIgnoreCase(lang) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
+            // 1. Check embedded regions in HTML
+            List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
+                    HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
+            HtmlEmbeddedProjector.EmbeddedRegion region = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+            if (region != null) {
+                if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
+                    TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(snapshot, regions);
+                    if (vCss != null) {
+                        LanguageServiceProviderRegistry.DefinitionProvider cssDef =
+                                extensionRegistry.getProviderRegistry().getDefinitionProvider("css");
+                        if (cssDef != null) return cssDef.provideDefinition(vCss, pos, token);
+                    }
+                } else if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                    TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
+                    if (vJs != null) {
+                        LanguageServiceProviderRegistry.DefinitionProvider jsDef =
+                                extensionRegistry.getProviderRegistry().getDefinitionProvider("javascript");
+                        if (jsDef != null) return jsDef.provideDefinition(vJs, pos, token);
+                    }
+                }
+            }
+
+            // 2. Check HTML attributes: class="..." or id="..."
+            HtmlAttrSpan span = findHtmlAttributeAtOffset(snapshot.getText(), offset);
+            if (span != null) {
+                if ("class".equalsIgnoreCase(span.name)) {
+                    String className = extractWordAtOffset(span.value, offset - span.valueOffset);
+                    if (className != null && !className.isEmpty()) {
+                        return findCssClassDefinition(className);
+                    }
+                } else if ("id".equalsIgnoreCase(span.name)) {
+                    String idValue = span.value.trim();
+                    if (!idValue.isEmpty()) {
+                        LspLocation jsLoc = findJsIdDefinition(idValue);
+                        if (jsLoc != null) return jsLoc;
+                        return findCssIdDefinition(idValue);
+                    }
+                } else if ("src".equalsIgnoreCase(span.name) || "href".equalsIgnoreCase(span.name)) {
+                    return resolveRelativeFileDefinition(snapshot.getUri(), span.value);
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public LspLocation findCssClassDefinition(@NonNull String className) {
+        String cleanClass = className.startsWith(".") ? className.substring(1) : className;
+        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
+        InvertedSymbolIndex invertedIndex = wis.getInvertedIndex();
+
+        // 1. Query candidate files from inverted index
+        Set<String> candidateFiles = invertedIndex.findCandidateFiles(cleanClass);
+        for (String filePath : candidateFiles) {
+            if (filePath.endsWith(".css")) {
+                LspLocation loc = findSelectorInFile(filePath, "." + cleanClass);
+                if (loc != null) return loc;
+            }
+        }
+
+        // 2. Search open documents in DocumentStore
+        for (String openUri : documentStore.getOpenUris()) {
+            if (openUri.endsWith(".css")) {
+                TextSnapshot snap = documentStore.getSnapshot(openUri);
+                if (snap != null) {
+                    LspLocation loc = findSelectorInDocument(openUri, snap.getText(), "." + cleanClass);
+                    if (loc != null) return loc;
+                }
+            }
+        }
+
+        // 3. Search all cached documents in WorkspaceIndexService
+        for (LspDocument doc : wis.getDocuments()) {
+            if (doc != null && doc.uri != null && doc.uri.endsWith(".css")) {
+                LspLocation loc = findSelectorInDocument(doc.uri, doc.text, "." + cleanClass);
+                if (loc != null) return loc;
+            }
+        }
+
+        return null;
+    }
+
+    @Nullable
+    public LspLocation findJsIdDefinition(@NonNull String idValue) {
+        String cleanId = idValue.startsWith("#") ? idValue.substring(1) : idValue;
+        String[] patterns = new String[]{
+                "getElementById(\"" + cleanId + "\")",
+                "getElementById('" + cleanId + "')",
+                "getElementById(`" + cleanId + "`)"
+        };
+
+        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
+
+        // 1. Search open documents
+        for (String openUri : documentStore.getOpenUris()) {
+            if (openUri.endsWith(".js") || openUri.endsWith(".ts")) {
+                TextSnapshot snap = documentStore.getSnapshot(openUri);
+                if (snap != null) {
+                    LspLocation loc = findPatternsInText(openUri, snap.getText(), patterns);
+                    if (loc != null) return loc;
+                }
+            }
+        }
+
+        // 2. Search workspace documents
+        for (LspDocument doc : wis.getDocuments()) {
+            if (doc != null && doc.uri != null && (doc.uri.endsWith(".js") || doc.uri.endsWith(".ts"))) {
+                LspLocation loc = findPatternsInText(doc.uri, doc.text, patterns);
+                if (loc != null) return loc;
+            }
+        }
+
+        return null;
+    }
+
+    @Nullable
+    public LspLocation findCssIdDefinition(@NonNull String idValue) {
+        String cleanId = idValue.startsWith("#") ? idValue.substring(1) : idValue;
+        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
+        InvertedSymbolIndex invertedIndex = wis.getInvertedIndex();
+
+        Set<String> candidateFiles = invertedIndex.findCandidateFiles(cleanId);
+        for (String filePath : candidateFiles) {
+            if (filePath.endsWith(".css")) {
+                LspLocation loc = findSelectorInFile(filePath, "#" + cleanId);
+                if (loc != null) return loc;
+            }
+        }
+
+        for (String openUri : documentStore.getOpenUris()) {
+            if (openUri.endsWith(".css")) {
+                TextSnapshot snap = documentStore.getSnapshot(openUri);
+                if (snap != null) {
+                    LspLocation loc = findSelectorInDocument(openUri, snap.getText(), "#" + cleanId);
+                    if (loc != null) return loc;
+                }
+            }
+        }
+
+        for (LspDocument doc : wis.getDocuments()) {
+            if (doc != null && doc.uri != null && doc.uri.endsWith(".css")) {
+                LspLocation loc = findSelectorInDocument(doc.uri, doc.text, "#" + cleanId);
+                if (loc != null) return loc;
+            }
+        }
+
+        return null;
+    }
+
+    @NonNull
+    public List<LspLocation> resolveCrossLanguageReferences(@NonNull TextSnapshot snapshot,
+                                                           @NonNull LspPosition pos,
+                                                           @Nullable CancellationToken token) {
+        int offset = snapshot.toOffset(pos);
+        if (offset < 0) return Collections.emptyList();
+        String text = snapshot.getText();
+        String lang = snapshot.getLanguageId();
+        List<LspLocation> results = new ArrayList<>();
+
+        if ("html".equalsIgnoreCase(lang) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
+            // Check embedded region
+            List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
+            HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+            if (reg != null) {
+                if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
+                    TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(snapshot, regions);
+                    if (vCss != null) {
+                        LanguageServiceProviderRegistry.ReferencesProvider cssRefs =
+                                extensionRegistry.getProviderRegistry().getReferencesProvider("css");
+                        if (cssRefs != null) return cssRefs.provideReferences(vCss, pos, token);
+                    }
+                } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                    TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
+                    if (vJs != null) {
+                        LanguageServiceProviderRegistry.ReferencesProvider jsRefs =
+                                extensionRegistry.getProviderRegistry().getReferencesProvider("javascript");
+                        if (jsRefs != null) return jsRefs.provideReferences(vJs, pos, token);
+                    }
+                }
+            }
+
+            HtmlAttrSpan span = findHtmlAttributeAtOffset(text, offset);
+            if (span != null) {
+                if ("class".equalsIgnoreCase(span.name)) {
+                    String className = extractWordAtOffset(span.value, offset - span.valueOffset);
+                    if (className != null && !className.isEmpty()) {
+                        results.addAll(collectCrossLanguageReferences(className, false));
+                    }
+                } else if ("id".equalsIgnoreCase(span.name)) {
+                    String idValue = span.value.trim();
+                    if (!idValue.isEmpty()) {
+                        results.addAll(collectCrossLanguageReferences(idValue, true));
+                    }
+                }
+            }
+        } else if ("css".equalsIgnoreCase(lang) || snapshot.getUri().endsWith(".css")) {
+            String word = extractCssSelectorAtOffset(text, offset);
+            if (word != null && !word.isEmpty()) {
+                if (word.startsWith(".")) {
+                    results.addAll(collectCrossLanguageReferences(word.substring(1), false));
+                } else if (word.startsWith("#")) {
+                    results.addAll(collectCrossLanguageReferences(word.substring(1), true));
+                }
+            }
+        }
+
+        return results;
+    }
+
+    @NonNull
+    public List<LspLocation> collectCrossLanguageReferences(@NonNull String name, boolean isId) {
+        List<LspLocation> locations = new ArrayList<>();
+        String cleanName = name.startsWith(".") || name.startsWith("#") ? name.substring(1) : name;
+        if (cleanName.isEmpty()) return locations;
+
+        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
+        Set<String> scannedUris = new HashSet<>();
+
+        // 1. Scan open documents in DocumentStore
+        for (String uri : documentStore.getOpenUris()) {
+            TextSnapshot snap = documentStore.getSnapshot(uri);
+            if (snap != null) {
+                collectReferencesInText(uri, snap.getText(), cleanName, isId, locations);
+                scannedUris.add(uri);
+            }
+        }
+
+        // 2. Scan workspace documents
+        for (LspDocument doc : wis.getDocuments()) {
+            if (doc != null && doc.uri != null && !scannedUris.contains(doc.uri)) {
+                collectReferencesInText(doc.uri, doc.text, cleanName, isId, locations);
+                scannedUris.add(doc.uri);
+            }
+        }
+
+        return locations;
+    }
+
+    private static void collectReferencesInText(String uri, String text, String name, boolean isId, List<LspLocation> out) {
+        if (text == null || text.isEmpty()) return;
+        int len = text.length();
+
+        if (uri.endsWith(".html") || uri.endsWith(".htm")) {
+            String term = isId ? "id=\"" + name + "\"" : name;
+            int idx = text.indexOf(term);
+            while (idx >= 0 && idx < len) {
+                int startCol = getColumnAtOffset(text, idx);
+                int line = getLineAtOffset(text, idx);
+                out.add(new LspLocation(uri, new LspRange(new LspPosition(line, startCol), new LspPosition(line, startCol + term.length()))));
+                idx = text.indexOf(term, idx + Math.max(1, term.length()));
+            }
+        } else if (uri.endsWith(".css")) {
+            String selector = isId ? "#" + name : "." + name;
+            int idx = text.indexOf(selector);
+            while (idx >= 0 && idx < len) {
+                int startCol = getColumnAtOffset(text, idx);
+                int line = getLineAtOffset(text, idx);
+                out.add(new LspLocation(uri, new LspRange(new LspPosition(line, startCol), new LspPosition(line, startCol + selector.length()))));
+                idx = text.indexOf(selector, idx + Math.max(1, selector.length()));
+            }
+        } else if (uri.endsWith(".js") || uri.endsWith(".ts")) {
+            String pattern = isId ? "getElementById(\"" + name + "\")" : "." + name;
+            int idx = text.indexOf(pattern);
+            while (idx >= 0 && idx < len) {
+                int startCol = getColumnAtOffset(text, idx);
+                int line = getLineAtOffset(text, idx);
+                out.add(new LspLocation(uri, new LspRange(new LspPosition(line, startCol), new LspPosition(line, startCol + pattern.length()))));
+                idx = text.indexOf(pattern, idx + Math.max(1, pattern.length()));
+            }
+        }
+    }
+
+    @Nullable
+    public static HtmlAttrSpan findHtmlAttributeAtOffset(String text, int offset) {
+        if (text == null || offset < 0 || offset >= text.length()) return null;
+
+        int tagStart = text.lastIndexOf('<', offset);
+        if (tagStart < 0) return null;
+        int tagEnd = text.indexOf('>', tagStart);
+        if (tagEnd < 0) tagEnd = text.length();
+        if (offset > tagEnd) return null;
+
+        String tagSub = text.substring(tagStart, tagEnd);
+        Pattern attrPattern = Pattern.compile("([a-zA-Z0-9_-]+)\\s*=\\s*([\"'])(.*?)\\2");
+        Matcher m = attrPattern.matcher(tagSub);
+        while (m.find()) {
+            int attrGlobalStart = tagStart + m.start();
+            int attrGlobalEnd = tagStart + m.end();
+            if (offset >= attrGlobalStart && offset <= attrGlobalEnd) {
+                String attrName = m.group(1);
+                String attrVal = m.group(3);
+                int valOffset = tagStart + m.start(3);
+                return new HtmlAttrSpan(attrName, attrVal, attrGlobalStart, valOffset);
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public static String extractWordAtOffset(String text, int relativeOffset) {
+        if (text == null || relativeOffset < 0 || relativeOffset > text.length()) return null;
+        int s = Math.min(relativeOffset, Math.max(0, text.length() - 1));
+        while (s > 0 && Character.isLetterOrDigit(text.charAt(s - 1)) || (s > 0 && (text.charAt(s - 1) == '-' || text.charAt(s - 1) == '_'))) {
+            s--;
+        }
+        int e = Math.min(relativeOffset, text.length());
+        while (e < text.length() && (Character.isLetterOrDigit(text.charAt(e)) || text.charAt(e) == '-' || text.charAt(e) == '_')) {
+            e++;
+        }
+        if (s < e) {
+            return text.substring(s, e);
+        }
+        return null;
+    }
+
+    @Nullable
+    public static String extractCssSelectorAtOffset(String text, int offset) {
+        if (text == null || offset < 0 || offset >= text.length()) return null;
+        int s = offset;
+        while (s > 0 && (Character.isLetterOrDigit(text.charAt(s - 1)) || text.charAt(s - 1) == '-' || text.charAt(s - 1) == '_')) {
+            s--;
+        }
+        if (s > 0 && (text.charAt(s - 1) == '.' || text.charAt(s - 1) == '#')) {
+            s--;
+        }
+        int e = offset;
+        while (e < text.length() && (Character.isLetterOrDigit(text.charAt(e)) || text.charAt(e) == '-' || text.charAt(e) == '_')) {
+            e++;
+        }
+        if (s < e) {
+            return text.substring(s, e);
+        }
+        return null;
+    }
+
+    @Nullable
+    public static LspLocation findSelectorInFile(String filePath, String selector) {
+        try {
+            File f = new File(filePath);
+            if (!f.exists() || !f.isFile()) return null;
+            byte[] bytes = new byte[(int) f.length()];
+            try (FileInputStream fis = new FileInputStream(f)) {
+                int read = fis.read(bytes);
+                if (read <= 0) return null;
+            }
+            String content = new String(bytes, StandardCharsets.UTF_8);
+            return findSelectorInDocument(filePath, content, selector);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    public static LspLocation findSelectorInDocument(String uri, String content, String selector) {
+        if (content == null || selector == null || selector.isEmpty()) return null;
+        int idx = content.indexOf(selector);
+        if (idx >= 0) {
+            int line = getLineAtOffset(content, idx);
+            int col = getColumnAtOffset(content, idx);
+            return new LspLocation(uri, new LspRange(new LspPosition(line, col), new LspPosition(line, col + selector.length())));
+        }
+        return null;
+    }
+
+    @Nullable
+    public static LspLocation findPatternsInText(String uri, String text, String[] patterns) {
+        if (text == null || patterns == null) return null;
+        for (String pattern : patterns) {
+            int idx = text.indexOf(pattern);
+            if (idx >= 0) {
+                int line = getLineAtOffset(text, idx);
+                int col = getColumnAtOffset(text, idx);
+                return new LspLocation(uri, new LspRange(new LspPosition(line, col), new LspPosition(line, col + pattern.length())));
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public static LspLocation resolveRelativeFileDefinition(String baseUri, String relativePath) {
+        if (baseUri == null || relativePath == null) return null;
+        String cleanPath = relativePath.trim().replace("\"", "").replace("'", "");
+        if (cleanPath.startsWith("http://") || cleanPath.startsWith("https://")) return null;
+
+        String cleanBase = baseUri.startsWith("file://") ? baseUri.substring(7) : baseUri;
+        File baseFile = new File(cleanBase);
+        File parent = baseFile.getParentFile();
+        if (parent != null) {
+            File target = new File(parent, cleanPath);
+            if (target.exists()) {
+                return new LspLocation(target.toURI().toString(), new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
+            }
+        }
+        return null;
+    }
+
+    private static int getLineAtOffset(String text, int offset) {
+        int line = 0;
+        int safe = Math.min(offset, text.length());
+        for (int i = 0; i < safe; i++) {
+            if (text.charAt(i) == '\n') line++;
+        }
+        return line;
+    }
+
+    private static int getColumnAtOffset(String text, int offset) {
+        int safe = Math.min(offset, text.length());
+        int lastNewline = text.lastIndexOf('\n', safe - 1);
+        return lastNewline == -1 ? safe : (safe - 1 - lastNewline);
     }
 
     /**
