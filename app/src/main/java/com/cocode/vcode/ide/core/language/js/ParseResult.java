@@ -34,6 +34,8 @@ public class ParseResult {
 
     public final com.cocode.vcode.ide.core.language.json.JsonTokenStream jsonTokens;
     public final com.cocode.vcode.ide.core.language.json.JsonSyntaxTree jsonTree;
+    public final com.cocode.vcode.ide.core.language.md.MdLineStream mdTokens;
+    public final com.cocode.vcode.ide.core.language.md.MdSyntaxTree mdTree;
 
     public final List<EmbeddedResult> embeddedResults;
 
@@ -50,6 +52,8 @@ public class ParseResult {
         this.cssTree = null;
         this.jsonTokens = null;
         this.jsonTree = null;
+        this.mdTokens = null;
+        this.mdTree = null;
         this.embeddedResults = new ArrayList<>();
     }
 
@@ -71,6 +75,8 @@ public class ParseResult {
         this.cssTree = null;
         this.jsonTokens = null;
         this.jsonTree = null;
+        this.mdTokens = null;
+        this.mdTree = null;
         this.embeddedResults = embeddedResults;
     }
 
@@ -88,6 +94,8 @@ public class ParseResult {
         this.htmlTree = null;
         this.jsonTokens = null;
         this.jsonTree = null;
+        this.mdTokens = null;
+        this.mdTree = null;
         this.embeddedResults = new ArrayList<>();
     }
 
@@ -105,6 +113,27 @@ public class ParseResult {
         this.htmlTree = null;
         this.cssTokens = null;
         this.cssTree = null;
+        this.mdTokens = null;
+        this.mdTree = null;
+        this.embeddedResults = new ArrayList<>();
+    }
+
+    // Constructor for Markdown parsing
+    public ParseResult(File file, String source, com.cocode.vcode.ide.core.language.md.MdLineStream mdTokens, com.cocode.vcode.ide.core.language.md.MdSyntaxTree mdTree) {
+        this.file = file;
+        this.source = source;
+        this.mdTokens = mdTokens;
+        this.mdTree = mdTree;
+        this.tokens = null;
+        this.tree = null;
+        this.scopeTree = null;
+        this.mode = MODE_FULL;
+        this.htmlTokens = null;
+        this.htmlTree = null;
+        this.cssTokens = null;
+        this.cssTree = null;
+        this.jsonTokens = null;
+        this.jsonTree = null;
         this.embeddedResults = new ArrayList<>();
     }
 

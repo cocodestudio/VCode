@@ -42,6 +42,13 @@ public final class FeatureFlags {
      */
     public static boolean USE_REFACTORED_COMPLETION_INDEX = true;
 
+    /**
+     * Phase 6: Fast and slow diagnostic lanes, modular DiagnosticRuleRegistry,
+     * HTML tag balancing, CSS property validation, Markdown broken link checks,
+     * and code-keyed quick fixes without re-parsing.
+     */
+    public static boolean MODULAR_DIAGNOSTICS_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

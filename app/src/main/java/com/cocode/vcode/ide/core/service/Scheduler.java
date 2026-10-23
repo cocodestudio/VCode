@@ -19,9 +19,13 @@ public final class Scheduler {
 
     public static final String KEY_COMPLETION = "completion";
     public static final String KEY_DIAGNOSTICS = "diagnostics";
+    public static final String KEY_DIAGNOSTICS_FAST = "diagnostics_fast";
+    public static final String KEY_DIAGNOSTICS_SLOW = "diagnostics_slow";
 
     public static final long COMPLETION_DEBOUNCE_MS = 50L;
     public static final long DIAGNOSTIC_DEBOUNCE_MS = 250L;
+    public static final long FAST_DIAGNOSTIC_DEBOUNCE_MS = 100L;
+    public static final long SLOW_DIAGNOSTIC_DEBOUNCE_MS = 300L;
 
     private static volatile Scheduler sInstance;
 
@@ -192,6 +196,46 @@ public final class Scheduler {
      */
     public void cancelDiagnostics() {
         cancelDebounced(KEY_DIAGNOSTICS);
+    }
+
+    /**
+     * Schedules a fast-lane diagnostic pass (syntax errors) with 100 ms debounce and cancellation tracking.
+     *
+     * @param task runnable to execute on debounce expiration
+     * @return newly activated cooperative cancellation token
+     */
+    @NonNull
+    public CancellationToken scheduleFastDiagnostics(@NonNull Runnable task) {
+        CancellationToken token = createOrResetToken(KEY_DIAGNOSTICS_FAST);
+        scheduleDebounced(KEY_DIAGNOSTICS_FAST, task, FAST_DIAGNOSTIC_DEBOUNCE_MS);
+        return token;
+    }
+
+    /**
+     * Cancels any active fast-lane diagnostic debounce timer and token.
+     */
+    public void cancelFastDiagnostics() {
+        cancelDebounced(KEY_DIAGNOSTICS_FAST);
+    }
+
+    /**
+     * Schedules a slow-lane diagnostic pass (semantic validation) with 300 ms debounce and cancellation tracking.
+     *
+     * @param task runnable to execute on debounce expiration
+     * @return newly activated cooperative cancellation token
+     */
+    @NonNull
+    public CancellationToken scheduleSlowDiagnostics(@NonNull Runnable task) {
+        CancellationToken token = createOrResetToken(KEY_DIAGNOSTICS_SLOW);
+        scheduleDebounced(KEY_DIAGNOSTICS_SLOW, task, SLOW_DIAGNOSTIC_DEBOUNCE_MS);
+        return token;
+    }
+
+    /**
+     * Cancels any active slow-lane diagnostic debounce timer and token.
+     */
+    public void cancelSlowDiagnostics() {
+        cancelDebounced(KEY_DIAGNOSTICS_SLOW);
     }
 
     /**

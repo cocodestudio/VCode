@@ -30,12 +30,22 @@ import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticRuleRegistry;
+import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
+import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Unified facade coordinating language intelligence operations between editor views
@@ -256,6 +266,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests diagnostics (errors and warnings) for the specified document.
+     * When {@link FeatureFlags#MODULAR_DIAGNOSTICS_ENABLED} is active, executes both fast syntax
+     * and slow semantic lanes using {@link DiagnosticRuleRegistry}.
      */
     public void requestDiagnostics(@NonNull String uri,
                                    @Nullable CancellationToken token,
@@ -269,6 +281,25 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
+                if (FeatureFlags.MODULAR_DIAGNOSTICS_ENABLED) {
+                    DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
+                    VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
+                    if (vFile == null) {
+                        vFile = VirtualFile.fromPath(uri);
+                    }
+                    ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId());
+                    if (token != null && token.isCancelled()) return;
+
+                    DiagnosticCollector collector = new DiagnosticCollector();
+                    registry.runRules(snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
+                    if (token != null && token.isCancelled()) return;
+                    registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
+                    if (token != null && token.isCancelled()) return;
+
+                    deliverResult(cb, collector.getDiagnostics());
+                    return;
+                }
+
                 LanguageServiceProviderRegistry.DiagnosticProvider provider =
                         extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
                 if (provider != null) {
@@ -278,6 +309,74 @@ public final class LanguageServiceFacade {
                 } else {
                     deliverResult(cb, Collections.emptyList());
                 }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Requests fast-lane diagnostics (syntax errors) on the fast lane.
+     */
+    public void requestFastDiagnostics(@NonNull String uri,
+                                       @Nullable CancellationToken token,
+                                       @NonNull Callback<List<Diagnostic>> cb) {
+        scheduler.runOnDiagnostic(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+
+                DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
+                VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
+                if (vFile == null) {
+                    vFile = VirtualFile.fromPath(uri);
+                }
+                ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId());
+                if (token != null && token.isCancelled()) return;
+
+                DiagnosticCollector collector = new DiagnosticCollector();
+                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
+                if (token != null && token.isCancelled()) return;
+
+                deliverResult(cb, collector.getDiagnostics());
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Requests slow-lane diagnostics (semantic validation) on the slow lane.
+     */
+    public void requestSlowDiagnostics(@NonNull String uri,
+                                       @Nullable CancellationToken token,
+                                       @NonNull Callback<List<Diagnostic>> cb) {
+        scheduler.runOnDiagnostic(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+
+                DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
+                VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
+                if (vFile == null) {
+                    vFile = VirtualFile.fromPath(uri);
+                }
+                ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId());
+                if (token != null && token.isCancelled()) return;
+
+                DiagnosticCollector collector = new DiagnosticCollector();
+                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
+                if (token != null && token.isCancelled()) return;
+
+                deliverResult(cb, collector.getDiagnostics());
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }
@@ -388,6 +487,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests available code actions for the given range and diagnostic context.
+     * When {@link FeatureFlags#MODULAR_DIAGNOSTICS_ENABLED} is active, generates code-keyed quick fixes
+     * directly from {@link Diagnostic#code} and {@link Diagnostic#data} payloads with zero re-parsing.
      */
     public void requestCodeAction(@NonNull String uri,
                                   @NonNull LspRange range,
@@ -401,18 +502,138 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
+                List<CodeAction> actions = new ArrayList<>();
+
+                // 1. Generate code-keyed quick fixes from diagnostic payloads without re-parsing
+                if (FeatureFlags.MODULAR_DIAGNOSTICS_ENABLED) {
+                    actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, diagnostics));
+                }
+
+                // 2. Query language extension providers for refactoring intentions and edits
                 LanguageServiceProviderRegistry.CodeActionProvider provider =
                         extensionRegistry.getProviderRegistry().getCodeActionProvider(snapshot.getLanguageId());
                 if (provider != null) {
-                    List<CodeAction> actions = provider.provideCodeActions(snapshot, range, diagnostics, null);
-                    deliverResult(cb, actions != null ? actions : Collections.emptyList());
-                } else {
-                    deliverResult(cb, Collections.emptyList());
+                    List<CodeAction> providerActions = provider.provideCodeActions(snapshot, range, diagnostics, null);
+                    if (providerActions != null && !providerActions.isEmpty()) {
+                        actions.addAll(providerActions);
+                    }
                 }
+
+                deliverResult(cb, actions);
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }
         });
+    }
+
+    /**
+     * Generates targeted code actions from diagnostic codes and data payloads without re-parsing.
+     */
+    @NonNull
+    public List<CodeAction> generateCodeKeyedQuickFixes(@NonNull String uri,
+                                                         @NonNull TextSnapshot snapshot,
+                                                         @NonNull List<Diagnostic> diagnostics) {
+        if (diagnostics == null || diagnostics.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<CodeAction> actions = new ArrayList<>();
+        for (Diagnostic diag : diagnostics) {
+            if (diag == null) continue;
+            String code = diag.code != null ? diag.code : "";
+            Object data = diag.data;
+
+            // 1. JS/TS undeclared variable -> auto-import
+            if ("JS_UNDEFINED_VARIABLE".equals(code) || "ProblemCode.JS_UNDEFINED_VARIABLE".equals(code)) {
+                if (data instanceof Map) {
+                    Map<?, ?> map = (Map<?, ?>) data;
+                    String missingSymbol = (String) map.get("missingSymbol");
+                    String suggestedModule = (String) map.get("suggestedModule");
+                    if (missingSymbol != null && suggestedModule != null) {
+                        String title = "Add import { " + missingSymbol + " } from '" + suggestedModule + "'";
+                        TextEdit edit = new TextEdit(
+                                new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)),
+                                "import { " + missingSymbol + " } from '" + suggestedModule + "';\n"
+                        );
+                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
+                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+                    }
+                }
+            }
+            // 2. CSS unknown property -> fuzzy replacement
+            else if ("CSS_UNKNOWN_PROPERTY".equals(code) || "ProblemCode.CSS_UNKNOWN_PROPERTY".equals(code)) {
+                if (data instanceof Map) {
+                    Map<?, ?> map = (Map<?, ?>) data;
+                    String suggestedProperty = (String) map.get("suggestedProperty");
+                    if (suggestedProperty != null && diag.range != null) {
+                        String title = "Change to '" + suggestedProperty + "'";
+                        TextEdit edit = new TextEdit(diag.range, suggestedProperty);
+                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
+                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+                    }
+                }
+            }
+            // 3. Duplicate object key -> removal
+            else if ("JS_DUPLICATE_KEY".equals(code) || "JSON_DUPLICATE_KEY".equals(code)) {
+                if (diag.range != null) {
+                    String key = (data instanceof Map) ? (String) ((Map<?, ?>) data).get("key") : "";
+                    String title = "Remove duplicate key" + (key != null && !key.isEmpty() ? " '" + key + "'" : "");
+                    TextEdit edit = new TextEdit(diag.range, "");
+                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
+                    actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+                }
+            }
+            // 4. HTML unclosed tag -> insert closing tag
+            else if ("HTML_UNCLOSED_TAG".equals(code) || "ProblemCode.HTML_UNCLOSED_TAG".equals(code)) {
+                if (data instanceof Map) {
+                    Map<?, ?> map = (Map<?, ?>) data;
+                    String tag = (String) map.get("tag");
+                    if (tag != null && !tag.isEmpty()) {
+                        String title = "Insert closing tag </" + tag + ">";
+                        int lineCount = snapshot.getLineCount();
+                        int lastLine = Math.max(0, lineCount - 1);
+                        int lastCol = snapshot.getLine(lastLine).length();
+                        LspRange endRange = new LspRange(new LspPosition(lastLine, lastCol), new LspPosition(lastLine, lastCol));
+                        TextEdit edit = new TextEdit(endRange, "</" + tag + ">\n");
+                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
+                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+                    }
+                }
+            }
+            // 5. Markdown broken link -> create missing target file
+            else if ("MD_BROKEN_LINK".equals(code) || "ProblemCode.MD_BROKEN_LINK".equals(code)) {
+                if (data instanceof Map) {
+                    Map<?, ?> map = (Map<?, ?>) data;
+                    String targetPath = (String) map.get("targetPath");
+                    if (targetPath != null && !targetPath.isEmpty()) {
+                        String title = "Create missing file '" + targetPath + "'";
+                        String targetUri = resolveRelativeTargetUri(uri, targetPath);
+                        String fileName = new File(targetPath).getName();
+                        TextEdit edit = new TextEdit(new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)), "# " + fileName + "\n\n");
+                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(targetUri, Collections.singletonList(edit)));
+                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+                    }
+                }
+            }
+            // 6. JS unreachable code -> remove unreachable statement
+            else if ("JS_UNREACHABLE_CODE".equals(code) && diag.range != null) {
+                String title = "Remove unreachable code";
+                TextEdit edit = new TextEdit(diag.range, "");
+                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
+                actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+            }
+        }
+        return actions;
+    }
+
+    private static String resolveRelativeTargetUri(String baseUri, String relativePath) {
+        String cleanBase = baseUri.startsWith("file://") ? baseUri.substring(7) : baseUri;
+        File baseFile = new File(cleanBase);
+        File parent = baseFile.getParentFile();
+        if (parent != null) {
+            File target = new File(parent, relativePath);
+            return target.toURI().toString();
+        }
+        return new File(relativePath).toURI().toString();
     }
 
     // -------------------------------------------------------------------------
