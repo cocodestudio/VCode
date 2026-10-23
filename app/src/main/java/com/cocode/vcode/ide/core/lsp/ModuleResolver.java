@@ -27,6 +27,20 @@ public class ModuleResolver {
     public static LspLocation resolveModulePath(String docUri, String importPath) {
         if (docUri == null || importPath == null) return null;
         String cleanUri = docUri.startsWith("file://") ? docUri.substring(7) : docUri;
+
+        if (FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
+            com.cocode.vcode.ide.core.vfs.VirtualFile fromVf = com.cocode.vcode.ide.core.vfs.VirtualFile.fromPath(cleanUri);
+            com.cocode.vcode.ide.core.vfs.VirtualFile resolved =
+                    com.cocode.vcode.ide.core.lsp.resolution.BundlerResolutionProfile.getInstance().resolveImport(fromVf, importPath);
+            if (resolved != null && resolved.exists()) {
+                File targetFile = resolved.toJavaFile();
+                if (targetFile != null) {
+                    return new LspLocation(normalize(targetFile), new LspRange(0, 0, 0, 0));
+                }
+                return new LspLocation(resolved.getPath(), new LspRange(0, 0, 0, 0));
+            }
+        }
+
         File base = new File(cleanUri).getParentFile();
         if (base == null) return null;
 

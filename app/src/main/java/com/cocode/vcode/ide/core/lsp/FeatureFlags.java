@@ -56,6 +56,13 @@ public final class FeatureFlags {
      */
     public static boolean NAVIGATION_OVERHAUL_ENABLED = true;
 
+    /**
+     * Phase 8: Package resolution with swappable ResolutionProfile (BundlerResolutionProfile),
+     * compact package-lock manifest cache without crawling node_modules, bare npm import resolution,
+     * and lazy .d.ts type definition loading.
+     */
+    public static boolean BUNDLER_RESOLUTION_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

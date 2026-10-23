@@ -43,6 +43,7 @@ import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
 import com.cocode.vcode.ide.core.lsp.index.InvertedSymbolIndex;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser;
+import com.cocode.vcode.ide.core.lsp.resolution.BundlerResolutionProfile;
 import com.cocode.vcode.ide.core.lsp.servers.JsSymbolRenamer;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -515,6 +516,14 @@ public final class LanguageServiceFacade {
                     LspLocation crossLoc = resolveCrossLanguageDefinition(snapshot, pos, token);
                     if (crossLoc != null) {
                         deliverResult(cb, crossLoc);
+                        return;
+                    }
+                }
+
+                if (FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
+                    LspLocation importLoc = resolveImportDefinition(snapshot, pos);
+                    if (importLoc != null) {
+                        deliverResult(cb, importLoc);
                         return;
                     }
                 }
@@ -1126,6 +1135,100 @@ public final class LanguageServiceFacade {
                 return new LspLocation(target.toURI().toString(), new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
             }
         }
+        return null;
+    }
+
+    /**
+     * Resolves an import specifier at the cursor position to its target file or type definition.
+     * Uses {@link BundlerResolutionProfile} to handle relative paths, extension probing, and bare
+     * npm package imports without directory crawling.
+     */
+    @Nullable
+    public LspLocation resolveImportDefinition(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos) {
+        String lang = snapshot.getLanguageId();
+        boolean isJsOrTs = "javascript".equalsIgnoreCase(lang) || "typescript".equalsIgnoreCase(lang)
+                || "javascriptreact".equalsIgnoreCase(lang) || "typescriptreact".equalsIgnoreCase(lang)
+                || snapshot.getUri().endsWith(".js") || snapshot.getUri().endsWith(".ts")
+                || snapshot.getUri().endsWith(".jsx") || snapshot.getUri().endsWith(".tsx")
+                || snapshot.getUri().endsWith(".mjs") || snapshot.getUri().endsWith(".cjs");
+        if (!isJsOrTs) {
+            return null;
+        }
+
+        if (pos.line < 0 || pos.line >= snapshot.getLineCount()) {
+            return null;
+        }
+
+        String line = snapshot.getLine(pos.line);
+        String specifier = findImportSpecifierOnLine(line, pos.character);
+        if (specifier == null || specifier.trim().isEmpty()) {
+            return null;
+        }
+
+        VirtualFile fromVf = DefaultVirtualFileSystem.getInstance().findFile(snapshot.getUri());
+        if (fromVf == null) {
+            fromVf = VirtualFile.fromPath(snapshot.getUri());
+        }
+
+        BundlerResolutionProfile profile = BundlerResolutionProfile.getInstance();
+        VirtualFile target;
+        boolean isTs = lang.toLowerCase(Locale.ROOT).contains("typescript")
+                || snapshot.getUri().endsWith(".ts")
+                || snapshot.getUri().endsWith(".tsx");
+
+        if (isTs) {
+            target = profile.resolveTypeDefinition(fromVf, specifier);
+            if (target == null) {
+                target = profile.resolveImport(fromVf, specifier);
+            }
+        } else {
+            target = profile.resolveImport(fromVf, specifier);
+            if (target == null) {
+                target = profile.resolveTypeDefinition(fromVf, specifier);
+            }
+        }
+
+        if (target != null && target.exists()) {
+            File jf = target.toJavaFile();
+            String targetUri = jf != null ? ("file://" + jf.getAbsolutePath()) : target.getPath();
+            return new LspLocation(targetUri, new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
+        }
+
+        return null;
+    }
+
+    @Nullable
+    public static String findImportSpecifierOnLine(@NonNull String line, int col) {
+        String trimmed = line.trim();
+        if (!trimmed.startsWith("import") && !trimmed.startsWith("export") && !trimmed.contains("require(")) {
+            return null;
+        }
+
+        int firstQuote = -1;
+        char quoteChar = 0;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '\'' || c == '"' || c == '`') {
+                if (firstQuote == -1) {
+                    firstQuote = i;
+                    quoteChar = c;
+                } else if (c == quoteChar) {
+                    int secondQuote = i;
+                    if (col >= firstQuote && col <= secondQuote + 1) {
+                        return line.substring(firstQuote + 1, secondQuote);
+                    }
+                    if (trimmed.startsWith("import ") && !trimmed.contains("{")) {
+                        return line.substring(firstQuote + 1, secondQuote);
+                    }
+                    if (trimmed.contains("require(")) {
+                        return line.substring(firstQuote + 1, secondQuote);
+                    }
+                    firstQuote = -1;
+                }
+            }
+        }
+
         return null;
     }
 

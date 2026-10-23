@@ -258,6 +258,7 @@ public class PackageManagerService {
 
         notifyProgress(progress, "Indexing type declarations…", 95);
         TypeDefinitionIndexer.indexDependency(projectRoot, packageName);
+        com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().invalidateProject(projectRoot);
 
         notifyProgress(progress, "Complete!", 100);
         return resolvedVersion;
@@ -327,6 +328,8 @@ public class PackageManagerService {
         PackageJsonSync.removeDependency(projectRoot, packageName);
         PackageLockJsonSync.removePackage(projectRoot, packageName);
         ProjectSymbolIndex.getInstance().unregisterDependencySymbols(packageName);
+        com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().invalidateProject(projectRoot);
+        TypeDefinitionIndexer.clearIndexedPackages();
     }
 
     private void notifyProgress(@Nullable PackageProgressCallback callback, @NonNull String status, int percent) {

@@ -1049,40 +1049,56 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             return items.size() > MAX_SUGGESTIONS ? items.subList(0, MAX_SUGGESTIONS) : items;
         }
 
-        // Top-level packages from package.json
+        // Top-level packages from PackageManifestCache / package.json
         if (projectRoot != null) {
-            Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
-            if (deps != null) {
-                for (Map.Entry<String, String> entry : deps.entrySet()) {
-                    String pkgName = entry.getKey();
+            if (FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
+                Set<String> pkgs = com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().getInstalledPackages(projectRoot);
+                for (String pkgName : pkgs) {
                     if (pkgName == null || pkgName.isEmpty()) continue;
                     if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
                         if (seen.add(pkgName)) {
-                            CompletionItem ci = new CompletionItem(pkgName, pkgName, "npm: " + entry.getValue(), CompletionItem.Type.BUILTIN, 0);
+                            String ver = com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().getPackageVersion(projectRoot, pkgName);
+                            String detail = (ver != null && !ver.isEmpty()) ? "npm: " + ver : "npm package";
+                            CompletionItem ci = new CompletionItem(pkgName, pkgName, detail, CompletionItem.Type.BUILTIN, 0);
                             ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
                             items.add(ci);
                         }
                     }
                 }
-            }
-            Map<String, String> devDeps = PackageJsonSync.getDevDependencies(projectRoot);
-            if (devDeps != null) {
-                for (Map.Entry<String, String> entry : devDeps.entrySet()) {
-                    String pkgName = entry.getKey();
-                    if (pkgName == null || pkgName.isEmpty()) continue;
-                    if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
-                        if (seen.add(pkgName)) {
-                            CompletionItem ci = new CompletionItem(pkgName, pkgName, "npm (dev): " + entry.getValue(), CompletionItem.Type.BUILTIN, 0);
-                            ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
-                            items.add(ci);
+            } else {
+                Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
+                if (deps != null) {
+                    for (Map.Entry<String, String> entry : deps.entrySet()) {
+                        String pkgName = entry.getKey();
+                        if (pkgName == null || pkgName.isEmpty()) continue;
+                        if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
+                            if (seen.add(pkgName)) {
+                                CompletionItem ci = new CompletionItem(pkgName, pkgName, "npm: " + entry.getValue(), CompletionItem.Type.BUILTIN, 0);
+                                ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
+                                items.add(ci);
+                            }
+                        }
+                    }
+                }
+                Map<String, String> devDeps = PackageJsonSync.getDevDependencies(projectRoot);
+                if (devDeps != null) {
+                    for (Map.Entry<String, String> entry : devDeps.entrySet()) {
+                        String pkgName = entry.getKey();
+                        if (pkgName == null || pkgName.isEmpty()) continue;
+                        if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
+                            if (seen.add(pkgName)) {
+                                CompletionItem ci = new CompletionItem(pkgName, pkgName, "npm (dev): " + entry.getValue(), CompletionItem.Type.BUILTIN, 0);
+                                ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
+                                items.add(ci);
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Installed packages in node_modules
-        if (nodeModulesDir != null && nodeModulesDir.isDirectory()) {
+        // Installed packages in node_modules (suppressed under BUNDLER_RESOLUTION_ENABLED)
+        if (!FeatureFlags.BUNDLER_RESOLUTION_ENABLED && nodeModulesDir != null && nodeModulesDir.isDirectory()) {
             List<File> installed = VFSManager.getInstance().listCachedFiles(nodeModulesDir);
             if (installed != null) {
                 for (File f : installed) {

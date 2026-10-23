@@ -81,7 +81,17 @@ public final class TypeDefinitionIndexer {
             "export\\s+(?:function|const|let|var|class)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"
     );
 
+    private static final Set<String> sIndexedPackages =
+            Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
     private TypeDefinitionIndexer() {
+    }
+
+    /**
+     * Clears all cached in-memory dependency indexing records.
+     */
+    public static void clearIndexedPackages() {
+        sIndexedPackages.clear();
     }
 
     /**
@@ -92,6 +102,12 @@ public final class TypeDefinitionIndexer {
      * @return true if types or symbols were found and successfully indexed
      */
     public static boolean indexDependency(@NonNull File projectRoot, @NonNull String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        String indexKey = projectRoot.getAbsolutePath() + ":" + packageName;
+        if (sIndexedPackages.contains(indexKey)) {
+            return true;
+        }
+
         File dtsFile = resolveTypeDefinitionFile(projectRoot, packageName);
         List<CompletionItem> members = new ArrayList<>();
         List<CompletionItem> exports = new ArrayList<>();
@@ -109,6 +125,8 @@ public final class TypeDefinitionIndexer {
             return false;
         }
 
+        sIndexedPackages.add(indexKey);
+
         // Register into ProjectSymbolIndex for instant IDE autocomplete
         ProjectSymbolIndex.getInstance().registerDependencySymbols(packageName, members, exports);
 
@@ -119,8 +137,15 @@ public final class TypeDefinitionIndexer {
 
     /**
      * Scans all dependencies defined in node_modules and indexes their type definitions.
+     * Suppressed when BUNDLER_RESOLUTION_ENABLED is active in favor of on-demand lazy indexing.
      */
     public static void indexAllDependencies(@NonNull File projectRoot) {
+        if (com.cocode.vcode.ide.core.lsp.FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
+            // Lazy type definition loading: avoid scanning node_modules/ upfront on project startup.
+            // Type declarations are indexed lazily on demand when active imports reach them.
+            return;
+        }
+
         File nodeModules = new File(projectRoot, "node_modules");
         if (!nodeModules.exists() || !nodeModules.isDirectory()) {
             return;
