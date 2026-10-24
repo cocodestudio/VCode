@@ -93,6 +93,10 @@ public final class TextSnapshot {
         return offsetIndexCache.toPosition(offset);
     }
 
+    public int toLine(int offset) {
+        return offsetIndexCache.toLine(offset);
+    }
+
     @NonNull
     public LspRange toRange(int startOffset, int endOffset) {
         com.cocode.vcode.ide.core.lsp.LspPosition start = toPosition(startOffset);

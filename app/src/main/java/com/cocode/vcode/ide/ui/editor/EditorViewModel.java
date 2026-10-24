@@ -21,7 +21,7 @@ import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.autocomplete.VFSManager;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.lsp.LspClientManager;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
@@ -785,9 +785,9 @@ public class EditorViewModel extends ViewModel {
                         projectRoot, file, renamedFile, currentDocs
                 );
 
-                VFSManager.getInstance().invalidateDirectory(file.getParentFile());
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(file.getParentFile());
                 if (renamedFile.isDirectory()) {
-                    VFSManager.getInstance().invalidateDirectory(renamedFile);
+                    DefaultVirtualFileSystem.getInstance().invalidateDirectory(renamedFile);
                 }
 
                 ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
@@ -822,10 +822,10 @@ public class EditorViewModel extends ViewModel {
                         projectRoot, source, destination, currentDocs
                 );
 
-                VFSManager.getInstance().invalidateDirectory(source.getParentFile());
-                VFSManager.getInstance().invalidateDirectory(destination.getParentFile());
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(source.getParentFile());
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(destination.getParentFile());
                 if (destination.isDirectory()) {
-                    VFSManager.getInstance().invalidateDirectory(destination);
+                    DefaultVirtualFileSystem.getInstance().invalidateDirectory(destination);
                 }
 
                 ProjectIndex.getInstance().indexProjectIncremental(projectRoot);

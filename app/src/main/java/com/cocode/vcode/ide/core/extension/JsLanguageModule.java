@@ -21,6 +21,13 @@ public final class JsLanguageModule extends LegacyLspLanguageModule {
         super("javascript", Arrays.asList("js", "mjs", "cjs"));
     }
 
+    @Override
+    public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
+        super.registerProviders(registry);
+        registry.registerDocumentSymbolProvider("javascript", new com.cocode.vcode.ide.core.provider.JsDocumentSymbolProvider());
+        registry.registerFoldingRangeProvider("javascript", new com.cocode.vcode.ide.core.provider.JsFoldingRangeProvider());
+    }
+
     @NonNull
     @Override
     public SyntaxParser createParser() {

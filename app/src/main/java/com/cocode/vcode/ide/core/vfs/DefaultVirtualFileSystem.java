@@ -370,6 +370,31 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
     }
 
+    @NonNull
+    public List<File> listCachedFiles(@Nullable File dir) {
+        return listCachedFiles(dir, false);
+    }
+
+    @NonNull
+    public List<File> listCachedFiles(@Nullable File dir, boolean includeHidden) {
+        if (dir == null || !dir.isDirectory()) return Collections.emptyList();
+        List<VirtualFile> vFiles = listFiles(VirtualFile.fromFile(dir), includeHidden);
+        List<File> files = new ArrayList<>(vFiles.size());
+        for (VirtualFile vf : vFiles) {
+            File jf = vf.toJavaFile();
+            if (jf != null) {
+                files.add(jf);
+            }
+        }
+        return files;
+    }
+
+    public void invalidateDirectory(@Nullable File dir) {
+        if (dir != null) {
+            invalidateDirectory(VirtualFile.fromFile(dir));
+        }
+    }
+
     @Override
     public void clearCache() {
         directoryCache.clear();

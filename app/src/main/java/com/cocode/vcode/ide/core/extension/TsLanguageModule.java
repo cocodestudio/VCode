@@ -21,6 +21,13 @@ public final class TsLanguageModule extends LegacyLspLanguageModule {
         super("typescript", Arrays.asList("ts", "mts", "cts"));
     }
 
+    @Override
+    public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
+        super.registerProviders(registry);
+        registry.registerDocumentSymbolProvider("typescript", new com.cocode.vcode.ide.core.provider.JsDocumentSymbolProvider());
+        registry.registerFoldingRangeProvider("typescript", new com.cocode.vcode.ide.core.provider.JsFoldingRangeProvider());
+    }
+
     @NonNull
     @Override
     public SyntaxParser createParser() {

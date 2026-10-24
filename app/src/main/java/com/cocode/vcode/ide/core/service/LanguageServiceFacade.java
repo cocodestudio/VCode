@@ -22,7 +22,11 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
+import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
+import com.cocode.vcode.ide.core.provider.DocumentSymbolProvider;
+import com.cocode.vcode.ide.core.provider.FoldingRangeProvider;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
@@ -1426,6 +1430,92 @@ public final class LanguageServiceFacade {
             }
         }
         return provider;
+    }
+
+    /**
+     * Requests hierarchical document symbol outlines for the specified document.
+     * When {@link FeatureFlags#EXTENDED_LSP_CAPABILITIES_ENABLED} is active, walks AST
+     * structures for JavaScript, TypeScript, HTML, and CSS documents.
+     */
+    public void requestDocumentSymbols(@NonNull String uri,
+                                       @Nullable CancellationToken token,
+                                       @NonNull Callback<List<DocumentSymbol>> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                if (!FeatureFlags.EXTENDED_LSP_CAPABILITIES_ENABLED) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+
+                DocumentSymbolProvider provider =
+                        extensionRegistry.getProviderRegistry().getDocumentSymbolProvider(snapshot.getLanguageId());
+                if (provider == null) {
+                    LanguageModule mod = extensionRegistry.getModuleForUri(uri);
+                    if (mod != null) {
+                        provider = extensionRegistry.getProviderRegistry().getDocumentSymbolProvider(mod.getLanguageId());
+                    }
+                }
+
+                if (provider != null) {
+                    List<DocumentSymbol> symbols = provider.provideDocumentSymbols(snapshot, token);
+                    if (token != null && token.isCancelled()) return;
+                    deliverResult(cb, symbols != null ? symbols : Collections.emptyList());
+                } else {
+                    deliverResult(cb, Collections.emptyList());
+                }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Requests code folding ranges for the specified document.
+     * When {@link FeatureFlags#EXTENDED_LSP_CAPABILITIES_ENABLED} is active, calculates
+     * foldable code, element, and comment spans for JavaScript, TypeScript, HTML, and CSS documents.
+     */
+    public void requestFoldingRanges(@NonNull String uri,
+                                     @Nullable CancellationToken token,
+                                     @NonNull Callback<List<FoldingRange>> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                if (!FeatureFlags.EXTENDED_LSP_CAPABILITIES_ENABLED) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+
+                FoldingRangeProvider provider =
+                        extensionRegistry.getProviderRegistry().getFoldingRangeProvider(snapshot.getLanguageId());
+                if (provider == null) {
+                    LanguageModule mod = extensionRegistry.getModuleForUri(uri);
+                    if (mod != null) {
+                        provider = extensionRegistry.getProviderRegistry().getFoldingRangeProvider(mod.getLanguageId());
+                    }
+                }
+
+                if (provider != null) {
+                    List<FoldingRange> ranges = provider.provideFoldingRanges(snapshot, token);
+                    if (token != null && token.isCancelled()) return;
+                    deliverResult(cb, ranges != null ? ranges : Collections.emptyList());
+                } else {
+                    deliverResult(cb, Collections.emptyList());
+                }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
     }
 
     private <T> void deliverResult(@NonNull Callback<T> callback, @Nullable T result) {

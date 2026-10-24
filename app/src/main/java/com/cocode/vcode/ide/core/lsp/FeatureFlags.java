@@ -63,6 +63,12 @@ public final class FeatureFlags {
      */
     public static boolean BUNDLER_RESOLUTION_ENABLED = true;
 
+    /**
+     * Phase 9: Extended LSP capabilities including hierarchical document symbol outlines,
+     * code block folding range analysis, and extensible language module registry.
+     */
+    public static boolean EXTENDED_LSP_CAPABILITIES_ENABLED = true;
+
     private FeatureFlags() {
         // Prevent instantiation of utility class
     }

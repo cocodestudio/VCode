@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 
 import org.junit.After;
 import org.junit.Before;
@@ -56,7 +57,7 @@ public class PathAutoCompleteEngineTest {
         new File(projectRoot, ".git").mkdir();
 
         // Invalidate VFS cache
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         engine = new PathAutoCompleteEngine(null);
         engine.setWorkspaceRoot(projectRoot);
@@ -64,7 +65,7 @@ public class PathAutoCompleteEngineTest {
 
     @After
     public void tearDown() {
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
     }
 
     @Test
@@ -504,7 +505,7 @@ public class PathAutoCompleteEngineTest {
         controllersDir.mkdir();
         new File(controllersDir, "UserController.js").createNewFile();
         new File(appDir, "main.js").createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         // From nested file src/app.js, querying "app/" resolves against project root
         engine.setCurrentFile(appJs);
@@ -546,7 +547,7 @@ public class PathAutoCompleteEngineTest {
         File vcodeDir = new File(projectRoot, ".vcode");
         vcodeDir.mkdir();
         new File(vcodeDir, "settings.json").createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         // 1. In .gitignore file, typing .v or empty path should suggest .vcode/
         engine.setCurrentFile(gitignoreFile);
@@ -581,7 +582,7 @@ public class PathAutoCompleteEngineTest {
         File appDir = new File(projectRoot, "app");
         appDir.mkdir();
         new File(appDir, "main.js").createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         engine.setCurrentFile(indexHtml);
         // Typing 'app/.' should list contents of app/ and set replaceLength = 1 to clean up the trailing '.'
@@ -604,7 +605,7 @@ public class PathAutoCompleteEngineTest {
         new File(assetsDir, "icon.svg").createNewFile();
         new File(assetsDir, "style.css").createNewFile();
         new File(assetsDir, "font.woff2").createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         engine.setCurrentFile(appJs);
 
@@ -634,7 +635,7 @@ public class PathAutoCompleteEngineTest {
         new File(projectRoot, "manual.pdf").createNewFile();
         new File(projectRoot, "download.zip").createNewFile();
         new File(projectRoot, "about.html").createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         engine.setCurrentFile(indexHtml);
 
@@ -660,7 +661,7 @@ public class PathAutoCompleteEngineTest {
     public void testSrcAllowsHtmlForIframe() throws IOException {
         File subPage = new File(projectRoot, "embed.html");
         subPage.createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         engine.setCurrentFile(indexHtml);
 

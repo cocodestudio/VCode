@@ -132,4 +132,20 @@ public final class OffsetIndexCache {
         int col = target - lineStarts[line];
         return new com.cocode.vcode.ide.core.lsp.LspPosition(line, col);
     }
+
+    /**
+     * Converts a flat character offset into a 0-based line number without object allocations.
+     */
+    public int toLine(int offset) {
+        if (offset <= 0 || textLength == 0) {
+            return 0;
+        }
+        int target = Math.min(offset, textLength);
+        int idx = Arrays.binarySearch(lineStarts, target);
+        if (idx >= 0) {
+            return idx;
+        }
+        int line = (-idx - 1) - 1;
+        return Math.max(0, line);
+    }
 }

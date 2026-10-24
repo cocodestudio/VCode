@@ -7,7 +7,7 @@ import androidx.annotation.NonNull;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.autocomplete.VFSManager;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.model.CompletionItem;
@@ -1017,7 +1017,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             if (nodeModulesDir != null && nodeModulesDir.isDirectory()) {
                 File targetDir = new File(nodeModulesDir, pkgPrefix);
                 if (targetDir.isDirectory()) {
-                    List<File> subFiles = VFSManager.getInstance().listCachedFiles(targetDir);
+                    List<File> subFiles = DefaultVirtualFileSystem.getInstance().listCachedFiles(targetDir);
                     if (subFiles != null) {
                         for (File f : subFiles) {
                             String name = f.getName();
@@ -1099,13 +1099,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // Installed packages in node_modules (suppressed under BUNDLER_RESOLUTION_ENABLED)
         if (!FeatureFlags.BUNDLER_RESOLUTION_ENABLED && nodeModulesDir != null && nodeModulesDir.isDirectory()) {
-            List<File> installed = VFSManager.getInstance().listCachedFiles(nodeModulesDir);
+            List<File> installed = DefaultVirtualFileSystem.getInstance().listCachedFiles(nodeModulesDir);
             if (installed != null) {
                 for (File f : installed) {
                     String name = f.getName();
                     if (name.startsWith(".") || !f.isDirectory()) continue;
                     if (name.startsWith("@")) {
-                        List<File> scopedPkgs = VFSManager.getInstance().listCachedFiles(f);
+                        List<File> scopedPkgs = DefaultVirtualFileSystem.getInstance().listCachedFiles(f);
                         if (scopedPkgs != null) {
                             for (File sp : scopedPkgs) {
                                 if (sp.isDirectory() && !sp.getName().startsWith(".")) {

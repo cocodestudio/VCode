@@ -117,6 +117,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private final SignatureHintPopup signatureHintPopup;
     private final HoverDocPopup hoverDocPopup;
     private LspNavigationToolbar lspNavigationToolbar;
+    private LineNumberView lineNumberView;
+    private List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> foldingRanges = Collections.emptyList();
+    private final java.util.Set<Integer> collapsedStartLines = new java.util.HashSet<>();
     private com.cocode.vcode.ide.core.lsp.LspSignatureHelp pendingSignatureHelp = null;
     private static final int CURSOR_IDLE_DELAY_MS = 800;
     // Reusable objects and cached metrics for 60fps rendering
@@ -600,6 +603,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         int charsPerRow = wordWrap ? Math.max(1, (int) ((getWidth() - getPaddingLeft() - getPaddingRight()) / charWidth)) : Integer.MAX_VALUE;
 
         for (int line = firstLine; line <= lastLine; line++) {
+            if (isLineInsideCollapsedBlock(line)) {
+                continue;
+            }
             int lineLen = content.lineLength(line);
             if (lineLen == 0) continue;
 
@@ -735,6 +741,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     textPaint.setColor(defaultTextColor);
                     textPaint.setStyle(Paint.Style.FILL);
                 }
+            }
+            if (collapsedStartLines.contains(line)) {
+                float lastX = paddingLeft + (lineLen * charWidth);
+                int visualRow = visualRowOf(line) + (subRows - 1);
+                float baseY = paddingTop + (visualRow * lineHeightPx) - ascent;
+                textPaint.setColor(defaultTextColor);
+                canvas.drawText(" ...", lastX, baseY, textPaint);
             }
         }
 
@@ -3862,7 +3875,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return visualRowOf(logicalLine) + visualSubRow(logicalLine, col);
     }
 
-    private int visualRowToLogicalLine(int visualRow) {
+    int visualRowToLogicalLine(int visualRow) {
         if (!wordWrap || visualRowStarts == null) return Math.max(0, visualRow);
         int lo = 0, hi = content.lineCount() - 1;
         while (lo < hi) {
@@ -3875,6 +3888,52 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public int getVisualRowStart(int logicalLine) {
         return visualRowOf(logicalLine);
+    }
+
+    public void setLineNumberView(LineNumberView lineNumberView) {
+        this.lineNumberView = lineNumberView;
+        if (lineNumberView != null) {
+            lineNumberView.setFoldingRanges(this.foldingRanges, this.collapsedStartLines);
+        }
+    }
+
+    public void setFoldingRanges(List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> ranges) {
+        this.foldingRanges = ranges != null ? ranges : Collections.emptyList();
+        if (lineNumberView != null) {
+            lineNumberView.setFoldingRanges(this.foldingRanges, this.collapsedStartLines);
+        }
+    }
+
+    public List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> getFoldingRanges() {
+        return Collections.unmodifiableList(foldingRanges);
+    }
+
+    public boolean isLineCollapsed(int line) {
+        return collapsedStartLines.contains(line);
+    }
+
+    public boolean isLineInsideCollapsedBlock(int line) {
+        if (collapsedStartLines.isEmpty()) return false;
+        for (int start : collapsedStartLines) {
+            for (com.cocode.vcode.ide.core.lsp.model.FoldingRange fr : foldingRanges) {
+                if (fr.startLine == start && line > fr.startLine && line <= fr.endLine) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public void toggleFold(int startLine) {
+        if (collapsedStartLines.contains(startLine)) {
+            collapsedStartLines.remove(startLine);
+        } else {
+            collapsedStartLines.add(startLine);
+        }
+        if (lineNumberView != null) {
+            lineNumberView.setFoldingRanges(this.foldingRanges, this.collapsedStartLines);
+        }
+        invalidate();
     }
 
     public void setAutoIndent(boolean autoIndent) {

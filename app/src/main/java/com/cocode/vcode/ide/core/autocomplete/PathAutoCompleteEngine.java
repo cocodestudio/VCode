@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.autocomplete;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 
 import java.io.File;
@@ -200,7 +201,7 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
 
         boolean isGitIgnore = isGitIgnoreFile();
         boolean includeHidden = isGitIgnore || isSingleDot || isDotPrefix || (filterPrefix != null && filterPrefix.startsWith("."));
-        List<File> files = VFSManager.getInstance().listCachedFiles(searchDir, includeHidden);
+        List<File> files = DefaultVirtualFileSystem.getInstance().listCachedFiles(searchDir, includeHidden);
         if (files == null || files.isEmpty()) {
             File[] disk = searchDir.listFiles();
             if (disk != null && disk.length > 0) {
@@ -211,7 +212,7 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                         files.add(d);
                     }
                 }
-                VFSManager.getInstance().invalidateDirectory(searchDir);
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(searchDir);
             }
         }
 
@@ -477,7 +478,7 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
     private void collectMatchesRecursively(File dir, String query, List<File> results, int limit, PathFilter filter) {
         if (dir == null || results.size() >= limit) return;
         boolean isQueryDot = query.startsWith(".");
-        List<File> files = VFSManager.getInstance().listCachedFiles(dir, isQueryDot);
+        List<File> files = DefaultVirtualFileSystem.getInstance().listCachedFiles(dir, isQueryDot);
         if (files == null || files.isEmpty()) {
             File[] disk = dir.listFiles();
             if (disk != null && disk.length > 0) {

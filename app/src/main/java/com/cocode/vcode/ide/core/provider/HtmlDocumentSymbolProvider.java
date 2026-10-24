@@ -1,0 +1,148 @@
+package com.cocode.vcode.ide.core.provider;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.core.language.html.HtmlLexer;
+import com.cocode.vcode.ide.core.language.html.HtmlParser;
+import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
+import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
+import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Hierarchical document symbol outline provider for HTML documents.
+ * Traverses element hierarchy to build nested document symbols representing
+ * tags and their nested children with id/class details.
+ */
+public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider {
+
+    @NonNull
+    @Override
+    public List<DocumentSymbol> provideDocumentSymbols(@NonNull TextSnapshot snapshot,
+                                                       @Nullable CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return Collections.emptyList();
+        }
+        String text = snapshot.getText();
+        if (text.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        try {
+            HtmlTokenStream stream = HtmlLexer.tokenize(text);
+            ParseResult result = HtmlParser.parse(text, stream);
+            if (result == null || result.htmlTree == null || result.htmlTree.nodeCount <= 1) {
+                return Collections.emptyList();
+            }
+
+            HtmlSyntaxTree tree = result.htmlTree;
+            List<DocumentSymbol> symbols = new ArrayList<>();
+            int child = tree.nodeChild[0];
+            if (child != 0) {
+                while (child != 0) {
+                    if (token != null && token.isCancelled()) return Collections.emptyList();
+                    extractSymbols(tree, child, snapshot, symbols, token);
+                    child = tree.nodeSibling[child];
+                }
+            } else {
+                for (int i = 1; i < tree.nodeCount; i++) {
+                    if (token != null && token.isCancelled()) return Collections.emptyList();
+                    if (tree.nodeParent[i] == 0) {
+                        extractSymbols(tree, i, snapshot, symbols, token);
+                    }
+                }
+            }
+            return symbols;
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    private void extractSymbols(HtmlSyntaxTree tree,
+                                int nodeId,
+                                TextSnapshot snapshot,
+                                List<DocumentSymbol> output,
+                                @Nullable CancellationToken token) {
+        if (nodeId <= 0 || nodeId >= tree.nodeCount) return;
+        if (token != null && token.isCancelled()) return;
+
+        int type = tree.nodeType[nodeId];
+        if (type == HtmlSyntaxTree.N_ELEMENT) {
+            String tagName = tree.nodeName[nodeId];
+            if (tagName == null || tagName.isEmpty()) {
+                tagName = "element";
+            }
+            int start = tree.nodeStart[nodeId];
+            int end = Math.max(start, tree.nodeEnd[nodeId]);
+            String detail = extractElementDetail(tree, nodeId);
+
+            List<DocumentSymbol> children = new ArrayList<>();
+            int child = tree.nodeChild[nodeId];
+            while (child != 0) {
+                if (token != null && token.isCancelled()) break;
+                extractSymbols(tree, child, snapshot, children, token);
+                child = tree.nodeSibling[child];
+            }
+
+            LspRange range = createRange(snapshot, start, end);
+            output.add(new DocumentSymbol(tagName, detail, SymbolKind.FIELD, null, range, range, children));
+        }
+    }
+
+    private String extractElementDetail(HtmlSyntaxTree tree, int elementId) {
+        String idValue = null;
+        String classValue = null;
+        int child = tree.nodeChild[elementId];
+        while (child != 0) {
+            if (tree.nodeType[child] == HtmlSyntaxTree.N_ATTRIBUTE) {
+                String attrName = tree.nodeName[child];
+                if ("id".equalsIgnoreCase(attrName)) {
+                    idValue = stripQuotes(tree.nodeValue[child]);
+                } else if ("class".equalsIgnoreCase(attrName)) {
+                    classValue = stripQuotes(tree.nodeValue[child]);
+                }
+            }
+            child = tree.nodeSibling[child];
+        }
+
+        if (idValue != null && !idValue.isEmpty()) {
+            return "#" + idValue;
+        }
+        if (classValue != null && !classValue.isEmpty()) {
+            return "." + classValue.trim().split("\\s+")[0];
+        }
+        return null;
+    }
+
+    private static String stripQuotes(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'"))) {
+            if (s.length() >= 2) {
+                return s.substring(1, s.length() - 1);
+            }
+        }
+        return s;
+    }
+
+    private static LspRange createRange(TextSnapshot snapshot, int startOffset, int endOffset) {
+        int safeStart = Math.max(0, Math.min(startOffset, snapshot.length()));
+        int safeEnd = Math.max(safeStart, Math.min(endOffset, snapshot.length()));
+        com.cocode.vcode.ide.core.lsp.LspPosition startPos = snapshot.toPosition(safeStart);
+        com.cocode.vcode.ide.core.lsp.LspPosition endPos = snapshot.toPosition(safeEnd);
+        return new LspRange(
+                new LspPosition(startPos.line, startPos.character),
+                new LspPosition(endPos.line, endPos.character)
+        );
+    }
+}

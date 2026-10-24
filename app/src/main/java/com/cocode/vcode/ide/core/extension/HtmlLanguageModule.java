@@ -21,5 +21,7 @@ public final class HtmlLanguageModule extends LegacyLspLanguageModule {
     public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
         super.registerProviders(registry);
         registry.registerHoverProvider("html", new HtmlHoverProvider());
+        registry.registerDocumentSymbolProvider("html", new com.cocode.vcode.ide.core.provider.HtmlDocumentSymbolProvider());
+        registry.registerFoldingRangeProvider("html", new com.cocode.vcode.ide.core.provider.HtmlFoldingRangeProvider());
     }
 }

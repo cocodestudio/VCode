@@ -10,7 +10,14 @@ import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.utils.FontManager;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Vertical line number gutter view for the code editor.
@@ -23,8 +30,11 @@ public class LineNumberView extends View {
     private final char[] lineNumBuffer = new char[6];
     // Perf: reuse FontMetricsInt to avoid allocation per frame in onDraw
     private final Paint.FontMetricsInt fontMetrics = new Paint.FontMetricsInt();
+    private final Map<Integer, FoldingRange> foldingStarts = new HashMap<>();
+    private final Set<Integer> collapsedStartLines = new HashSet<>();
     private float density = 1f;
     private Paint numberPaint;
+    private Paint foldChevronPaint;
     private Paint bgPaint;
     private Paint dividerPaint;
     private int gutterWidth = 0;
@@ -59,6 +69,10 @@ public class LineNumberView extends View {
         numberPaint.setTextSize(spToPx(13));
         numberPaint.setTextAlign(Paint.Align.RIGHT);
 
+        foldChevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        foldChevronPaint.setTextSize(spToPx(11));
+        foldChevronPaint.setTextAlign(Paint.Align.LEFT);
+
         dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         dividerPaint.setColor(ContextCompat.getColor(getContext(), R.color.vcode_divider));
         dividerPaint.setStrokeWidth(DIVIDER_WIDTH_PX);
@@ -74,6 +88,45 @@ public class LineNumberView extends View {
             this.cursorOffset = cursorOffset;
             invalidate();
         }
+    }
+
+    /**
+     * Updates active folding ranges and collapsed line states.
+     */
+    public void setFoldingRanges(List<FoldingRange> ranges, Set<Integer> collapsed) {
+        foldingStarts.clear();
+        if (ranges != null) {
+            for (FoldingRange fr : ranges) {
+                if (fr != null && fr.endLine > fr.startLine) {
+                    foldingStarts.put(fr.startLine, fr);
+                }
+            }
+        }
+        collapsedStartLines.clear();
+        if (collapsed != null) {
+            collapsedStartLines.addAll(collapsed);
+        }
+        invalidate();
+    }
+
+    @Override
+    public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (editor == null || foldingStarts.isEmpty()) {
+            return super.onTouchEvent(event);
+        }
+        if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+            float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
+            int lineH = editor.getEditorLineHeight();
+            if (lineH > 0) {
+                int visualRow = (int) (y / lineH);
+                int line = editor.visualRowToLogicalLine(visualRow);
+                if (foldingStarts.containsKey(line)) {
+                    editor.toggleFold(line);
+                    return true;
+                }
+            }
+        }
+        return super.onTouchEvent(event);
     }
 
     @Override
@@ -113,6 +166,13 @@ public class LineNumberView extends View {
             numberPaint.setColor(isActive ? _colorPrimary : _colorSecondary);
             int s = fillLineNum(i + 1, lineNumBuffer);
             canvas.drawText(lineNumBuffer, s, lineNumBuffer.length - s, textX, y, numberPaint);
+
+            if (foldingStarts.containsKey(i)) {
+                boolean isCollapsed = collapsedStartLines.contains(i);
+                foldChevronPaint.setColor(isActive ? _colorPrimary : _colorSecondary);
+                float chevronX = dpToPx(3);
+                canvas.drawText(isCollapsed ? "▶" : "▼", chevronX, y, foldChevronPaint);
+            }
         }
     }
 
@@ -123,6 +183,8 @@ public class LineNumberView extends View {
         this.editor = editor;
         if (editor != null) {
             numberPaint.setTypeface(FontManager.getInstance().getCodeFont(getContext()));
+            foldChevronPaint.setTypeface(FontManager.getInstance().getCodeFont(getContext()));
+            editor.setLineNumberView(this);
         }
         invalidate();
     }
@@ -157,7 +219,8 @@ public class LineNumberView extends View {
         int digits = String.valueOf(maxLines).length();
         digits = Math.max(digits, 2); // Enforce a minimum 2-digit column width
 
-        int newGutterWidth = (int) (numberPaint.measureText("0") * digits + dpToPx(8) * 2 + DIVIDER_WIDTH_PX);
+        int extraChevronSpace = (int) dpToPx(12);
+        int newGutterWidth = (int) (numberPaint.measureText("0") * digits + dpToPx(8) * 2 + extraChevronSpace + DIVIDER_WIDTH_PX);
 
         if (gutterWidth != newGutterWidth) {
             gutterWidth = newGutterWidth;

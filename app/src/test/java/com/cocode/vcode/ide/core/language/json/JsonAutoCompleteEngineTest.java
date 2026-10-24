@@ -4,7 +4,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.cocode.vcode.ide.core.autocomplete.VFSManager;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.junit.Rule;
@@ -28,7 +28,7 @@ public class JsonAutoCompleteEngineTest {
         new File(appDir, "index.js").createNewFile();
         File packageJson = new File(projectRoot, "package.json");
         packageJson.createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         JsonAutoCompleteEngine engine = new JsonAutoCompleteEngine(null);
         engine.setCurrentFile(packageJson);

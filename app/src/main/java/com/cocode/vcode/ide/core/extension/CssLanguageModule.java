@@ -21,5 +21,7 @@ public final class CssLanguageModule extends LegacyLspLanguageModule {
     public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
         super.registerProviders(registry);
         registry.registerHoverProvider("css", new CssHoverProvider());
+        registry.registerDocumentSymbolProvider("css", new com.cocode.vcode.ide.core.provider.CssDocumentSymbolProvider());
+        registry.registerFoldingRangeProvider("css", new com.cocode.vcode.ide.core.provider.CssFoldingRangeProvider());
     }
 }

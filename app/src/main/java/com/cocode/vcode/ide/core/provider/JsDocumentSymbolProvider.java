@@ -1,0 +1,213 @@
+package com.cocode.vcode.ide.core.provider;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.js.JsLexer;
+import com.cocode.vcode.ide.core.language.js.JsParser;
+import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Hierarchical document symbol outline provider for JavaScript and TypeScript.
+ * Parses and traverses syntax tree nodes to construct nested symbol outlines:
+ * classes contain methods and properties, interfaces contain members, and functions
+ * contain nested declarations.
+ */
+public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
+
+    @NonNull
+    @Override
+    public List<DocumentSymbol> provideDocumentSymbols(@NonNull TextSnapshot snapshot,
+                                                       @Nullable CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return Collections.emptyList();
+        }
+        String text = snapshot.getText();
+        if (text.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        try {
+            TokenStream tokens = JsLexer.tokenize(text);
+            JsSyntaxTree tree = JsParser.parseFull(text, tokens);
+            if (tree == null || tree.nodeCount <= 1) {
+                return Collections.emptyList();
+            }
+
+            List<DocumentSymbol> symbols = new ArrayList<>();
+            int child = tree.nodeChild[0];
+            if (child != 0) {
+                while (child != 0) {
+                    if (token != null && token.isCancelled()) return Collections.emptyList();
+                    extractSymbols(tree, child, snapshot, symbols, token);
+                    child = tree.nodeSibling[child];
+                }
+            } else {
+                // Fallback: collect top-level nodes where nodeParent == 0
+                for (int i = 1; i < tree.nodeCount; i++) {
+                    if (token != null && token.isCancelled()) return Collections.emptyList();
+                    if (tree.nodeParent[i] == 0) {
+                        extractSymbols(tree, i, snapshot, symbols, token);
+                    }
+                }
+            }
+            return symbols;
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    private void extractSymbols(JsSyntaxTree tree,
+                                int nodeId,
+                                TextSnapshot snapshot,
+                                List<DocumentSymbol> output,
+                                @Nullable CancellationToken token) {
+        if (nodeId <= 0 || nodeId >= tree.nodeCount) return;
+        if (token != null && token.isCancelled()) return;
+
+        int type = tree.nodeType[nodeId];
+        String name = tree.nodeName[nodeId];
+        int start = tree.nodeStart[nodeId];
+        int end = Math.max(start, tree.nodeEnd[nodeId]);
+
+        switch (type) {
+            case JsSyntaxTree.N_CLASS_DECL: {
+                String className = (name != null && !name.isEmpty()) ? name : "AnonymousClass";
+                List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
+                LspRange range = createRange(snapshot, start, end);
+                output.add(new DocumentSymbol(className, null, SymbolKind.CLASS, null, range, range, children));
+                break;
+            }
+            case JsSyntaxTree.N_FUNC_DECL: {
+                String funcName = (name != null && !name.isEmpty()) ? name : "anonymous";
+                List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
+                LspRange range = createRange(snapshot, start, end);
+                output.add(new DocumentSymbol(funcName, null, SymbolKind.FUNCTION, null, range, range, children));
+                break;
+            }
+            case JsSyntaxTree.N_INTERFACE: {
+                String ifaceName = (name != null && !name.isEmpty()) ? name : "AnonymousInterface";
+                List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
+                LspRange range = createRange(snapshot, start, end);
+                output.add(new DocumentSymbol(ifaceName, null, SymbolKind.INTERFACE, null, range, range, children));
+                break;
+            }
+            case JsSyntaxTree.N_ENUM: {
+                String enumName = (name != null && !name.isEmpty()) ? name : "AnonymousEnum";
+                List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
+                LspRange range = createRange(snapshot, start, end);
+                output.add(new DocumentSymbol(enumName, null, SymbolKind.ENUM, null, range, range, children));
+                break;
+            }
+            case JsSyntaxTree.N_TYPE_ALIAS: {
+                String typeName = (name != null && !name.isEmpty()) ? name : "Type";
+                LspRange range = createRange(snapshot, start, end);
+                output.add(new DocumentSymbol(typeName, null, SymbolKind.STRUCT, null, range, range, Collections.emptyList()));
+                break;
+            }
+            case JsSyntaxTree.N_VAR_DECL: {
+                if (name != null && !name.isEmpty()) {
+                    boolean isConst = (tree.nodeExtra[nodeId] == JsSyntaxTree.FLAG_CONST);
+                    SymbolKind kind = isConst ? SymbolKind.CONSTANT : SymbolKind.VARIABLE;
+                    LspRange range = createRange(snapshot, start, end);
+                    output.add(new DocumentSymbol(name, null, kind, null, range, range, Collections.emptyList()));
+                }
+                break;
+            }
+            case JsSyntaxTree.N_EXPORT:
+            case JsSyntaxTree.N_STATEMENT:
+            case JsSyntaxTree.N_BLOCK: {
+                // Transparent containers: unwrap children into the current symbol level
+                int child = tree.nodeChild[nodeId];
+                while (child != 0) {
+                    extractSymbols(tree, child, snapshot, output, token);
+                    child = tree.nodeSibling[child];
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    private List<DocumentSymbol> collectChildren(JsSyntaxTree tree,
+                                                 int parentId,
+                                                 TextSnapshot snapshot,
+                                                 @Nullable CancellationToken token) {
+        List<DocumentSymbol> children = new ArrayList<>();
+        int child = tree.nodeChild[parentId];
+        while (child != 0) {
+            if (token != null && token.isCancelled()) break;
+            int type = tree.nodeType[child];
+            String name = tree.nodeName[child];
+            int start = tree.nodeStart[child];
+            int end = Math.max(start, tree.nodeEnd[child]);
+
+            switch (type) {
+                case JsSyntaxTree.N_METHOD: {
+                    String methodName = (name != null && !name.isEmpty()) ? name : "method";
+                    List<DocumentSymbol> nested = collectChildren(tree, child, snapshot, token);
+                    LspRange range = createRange(snapshot, start, end);
+                    children.add(new DocumentSymbol(methodName, null, SymbolKind.METHOD, null, range, range, nested));
+                    break;
+                }
+                case JsSyntaxTree.N_GETTER:
+                case JsSyntaxTree.N_SETTER: {
+                    String propName = (name != null && !name.isEmpty()) ? name : "property";
+                    LspRange range = createRange(snapshot, start, end);
+                    children.add(new DocumentSymbol(propName, null, SymbolKind.PROPERTY, null, range, range, Collections.emptyList()));
+                    break;
+                }
+                case JsSyntaxTree.N_PROPERTY:
+                case JsSyntaxTree.N_VAR_DECL: {
+                    if (name != null && !name.isEmpty()) {
+                        LspRange range = createRange(snapshot, start, end);
+                        children.add(new DocumentSymbol(name, null, SymbolKind.FIELD, null, range, range, Collections.emptyList()));
+                    }
+                    break;
+                }
+                case JsSyntaxTree.N_FUNC_DECL:
+                case JsSyntaxTree.N_CLASS_DECL:
+                case JsSyntaxTree.N_INTERFACE:
+                case JsSyntaxTree.N_ENUM: {
+                    extractSymbols(tree, child, snapshot, children, token);
+                    break;
+                }
+                case JsSyntaxTree.N_BLOCK: {
+                    int blockChild = tree.nodeChild[child];
+                    while (blockChild != 0) {
+                        extractSymbols(tree, blockChild, snapshot, children, token);
+                        blockChild = tree.nodeSibling[blockChild];
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+            child = tree.nodeSibling[child];
+        }
+        return children;
+    }
+
+    private static LspRange createRange(TextSnapshot snapshot, int startOffset, int endOffset) {
+        int safeStart = Math.max(0, Math.min(startOffset, snapshot.length()));
+        int safeEnd = Math.max(safeStart, Math.min(endOffset, snapshot.length()));
+        com.cocode.vcode.ide.core.lsp.LspPosition startPos = snapshot.toPosition(safeStart);
+        com.cocode.vcode.ide.core.lsp.LspPosition endPos = snapshot.toPosition(safeEnd);
+        return new LspRange(
+                new LspPosition(startPos.line, startPos.character),
+                new LspPosition(endPos.line, endPos.character)
+        );
+    }
+}

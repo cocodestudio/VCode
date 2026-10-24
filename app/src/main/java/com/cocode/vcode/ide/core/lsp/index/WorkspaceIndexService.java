@@ -1,7 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
 import com.cocode.vcode.ide.core.autocomplete.SymbolScope;
-import com.cocode.vcode.ide.core.autocomplete.VFSManager;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
@@ -220,9 +219,9 @@ public class WorkspaceIndexService {
         } catch (Exception ignored) {
         }
 
-        LspDocument doc = getDocument(queryPath);
+        LspDocument doc = documents.get(queryPath);
         if (doc == null && !queryPath.equals(file.getAbsolutePath())) {
-            doc = getDocument(file.getAbsolutePath());
+            doc = documents.get(file.getAbsolutePath());
         }
         if (doc != null && doc.text != null) {
             return doc.text;
@@ -443,8 +442,8 @@ public class WorkspaceIndexService {
         String dirName = dir.getName();
         if (isIgnoredDirectory(dirName)) return;
 
-        List<File> files = VFSManager.getInstance().listCachedFiles(dir);
-        if (files == null) {
+        List<File> files = DefaultVirtualFileSystem.getInstance().listCachedFiles(dir);
+        if (files == null || files.isEmpty()) {
             File[] diskFiles = dir.listFiles();
             if (diskFiles == null) return;
             files = new ArrayList<>();
@@ -461,7 +460,7 @@ public class WorkspaceIndexService {
             } else if (isSupportedFile(f) && f.exists()) {
                 candidateFiles.add(f);
             } else if (!f.exists()) {
-                VFSManager.getInstance().invalidateDirectory(dir);
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(dir);
             }
         }
     }
@@ -547,7 +546,6 @@ public class WorkspaceIndexService {
         persistentRecords.clear();
         invertedIndex.clear();
         clearInMemorySymbols();
-        VFSManager.getInstance().clear();
         DefaultVirtualFileSystem.getInstance().clearCache();
         if (segmentedStore != null) {
             segmentedStore.close();

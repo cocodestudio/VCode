@@ -11,6 +11,8 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.provider.DocumentSymbolProvider;
+import com.cocode.vcode.ide.core.provider.FoldingRangeProvider;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
@@ -113,6 +115,8 @@ public final class LanguageServiceProviderRegistry {
     private final Map<String, RenameProvider> renameProviders = new ConcurrentHashMap<>();
     private final Map<String, DocumentSyncProvider> syncProviders = new ConcurrentHashMap<>();
     private final Map<String, ParserProvider> parserProviders = new ConcurrentHashMap<>();
+    private final Map<String, DocumentSymbolProvider> documentSymbolProviders = new ConcurrentHashMap<>();
+    private final Map<String, FoldingRangeProvider> foldingRangeProviders = new ConcurrentHashMap<>();
 
     private static String normalize(@Nullable String languageId) {
         return (languageId != null) ? languageId.toLowerCase(Locale.ROOT).trim() : "plaintext";
@@ -208,6 +212,24 @@ public final class LanguageServiceProviderRegistry {
         return parserProviders.get(normalize(languageId));
     }
 
+    public void registerDocumentSymbolProvider(@NonNull String languageId, @NonNull DocumentSymbolProvider provider) {
+        documentSymbolProviders.put(normalize(languageId), provider);
+    }
+
+    @Nullable
+    public DocumentSymbolProvider getDocumentSymbolProvider(@Nullable String languageId) {
+        return documentSymbolProviders.get(normalize(languageId));
+    }
+
+    public void registerFoldingRangeProvider(@NonNull String languageId, @NonNull FoldingRangeProvider provider) {
+        foldingRangeProviders.put(normalize(languageId), provider);
+    }
+
+    @Nullable
+    public FoldingRangeProvider getFoldingRangeProvider(@Nullable String languageId) {
+        return foldingRangeProviders.get(normalize(languageId));
+    }
+
     public void clear() {
         completionProviders.clear();
         diagnosticProviders.clear();
@@ -219,5 +241,7 @@ public final class LanguageServiceProviderRegistry {
         renameProviders.clear();
         syncProviders.clear();
         parserProviders.clear();
+        documentSymbolProviders.clear();
+        foldingRangeProviders.clear();
     }
 }
