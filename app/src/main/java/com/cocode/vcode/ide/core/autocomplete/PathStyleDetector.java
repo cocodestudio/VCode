@@ -3,9 +3,17 @@ package com.cocode.vcode.ide.core.autocomplete;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
+import com.cocode.vcode.ide.utils.FileUtils;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -32,12 +40,21 @@ public final class PathStyleDetector {
 
     private static final Map<String, PathStyle> PROJECT_STYLE_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> TS_NODE_NEXT_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Map<String, String>> TS_PATH_ALIASES_CACHE = new ConcurrentHashMap<>();
 
     private static final Pattern IMPORT_OR_SRC_PATTERN = Pattern.compile(
             "(?:from\\s+['\"]|import\\s+['\"]|src=['\"]|href=['\"]|url\\(['\"]?)([^'\")\\s]+)['\"]?"
     );
 
     private PathStyleDetector() {
+    }
+
+    /**
+     * Detects path style for the project root.
+     */
+    @NonNull
+    public static PathStyle detectStyle(@Nullable File projectRoot) {
+        return detectStyle(projectRoot, null);
     }
 
     /**
@@ -83,6 +100,23 @@ public final class PathStyleDetector {
     }
 
     /**
+     * Formats an inserted path from a virtual source file to a target file.
+     */
+    @NonNull
+    public static String formatPath(@NonNull VirtualFile fromFile,
+                                    @NonNull File targetFile,
+                                    @Nullable File projectRoot,
+                                    @NonNull PathStyle style,
+                                    boolean isJsTsImport) {
+        File f = fromFile.toJavaFile();
+        if (f == null) {
+            String p = fromFile.getPath();
+            f = new File(p.startsWith("file://") ? p.substring(7) : p);
+        }
+        return formatPath(f, targetFile, projectRoot, style, isJsTsImport);
+    }
+
+    /**
      * Formats an inserted path from a source file to a target file according to detected style
      * and language rules (e.g. mandatory extensions in JS/TS).
      */
@@ -109,6 +143,21 @@ public final class PathStyleDetector {
             }
         }
 
+        if (isJsTsImport && projectRoot != null) {
+            String aliased = resolvePathAlias(resolvedTarget, projectRoot);
+            if (aliased != null) {
+                boolean nodeNext = shouldImportTsAsJs(projectRoot);
+                if (!nodeNext) {
+                    if (aliased.endsWith(".ts") && !aliased.endsWith(".d.ts")) {
+                        aliased = aliased.substring(0, aliased.length() - 3);
+                    } else if (aliased.endsWith(".tsx")) {
+                        aliased = aliased.substring(0, aliased.length() - 4);
+                    }
+                }
+                return aliased;
+            }
+        }
+
         String targetName = resolvedTarget.getName();
         if (isJsTsImport) {
             boolean nodeNext = shouldImportTsAsJs(projectRoot);
@@ -118,6 +167,12 @@ public final class PathStyleDetector {
             } else if (nodeNext && targetName.endsWith(".tsx")) {
                 String base = targetName.substring(0, targetName.length() - 4);
                 resolvedTarget = new File(resolvedTarget.getParentFile(), base + ".js");
+            } else if (!nodeNext && (targetName.endsWith(".ts") && !targetName.endsWith(".d.ts"))) {
+                String base = targetName.substring(0, targetName.length() - 3);
+                resolvedTarget = new File(resolvedTarget.getParentFile(), base);
+            } else if (!nodeNext && targetName.endsWith(".tsx")) {
+                String base = targetName.substring(0, targetName.length() - 4);
+                resolvedTarget = new File(resolvedTarget.getParentFile(), base);
             }
         }
 
@@ -173,16 +228,116 @@ public final class PathStyleDetector {
         return result;
     }
 
+    /**
+     * Resolves a target file to a matching tsconfig/jsconfig path alias if defined.
+     */
+    @Nullable
+    public static String resolvePathAlias(@NonNull File targetFile, @Nullable File projectRoot) {
+        if (projectRoot == null) return null;
+        Map<String, String> aliases = getPathAliases(projectRoot);
+        if (aliases == null || aliases.isEmpty()) return null;
+
+        try {
+            String rootPath = projectRoot.getCanonicalPath().replace('\\', '/');
+            String targetPath = targetFile.getCanonicalPath().replace('\\', '/');
+            if (!targetPath.startsWith(rootPath)) return null;
+
+            String relTarget = targetPath.substring(rootPath.length());
+            while (relTarget.startsWith("/")) {
+                relTarget = relTarget.substring(1);
+            }
+
+            for (Map.Entry<String, String> entry : aliases.entrySet()) {
+                String aliasPattern = entry.getKey();
+                String targetPattern = entry.getValue();
+
+                if (aliasPattern.endsWith("/*") && targetPattern.endsWith("/*")) {
+                    String aliasPrefix = aliasPattern.substring(0, aliasPattern.length() - 1);
+                    String targetPrefix = targetPattern.substring(0, targetPattern.length() - 1);
+                    if (targetPrefix.startsWith("./")) targetPrefix = targetPrefix.substring(2);
+
+                    if (relTarget.startsWith(targetPrefix)) {
+                        String suffix = relTarget.substring(targetPrefix.length());
+                        return aliasPrefix + suffix;
+                    }
+                } else if (aliasPattern.equals(relTarget) || targetPattern.equals(relTarget)) {
+                    return aliasPattern;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Map<String, String> getPathAliases(@Nullable File projectRoot) {
+        if (projectRoot == null) return null;
+        String key = projectRoot.getAbsolutePath();
+        Map<String, String> cached = TS_PATH_ALIASES_CACHE.get(key);
+        if (cached != null) return cached;
+
+        File configFile = new File(projectRoot, "tsconfig.json");
+        if (!configFile.exists()) {
+            configFile = new File(projectRoot, "jsconfig.json");
+        }
+        if (!configFile.exists() || !configFile.isFile()) {
+            return null;
+        }
+
+        try {
+            String content = FileUtils.readFile(configFile);
+            String sanitized = content.replaceAll("//.*", "");
+            JSONObject root = new JSONObject(sanitized);
+            JSONObject compilerOptions = root.optJSONObject("compilerOptions");
+            if (compilerOptions != null) {
+                JSONObject paths = compilerOptions.optJSONObject("paths");
+                if (paths != null) {
+                    String baseUrl = compilerOptions.optString("baseUrl", ".");
+                    Map<String, String> aliases = new HashMap<>();
+                    Iterator<String> keys = paths.keys();
+                    while (keys.hasNext()) {
+                        String aliasKey = keys.next();
+                        JSONArray targets = paths.optJSONArray(aliasKey);
+                        if (targets != null && targets.length() > 0) {
+                            String targetPattern = targets.optString(0, "");
+                            if (!targetPattern.isEmpty()) {
+                                String normBase = baseUrl.replace('\\', '/');
+                                if (normBase.startsWith("./")) normBase = normBase.substring(2);
+                                if (normBase.endsWith("/")) normBase = normBase.substring(0, normBase.length() - 1);
+                                if (".".equals(normBase)) normBase = "";
+
+                                String normTarget = targetPattern.replace('\\', '/');
+                                if (normTarget.startsWith("./")) normTarget = normTarget.substring(2);
+
+                                String combinedTarget = normBase.isEmpty() ? normTarget : (normBase + "/" + normTarget);
+                                aliases.put(aliasKey, combinedTarget);
+                            }
+                        }
+                    }
+                    if (!aliases.isEmpty()) {
+                        TS_PATH_ALIASES_CACHE.put(key, aliases);
+                        return aliases;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        return null;
+    }
+
     public static void invalidateCache(@Nullable File projectRoot) {
         if (projectRoot != null) {
             PROJECT_STYLE_CACHE.remove(projectRoot.getAbsolutePath());
             TS_NODE_NEXT_CACHE.remove(projectRoot.getAbsolutePath());
+            TS_PATH_ALIASES_CACHE.remove(projectRoot.getAbsolutePath());
         }
     }
 
     public static void clearCacheForTest() {
         PROJECT_STYLE_CACHE.clear();
         TS_NODE_NEXT_CACHE.clear();
+        TS_PATH_ALIASES_CACHE.clear();
     }
 
     // --- Internal Helpers ---

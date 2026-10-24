@@ -20,7 +20,8 @@ public final class TextSnapshot {
     private final String uri;
     private final int version;
     private final String languageId;
-    private final String text;
+    private volatile String text;
+    private final java.util.function.Supplier<String> textSupplier;
     private final OffsetIndexCache offsetIndexCache;
 
     public TextSnapshot(@NonNull String uri,
@@ -39,7 +40,21 @@ public final class TextSnapshot {
         this.version = version;
         this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
         this.text = (text != null) ? text : "";
+        this.textSupplier = null;
         this.offsetIndexCache = (cache != null) ? cache : new OffsetIndexCache(this.text);
+    }
+
+    public TextSnapshot(@NonNull String uri,
+                        int version,
+                        @Nullable String languageId,
+                        @NonNull java.util.function.Supplier<String> textSupplier,
+                        @Nullable OffsetIndexCache cache) {
+        this.uri = Objects.requireNonNull(uri, "uri must not be null");
+        this.version = version;
+        this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
+        this.text = null;
+        this.textSupplier = Objects.requireNonNull(textSupplier, "textSupplier must not be null");
+        this.offsetIndexCache = (cache != null) ? cache : new OffsetIndexCache(getText());
     }
 
     @NonNull
@@ -58,11 +73,25 @@ public final class TextSnapshot {
 
     @NonNull
     public String getText() {
-        return text;
+        String t = text;
+        if (t == null) {
+            synchronized (this) {
+                t = text;
+                if (t == null) {
+                    t = (textSupplier != null) ? textSupplier.get() : "";
+                    if (t == null) t = "";
+                    text = t;
+                }
+            }
+        }
+        return t;
     }
 
     public int length() {
-        return text.length();
+        if (text != null) {
+            return text.length();
+        }
+        return offsetIndexCache.getTextLength();
     }
 
     @NonNull
@@ -76,7 +105,7 @@ public final class TextSnapshot {
 
     @NonNull
     public String getLine(int lineIndex) {
-        return offsetIndexCache.getLine(text, lineIndex);
+        return offsetIndexCache.getLine(getText(), lineIndex);
     }
 
     public int toOffset(@Nullable LspPosition pos) {
@@ -110,7 +139,7 @@ public final class TextSnapshot {
      */
     @NonNull
     public LspDocument toLspDocument() {
-        return new LspDocument(uri, text, languageId, version, offsetIndexCache);
+        return new LspDocument(uri, getText(), languageId, version, offsetIndexCache);
     }
 
     @Override
@@ -121,12 +150,12 @@ public final class TextSnapshot {
         return version == that.version &&
                 uri.equals(that.uri) &&
                 languageId.equals(that.languageId) &&
-                text.equals(that.text);
+                getText().equals(that.getText());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(uri, version, languageId, text);
+        return Objects.hash(uri, version, languageId, getText());
     }
 
     @NonNull
@@ -136,7 +165,7 @@ public final class TextSnapshot {
                 "uri='" + uri + '\'' +
                 ", version=" + version +
                 ", languageId='" + languageId + '\'' +
-                ", length=" + text.length() +
+                ", length=" + length() +
                 '}';
     }
 }

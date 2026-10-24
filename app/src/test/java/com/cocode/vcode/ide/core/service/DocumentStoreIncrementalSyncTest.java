@@ -139,7 +139,7 @@ public class DocumentStoreIncrementalSyncTest {
         documentStore.openDocument(TEST_URI, "javascript", 1, sb.toString());
 
         // Warm up JIT
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 50; i++) {
             LspRange warmRange = new LspRange(new LspPosition(2500, 6), new LspPosition(2500, 7));
             documentStore.applyChange(TEST_URI, 2 + i, warmRange, 1, "x");
         }

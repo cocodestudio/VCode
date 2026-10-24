@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.diagnostic;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.autocomplete.PathStyleDetector;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
@@ -273,10 +274,23 @@ public class UndeclaredVariableRule implements DiagnosticRule {
             if (index != null) {
                 List<LspLocation> defs = index.findDefinitions(symbol);
                 if (defs != null && !defs.isEmpty()) {
+                    File fromFile = currentFile.toJavaFile();
+                    if (fromFile == null) {
+                        fromFile = new File(cleanUri(currentFile.getPath()));
+                    }
+                    File projectRoot = ProjectSymbolIndex.getProjectRoot(fromFile);
                     for (LspLocation loc : defs) {
                         if (loc == null || loc.uri == null) continue;
                         if (!loc.uri.equals(currentFile.getPath())) {
-                            return computeRelativeModulePath(currentFile.getPath(), loc.uri);
+                            File targetFile = new File(cleanUri(loc.uri));
+                            if (targetFile.equals(fromFile)) continue;
+                            return PathStyleDetector.formatPath(
+                                    currentFile,
+                                    targetFile,
+                                    projectRoot,
+                                    PathStyleDetector.detectStyle(projectRoot),
+                                    true
+                            );
                         }
                     }
                 }
@@ -286,38 +300,9 @@ public class UndeclaredVariableRule implements DiagnosticRule {
         return null;
     }
 
-    public static String computeRelativeModulePath(@NonNull String baseUri, @NonNull String targetUri) {
-        String cleanBase = baseUri.startsWith("file://") ? baseUri.substring(7) : baseUri;
-        String cleanTarget = targetUri.startsWith("file://") ? targetUri.substring(7) : targetUri;
-
-        File baseFile = new File(cleanBase);
-        File targetFile = new File(cleanTarget);
-        File baseParent = baseFile.getParentFile();
-        if (baseParent == null) return "./" + stripExtension(targetFile.getName());
-
-        String targetNameNoExt = stripExtension(targetFile.getName());
-        if (targetFile.getParentFile() != null && targetFile.getParentFile().equals(baseParent)) {
-            return "./" + targetNameNoExt;
-        }
-
-        // Fallback to relative path representation
-        String targetParentPath = targetFile.getParent();
-        String baseParentPath = baseParent.getPath();
-        if (targetParentPath != null && baseParentPath != null) {
-            if (targetParentPath.startsWith(baseParentPath)) {
-                String sub = targetParentPath.substring(baseParentPath.length()).replace('\\', '/');
-                if (sub.startsWith("/")) sub = sub.substring(1);
-                return "./" + (sub.isEmpty() ? "" : sub + "/") + targetNameNoExt;
-            }
-        }
-
-        return "./" + targetNameNoExt;
-    }
-
-    private static String stripExtension(String name) {
-        if (name == null) return "";
-        int dot = name.lastIndexOf('.');
-        return dot > 0 ? name.substring(0, dot) : name;
+    private static String cleanUri(String uri) {
+        if (uri == null) return "";
+        return uri.startsWith("file://") ? uri.substring(7) : uri;
     }
 
     private static boolean isNodeEnvironment(VirtualFile file, String text) {

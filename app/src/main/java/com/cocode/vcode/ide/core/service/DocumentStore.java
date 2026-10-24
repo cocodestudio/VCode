@@ -283,7 +283,7 @@ public final class DocumentStore {
             if (cachedSnapshot != null && cachedSnapshot.getVersion() == version) {
                 return cachedSnapshot;
             }
-            cachedSnapshot = new TextSnapshot(uri, version, languageId, buffer.toString(), offsetIndexCache);
+            cachedSnapshot = new TextSnapshot(uri, version, languageId, () -> buffer.toString(), offsetIndexCache);
             return cachedSnapshot;
         }
 
@@ -293,7 +293,10 @@ public final class DocumentStore {
                                            int rangeLength,
                                            @Nullable String newText) {
             this.version = newVersion;
-            this.cachedSnapshot = null;
+            if (cachedSnapshot != null) {
+                cachedSnapshot.getText();
+                cachedSnapshot = null;
+            }
             String textToInsert = (newText != null) ? newText : "";
 
             if (range == null) {
@@ -325,7 +328,7 @@ public final class DocumentStore {
             buffer.replace(startOffset, endOffset, textToInsert);
 
             // Recompute zero-copy line offset index across the updated buffer
-            offsetIndexCache = new OffsetIndexCache(buffer);
+            offsetIndexCache = offsetIndexCache.update(startOffset, oldLength, textToInsert.length(), textToInsert);
 
             return new EditDiff(startOffset, oldLength, textToInsert.length(), textToInsert);
         }

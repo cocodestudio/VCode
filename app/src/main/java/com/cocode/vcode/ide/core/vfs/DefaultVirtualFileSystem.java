@@ -12,6 +12,7 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.VCodeApplication;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -231,20 +232,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         File diskFile = file.toJavaFile();
         if (diskFile != null && diskFile.exists() && diskFile.isFile()) {
             try {
-                long len = diskFile.length();
-                int capacity = (len > 0 && len <= 16 * 1024 * 1024) ? (int) len : 16;
-                StringBuilder sb = new StringBuilder(capacity);
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(new FileInputStream(diskFile), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line).append('\n');
-                    }
-                }
-                if (sb.length() > 0 && sb.charAt(sb.length() - 1) == '\n') {
-                    sb.deleteCharAt(sb.length() - 1);
-                }
-                return sb;
+                return FileUtils.readFile(diskFile);
             } catch (IOException e) {
                 return "";
             }

@@ -11,8 +11,8 @@ import java.util.Arrays;
  */
 public final class OffsetIndexCache {
 
-    private final int[] lineStarts;
-    private final int textLength;
+    private int[] lineStarts;
+    private int textLength;
 
     public OffsetIndexCache(CharSequence text) {
         if (text == null || text.length() == 0) {
@@ -42,6 +42,102 @@ public final class OffsetIndexCache {
 
     public OffsetIndexCache(String text) {
         this((CharSequence) text);
+    }
+
+    public OffsetIndexCache(int[] lineStarts, int textLength) {
+        this.lineStarts = (lineStarts != null && lineStarts.length > 0) ? lineStarts : new int[]{0};
+        this.textLength = Math.max(textLength, 0);
+    }
+
+    /**
+     * Incrementally updates line boundaries following a text edit.
+     * For edits without newline mutations (e.g. single-character typing or word replacements),
+     * shifts subsequent line boundary offsets by delta in O(lines) without buffer rescanning
+     * or array allocations. Slices and splices boundary entries when newlines are added or removed.
+     *
+     * @param editStartOffset character offset where modification began
+     * @param oldLength       length of replaced character span
+     * @param newLength       length of newly inserted character span
+     * @param insertedText    inserted character sequence, or null/empty for deletions
+     * @return updated cache instance
+     */
+    public OffsetIndexCache update(int editStartOffset, int oldLength, int newLength, CharSequence insertedText) {
+        if (editStartOffset < 0) editStartOffset = 0;
+        if (editStartOffset > textLength) editStartOffset = textLength;
+        if (oldLength < 0) oldLength = 0;
+        if (editStartOffset + oldLength > textLength) oldLength = textLength - editStartOffset;
+        if (newLength < 0) newLength = 0;
+
+        int delta = newLength - oldLength;
+        int newTotalLength = textLength + delta;
+        if (newTotalLength < 0) newTotalLength = 0;
+
+        int insertedNewlines = 0;
+        if (insertedText != null && newLength > 0) {
+            int len = Math.min(newLength, insertedText.length());
+            for (int i = 0; i < len; i++) {
+                if (insertedText.charAt(i) == '\n') {
+                    insertedNewlines++;
+                }
+            }
+        }
+
+        int editEndOffset = editStartOffset + oldLength;
+        int startLine = toLine(editStartOffset);
+
+        int delStart = startLine + 1;
+        while (delStart < lineStarts.length && lineStarts[delStart] <= editStartOffset) {
+            delStart++;
+        }
+
+        int delEnd = delStart;
+        while (delEnd < lineStarts.length && lineStarts[delEnd] <= editEndOffset) {
+            delEnd++;
+        }
+
+        int deletedNewlines = delEnd - delStart;
+
+        // Fast path: typing/deleting characters within a line without adding or removing newlines
+        if (deletedNewlines == 0 && insertedNewlines == 0) {
+            if (delta != 0) {
+                for (int i = delStart; i < lineStarts.length; i++) {
+                    lineStarts[i] += delta;
+                }
+            }
+            this.textLength = newTotalLength;
+            return this;
+        }
+
+        // Multiline path: rebuild line starts array via array splice
+        int newCount = lineStarts.length - deletedNewlines + insertedNewlines;
+        if (newCount < 1) newCount = 1;
+        int[] newStarts = new int[newCount];
+        newStarts[0] = 0;
+
+        int prefixCount = Math.min(delStart, newCount);
+        if (prefixCount > 0) {
+            System.arraycopy(lineStarts, 0, newStarts, 0, prefixCount);
+        }
+
+        int curIdx = delStart;
+        if (insertedText != null && insertedNewlines > 0) {
+            int len = Math.min(newLength, insertedText.length());
+            for (int i = 0; i < len && curIdx < newCount; i++) {
+                if (insertedText.charAt(i) == '\n') {
+                    newStarts[curIdx++] = editStartOffset + i + 1;
+                }
+            }
+        }
+
+        int suffixSrc = delEnd;
+        int suffixLen = lineStarts.length - suffixSrc;
+        for (int i = 0; i < suffixLen && (curIdx + i) < newCount; i++) {
+            newStarts[curIdx + i] = lineStarts[suffixSrc + i] + delta;
+        }
+
+        this.lineStarts = newStarts;
+        this.textLength = newTotalLength;
+        return this;
     }
 
     /**
