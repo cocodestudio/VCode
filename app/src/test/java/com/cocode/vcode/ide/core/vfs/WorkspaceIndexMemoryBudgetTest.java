@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.vfs;
 
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 
@@ -37,9 +37,6 @@ public class WorkspaceIndexMemoryBudgetTest {
 
     @Before
     public void setUp() throws IOException {
-        FeatureFlags.VFS_INDEX_REFACTOR_ENABLED = true;
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = true;
-
         projectRoot = tempFolder.newFolder("vfs_memory_budget_workspace");
         indexService = WorkspaceIndexService.getInstance();
         indexService.clear();

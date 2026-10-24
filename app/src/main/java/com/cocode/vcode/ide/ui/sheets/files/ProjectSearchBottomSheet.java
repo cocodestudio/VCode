@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
@@ -300,7 +299,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
         binding.progressSearch.setVisibility(View.VISIBLE);
         ExecutorProvider.getInstance().runOnCpu(() -> {
             List<FileGroup> allResults = new ArrayList<>();
-            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED && !isRegex && SearchEngine.isSymbolQuery(query)) {
+            if (!isRegex && SearchEngine.isSymbolQuery(query)) {
                 Set<String> candidatePaths = WorkspaceIndexService.getInstance().getInvertedIndex().findCandidateFiles(query);
                 if (!candidatePaths.isEmpty()) {
                     for (String path : candidatePaths) {
@@ -486,19 +485,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
     private void searchSingleFile(File f, String query, List<FileGroup> outResults) {
         try {
             if (f.length() > 1024 * 500) return;
-            String content;
-            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-                content = DefaultVirtualFileSystem.getInstance().readText(VirtualFile.fromFile(f)).toString();
-            } else {
-                StringBuilder sb = new StringBuilder();
-                try (java.io.BufferedReader br = new java.io.BufferedReader(
-                        new java.io.InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
-                    char[] buf = new char[4096];
-                    int read;
-                    while ((read = br.read(buf)) != -1) sb.append(buf, 0, read);
-                }
-                content = sb.toString();
-            }
+            String content = DefaultVirtualFileSystem.getInstance().readText(VirtualFile.fromFile(f)).toString();
             List<SearchResult> results = searchEngine.find(query, content, isCaseSensitive, isRegex, isWholeWord);
             if (!results.isEmpty()) {
                 FileGroup group = new FileGroup();

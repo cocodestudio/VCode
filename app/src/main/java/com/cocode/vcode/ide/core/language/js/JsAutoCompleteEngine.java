@@ -9,9 +9,7 @@ import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.model.CompletionItem;
-import com.cocode.vcode.ide.data.npm.sync.PackageJsonSync;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 
 import org.json.JSONArray;
@@ -1049,85 +1047,18 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             return items.size() > MAX_SUGGESTIONS ? items.subList(0, MAX_SUGGESTIONS) : items;
         }
 
-        // Top-level packages from PackageManifestCache / package.json
+        // Top-level packages from PackageManifestCache
         if (projectRoot != null) {
-            if (FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
-                Set<String> pkgs = com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().getInstalledPackages(projectRoot);
-                for (String pkgName : pkgs) {
-                    if (pkgName == null || pkgName.isEmpty()) continue;
-                    if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
-                        if (seen.add(pkgName)) {
-                            String ver = com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().getPackageVersion(projectRoot, pkgName);
-                            String detail = (ver != null && !ver.isEmpty()) ? "npm: " + ver : "npm package";
-                            CompletionItem ci = new CompletionItem(pkgName, pkgName, detail, CompletionItem.Type.BUILTIN, 0);
-                            ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
-                            items.add(ci);
-                        }
-                    }
-                }
-            } else {
-                Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
-                if (deps != null) {
-                    for (Map.Entry<String, String> entry : deps.entrySet()) {
-                        String pkgName = entry.getKey();
-                        if (pkgName == null || pkgName.isEmpty()) continue;
-                        if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
-                            if (seen.add(pkgName)) {
-                                CompletionItem ci = new CompletionItem(pkgName, pkgName, "npm: " + entry.getValue(), CompletionItem.Type.BUILTIN, 0);
-                                ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
-                                items.add(ci);
-                            }
-                        }
-                    }
-                }
-                Map<String, String> devDeps = PackageJsonSync.getDevDependencies(projectRoot);
-                if (devDeps != null) {
-                    for (Map.Entry<String, String> entry : devDeps.entrySet()) {
-                        String pkgName = entry.getKey();
-                        if (pkgName == null || pkgName.isEmpty()) continue;
-                        if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
-                            if (seen.add(pkgName)) {
-                                CompletionItem ci = new CompletionItem(pkgName, pkgName, "npm (dev): " + entry.getValue(), CompletionItem.Type.BUILTIN, 0);
-                                ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
-                                items.add(ci);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Installed packages in node_modules (suppressed under BUNDLER_RESOLUTION_ENABLED)
-        if (!FeatureFlags.BUNDLER_RESOLUTION_ENABLED && nodeModulesDir != null && nodeModulesDir.isDirectory()) {
-            List<File> installed = DefaultVirtualFileSystem.getInstance().listCachedFiles(nodeModulesDir);
-            if (installed != null) {
-                for (File f : installed) {
-                    String name = f.getName();
-                    if (name.startsWith(".") || !f.isDirectory()) continue;
-                    if (name.startsWith("@")) {
-                        List<File> scopedPkgs = DefaultVirtualFileSystem.getInstance().listCachedFiles(f);
-                        if (scopedPkgs != null) {
-                            for (File sp : scopedPkgs) {
-                                if (sp.isDirectory() && !sp.getName().startsWith(".")) {
-                                    String fullPkg = name + "/" + sp.getName();
-                                    if (lowerTyped.isEmpty() || fullPkg.toLowerCase().startsWith(lowerTyped)) {
-                                        if (seen.add(fullPkg)) {
-                                            CompletionItem ci = new CompletionItem(fullPkg, fullPkg, "npm package", CompletionItem.Type.BUILTIN, 0);
-                                            ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
-                                            items.add(ci);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        if (lowerTyped.isEmpty() || name.toLowerCase().startsWith(lowerTyped)) {
-                            if (seen.add(name)) {
-                                CompletionItem ci = new CompletionItem(name, name, "npm package", CompletionItem.Type.BUILTIN, 0);
-                                ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
-                                items.add(ci);
-                            }
-                        }
+            Set<String> pkgs = com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().getInstalledPackages(projectRoot);
+            for (String pkgName : pkgs) {
+                if (pkgName == null || pkgName.isEmpty()) continue;
+                if (lowerTyped.isEmpty() || pkgName.toLowerCase().startsWith(lowerTyped)) {
+                    if (seen.add(pkgName)) {
+                        String ver = com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().getPackageVersion(projectRoot, pkgName);
+                        String detail = (ver != null && !ver.isEmpty()) ? "npm: " + ver : "npm package";
+                        CompletionItem ci = new CompletionItem(pkgName, pkgName, detail, CompletionItem.Type.BUILTIN, 0);
+                        ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
+                        items.add(ci);
                     }
                 }
             }
@@ -1190,9 +1121,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         String objectToken = chain.get(chain.size() - 1);
         if (objectToken.endsWith("()")) objectToken = objectToken.substring(0, objectToken.length() - 2);
 
-        // When chained member resolution is enabled and chain length > 1 (e.g. a.b.c.),
-        // skip single-token scope lookup to prevent local variables from shadowing member properties.
-        if (!isChained || !FeatureFlags.CHAINED_MEMBER_RESOLUTION_ENABLED) {
+        // When chain length > 1 (e.g. a.b.c.), skip single-token scope lookup to prevent
+        // local variables from shadowing member properties.
+        if (!isChained) {
             // this. → current class member completions
             if (objectToken.equals("this")) {
                 List<CompletionItem> thisMembers = getCurrentClassMembers(dotPos);
@@ -1810,7 +1741,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 }
 
                 if ("@ANY".equals(inferredType) && !isMethod && cachedScopeTree != null && cachedTree != null) {
-                    if (!FeatureFlags.CHAINED_MEMBER_RESOLUTION_ENABLED || isPrecededByNewlineAfterDot(text, dotPos, memberName)) {
+                    if (isPrecededByNewlineAfterDot(text, dotPos, memberName)) {
                         int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
                         int[] sym = cachedScopeTree.lookupSymbol(memberName, currentScope, dotPos, cachedTree);
                         if (sym != null && sym[1] > 0 && sym[1] < cachedTree.nodeCount) {

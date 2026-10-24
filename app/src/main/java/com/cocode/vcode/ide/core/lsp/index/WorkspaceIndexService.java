@@ -21,7 +21,6 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
@@ -227,14 +226,12 @@ public class WorkspaceIndexService {
             return doc.text;
         }
 
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-            IVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
-            VirtualFile vf = vfs.findFile(file.getAbsolutePath());
-            if (vf != null) {
-                CharSequence text = vfs.readText(vf);
-                if (text != null && text.length() > 0) {
-                    return text.toString();
-                }
+        IVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+        VirtualFile vf = vfs.findFile(file.getAbsolutePath());
+        if (vf != null) {
+            CharSequence text = vfs.readText(vf);
+            if (text != null && text.length() > 0) {
+                return text.toString();
             }
         }
 
@@ -346,9 +343,8 @@ public class WorkspaceIndexService {
                 });
 
                 for (File f : candidateFiles) {
-                    boolean alreadyIndexed = FeatureFlags.P0_SAFETY_FIXES_ENABLED
-                            ? (fileSymbols.containsKey(f.getAbsolutePath()) || persistentRecords.containsKey(f.getAbsolutePath()))
-                            : documents.containsKey(f.getAbsolutePath());
+                    boolean alreadyIndexed = fileSymbols.containsKey(f.getAbsolutePath())
+                            || persistentRecords.containsKey(f.getAbsolutePath());
                     if (!alreadyIndexed) {
                         indexFile(f);
                     }
@@ -414,9 +410,8 @@ public class WorkspaceIndexService {
                 }, true);
 
                 for (File f : candidateFiles) {
-                    boolean alreadyIndexed = FeatureFlags.P0_SAFETY_FIXES_ENABLED
-                            ? (fileSymbols.containsKey(f.getAbsolutePath()) || persistentRecords.containsKey(f.getAbsolutePath()))
-                            : documents.containsKey(f.getAbsolutePath());
+                    boolean alreadyIndexed = fileSymbols.containsKey(f.getAbsolutePath())
+                            || persistentRecords.containsKey(f.getAbsolutePath());
                     if (!alreadyIndexed) {
                         indexFile(f);
                     }
@@ -643,13 +638,7 @@ public class WorkspaceIndexService {
                     String text = readFile(f);
                     String lang = getLanguageId(f.getName());
                     doc = new LspDocument(f.getAbsolutePath(), text, lang, 0);
-                    if (!FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
-                        documents.put(f.getAbsolutePath(), doc);
-                        String canon = canonicalize(f.getAbsolutePath());
-                        if (canon != null && !canon.equals(f.getAbsolutePath())) {
-                            documents.put(canon, doc);
-                        }
-                    }
+
                 } catch (Exception ignored) {
                 }
             }
@@ -738,11 +727,9 @@ public class WorkspaceIndexService {
         if (canon != null && !canon.equals(uri)) {
             fileSymbols.put(canon, symbols);
         }
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-            invertedIndex.indexFile(uri, symbols);
-            if (canon != null && !canon.equals(uri)) {
-                invertedIndex.indexFile(canon, symbols);
-            }
+        invertedIndex.indexFile(uri, symbols);
+        if (canon != null && !canon.equals(uri)) {
+            invertedIndex.indexFile(canon, symbols);
         }
         File f = new File(uri);
         if (f.exists()) {
@@ -762,24 +749,18 @@ public class WorkspaceIndexService {
         if (uri == null) return;
         fileSymbols.remove(uri);
         persistentRecords.remove(uri);
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-            invertedIndex.removeFile(uri);
-        }
+        invertedIndex.removeFile(uri);
         String canon = canonicalize(uri);
         if (canon != null) {
             fileSymbols.remove(canon);
             persistentRecords.remove(canon);
-            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-                invertedIndex.removeFile(canon);
-            }
+            invertedIndex.removeFile(canon);
         }
     }
 
     public synchronized void invalidateFile(String absolutePath) {
         if (absolutePath == null) return;
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-            invertedIndex.removeFile(absolutePath);
-        }
+        invertedIndex.removeFile(absolutePath);
         try {
             String canonical = new File(absolutePath).getCanonicalPath();
             jsFileExports.remove(canonical);
@@ -788,9 +769,7 @@ public class WorkspaceIndexService {
             fileCssIds.remove(canonical);
             fileHtmlIds.remove(canonical);
             fileJsSymbols.remove(canonical);
-            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-                invertedIndex.removeFile(canonical);
-            }
+            invertedIndex.removeFile(canonical);
         } catch (Exception ignored) {
         }
         jsFileExports.remove(absolutePath);
@@ -998,24 +977,22 @@ public class WorkspaceIndexService {
     public List<LspLocation> findDefinitions(String name) {
         if (name == null || name.isEmpty()) return Collections.emptyList();
         List<LspLocation> locations = new ArrayList<>();
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-            List<InvertedSymbolIndex.Location> occs = invertedIndex.findOccurrences(name);
-            if (!occs.isEmpty()) {
-                for (InvertedSymbolIndex.Location loc : occs) {
-                    List<SymbolEntry> symbols = fileSymbols.get(loc.uri);
-                    if (symbols != null) {
-                        for (SymbolEntry s : symbols) {
-                            if (name.equals(s.name)) {
-                                locations.add(new LspLocation(s.uri, s.range));
-                            }
+        List<InvertedSymbolIndex.Location> occs = invertedIndex.findOccurrences(name);
+        if (!occs.isEmpty()) {
+            for (InvertedSymbolIndex.Location loc : occs) {
+                List<SymbolEntry> symbols = fileSymbols.get(loc.uri);
+                if (symbols != null) {
+                    for (SymbolEntry s : symbols) {
+                        if (name.equals(s.name)) {
+                            locations.add(new LspLocation(s.uri, s.range));
                         }
-                    } else {
-                        locations.add(loc.toLspLocation());
                     }
+                } else {
+                    locations.add(loc.toLspLocation());
                 }
-                if (!locations.isEmpty()) {
-                    return locations;
-                }
+            }
+            if (!locations.isEmpty()) {
+                return locations;
             }
         }
         for (List<SymbolEntry> symbols : fileSymbols.values()) {
@@ -1037,7 +1014,7 @@ public class WorkspaceIndexService {
         if (filename == null || filename.isEmpty()) return locations;
 
         SearchEngine searchEngine = new SearchEngine();
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED && projectRoot != null) {
+        if (projectRoot != null) {
             List<SearchEngine.WorkspaceMatch> matches = searchEngine.searchWorkspace(
                     new File(projectRoot), filename, false, false, false, invertedIndex, DefaultVirtualFileSystem.getInstance());
             for (SearchEngine.WorkspaceMatch wm : matches) {
@@ -1413,11 +1390,9 @@ public class WorkspaceIndexService {
                     }
                 }
                 persistentRecords.put(uri, new FileSymbolRecord(file.lastModified(), file.length(), symbols, segId));
-                if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-                    invertedIndex.indexFile(uri, symbols);
-                    if (canon != null && !canon.equals(uri)) {
-                        invertedIndex.indexFile(canon, symbols);
-                    }
+                invertedIndex.indexFile(uri, symbols);
+                if (canon != null && !canon.equals(uri)) {
+                    invertedIndex.indexFile(canon, symbols);
                 }
                 return;
             }
@@ -1425,12 +1400,7 @@ public class WorkspaceIndexService {
             if (text == null) return;
             String languageId = getLanguageId(file.getName());
             LspDocument doc = new LspDocument(uri, text, languageId, 0);
-            if (!FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
-                documents.put(uri, doc);
-                if (canon != null && !canon.equals(uri)) {
-                    documents.put(canon, doc);
-                }
-            }
+
             List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
             fileSymbols.put(uri, symbols);
             if (canon != null && !canon.equals(uri)) {
@@ -1445,11 +1415,9 @@ public class WorkspaceIndexService {
                 }
             }
             persistentRecords.put(uri, new FileSymbolRecord(file.lastModified(), file.length(), symbols, segId));
-            if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED) {
-                invertedIndex.indexFile(uri, symbols);
-                if (canon != null && !canon.equals(uri)) {
-                    invertedIndex.indexFile(canon, symbols);
-                }
+            invertedIndex.indexFile(uri, symbols);
+            if (canon != null && !canon.equals(uri)) {
+                invertedIndex.indexFile(canon, symbols);
             }
 
             if ("javascript".equals(languageId) || "typescript".equals(languageId)) {
@@ -1461,12 +1429,10 @@ public class WorkspaceIndexService {
                 } catch (Exception ignored) {
                 }
             }
-            if (FeatureFlags.P0_SAFETY_FIXES_ENABLED) {
-                if (!DocumentStore.getInstance().isDocumentOpen(uri)) {
-                    documents.remove(uri);
-                    if (canon != null) {
-                        documents.remove(canon);
-                    }
+            if (!DocumentStore.getInstance().isDocumentOpen(uri)) {
+                documents.remove(uri);
+                if (canon != null) {
+                    documents.remove(canon);
                 }
             }
         } catch (Exception ignored) {
@@ -1935,7 +1901,7 @@ public class WorkspaceIndexService {
         classMembers.clear();
         classMembers.putAll(classMembersMap);
 
-        if (FeatureFlags.VFS_INDEX_REFACTOR_ENABLED && projectRoot != null) {
+        if (projectRoot != null) {
             IndexCatalog cat = segmentedStore.getCatalog();
             if (cat != null) {
                 for (String rel : cat.getTrackedFiles()) {

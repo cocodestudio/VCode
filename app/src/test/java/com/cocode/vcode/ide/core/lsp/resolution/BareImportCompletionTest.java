@@ -4,7 +4,7 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.junit.After;
@@ -36,7 +36,7 @@ public class BareImportCompletionTest {
 
     @Before
     public void setUp() throws Exception {
-        FeatureFlags.BUNDLER_RESOLUTION_ENABLED = true;
+
         PackageManifestCache.getInstance().clear();
         TypeDefinitionIndexer.clearIndexedPackages();
 

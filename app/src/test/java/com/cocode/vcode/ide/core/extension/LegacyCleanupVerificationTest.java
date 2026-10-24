@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.extension;
 
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 
@@ -76,7 +76,5 @@ public class LegacyCleanupVerificationTest {
         // 3. Verify directory invalidation
         vfs.invalidateDirectory(srcDir);
 
-        // 4. Verify feature flag state
-        assertTrue("Extended LSP capabilities feature flag must be enabled", FeatureFlags.EXTENDED_LSP_CAPABILITIES_ENABLED);
     }
 }

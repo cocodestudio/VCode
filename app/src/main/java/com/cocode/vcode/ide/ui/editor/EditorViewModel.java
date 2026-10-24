@@ -22,10 +22,9 @@ import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
-import com.cocode.vcode.ide.core.lsp.LspClientManager;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.refactor.FileReferenceUpdater;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.ui.editor.helper.EditorGitHelper;
@@ -1321,7 +1320,7 @@ public class EditorViewModel extends ViewModel {
 
                     if (ef.getFile() != null) {
                         String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-                        LspClientManager.getInstance().didSave(new TextDocumentIdentifier(ef.getFile().getAbsolutePath()), lang);
+                        LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
                     }
 
                     if (onComplete != null) onComplete.run();
@@ -1379,7 +1378,7 @@ public class EditorViewModel extends ViewModel {
                                 ef.setLastDiskModified(ef.getFile().lastModified());
                                 ef.setLastDiskSize(ef.getFile().length());
                                 String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-                                LspClientManager.getInstance().didSave(new TextDocumentIdentifier(ef.getFile().getAbsolutePath()), lang);
+                                LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
                             }
                             anySaved = true;
                             // Write back to the original content:// source if applicable
@@ -1499,7 +1498,7 @@ public class EditorViewModel extends ViewModel {
                         ef.markSaved();
                         if (ef.getFile() != null) {
                             String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-                            LspClientManager.getInstance().didSave(new TextDocumentIdentifier(ef.getFile().getAbsolutePath()), lang);
+                            LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
                         }
                         anySaved = true;
                         // Write back to the original content:// source if applicable

@@ -38,7 +38,6 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticRuleRegistry;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.hover.CssHoverProvider;
@@ -220,6 +219,22 @@ public final class LanguageServiceFacade {
     }
 
     /**
+     * Notifies the language engine and underlying language servers that a document was saved to disk.
+     *
+     * @param uri        canonical document URI or file path
+     * @param languageId optional LSP language identifier
+     */
+    public void didSave(@NonNull String uri, @Nullable String languageId) {
+        String langId = (languageId != null && !languageId.isEmpty()) ? languageId : resolveLanguageId(uri);
+        LspClientManager.getInstance().didSave(new TextDocumentIdentifier(uri), langId);
+    }
+
+    private String resolveLanguageId(@NonNull String uri) {
+        LanguageModule mod = extensionRegistry.getModuleForUri(uri);
+        return mod != null ? mod.getLanguageId() : "plaintext";
+    }
+
+    /**
      * Caches active diagnostics for the given document URI.
      */
     public void setActiveDiagnostics(@NonNull String uri, @Nullable List<Diagnostic> diagnostics) {
@@ -320,8 +335,7 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests diagnostics (errors and warnings) for the specified document.
-     * When {@link FeatureFlags#MODULAR_DIAGNOSTICS_ENABLED} is active, executes both fast syntax
-     * and slow semantic lanes using {@link DiagnosticRuleRegistry}.
+     * Executes both fast syntax and slow semantic lanes using {@link DiagnosticRuleRegistry}.
      */
     public void requestDiagnostics(@NonNull String uri,
                                    @Nullable CancellationToken token,
@@ -335,40 +349,25 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                if (FeatureFlags.MODULAR_DIAGNOSTICS_ENABLED) {
-                    DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
-                    VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
-                    if (vFile == null) {
-                        vFile = VirtualFile.fromPath(uri);
-                    }
-                    ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId());
-                    if (token != null && token.isCancelled()) return;
-
-                    DiagnosticCollector collector = new DiagnosticCollector();
-                    registry.runRules(snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
-                    if (token != null && token.isCancelled()) return;
-                    registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
-                    if (token != null && token.isCancelled()) return;
-
-                    List<Diagnostic> diags = collector.getDiagnostics();
-                    if (diags != null) {
-                        activeDiagnostics.put(DocumentStore.canonicalize(uri), Collections.unmodifiableList(new ArrayList<>(diags)));
-                    }
-                    deliverResult(cb, diags);
-                    return;
+                DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
+                VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
+                if (vFile == null) {
+                    vFile = VirtualFile.fromPath(uri);
                 }
+                ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId());
+                if (token != null && token.isCancelled()) return;
 
-                LanguageServiceProviderRegistry.DiagnosticProvider provider =
-                        extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
-                if (provider != null) {
-                    List<Diagnostic> diags = provider.provideDiagnostics(snapshot, token);
-                    if (token != null && token.isCancelled()) return;
-                    List<Diagnostic> safeDiags = diags != null ? diags : Collections.emptyList();
-                    activeDiagnostics.put(DocumentStore.canonicalize(uri), Collections.unmodifiableList(new ArrayList<>(safeDiags)));
-                    deliverResult(cb, safeDiags);
-                } else {
-                    deliverResult(cb, Collections.emptyList());
+                DiagnosticCollector collector = new DiagnosticCollector();
+                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
+                if (token != null && token.isCancelled()) return;
+                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
+                if (token != null && token.isCancelled()) return;
+
+                List<Diagnostic> diags = collector.getDiagnostics();
+                if (diags != null) {
+                    activeDiagnostics.put(DocumentStore.canonicalize(uri), Collections.unmodifiableList(new ArrayList<>(diags)));
                 }
+                deliverResult(cb, diags);
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }
@@ -487,8 +486,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests hover documentation at the specified caret coordinate.
-     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, routes directly to dedicated
-     * rich hover providers for HTML, CSS, and JSON before delegating to extension providers.
+     * Routes directly to dedicated rich hover providers for HTML, CSS, and JSON before
+     * delegating to extension providers.
      */
     public void requestHover(@NonNull String uri,
                              @NonNull LspPosition pos,
@@ -532,26 +531,24 @@ public final class LanguageServiceFacade {
         try {
             if (token != null && token.isCancelled()) return;
 
-            if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
-                String langId = snapshot.getLanguageId();
-                if ("html".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
-                    HoverInfo hover = new HtmlHoverProvider().provideHover(snapshot, pos, token);
-                    if (hover != null) {
-                        deliverResult(cb, hover);
-                        return;
-                    }
-                } else if ("css".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".css") || snapshot.getUri().endsWith(".scss")) {
-                    HoverInfo hover = new CssHoverProvider().provideHover(snapshot, pos, token);
-                    if (hover != null) {
-                        deliverResult(cb, hover);
-                        return;
-                    }
-                } else if ("json".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".json") || snapshot.getUri().endsWith(".jsonc")) {
-                    HoverInfo hover = new JsonHoverProvider().provideHover(snapshot, pos, token);
-                    if (hover != null) {
-                        deliverResult(cb, hover);
-                        return;
-                    }
+            String langId = snapshot.getLanguageId();
+            if ("html".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
+                HoverInfo hover = new HtmlHoverProvider().provideHover(snapshot, pos, token);
+                if (hover != null) {
+                    deliverResult(cb, hover);
+                    return;
+                }
+            } else if ("css".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".css") || snapshot.getUri().endsWith(".scss")) {
+                HoverInfo hover = new CssHoverProvider().provideHover(snapshot, pos, token);
+                if (hover != null) {
+                    deliverResult(cb, hover);
+                    return;
+                }
+            } else if ("json".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".json") || snapshot.getUri().endsWith(".jsonc")) {
+                HoverInfo hover = new JsonHoverProvider().provideHover(snapshot, pos, token);
+                if (hover != null) {
+                    deliverResult(cb, hover);
+                    return;
                 }
             }
 
@@ -571,8 +568,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests the definition location of the symbol at the given position.
-     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, executes cross-language navigation
-     * jumping from HTML class/id attributes to CSS selectors and JavaScript element lookups.
+     * Executes cross-language navigation jumping from HTML class/id attributes to CSS selectors
+     * and JavaScript element lookups, as well as bundler-aware module path resolution.
      */
     public void requestDefinition(@NonNull String uri,
                                   @NonNull LspPosition pos,
@@ -616,20 +613,16 @@ public final class LanguageServiceFacade {
         try {
             if (token != null && token.isCancelled()) return;
 
-            if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
-                LspLocation crossLoc = resolveCrossLanguageDefinition(snapshot, pos, token);
-                if (crossLoc != null) {
-                    deliverResult(cb, crossLoc);
-                    return;
-                }
+            LspLocation crossLoc = resolveCrossLanguageDefinition(snapshot, pos, token);
+            if (crossLoc != null) {
+                deliverResult(cb, crossLoc);
+                return;
             }
 
-            if (FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
-                LspLocation importLoc = resolveImportDefinition(snapshot, pos);
-                if (importLoc != null) {
-                    deliverResult(cb, importLoc);
-                    return;
-                }
+            LspLocation importLoc = resolveImportDefinition(snapshot, pos);
+            if (importLoc != null) {
+                deliverResult(cb, importLoc);
+                return;
             }
 
             LanguageServiceProviderRegistry.DefinitionProvider provider =
@@ -648,8 +641,7 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests all references to the symbol at the given position across project files.
-     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, connects references across HTML,
-     * CSS, and JavaScript files via inverted symbol indexing and lexical AST analysis.
+     * Connects references across HTML, CSS, and JavaScript files via inverted symbol indexing and lexical AST analysis.
      */
     public void requestReferences(@NonNull String uri,
                                   @NonNull LspPosition pos,
@@ -693,12 +685,10 @@ public final class LanguageServiceFacade {
         try {
             if (token != null && token.isCancelled()) return;
 
-            if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
-                List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
-                if (crossRefs != null && !crossRefs.isEmpty()) {
-                    deliverResult(cb, crossRefs);
-                    return;
-                }
+            List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
+            if (crossRefs != null && !crossRefs.isEmpty()) {
+                deliverResult(cb, crossRefs);
+                return;
             }
 
             LanguageServiceProviderRegistry.ReferencesProvider provider =
@@ -717,8 +707,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests signature help for function calls at the given position.
-     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, evaluates function parameter lists
-     * from AST scope declarations, ECMAScript built-ins, and space-padded virtual script projections.
+     * Evaluates function parameter lists from AST scope declarations, ECMAScript built-ins,
+     * and space-padded virtual script projections.
      */
     public void requestSignatureHelp(@NonNull String uri,
                                      @NonNull LspPosition pos,
@@ -733,31 +723,29 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
-                    String langId = snapshot.getLanguageId();
-                    if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
-                        List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
-                                HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
-                        int offset = snapshot.toOffset(pos);
-                        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-                        if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                            TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
-                            if (vJs != null) {
-                                com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                                        new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                                LspSignatureHelp help = JsSignatureParser.parse(vJs.toLspDocument(), legPos);
-                                deliverResult(cb, help);
-                                return;
-                            }
+                String langId = snapshot.getLanguageId();
+                if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
+                    List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
+                            HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
+                    int offset = snapshot.toOffset(pos);
+                    HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+                    if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                        TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
+                        if (vJs != null) {
+                            com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                                    new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                            LspSignatureHelp help = JsSignatureParser.parse(vJs.toLspDocument(), legPos);
+                            deliverResult(cb, help);
+                            return;
                         }
-                    } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
-                            uri.endsWith(".js") || uri.endsWith(".ts")) {
-                        com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                                new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                        LspSignatureHelp help = JsSignatureParser.parse(snapshot.toLspDocument(), legPos);
-                        deliverResult(cb, help);
-                        return;
                     }
+                } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
+                        uri.endsWith(".js") || uri.endsWith(".ts")) {
+                    com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                            new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                    LspSignatureHelp help = JsSignatureParser.parse(snapshot.toLspDocument(), legPos);
+                    deliverResult(cb, help);
+                    return;
                 }
 
                 LanguageServiceProviderRegistry.SignatureHelpProvider provider =
@@ -777,8 +765,7 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests rename candidate locations for the symbol under the caret.
-     * When {@link FeatureFlags#NAVIGATION_OVERHAUL_ENABLED} is active, supports TypeScript interfaces,
-     * generic type parameters, and cross-language HTML/CSS class and id renaming.
+     * Supports TypeScript interfaces, generic type parameters, and cross-language HTML/CSS class and id renaming.
      */
     public void requestRename(@NonNull String uri,
                               @NonNull LspPosition pos,
@@ -793,41 +780,39 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
-                    String langId = snapshot.getLanguageId();
-                    if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
-                        List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
-                                HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
-                        int offset = snapshot.toOffset(pos);
-                        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-                        if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                            TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
-                            if (vJs != null) {
-                                com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                                        new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                                List<LspLocation> renames = JsSymbolRenamer.rename(vJs.toLspDocument(), legPos);
-                                deliverResult(cb, renames != null ? renames : Collections.emptyList());
-                                return;
-                            }
-                        }
-                        List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
-                        if (crossRefs != null && !crossRefs.isEmpty()) {
-                            deliverResult(cb, crossRefs);
+                String langId = snapshot.getLanguageId();
+                if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
+                    List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
+                            HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
+                    int offset = snapshot.toOffset(pos);
+                    HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+                    if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                        TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
+                        if (vJs != null) {
+                            com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                                    new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                            List<LspLocation> renames = JsSymbolRenamer.rename(vJs.toLspDocument(), legPos);
+                            deliverResult(cb, renames != null ? renames : Collections.emptyList());
                             return;
                         }
-                    } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
-                            uri.endsWith(".js") || uri.endsWith(".ts")) {
-                        com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                                new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                        List<LspLocation> renames = JsSymbolRenamer.rename(snapshot.toLspDocument(), legPos);
-                        deliverResult(cb, renames != null ? renames : Collections.emptyList());
+                    }
+                    List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
+                    if (crossRefs != null && !crossRefs.isEmpty()) {
+                        deliverResult(cb, crossRefs);
                         return;
-                    } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css")) {
-                        List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
-                        if (crossRefs != null && !crossRefs.isEmpty()) {
-                            deliverResult(cb, crossRefs);
-                            return;
-                        }
+                    }
+                } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
+                        uri.endsWith(".js") || uri.endsWith(".ts")) {
+                    com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                            new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                    List<LspLocation> renames = JsSymbolRenamer.rename(snapshot.toLspDocument(), legPos);
+                    deliverResult(cb, renames != null ? renames : Collections.emptyList());
+                    return;
+                } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css")) {
+                    List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
+                    if (crossRefs != null && !crossRefs.isEmpty()) {
+                        deliverResult(cb, crossRefs);
+                        return;
                     }
                 }
 
@@ -1396,9 +1381,7 @@ public final class LanguageServiceFacade {
         List<CodeAction> actions = new ArrayList<>();
 
         // 1. Generate code-keyed quick fixes from diagnostic payloads without re-parsing
-        if (FeatureFlags.MODULAR_DIAGNOSTICS_ENABLED) {
-            actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, enrichedDiagnostics));
-        }
+        actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, enrichedDiagnostics));
 
         // 2. Query language extension providers for refactoring intentions and edits
         LanguageServiceProviderRegistry.CodeActionProvider provider =
@@ -1418,8 +1401,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests available code actions for the given range and diagnostic context.
-     * When {@link FeatureFlags#MODULAR_DIAGNOSTICS_ENABLED} is active, generates code-keyed quick fixes
-     * directly from {@link Diagnostic#code} and {@link Diagnostic#data} payloads with zero re-parsing.
+     * Generates code-keyed quick fixes directly from {@link Diagnostic#code} and
+     * {@link Diagnostic#data} payloads with zero re-parsing.
      */
     public void requestCodeAction(@NonNull String uri,
                                   @NonNull LspRange range,
@@ -1664,8 +1647,7 @@ public final class LanguageServiceFacade {
     }
 
     /**
-     * Requests hierarchical document symbol outlines for the specified document.
-     * When {@link FeatureFlags#EXTENDED_LSP_CAPABILITIES_ENABLED} is active, walks AST
+     * Requests hierarchical document symbol outlines for the specified document, walking AST
      * structures for JavaScript, TypeScript, HTML, and CSS documents.
      */
     public void requestDocumentSymbols(@NonNull String uri,
@@ -1674,10 +1656,6 @@ public final class LanguageServiceFacade {
         scheduler.runOnCpu(() -> {
             try {
                 if (token != null && token.isCancelled()) return;
-                if (!FeatureFlags.EXTENDED_LSP_CAPABILITIES_ENABLED) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
                 TextSnapshot snapshot = resolveSnapshot(uri);
                 if (snapshot == null) {
                     deliverResult(cb, Collections.emptyList());
@@ -1712,8 +1690,7 @@ public final class LanguageServiceFacade {
     }
 
     /**
-     * Requests code folding ranges for the specified document.
-     * When {@link FeatureFlags#EXTENDED_LSP_CAPABILITIES_ENABLED} is active, calculates
+     * Requests code folding ranges for the specified document, calculating
      * foldable code, element, and comment spans for JavaScript, TypeScript, HTML, and CSS documents.
      */
     public void requestFoldingRanges(@NonNull String uri,
@@ -1727,10 +1704,6 @@ public final class LanguageServiceFacade {
         scheduler.runOnCpu(() -> {
             try {
                 if (token != null && token.isCancelled()) return;
-                if (!FeatureFlags.EXTENDED_LSP_CAPABILITIES_ENABLED) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
                 TextSnapshot snapshot = resolveSnapshot(uri);
                 if (snapshot == null) {
                     deliverResult(cb, Collections.emptyList());

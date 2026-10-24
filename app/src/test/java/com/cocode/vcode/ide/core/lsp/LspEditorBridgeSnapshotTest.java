@@ -41,7 +41,6 @@ public class LspEditorBridgeSnapshotTest {
 
     @Before
     public void setUp() throws IOException {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = true;
 
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
@@ -60,7 +59,6 @@ public class LspEditorBridgeSnapshotTest {
 
     @After
     public void tearDown() {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = true;
         if (bridge != null) {
             bridge.detach();
             bridge.reset();
@@ -116,15 +114,17 @@ public class LspEditorBridgeSnapshotTest {
     }
 
     @Test
-    public void testFallbackWhenFlagDisabled() {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = false;
-
+    public void testSnapshotInvalidatedOnReset() {
         LspDocument firstSnapshot = bridge.buildSnapshot();
-        LspDocument secondSnapshot = bridge.buildSnapshot();
-
         assertNotNull(firstSnapshot);
-        assertNotNull(secondSnapshot);
-        assertNotSame("Without safety flag, snapshots must not be cached across calls",
-                firstSnapshot, secondSnapshot);
+
+        bridge.reset();
+        bridge.attach(editor);
+        bridge.setFile(testFile1);
+
+        LspDocument rebuiltSnapshot = bridge.buildSnapshot();
+        assertNotNull(rebuiltSnapshot);
+        assertNotSame("Resetting bridge must invalidate cached snapshot",
+                firstSnapshot, rebuiltSnapshot);
     }
 }

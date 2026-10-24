@@ -136,45 +136,12 @@ public final class TypeDefinitionIndexer {
     }
 
     /**
-     * Scans all dependencies defined in node_modules and indexes their type definitions.
-     * Suppressed when BUNDLER_RESOLUTION_ENABLED is active in favor of on-demand lazy indexing.
+     * Retained for lifecycle compatibility. Type definitions are loaded lazily on demand
+     * when active imports reach them, avoiding expensive full-directory scans of node_modules.
      */
     public static void indexAllDependencies(@NonNull File projectRoot) {
-        if (com.cocode.vcode.ide.core.lsp.FeatureFlags.BUNDLER_RESOLUTION_ENABLED) {
-            // Lazy type definition loading: avoid scanning node_modules/ upfront on project startup.
-            // Type declarations are indexed lazily on demand when active imports reach them.
-            return;
-        }
-
-        File nodeModules = new File(projectRoot, "node_modules");
-        if (!nodeModules.exists() || !nodeModules.isDirectory()) {
-            return;
-        }
-
-        File[] pkgs = nodeModules.listFiles();
-        if (pkgs == null) return;
-
-        for (File pkg : pkgs) {
-            String name = pkg.getName();
-            if (name.startsWith(".")) continue;
-
-            // Handle scoped packages (e.g. @types/node)
-            if (name.startsWith("@") && pkg.isDirectory()) {
-                File[] scopedPkgs = pkg.listFiles();
-                if (scopedPkgs != null) {
-                    for (File scopedPkg : scopedPkgs) {
-                        if (!scopedPkg.getName().startsWith(".")) {
-                            indexDependency(projectRoot, name + "/" + scopedPkg.getName());
-                        }
-                    }
-                }
-                continue;
-            }
-
-            if (pkg.isDirectory()) {
-                indexDependency(projectRoot, name);
-            }
-        }
+        // Lazy type definition loading: avoid scanning node_modules/ upfront on project startup.
+        // Type declarations are indexed lazily on demand when active imports reach them.
     }
 
     /**

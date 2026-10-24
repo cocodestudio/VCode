@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 
@@ -36,7 +36,7 @@ public class WorkspaceIndexMemoryEvictionTest {
 
     @Before
     public void setUp() throws IOException {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = true;
+
         projectRoot = tempFolder.newFolder("vcode_memory_test_workspace");
         indexService = WorkspaceIndexService.getInstance();
         indexService.clear();
@@ -52,7 +52,7 @@ public class WorkspaceIndexMemoryEvictionTest {
 
     @After
     public void tearDown() {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = true;
+
         if (indexService != null) {
             indexService.clear();
         }
@@ -102,13 +102,14 @@ public class WorkspaceIndexMemoryEvictionTest {
     }
 
     @Test
-    public void testRollbackBehaviorWhenFlagDisabled() {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = false;
+    public void testIndexingMultipleFilesKeepsDocumentMapClean() {
         File file = testFiles.get(0);
-
         indexService.indexFile(file);
 
-        // With flag disabled, documents map retains full text in RAM
-        assertTrue(indexService.documents.containsKey(file.getAbsolutePath()));
+        // Single pipeline truth: documents map never retains full text in RAM for closed files
+        assertFalse(indexService.documents.containsKey(file.getAbsolutePath()));
+        List<SymbolEntry> symbols = indexService.getFileSymbols(file.getAbsolutePath());
+        assertNotNull(symbols);
+        assertFalse(symbols.isEmpty());
     }
 }

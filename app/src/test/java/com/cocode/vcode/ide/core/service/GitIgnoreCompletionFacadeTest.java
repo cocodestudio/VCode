@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.service;
 
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -43,7 +43,6 @@ public class GitIgnoreCompletionFacadeTest {
 
     @Before
     public void setUp() throws IOException {
-        FeatureFlags.LANGUAGE_FACADE_ENABLED = true;
 
         facade = LanguageServiceFacade.getInstance();
         DocumentStore.getInstance().clear();

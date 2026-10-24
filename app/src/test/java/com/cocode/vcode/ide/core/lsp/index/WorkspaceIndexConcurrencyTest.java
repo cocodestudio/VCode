@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
 import com.cocode.vcode.ide.core.autocomplete.SymbolScope;
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.junit.After;
@@ -34,7 +34,7 @@ public class WorkspaceIndexConcurrencyTest {
 
     @Before
     public void setUp() {
-        FeatureFlags.P0_SAFETY_FIXES_ENABLED = true;
+
         indexService = WorkspaceIndexService.getInstance();
         indexService.clear();
         executor = Executors.newFixedThreadPool(8);

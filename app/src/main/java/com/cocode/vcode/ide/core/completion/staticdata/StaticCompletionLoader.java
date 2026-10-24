@@ -1,6 +1,5 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.json.JSONArray;
@@ -633,17 +632,15 @@ public final class StaticCompletionLoader {
     private static void loadJsKeywordsFromAssets() {
         synchronized (lock) {
             if (jsKeywordsCache != null) return;
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
-                File cacheFile = getBinaryCacheFile("v1_js_keywords.bin");
-                StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
-                if (cached != null && cached.length > 0) {
-                    jsKeywordsCache = cached;
-                    return;
-                }
+            File cacheFile = getBinaryCacheFile("v1_js_keywords.bin");
+            StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
+            if (cached != null && cached.length > 0) {
+                jsKeywordsCache = cached;
+                return;
             }
             String json = StaticAssetReader.readAsset(JS_KEYWORDS_ASSET);
             jsKeywordsCache = parseFlatItemArray(json, /*acceptsColor*/false);
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && jsKeywordsCache != null) {
+            if (jsKeywordsCache != null) {
                 final StaticCompletionItem[] items = jsKeywordsCache;
                 scheduleBinaryCacheSave("v1_js_keywords.bin", () ->
                         saveFlatItemsToBinaryCache(getBinaryCacheFile("v1_js_keywords.bin"), items));
@@ -654,15 +651,13 @@ public final class StaticCompletionLoader {
     private static void loadHtmlTagsFromAssets() {
         synchronized (lock) {
             if (htmlTagsCache != null) return;
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
-                File cacheFile = getBinaryCacheFile("v1_html_tags.bin");
-                HtmlTagsBinaryResult cached = loadHtmlTagsFromBinaryCache(cacheFile);
-                if (cached != null && cached.tags.length > 0) {
-                    htmlTagsCache = cached.tags;
-                    htmlGlobalAttributesCache = cached.globalAttributes;
-                    htmlGlobalAttributePrefixesCache = cached.globalAttributePrefixes;
-                    return;
-                }
+            File cacheFile = getBinaryCacheFile("v1_html_tags.bin");
+            HtmlTagsBinaryResult cached = loadHtmlTagsFromBinaryCache(cacheFile);
+            if (cached != null && cached.tags.length > 0) {
+                htmlTagsCache = cached.tags;
+                htmlGlobalAttributesCache = cached.globalAttributes;
+                htmlGlobalAttributePrefixesCache = cached.globalAttributePrefixes;
+                return;
             }
             String json = StaticAssetReader.readAsset(HTML_TAGS_ASSET);
             List<String> globalAttrs = new ArrayList<>();
@@ -670,7 +665,7 @@ public final class StaticCompletionLoader {
             htmlTagsCache = parseHtmlTags(json, globalAttrs, globalPrefixes);
             htmlGlobalAttributesCache = globalAttrs.toArray(new String[0]);
             htmlGlobalAttributePrefixesCache = globalPrefixes.toArray(new String[0]);
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && htmlTagsCache != null) {
+            if (htmlTagsCache != null) {
                 final StaticCompletionItem[] tags = htmlTagsCache;
                 final String[] gAttrs = htmlGlobalAttributesCache;
                 final String[] prefixes = htmlGlobalAttributePrefixesCache;
@@ -683,19 +678,17 @@ public final class StaticCompletionLoader {
     private static void loadCssPropertiesFromAssets() {
         synchronized (lock) {
             if (cssPropertiesCache != null) return;
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
-                File cacheFile = getBinaryCacheFile("v1_css_properties.bin");
-                StaticCompletionItem[] cached = loadCssPropertiesFromBinaryCache(cacheFile);
-                if (cached != null && cached.length > 0) {
-                    cssPropertiesCache = cached;
-                    cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
-                    return;
-                }
+            File cacheFile = getBinaryCacheFile("v1_css_properties.bin");
+            StaticCompletionItem[] cached = loadCssPropertiesFromBinaryCache(cacheFile);
+            if (cached != null && cached.length > 0) {
+                cssPropertiesCache = cached;
+                cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
+                return;
             }
             String json = StaticAssetReader.readAsset(CSS_PROPERTIES_ASSET);
             cssPropertiesCache = parseCssProperties(json);
             cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && cssPropertiesCache != null) {
+            if (cssPropertiesCache != null) {
                 final StaticCompletionItem[] props = cssPropertiesCache;
                 scheduleBinaryCacheSave("v1_css_properties.bin", () ->
                         saveCssPropertiesToBinaryCache(getBinaryCacheFile("v1_css_properties.bin"), props));
@@ -706,22 +699,20 @@ public final class StaticCompletionLoader {
     private static void loadCssColorsFromAssets() {
         synchronized (lock) {
             if (cssColorsCache != null) return;
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
-                File cacheFile = getBinaryCacheFile("v1_css_colors.bin");
-                CssColorSets cached = loadCssColorsFromBinaryCache(cacheFile);
-                if (cached != null && cached.colors.length > 0) {
-                    cssColorsCache = cached.colors;
-                    cssColorFunctionsCache = cached.colorFunctions;
-                    cssGlobalFunctionsCache = cached.globalFunctions;
-                    return;
-                }
+            File cacheFile = getBinaryCacheFile("v1_css_colors.bin");
+            CssColorSets cached = loadCssColorsFromBinaryCache(cacheFile);
+            if (cached != null && cached.colors.length > 0) {
+                cssColorsCache = cached.colors;
+                cssColorFunctionsCache = cached.colorFunctions;
+                cssGlobalFunctionsCache = cached.globalFunctions;
+                return;
             }
             String json = StaticAssetReader.readAsset(CSS_COLORS_ASSET);
             CssColorSets s = parseCssColors(json);
             cssColorsCache = s.colors;
             cssColorFunctionsCache = s.colorFunctions;
             cssGlobalFunctionsCache = s.globalFunctions;
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && cssColorsCache != null) {
+            if (cssColorsCache != null) {
                 final CssColorSets sets = s;
                 scheduleBinaryCacheSave("v1_css_colors.bin", () ->
                         saveCssColorsToBinaryCache(getBinaryCacheFile("v1_css_colors.bin"), sets));
@@ -732,17 +723,15 @@ public final class StaticCompletionLoader {
     private static void loadJsonSnippetsFromAssets() {
         synchronized (lock) {
             if (jsonSnippetsCache != null) return;
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX) {
-                File cacheFile = getBinaryCacheFile("v1_json_snippets.bin");
-                StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
-                if (cached != null && cached.length > 0) {
-                    jsonSnippetsCache = cached;
-                    return;
-                }
+            File cacheFile = getBinaryCacheFile("v1_json_snippets.bin");
+            StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
+            if (cached != null && cached.length > 0) {
+                jsonSnippetsCache = cached;
+                return;
             }
             String json = StaticAssetReader.readAsset(JSON_SNIPPETS_ASSET);
             jsonSnippetsCache = parseFlatItemArray(json, /*acceptsColor*/false);
-            if (FeatureFlags.USE_REFACTORED_COMPLETION_INDEX && jsonSnippetsCache != null) {
+            if (jsonSnippetsCache != null) {
                 final StaticCompletionItem[] snips = jsonSnippetsCache;
                 scheduleBinaryCacheSave("v1_json_snippets.bin", () ->
                         saveFlatItemsToBinaryCache(getBinaryCacheFile("v1_json_snippets.bin"), snips));

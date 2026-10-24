@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.navigation;
 
-import com.cocode.vcode.ide.core.lsp.FeatureFlags;
+
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.service.Callback;
@@ -44,8 +44,6 @@ public class CrossLanguageNavigationTest {
         documentStore = DocumentStore.getInstance();
         documentStore.clear();
         facade = LanguageServiceFacade.getInstance();
-        assertTrue("NAVIGATION_OVERHAUL_ENABLED must be active for cross-language navigation",
-                FeatureFlags.NAVIGATION_OVERHAUL_ENABLED);
     }
 
     private <T> T awaitAsync(AsyncCall<T> call) throws InterruptedException {
