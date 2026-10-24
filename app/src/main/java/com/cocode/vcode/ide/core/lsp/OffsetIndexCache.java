@@ -11,8 +11,8 @@ import java.util.Arrays;
  */
 public final class OffsetIndexCache {
 
-    private int[] lineStarts;
-    private int textLength;
+    private final int[] lineStarts;
+    private final int textLength;
 
     public OffsetIndexCache(CharSequence text) {
         if (text == null || text.length() == 0) {
@@ -99,13 +99,14 @@ public final class OffsetIndexCache {
 
         // Fast path: typing/deleting characters within a line without adding or removing newlines
         if (deletedNewlines == 0 && insertedNewlines == 0) {
-            if (delta != 0) {
-                for (int i = delStart; i < lineStarts.length; i++) {
-                    lineStarts[i] += delta;
-                }
+            if (delta == 0) {
+                return this;
             }
-            this.textLength = newTotalLength;
-            return this;
+            int[] newStarts = lineStarts.clone();
+            for (int i = delStart; i < newStarts.length; i++) {
+                newStarts[i] += delta;
+            }
+            return new OffsetIndexCache(newStarts, newTotalLength);
         }
 
         // Multiline path: rebuild line starts array via array splice
@@ -135,9 +136,7 @@ public final class OffsetIndexCache {
             newStarts[curIdx + i] = lineStarts[suffixSrc + i] + delta;
         }
 
-        this.lineStarts = newStarts;
-        this.textLength = newTotalLength;
-        return this;
+        return new OffsetIndexCache(newStarts, newTotalLength);
     }
 
     /**

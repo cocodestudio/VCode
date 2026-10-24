@@ -115,13 +115,14 @@ public final class DocumentStore {
         }
 
         EditDiff diff;
-        TextSnapshot snapshot;
         synchronized (entry) {
             diff = entry.applyChange(version, range, rangeLength, newText);
-            snapshot = entry.getSnapshot();
         }
 
-        notifyDocumentChanged(snapshot, diff);
+        if (!listeners.isEmpty()) {
+            TextSnapshot snapshot = entry.getSnapshot();
+            notifyDocumentChanged(snapshot, diff);
+        }
         return diff;
     }
 

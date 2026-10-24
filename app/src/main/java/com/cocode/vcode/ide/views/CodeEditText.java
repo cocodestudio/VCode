@@ -577,8 +577,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         int firstVisualRow = scrollY / lineHeightPx;
         int lastVisualRow = (scrollY + viewH) / lineHeightPx + 1;
         int firstLine = visualRowToLogicalLine(firstVisualRow);
-        int lastLine = visualRowToLogicalLine(lastVisualRow);
-        lastLine = Math.min(content.lineCount() - 1, lastLine);
+        int lastLine = Math.min(content.lineCount() - 1, visualRowToLogicalLine(lastVisualRow) + 1);
 
         float paddingLeft = getPaddingLeft();
         float paddingTop = getPaddingTop();

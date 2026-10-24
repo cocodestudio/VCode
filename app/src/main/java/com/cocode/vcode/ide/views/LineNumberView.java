@@ -83,6 +83,8 @@ public class LineNumberView extends View {
         colorPrimary = ContextCompat.getColor(getContext(), R.color.vcode_text_primary);
         colorSecondary = ContextCompat.getColor(getContext(), R.color.vcode_line_number_text);
         colorsLoaded = true;
+
+        setClickable(true);
     }
 
     public void setCursorOffset(int cursorOffset) {
@@ -116,7 +118,19 @@ public class LineNumberView extends View {
         if (editor == null || foldingStarts.isEmpty()) {
             return super.onTouchEvent(event);
         }
-        if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+        int action = event.getAction();
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
+            int lineH = editor.getEditorLineHeight();
+            if (lineH > 0) {
+                int visualRow = (int) (y / lineH);
+                int line = editor.visualRowToLogicalLine(visualRow);
+                if (foldingStarts.containsKey(line)) {
+                    return true; // Consume ACTION_DOWN so ACTION_UP will be received
+                }
+            }
+            return super.onTouchEvent(event);
+        } else if (action == android.view.MotionEvent.ACTION_UP) {
             float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
             int lineH = editor.getEditorLineHeight();
             if (lineH > 0) {
