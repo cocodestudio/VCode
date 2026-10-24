@@ -20,8 +20,10 @@ import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.service.Callback;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
@@ -740,6 +742,45 @@ public final class LspEditorBridge {
     /**
      * Requests the definition location for the symbol under the caret.
      *
+    /**
+     * Resolves the target virtual projected document if the cursor is within an embedded
+     * script or style block inside an HTML document.
+     */
+    private LspDocument resolveProjectedDocument(LspDocument doc) {
+        if (fileType == FileType.HTML && doc != null && doc.text != null) {
+            List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
+                    HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+            int cursorOffset = doc.toOffset(cursorPosition());
+            HtmlEmbeddedProjector.EmbeddedRegion region =
+                    HtmlEmbeddedProjector.getRegionAt(regions, cursorOffset);
+            if (region != null) {
+                if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
+                    LspDocument virtualCssDoc = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                    if (virtualCssDoc != null) {
+                        return virtualCssDoc;
+                    }
+                } else if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                    LspDocument virtualJsDoc = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                    if (virtualJsDoc != null) {
+                        return virtualJsDoc;
+                    }
+                }
+            }
+        }
+        return doc;
+    }
+
+    /**
+     * Performs a definition jump for the symbol under the caret.
+     */
+    public void performDefinitionJump(LspCallback<LspLocation> callback) {
+        requestDefinition(callback);
+    }
+
+    /**
+     * Requests the definition location for the symbol under the caret.
+     * When inside an embedded HTML &lt;style&gt; or &lt;script&gt; region, routes through virtual projected documents.
+     *
      * @param callback delivers the result on the main thread
      */
     public void requestDefinition(LspCallback<LspLocation> callback) {
@@ -748,8 +789,9 @@ public final class LspEditorBridge {
             if (callback != null) callback.onError("No document");
             return;
         }
+        LspDocument targetDoc = resolveProjectedDocument(doc);
         if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
-            LanguageServiceFacade.getInstance().requestDefinition(doc.uri, cursorPosition(), null, new Callback<LspLocation>() {
+            LanguageServiceFacade.getInstance().requestDefinition(targetDoc, cursorPosition(), null, new Callback<LspLocation>() {
                 @Override
                 public void onResult(LspLocation result) {
                     if (callback != null) callback.onResult(result);
@@ -762,11 +804,12 @@ public final class LspEditorBridge {
             });
             return;
         }
-        LspClientManager.getInstance().requestDefinition(doc, cursorPosition(), callback);
+        LspClientManager.getInstance().requestDefinition(targetDoc, cursorPosition(), callback);
     }
 
     /**
      * Requests all references to the symbol under the caret.
+     * When inside an embedded HTML &lt;style&gt; or &lt;script&gt; region, routes through virtual projected documents.
      *
      * @param callback delivers the result list on the main thread
      */
@@ -776,8 +819,9 @@ public final class LspEditorBridge {
             if (callback != null) callback.onError("No document");
             return;
         }
+        LspDocument targetDoc = resolveProjectedDocument(doc);
         if (FeatureFlags.NAVIGATION_OVERHAUL_ENABLED) {
-            LanguageServiceFacade.getInstance().requestReferences(doc.uri, cursorPosition(), null, new Callback<List<LspLocation>>() {
+            LanguageServiceFacade.getInstance().requestReferences(targetDoc, cursorPosition(), null, new Callback<List<LspLocation>>() {
                 @Override
                 public void onResult(List<LspLocation> result) {
                     if (callback == null) return;
@@ -791,7 +835,7 @@ public final class LspEditorBridge {
             });
             return;
         }
-        LspClientManager.getInstance().requestReferences(doc, cursorPosition(), new LspCallback<List<LspLocation>>() {
+        LspClientManager.getInstance().requestReferences(targetDoc, cursorPosition(), new LspCallback<List<LspLocation>>() {
             @Override
             public void onResult(List<LspLocation> result) {
                 if (callback == null) return;
@@ -858,7 +902,15 @@ public final class LspEditorBridge {
     }
 
     /**
+     * Performs a rich hover documentation lookup for the symbol under the caret.
+     */
+    public void performHover(LspCallback<HoverInfo> callback) {
+        requestHover(callback);
+    }
+
+    /**
      * Requests rich hover documentation for the symbol under the caret.
+     * When inside an embedded HTML &lt;style&gt; or &lt;script&gt; region, routes through virtual projected documents.
      *
      * @param callback delivers the result on the main thread
      */
@@ -868,8 +920,9 @@ public final class LspEditorBridge {
             if (callback != null) callback.onError("No document");
             return;
         }
+        LspDocument targetDoc = resolveProjectedDocument(doc);
         if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
-            LanguageServiceFacade.getInstance().requestHover(doc.uri, cursorPosition(), null, new Callback<HoverInfo>() {
+            LanguageServiceFacade.getInstance().requestHover(targetDoc, cursorPosition(), null, new Callback<HoverInfo>() {
                 @Override
                 public void onResult(HoverInfo result) {
                     if (callback != null) callback.onResult(result);
@@ -882,7 +935,7 @@ public final class LspEditorBridge {
             });
             return;
         }
-        LspClientManager.getInstance().requestHover(doc, cursorPosition(), callback);
+        LspClientManager.getInstance().requestHover(targetDoc, cursorPosition(), callback);
     }
 
     /**
@@ -1006,6 +1059,20 @@ public final class LspEditorBridge {
         );
         if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
             LanguageServiceFacade.getInstance().didChange(doc.uri, currentVer, null, 0, doc.text);
+            LanguageServiceFacade.getInstance().requestFoldingRanges(doc.uri, new Callback<List<FoldingRange>>() {
+                @Override
+                public void onResult(List<FoldingRange> ranges) {
+                    mainHandler.post(() -> {
+                        if (editor != null && attached) {
+                            editor.setFoldingRanges(ranges != null ? ranges : Collections.emptyList());
+                        }
+                    });
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                }
+            });
         } else {
             LspClientManager.getInstance().didChange(docId, changes, doc.languageId, doc.text);
         }
@@ -1019,6 +1086,20 @@ public final class LspEditorBridge {
         TextDocumentItem item = new TextDocumentItem(doc.uri, doc.languageId, doc.version, doc.text);
         if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
             LanguageServiceFacade.getInstance().didOpen(item.uri, item.languageId, item.version, item.text);
+            LanguageServiceFacade.getInstance().requestFoldingRanges(doc.uri, new Callback<List<FoldingRange>>() {
+                @Override
+                public void onResult(List<FoldingRange> ranges) {
+                    mainHandler.post(() -> {
+                        if (editor != null && attached) {
+                            editor.setFoldingRanges(ranges != null ? ranges : Collections.emptyList());
+                        }
+                    });
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                }
+            });
         } else {
             LspClientManager.getInstance().didOpen(item);
         }
@@ -1540,7 +1621,8 @@ public final class LspEditorBridge {
 
     /**
      * Resolves available CodeActions for the given problem diagnostic.
-     * Queries the active language server natively using the LSP codeAction capability.
+     * Routes code action requests through {@link LanguageServiceFacade} when enabled,
+     * seamlessly passing metadata payloads and falling back to legacy LSP servers if empty.
      */
     public static List<CodeAction> getCodeActionsForProblem(Problem problem, CodeEditText editor) {
         if (problem == null) return Collections.emptyList();
@@ -1554,8 +1636,6 @@ public final class LspEditorBridge {
                 ? editor.getFileType()
                 : FileType.fromExtension(file.getName());
         String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
-        LspServer server = LspClientManager.getInstance().getServer(langId);
-        if (server == null) return Collections.emptyList();
 
         String uri = file.getAbsolutePath();
         int line = Math.max(0, problem.getLine() - 1);
@@ -1568,8 +1648,25 @@ public final class LspEditorBridge {
                 mapSeverityToLsp(problem.getSeverity()),
                 problem.getCode() != null ? problem.getCode() : "",
                 langId,
-                problem.getMessage() != null ? problem.getMessage() : ""
+                problem.getMessage() != null ? problem.getMessage() : "",
+                null,
+                problem.getData()
         );
+
+        if (FeatureFlags.LANGUAGE_FACADE_ENABLED) {
+            try {
+                List<CodeAction> facadeActions = LanguageServiceFacade.getInstance()
+                        .requestCodeActionSync(uri, range, Collections.singletonList(diag), 150);
+                if (facadeActions != null && !facadeActions.isEmpty()) {
+                    return facadeActions;
+                }
+            } catch (Exception ignored) {
+                // Gracefully fall through to legacy server actions if facade resolution failed
+            }
+        }
+
+        LspServer server = LspClientManager.getInstance().getServer(langId);
+        if (server == null) return Collections.emptyList();
 
         CodeActionContext context = new CodeActionContext(
                 Collections.singletonList(diag),

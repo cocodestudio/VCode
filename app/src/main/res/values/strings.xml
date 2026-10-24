@@ -761,6 +761,10 @@
     <string name="vcode_binary_template_not_supported">Templates cannot be created for binary file extensions</string>
 
     <!-- Diagnostics, Quick Fixes & Web Console -->
+    <string name="quick_fix_add_import">Add import { %1$s } from \'%2$s\'</string>
+    <string name="quick_fix_change_property">Change to \'%1$s\'</string>
+    <string name="quick_fix_remove_duplicate_key">Remove duplicate key \'%1$s\'</string>
+    <string name="quick_fix_insert_closing_tag">Insert closing tag &lt;/%1$s&gt;</string>
     <string name="vcode_web_console">Web Console</string>
     <string name="vcode_quick_fix">Quick Fix</string>
     <string name="vcode_quick_fixes">Quick Fixes</string>

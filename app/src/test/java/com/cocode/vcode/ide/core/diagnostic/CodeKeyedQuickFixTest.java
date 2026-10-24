@@ -14,6 +14,9 @@ import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.Scheduler;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
+import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
+import com.cocode.vcode.ide.core.model.Problem;
+
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -22,6 +25,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 
+import java.io.File;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -292,5 +296,63 @@ public class CodeKeyedQuickFixTest {
         assertNotNull(actions);
         assertFalse(actions.isEmpty());
         assertEquals("Add import { formatDate } from './utils.js'", actions.get(0).title);
+    }
+
+    @Test
+    public void testLspEditorBridgeResolvesCodeActionsWithDiagnosticDataPayload() {
+        String text = "console.log(formatDate(new Date()));\n";
+        facade.didOpen(JS_URI, "javascript", 1, text);
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("missingSymbol", "formatDate");
+        data.put("suggestedModule", "./utils.js");
+
+        File jsFile = new File("/workspace/src/app.js");
+        Problem problem = new Problem(
+                jsFile,
+                1,
+                13,
+                10,
+                "Cannot find name 'formatDate'.",
+                Problem.Severity.ERROR,
+                "JS_UNDEFINED_VARIABLE",
+                data
+        );
+
+        List<CodeAction> actions = LspEditorBridge.getCodeActionsForProblem(problem, null);
+        assertNotNull("Actions must not be null", actions);
+        assertEquals(1, actions.size());
+
+        CodeAction action = actions.get(0);
+        assertEquals("Add import { formatDate } from './utils.js'", action.title);
+        assertEquals(CodeActionKind.QUICKFIX, action.kind);
+        assertTrue(action.isPreferred);
+        assertNotNull("WorkspaceEdit must not be null", action.edit);
+
+        // Also test activeDiagnostics fallback enrichment when problem.data is null
+        Problem problemWithoutData = new Problem(
+                jsFile,
+                1,
+                13,
+                10,
+                "Cannot find name 'formatDate'.",
+                Problem.Severity.ERROR,
+                "JS_UNDEFINED_VARIABLE"
+        );
+        Diagnostic activeDiag = new Diagnostic(
+                new LspRange(new LspPosition(0, 12), new LspPosition(0, 22)),
+                DiagnosticSeverity.ERROR,
+                "JS_UNDEFINED_VARIABLE",
+                "javascript",
+                "Cannot find name 'formatDate'.",
+                null,
+                data
+        );
+        facade.setActiveDiagnostics(JS_URI, Collections.singletonList(activeDiag));
+
+        List<CodeAction> enrichedActions = LspEditorBridge.getCodeActionsForProblem(problemWithoutData, null);
+        assertNotNull("Enriched actions must not be null", enrichedActions);
+        assertEquals(1, enrichedActions.size());
+        assertEquals("Add import { formatDate } from './utils.js'", enrichedActions.get(0).title);
     }
 }

@@ -13,8 +13,14 @@ public class Problem {
     private final String message;
     private final Severity severity;
     private final String code;
+    private Object data;
     private android.graphics.Path cachedPath;
     private java.util.List<com.cocode.vcode.ide.core.quickfix.QuickFix> customQuickFixes;
+
+    public Problem(File file, int line, int column, int length, String message, Severity severity, String code, Object data) {
+        this(file, line, column, length, message, severity, code);
+        this.data = data;
+    }
 
     public Problem(File file, int line, int column, int length, String message, Severity severity, String code) {
         this.file = file;
@@ -64,6 +70,19 @@ public class Problem {
 
     public String getCode() {
         return code;
+    }
+
+    public Object getData() {
+        return data;
+    }
+
+    public void setData(Object data) {
+        this.data = data;
+    }
+
+    public Problem withData(Object data) {
+        this.data = data;
+        return this;
     }
 
     public com.cocode.vcode.ide.core.diagnostic.ProblemCode getProblemCode() {

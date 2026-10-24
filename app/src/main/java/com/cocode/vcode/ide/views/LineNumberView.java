@@ -26,6 +26,8 @@ import java.util.Set;
 public class LineNumberView extends View {
 
     private static final int DIVIDER_WIDTH_PX = 1;
+    private static final String CHEVRON_COLLAPSED = "▶";
+    private static final String CHEVRON_EXPANDED = "▼";
     // Perf: reuse char buffer to avoid String alloc per line in draw loop
     private final char[] lineNumBuffer = new char[6];
     // Perf: reuse FontMetricsInt to avoid allocation per frame in onDraw
@@ -142,9 +144,11 @@ public class LineNumberView extends View {
         if (lineH <= 0) return;
 
         int scrollY = editor.getScrollY();
-        int firstLine = editor.getFirstVisibleLine();
         int lineCount = editor.getLogicalLineCount();
-        int lastLine = Math.min(lineCount - 1, firstLine + getHeight() / lineH + 2);
+        int firstVisualRow = scrollY / lineH;
+        int lastVisualRow = (scrollY + getHeight()) / lineH + 1;
+        int firstLine = editor.visualRowToLogicalLine(firstVisualRow);
+        int lastLine = Math.min(lineCount - 1, editor.visualRowToLogicalLine(lastVisualRow) + 1);
 
         // Active line for highlighting — getCurrentLine() returns 1-indexed
         int activeLine = editor.getCurrentLine() - 1; // convert to 0-indexed
@@ -159,6 +163,9 @@ public class LineNumberView extends View {
         int _colorSecondary = colorsLoaded ? colorSecondary : ContextCompat.getColor(getContext(), R.color.vcode_line_number_text);
 
         for (int i = firstLine; i <= lastLine; i++) {
+            if (editor.isLineInsideCollapsedBlock(i)) {
+                continue;
+            }
             int visualRow = editor.getVisualRowStart(i);
             float y = editor.getEditorPaddingTop() + (visualRow * lineH) - ascent - scrollY;
 
@@ -171,7 +178,7 @@ public class LineNumberView extends View {
                 boolean isCollapsed = collapsedStartLines.contains(i);
                 foldChevronPaint.setColor(isActive ? _colorPrimary : _colorSecondary);
                 float chevronX = dpToPx(3);
-                canvas.drawText(isCollapsed ? "▶" : "▼", chevronX, y, foldChevronPaint);
+                canvas.drawText(isCollapsed ? CHEVRON_COLLAPSED : CHEVRON_EXPANDED, chevronX, y, foldChevronPaint);
             }
         }
     }

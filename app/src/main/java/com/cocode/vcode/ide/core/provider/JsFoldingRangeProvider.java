@@ -26,6 +26,7 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
 
     private static final ThreadLocal<TokenStream> TOKEN_STREAM_CACHE = new ThreadLocal<>();
     private static final ThreadLocal<JsSyntaxTree> SYNTAX_TREE_CACHE = new ThreadLocal<>();
+    private static final ThreadLocal<FastLongSet> SEEN_RANGES_CACHE = ThreadLocal.withInitial(FastLongSet::new);
 
     @NonNull
     @Override
@@ -49,7 +50,8 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
             SYNTAX_TREE_CACHE.set(tree);
 
             List<FoldingRange> ranges = new ArrayList<>(Math.min(tree != null ? tree.nodeCount : 64, 256));
-            FastLongSet seenRanges = new FastLongSet();
+            FastLongSet seenRanges = SEEN_RANGES_CACHE.get();
+            seenRanges.clear();
 
             if (tree != null && tree.nodeCount > 1) {
                 for (int i = 1; i < tree.nodeCount; i++) {
@@ -127,6 +129,10 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
     private static final class FastLongSet {
         private final long[] table = new long[2048];
         private final int mask = 2047;
+
+        void clear() {
+            java.util.Arrays.fill(table, 0L);
+        }
 
         boolean add(long val) {
             if (val == 0L) return false;

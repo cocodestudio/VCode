@@ -118,12 +118,16 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private final HoverDocPopup hoverDocPopup;
     private LspNavigationToolbar lspNavigationToolbar;
     private LineNumberView lineNumberView;
+    private static final String FOLD_ELLIPSIS = " ...";
     private List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> foldingRanges = Collections.emptyList();
     private final java.util.Set<Integer> collapsedStartLines = new java.util.HashSet<>();
+    private boolean[] lineCollapsedMask;
     private com.cocode.vcode.ide.core.lsp.LspSignatureHelp pendingSignatureHelp = null;
     private static final int CURSOR_IDLE_DELAY_MS = 800;
     // Reusable objects and cached metrics for 60fps rendering
     private final Path reusableDiagnosticPath = new Path();
+    private final Paint reusableBgDecorationPaint = new Paint();
+    private final Paint reusableGenericDecorationPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     boolean autoCloseHtmlTags = true;
     // IME composing region
     int composingStart = -1;
@@ -416,7 +420,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     maxScrollY = Math.max(0, totalContentH - getHeight());
                 } else {
                     maxScrollX = Math.max(0, (int) (getLongestLineLength() * charWidth) - getWidth() + getPaddingRight());
-                    maxScrollY = Math.max(0, content.lineCount() * lineHeightPx - getHeight() + getPaddingBottom());
+                    int totalContentH = totalVisualRows * lineHeightPx + getPaddingTop() + getPaddingBottom();
+                    maxScrollY = Math.max(0, totalContentH - getHeight());
                 }
                 overScroller.fling(getScrollX(), getScrollY(),
                         (int) -velocityX, (int) -velocityY,
@@ -552,7 +557,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         int contentWidth = (int) (getLongestLineLength() * charWidth)
                 + getPaddingLeft() + getPaddingRight() + (int) dpToPx(64, getContext());
-        int contentHeight = content.lineCount() * lineHeightPx
+        int contentHeight = totalVisualRows * lineHeightPx
                 + getPaddingTop() + getPaddingBottom();
 
         int w = Math.max(resolveSize(contentWidth, widthMeasureSpec),
@@ -747,7 +752,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 int visualRow = visualRowOf(line) + (subRows - 1);
                 float baseY = paddingTop + (visualRow * lineHeightPx) - ascent;
                 textPaint.setColor(defaultTextColor);
-                canvas.drawText(" ...", lastX, baseY, textPaint);
+                canvas.drawText(FOLD_ELLIPSIS, lastX, baseY, textPaint);
             }
         }
 
@@ -782,6 +787,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         ContentPosition selEnd = ContentPosition.max(cursor, selectionAnchor);
 
         for (int line = Math.max(firstLine, selStart.line); line <= Math.min(lastLine, selEnd.line); line++) {
+            if (isLineInsideCollapsedBlock(line)) continue;
             int lineLen = content.lineLength(line);
             int colStart = (line == selStart.line) ? selStart.column : 0;
             int colEnd = (line == selEnd.line) ? selEnd.column : lineLen;
@@ -789,7 +795,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             if (!wordWrap) {
                 float x0 = paddingLeft + getCursorX(line, colStart);
                 float x1 = paddingLeft + getCursorX(line, colEnd);
-                float y0 = paddingTop + line * lineHeightPx;
+                float y0 = paddingTop + visualRowOf(line) * lineHeightPx;
                 canvas.drawRect(x0, y0, x1, y0 + lineHeightPx, selectionPaint);
             } else {
                 int subRows = getSubRowCount(line);
@@ -847,6 +853,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             Paint paint = (i == searchActiveIndex) ? searchActivePaint : searchMatchPaint;
 
             for (int line = Math.max(startPos.line, firstLine); line <= Math.min(endPos.line, lastLine); line++) {
+                if (isLineInsideCollapsedBlock(line)) continue;
                 int lineLen = content.lineLength(line);
                 int colStart = (line == startPos.line) ? startPos.column : 0;
                 int colEnd = (line == endPos.line) ? endPos.column : lineLen;
@@ -854,7 +861,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 if (!wordWrap) {
                     float x0 = paddingLeft + getCursorX(line, colStart);
                     float x1 = paddingLeft + getCursorX(line, colEnd);
-                    float y0 = paddingTop + line * lineHeightPx;
+                    float y0 = paddingTop + visualRowOf(line) * lineHeightPx;
                     canvas.drawRect(x0, y0, x1, y0 + lineHeightPx, paint);
                 } else {
                     int subRows = getSubRowCount(line);
@@ -912,6 +919,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             int lineIdx = problem.getLine() - 1;
             if (lineIdx < firstLine || lineIdx > lastLine) continue;
             if (lineIdx < 0 || lineIdx >= lineCount) continue;
+            if (isLineInsideCollapsedBlock(lineIdx)) continue;
             if (problem.getSeverity() == Problem.Severity.INFO) continue;
 
             int colStart = Math.max(0, problem.getColumn() - 1);
@@ -988,22 +996,22 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 firstLine, lastLine, TextDecoration.Type.BACKGROUND_HIGHLIGHT);
         if (list.isEmpty()) return;
 
-        Paint bgPaint = new Paint();
-        bgPaint.setStyle(Paint.Style.FILL);
+        reusableBgDecorationPaint.setStyle(Paint.Style.FILL);
 
         for (TextDecoration dec : list) {
-            bgPaint.setColor(dec.getColor());
+            reusableBgDecorationPaint.setColor(dec.getColor());
             int startL = Math.max(dec.getStartLine(), firstLine);
             int endL = Math.min(dec.getEndLine(), lastLine);
             for (int line = startL; line <= endL; line++) {
+                if (isLineInsideCollapsedBlock(line)) continue;
                 int lineLen = content.lineLength(line);
                 int colStart = (line == dec.getStartLine()) ? dec.getStartCol() : 0;
                 int colEnd = (line == dec.getEndLine()) ? dec.getEndCol() : lineLen;
                 if (!wordWrap) {
                     float x0 = paddingLeft + getCursorX(line, colStart);
                     float x1 = paddingLeft + getCursorX(line, colEnd);
-                    float y0 = paddingTop + line * lineHeightPx;
-                    canvas.drawRect(x0, y0, x1, y0 + lineHeightPx, bgPaint);
+                    float y0 = paddingTop + visualRowOf(line) * lineHeightPx;
+                    canvas.drawRect(x0, y0, x1, y0 + lineHeightPx, reusableBgDecorationPaint);
                 } else {
                     int subRows = getSubRowCount(line);
                     for (int sr = 0; sr < subRows; sr++) {
@@ -1015,7 +1023,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                         float x0 = paddingLeft + getSubRowCursorX(line, sr, s);
                         float x1 = paddingLeft + getSubRowCursorX(line, sr, e);
                         float y0 = paddingTop + (visualRowOf(line) + sr) * lineHeightPx;
-                        canvas.drawRect(x0, y0, x1, y0 + lineHeightPx, bgPaint);
+                        canvas.drawRect(x0, y0, x1, y0 + lineHeightPx, reusableBgDecorationPaint);
                     }
                 }
             }
@@ -1028,17 +1036,17 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 firstLine, lastLine, TextDecoration.Type.SQUIGGLY_UNDERLINE);
         if (list.isEmpty()) return;
 
-        Paint decPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        decPaint.setStyle(Paint.Style.STROKE);
-        decPaint.setStrokeWidth(3f);
+        reusableGenericDecorationPaint.setStyle(Paint.Style.STROKE);
+        reusableGenericDecorationPaint.setStrokeWidth(3f);
 
         for (TextDecoration dec : list) {
             if ("diagnostic".equals(dec.getTag()) && currentProblems != null && !currentProblems.isEmpty()) {
                 continue;
             }
-            decPaint.setColor(dec.getColor());
+            reusableGenericDecorationPaint.setColor(dec.getColor());
             int lineIdx = dec.getStartLine();
             if (lineIdx < firstLine || lineIdx > lastLine || lineIdx >= content.lineCount()) continue;
+            if (isLineInsideCollapsedBlock(lineIdx)) continue;
 
             int colStart = Math.max(0, dec.getStartCol());
             int colEnd = dec.getEndCol();
@@ -1062,7 +1070,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 }
                 dec.setCachedPath(path);
             }
-            canvas.drawPath(dec.getCachedPath(), decPaint);
+            canvas.drawPath(dec.getCachedPath(), reusableGenericDecorationPaint);
         }
     }
 
@@ -1171,7 +1179,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             return;
         }
         // Full content dimensions (same formula as onMeasure)
-        int totalContentH = content.lineCount() * lineHeightPx + getPaddingTop() + getPaddingBottom();
+        int totalContentH = totalVisualRows * lineHeightPx + getPaddingTop() + getPaddingBottom();
         int totalContentW = (int) (getLongestLineLength() * charWidth) + getPaddingLeft() + getPaddingRight();
         // Max scroll = content that overflows the viewport; 0 when content fits
         int maxScrollY = Math.max(0, totalContentH - getHeight());
@@ -1179,6 +1187,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         x = Math.max(0, Math.min(x, maxScrollX));
         y = Math.max(0, Math.min(y, maxScrollY));
         super.scrollTo(x, y);
+    }
+
+    @Override
+    protected int computeVerticalScrollRange() {
+        return totalVisualRows * lineHeightPx + getPaddingTop() + getPaddingBottom();
     }
 
     @Override
@@ -1668,6 +1681,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         if (!wordWrap) {
             int targetLine = up ? cursor.line - 1 : cursor.line + 1;
+            while (targetLine >= 0 && targetLine < content.lineCount() && isLineInsideCollapsedBlock(targetLine)) {
+                targetLine = up ? targetLine - 1 : targetLine + 1;
+            }
             if (targetLine >= 0 && targetLine < content.lineCount()) {
                 int targetCol = Math.min(cursor.column, content.lineLength(targetLine));
                 setCursorPosition(targetLine, targetCol, select);
@@ -1803,6 +1819,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (!wordWrap) {
             int targetLine = up ? Math.max(0, cursor.line - linesPerPage)
                                 : Math.min(content.lineCount() - 1, cursor.line + linesPerPage);
+            while (targetLine > 0 && targetLine < content.lineCount() - 1 && isLineInsideCollapsedBlock(targetLine)) {
+                targetLine = up ? targetLine - 1 : targetLine + 1;
+            }
             int targetCol = Math.min(cursor.column, content.lineLength(targetLine));
             setCursorPosition(targetLine, targetCol, select);
         } else {
@@ -3799,17 +3818,43 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     private void rebuildVisualLayout() {
+        int n = content.lineCount();
+        if (lineCollapsedMask == null || lineCollapsedMask.length < n) {
+            lineCollapsedMask = new boolean[n + 64];
+        } else {
+            java.util.Arrays.fill(lineCollapsedMask, 0, n, false);
+        }
+
+        if (!collapsedStartLines.isEmpty() && !foldingRanges.isEmpty()) {
+            for (int i = 0; i < foldingRanges.size(); i++) {
+                com.cocode.vcode.ide.core.lsp.model.FoldingRange fr = foldingRanges.get(i);
+                if (collapsedStartLines.contains(fr.startLine)) {
+                    int start = Math.max(0, fr.startLine + 1);
+                    int end = Math.min(n - 1, fr.endLine);
+                    for (int l = start; l <= end; l++) {
+                        lineCollapsedMask[l] = true;
+                    }
+                }
+            }
+        }
+
         if (!wordWrap || getWidth() <= 0) {
-            int n = content.lineCount();
             if (visualRowStarts == null || visualRowStarts.length < n + 1)
-                visualRowStarts = new int[n + 1];
-            for (int i = 0; i <= n; i++) visualRowStarts[i] = i;
-            totalVisualRows = n;
+                visualRowStarts = new int[n + 65];
+            int row = 0;
+            for (int i = 0; i < n; i++) {
+                visualRowStarts[i] = row;
+                if (!lineCollapsedMask[i]) {
+                    row++;
+                }
+            }
+            visualRowStarts[n] = row;
+            totalVisualRows = row;
             lineWrapBreaks = null;
             cachedWrapCharsPerRow = -1;
             return;
         }
-        int n = content.lineCount();
+
         if (visualRowStarts == null || visualRowStarts.length < n + 1)
             visualRowStarts = new int[n + 65];
         if (lineWrapBreaks == null || lineWrapBreaks.length < n)
@@ -3821,6 +3866,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         int row = 0;
         for (int i = 0; i < n; i++) {
             visualRowStarts[i] = row;
+            if (lineCollapsedMask[i]) {
+                lineWrapBreaks[i] = null;
+                continue;
+            }
             int lineLen = content.lineLength(i);
             if (lineLen <= charsPerRow) {
                 lineWrapBreaks[i] = null;
@@ -3836,6 +3885,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     private int getSubRowCount(int line) {
+        if (isLineInsideCollapsedBlock(line)) return 0;
         if (!wordWrap || visualRowStarts == null || line + 1 >= visualRowStarts.length) return 1;
         return Math.max(1, visualRowStarts[line + 1] - visualRowStarts[line]);
     }
@@ -3876,12 +3926,17 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     int visualRowToLogicalLine(int visualRow) {
-        if (!wordWrap || visualRowStarts == null) return Math.max(0, visualRow);
-        int lo = 0, hi = content.lineCount() - 1;
+        if (visualRowStarts == null || content.lineCount() == 0) return Math.max(0, visualRow);
+        if (visualRow <= 0) return 0;
+        int n = content.lineCount();
+        int lo = 0, hi = n - 1;
         while (lo < hi) {
             int mid = (lo + hi + 1) / 2;
             if (visualRowStarts[mid] <= visualRow) lo = mid;
             else hi = mid - 1;
+        }
+        while (lo > 0 && isLineInsideCollapsedBlock(lo)) {
+            lo--;
         }
         return lo;
     }
@@ -3899,9 +3954,19 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public void setFoldingRanges(List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> ranges) {
         this.foldingRanges = ranges != null ? ranges : Collections.emptyList();
+        if (!collapsedStartLines.isEmpty()) {
+            java.util.Set<Integer> validStarts = new java.util.HashSet<>();
+            for (int i = 0; i < this.foldingRanges.size(); i++) {
+                validStarts.add(this.foldingRanges.get(i).startLine);
+            }
+            collapsedStartLines.retainAll(validStarts);
+        }
+        rebuildVisualLayout();
         if (lineNumberView != null) {
             lineNumberView.setFoldingRanges(this.foldingRanges, this.collapsedStartLines);
         }
+        requestLayout();
+        postInvalidate();
     }
 
     public List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> getFoldingRanges() {
@@ -3914,11 +3979,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public boolean isLineInsideCollapsedBlock(int line) {
         if (collapsedStartLines.isEmpty()) return false;
-        for (int start : collapsedStartLines) {
-            for (com.cocode.vcode.ide.core.lsp.model.FoldingRange fr : foldingRanges) {
-                if (fr.startLine == start && line > fr.startLine && line <= fr.endLine) {
-                    return true;
-                }
+        if (lineCollapsedMask != null && line >= 0 && line < lineCollapsedMask.length) {
+            return lineCollapsedMask[line];
+        }
+        for (int i = 0; i < foldingRanges.size(); i++) {
+            com.cocode.vcode.ide.core.lsp.model.FoldingRange fr = foldingRanges.get(i);
+            if (collapsedStartLines.contains(fr.startLine) && line > fr.startLine && line <= fr.endLine) {
+                return true;
             }
         }
         return false;
@@ -3929,10 +3996,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             collapsedStartLines.remove(startLine);
         } else {
             collapsedStartLines.add(startLine);
+            if (isLineInsideCollapsedBlock(cursor.line)) {
+                setCursorPosition(startLine, content.lineLength(startLine), false);
+            }
         }
+        rebuildVisualLayout();
         if (lineNumberView != null) {
             lineNumberView.setFoldingRanges(this.foldingRanges, this.collapsedStartLines);
         }
+        requestLayout();
         invalidate();
     }
 
