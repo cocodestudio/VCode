@@ -42,10 +42,14 @@ public final class NativeTreeSitterBridge {
     public static native long nativeNewParser(int langId);
 
     public static long nativeParse(long parserPtr, TextSource source, long oldTreePtr) {
-        return nativeParse(parserPtr, source, oldTreePtr, 0L);
+        return nativeParse(parserPtr, source, source != null ? source.getUtf8Bytes() : null, oldTreePtr, 0L);
     }
 
-    public static native long nativeParse(long parserPtr, TextSource source, long oldTreePtr, long cancellationFlagPtr);
+    public static long nativeParse(long parserPtr, TextSource source, long oldTreePtr, long cancellationFlagPtr) {
+        return nativeParse(parserPtr, source, source != null ? source.getUtf8Bytes() : null, oldTreePtr, cancellationFlagPtr);
+    }
+
+    public static native long nativeParse(long parserPtr, TextSource source, byte[] utf8Bytes, long oldTreePtr, long cancellationFlagPtr);
 
     public static native void nativeEditTree(long treePtr, int startByte, int oldEndByte, int newEndByte,
                                             int startRow, int startCol, int oldEndRow, int oldEndCol,
@@ -70,4 +74,6 @@ public final class NativeTreeSitterBridge {
     public static native void nativeSetCancellationFlag(long flagPtr, boolean cancelled);
 
     public static native void nativeDeleteCancellationFlag(long flagPtr);
+
+    public static native int nativeGetActiveTreeCount();
 }

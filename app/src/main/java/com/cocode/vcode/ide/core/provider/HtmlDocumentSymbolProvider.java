@@ -47,7 +47,9 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
             }
 
             if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                final List<HtmlOutlineNode> rootNodes = new ArrayList<>();
+                final List<HtmlOutlineNode> stack = new ArrayList<>();
+
                 com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
                         pr.getNativeTreeHandle(), (descriptors, names) -> {
                             int count = Math.min(descriptors.length / 8, names.length);
@@ -61,8 +63,19 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
                                 String name = names[i];
                                 if (name == null || name.isEmpty()) name = "tag";
                                 SymbolKind kind = SymbolKind.fromValue(kindVal);
-                                LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
-                                nativeSymbols.add(new DocumentSymbol("<" + name + ">", null, kind, null, range, range, new ArrayList<>()));
+                                HtmlOutlineNode node = new HtmlOutlineNode(
+                                        "<" + name + ">", null, kind, startLine, startCol, endLine, endCol);
+
+                                while (!stack.isEmpty() && !stack.get(stack.size() - 1).contains(startLine, startCol, endLine, endCol)) {
+                                    stack.remove(stack.size() - 1);
+                                }
+
+                                if (stack.isEmpty()) {
+                                    rootNodes.add(node);
+                                } else {
+                                    stack.get(stack.size() - 1).children.add(node);
+                                }
+                                stack.add(node);
                             }
                         });
 
@@ -72,31 +85,51 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
                             com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
                     if (injections != null && injections.length > 0) {
                         for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
-                            if (inj != null && inj.getNativeTreeHandle() != 0L) {
-                                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
-                                        inj.getNativeTreeHandle(), (subDesc, subNames) -> {
-                                            int subCount = Math.min(subDesc.length / 8, subNames.length);
-                                            for (int s = 0; s < subCount; s++) {
-                                                int base = s * 8;
-                                                int sKind = subDesc[base + 0];
-                                                int sRow = subDesc[base + 1];
-                                                int sCol = subDesc[base + 2];
-                                                int eRow = subDesc[base + 3];
-                                                int eCol = subDesc[base + 4];
-                                                String sName = subNames[s];
-                                                if (sName == null || sName.isEmpty()) sName = "embedded";
-                                                SymbolKind kind = SymbolKind.fromValue(sKind);
-                                                LspRange range = new LspRange(new LspPosition(sRow, sCol), new LspPosition(eRow, eCol));
-                                                nativeSymbols.add(new DocumentSymbol(sName, "[" + inj.getLanguageId() + "]", kind, null, range, range, new ArrayList<>()));
-                                            }
-                                        });
+                            try {
+                                if (inj != null && inj.getNativeTreeHandle() != 0L) {
+                                    com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
+                                            inj.getNativeTreeHandle(), (subDesc, subNames) -> {
+                                                int subCount = Math.min(subDesc.length / 8, subNames.length);
+                                                for (int s = 0; s < subCount; s++) {
+                                                    int base = s * 8;
+                                                    int sKind = subDesc[base + 0];
+                                                    int sRow = subDesc[base + 1];
+                                                    int sCol = subDesc[base + 2];
+                                                    int eRow = subDesc[base + 3];
+                                                    int eCol = subDesc[base + 4];
+                                                    String sName = subNames[s];
+                                                    if (sName == null || sName.isEmpty()) sName = "embedded";
+                                                    SymbolKind kind = SymbolKind.fromValue(sKind);
+                                                    String formattedChildName = (kind == SymbolKind.FUNCTION ? "function " : "")
+                                                            + sName + " [" + inj.getLanguageId() + "]";
+                                                    HtmlOutlineNode injNode = new HtmlOutlineNode(
+                                                            formattedChildName, "[" + inj.getLanguageId() + "]", kind,
+                                                            sRow, sCol, eRow, eCol);
+
+                                                    HtmlOutlineNode targetParent = findDeepestContainingNode(rootNodes, sRow, sCol, eRow, eCol);
+                                                    if (targetParent != null) {
+                                                        targetParent.children.add(injNode);
+                                                    } else {
+                                                        rootNodes.add(injNode);
+                                                    }
+                                                }
+                                            });
+                                }
+                            } finally {
+                                if (inj != null) {
+                                    inj.close();
+                                }
                             }
                         }
                     }
                 } catch (Throwable ignored) {
                 }
 
-                if (!nativeSymbols.isEmpty()) {
+                if (!rootNodes.isEmpty()) {
+                    List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                    for (HtmlOutlineNode root : rootNodes) {
+                        nativeSymbols.add(root.toDocumentSymbol());
+                    }
                     return nativeSymbols;
                 }
             }
@@ -206,5 +239,54 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
                 new LspPosition(startPos.line, startPos.character),
                 new LspPosition(endPos.line, endPos.character)
         );
+    }
+
+    private static HtmlOutlineNode findDeepestContainingNode(List<HtmlOutlineNode> nodes,
+                                                            int sLine, int sCol,
+                                                            int eLine, int eCol) {
+        for (HtmlOutlineNode node : nodes) {
+            if (node.contains(sLine, sCol, eLine, eCol)) {
+                HtmlOutlineNode deeper = findDeepestContainingNode(node.children, sLine, sCol, eLine, eCol);
+                return deeper != null ? deeper : node;
+            }
+        }
+        return null;
+    }
+
+    private static final class HtmlOutlineNode {
+        final String name;
+        final String detail;
+        final SymbolKind kind;
+        final int startLine;
+        final int startCol;
+        final int endLine;
+        final int endCol;
+        final List<HtmlOutlineNode> children = new ArrayList<>();
+
+        HtmlOutlineNode(String name, String detail, SymbolKind kind,
+                        int startLine, int startCol, int endLine, int endCol) {
+            this.name = name;
+            this.detail = detail;
+            this.kind = kind;
+            this.startLine = startLine;
+            this.startCol = startCol;
+            this.endLine = endLine;
+            this.endCol = endCol;
+        }
+
+        boolean contains(int sLine, int sCol, int eLine, int eCol) {
+            if (sLine < startLine || (sLine == startLine && sCol < startCol)) return false;
+            if (eLine > endLine || (eLine == endLine && eCol > endCol)) return false;
+            return true;
+        }
+
+        DocumentSymbol toDocumentSymbol() {
+            List<DocumentSymbol> childSymbols = new ArrayList<>();
+            for (HtmlOutlineNode c : children) {
+                childSymbols.add(c.toDocumentSymbol());
+            }
+            LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
+            return new DocumentSymbol(name, detail, kind, null, range, range, childSymbols);
+        }
     }
 }

@@ -471,15 +471,6 @@ public class CodeFileViewer implements IFileViewer {
         capturedFile.setCursorPosition(cursor);
         capturedFile.setScrollY(scrollY);
 
-        // Notify language parse pipelines with the debounced snapshot (avoids per-keystroke allocations)
-        if (capturedFile.getFileType() == com.cocode.vcode.ide.core.model.FileType.JAVASCRIPT ||
-                capturedFile.getFileType() == com.cocode.vcode.ide.core.model.FileType.TYPESCRIPT) {
-            com.cocode.vcode.ide.core.language.js.JsParsePipeline.getInstance().onTextChanged(
-                    capturedFile.getFile(), textSnapshot, cursor);
-        } else if (capturedFile.getFileType() == com.cocode.vcode.ide.core.model.FileType.HTML) {
-            com.cocode.vcode.ide.core.language.html.HtmlParsePipeline.getInstance().onTextChanged(
-                    capturedFile.getFile(), textSnapshot, cursor);
-        }
 
         // 2. Auto-save: dispatch disk write to IO thread (non-blocking for diagnostics).
         AppSettings settings = viewModel != null ? viewModel.getSettingsLiveData().getValue() : null;

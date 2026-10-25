@@ -8,10 +8,10 @@ import java.util.Objects;
  * Metadata descriptor for an embedded sub-tree projected inside an outer document
  * (e.g. JavaScript inside an HTML &lt;script&gt; tag or CSS inside a &lt;style&gt; tag).
  */
-public final class EmbeddedTreeDescriptor {
+public final class EmbeddedTreeDescriptor implements AutoCloseable {
 
     private final String languageId;
-    private final long nativeTreeHandle;
+    private long nativeTreeHandle;
     private final int startByte;
     private final int endByte;
     private final int startRow;
@@ -68,6 +68,16 @@ public final class EmbeddedTreeDescriptor {
 
     public int getEndCol() {
         return endCol;
+    }
+
+    @Override
+    public synchronized void close() {
+        if (nativeTreeHandle != 0L) {
+            if (NativeTreeSitterBridge.isAvailable()) {
+                NativeTreeSitterBridge.nativeDeleteTree(nativeTreeHandle);
+            }
+            nativeTreeHandle = 0L;
+        }
     }
 
     @NonNull

@@ -278,18 +278,12 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
             NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
                     startRow, startCol, oldEndRow, oldEndCol, newEndRow, newEndCol);
 
-            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, oldTree, cancelFlag);
+            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, source.getUtf8Bytes(), oldTree, cancelFlag);
             if (newTree == 0L) {
                 return parse(source, oldResult, token);
             }
 
-            JsSyntaxTree syntaxTree = new JsSyntaxTree(1024);
-            NativeTreeSitterBridge.nativeFlattenToSyntaxTree(newTree, syntaxTree);
-            if (syntaxTree.nodesByOffset == null) {
-                syntaxTree.buildNodesByOffset();
-            }
-
-            return new ParseResult(syntaxTree, newTree, true, () -> {
+            return new ParseResult(null, newTree, true, () -> {
                 NativeTreeSitterBridge.nativeDeleteTree(newTree);
             });
         } catch (Throwable t) {

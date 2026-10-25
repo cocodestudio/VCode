@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.cocode.vcode.ide.core.language.TextSource;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 
 import org.junit.Test;
@@ -110,5 +111,51 @@ public class TreeSitterDirectQueryTest {
         // Token 2: line 5 -> deltaLine = 5 - 2 = 3, deltaStartChar = 2 (absolute on new line)
         assertEquals(3, rawTokens[10]);
         assertEquals(2, rawTokens[11]);
+    }
+
+    @Test
+    public void testNativeSymbolExtractionExtractsActualNames() {
+        if (!NativeTreeSitterBridge.isAvailable()) {
+            return;
+        }
+        String js = "function calculateTax(subtotal) { return subtotal * 0.08; }\nclass InvoiceService {}\n";
+        TextSource source = TextSource.from(js);
+        long parser = NativeTreeSitterBridge.nativeNewParser(NativeTreeSitterBridge.LANG_JAVASCRIPT);
+        try {
+            long tree = NativeTreeSitterBridge.nativeParse(parser, source, source.getUtf8Bytes(), 0L, 0L);
+            try {
+                List<String> names = new ArrayList<>();
+                List<Integer> kinds = new ArrayList<>();
+                NativeTreeSitterBridge.nativeExtractSymbols(tree, (descriptors, symbolNames) -> {
+                    int count = Math.min(descriptors.length / 8, symbolNames.length);
+                    for (int i = 0; i < count; i++) {
+                        kinds.add(descriptors[i * 8]);
+                        names.add(symbolNames[i]);
+                    }
+                });
+
+                assertEquals(2, names.size());
+                assertEquals("calculateTax", names.get(0));
+                assertEquals("InvoiceService", names.get(1));
+                assertEquals(SymbolKind.FUNCTION.getValue(), (int) kinds.get(0));
+                assertEquals(SymbolKind.CLASS.getValue(), (int) kinds.get(1));
+            } finally {
+                NativeTreeSitterBridge.nativeDeleteTree(tree);
+            }
+        } finally {
+            NativeTreeSitterBridge.nativeDeleteParser(parser);
+        }
+    }
+
+    @Test
+    public void testEmbeddedTreeDescriptorAutoCloseable() {
+        EmbeddedTreeDescriptor descriptor = new EmbeddedTreeDescriptor(
+                "javascript", 0x12345678L, 10, 50, 1, 0, 3, 10);
+        assertEquals(0x12345678L, descriptor.getNativeTreeHandle());
+        descriptor.close();
+        assertEquals(0L, descriptor.getNativeTreeHandle());
+        // Idempotent close
+        descriptor.close();
+        assertEquals(0L, descriptor.getNativeTreeHandle());
     }
 }
