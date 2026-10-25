@@ -14,6 +14,9 @@ public final class NativeTreeSitterBridge {
 
     public static final int LANG_JAVASCRIPT = 1;
     public static final int LANG_TYPESCRIPT = 2;
+    public static final int LANG_HTML = 3;
+    public static final int LANG_CSS = 4;
+    public static final int LANG_MARKDOWN = 5;
 
     private static volatile boolean sNativeLoaded = false;
 
@@ -49,6 +52,14 @@ public final class NativeTreeSitterBridge {
                                             int newEndRow, int newEndCol);
 
     public static native void nativeFlattenToSyntaxTree(long treePtr, JsSyntaxTree targetTree);
+
+    public static native int[] nativeGetFoldingRanges(long treePtr);
+
+    public static native void nativeExtractSymbols(long treePtr, SymbolCollector collector);
+
+    public static native int[] nativeGetSemanticTokens(long treePtr);
+
+    public static native EmbeddedTreeDescriptor[] nativeExtractInjections(long htmlTreePtr);
 
     public static native void nativeDeleteTree(long treePtr);
 

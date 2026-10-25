@@ -37,6 +37,37 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
         }
 
         try {
+            com.cocode.vcode.ide.core.language.ParseResult pr = null;
+            try {
+                pr = com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
+            } catch (Throwable ignored) {
+            }
+
+            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
+                        pr.getNativeTreeHandle(), (descriptors, names) -> {
+                            int count = Math.min(descriptors.length / 8, names.length);
+                            for (int i = 0; i < count; i++) {
+                                int base = i * 8;
+                                int kindVal = descriptors[base + 0];
+                                int startLine = descriptors[base + 1];
+                                int startCol = descriptors[base + 2];
+                                int endLine = descriptors[base + 3];
+                                int endCol = descriptors[base + 4];
+                                String name = names[i];
+                                if (name == null || name.isEmpty()) name = "Rule";
+                                SymbolKind kind = SymbolKind.fromValue(kindVal);
+                                LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
+                                nativeSymbols.add(new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>()));
+                            }
+                        });
+                if (!nativeSymbols.isEmpty()) {
+                    return nativeSymbols;
+                }
+            }
+
             CssTokenStream stream = CssLexer.tokenize(text);
             CssSyntaxTree tree = CssParser.parse(stream, text);
             if (tree == null || tree.nodeCount <= 1) {

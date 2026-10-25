@@ -37,6 +37,35 @@ public final class HtmlFoldingRangeProvider implements FoldingRangeProvider {
         }
 
         try {
+            com.cocode.vcode.ide.core.language.ParseResult pr = null;
+            try {
+                pr = com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
+            } catch (Throwable ignored) {
+            }
+
+            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                int[] nativeRanges = com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeGetFoldingRanges(pr.getNativeTreeHandle());
+                if (nativeRanges != null && nativeRanges.length > 0) {
+                    List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
+                    Set<Long> seenRanges = new HashSet<>();
+                    for (int i = 0; i < nativeRanges.length; i += 2) {
+                        int startLine = nativeRanges[i];
+                        int endLine = nativeRanges[i + 1];
+                        if (endLine > startLine) {
+                            long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
+                            if (seenRanges.add(key)) {
+                                ranges.add(new FoldingRange(startLine, endLine));
+                            }
+                        }
+                    }
+                    if (text.contains("<!--")) {
+                        extractHtmlComments(text, snapshot, ranges, seenRanges, token);
+                    }
+                    return ranges;
+                }
+            }
+
             HtmlTokenStream stream = HtmlLexer.tokenize(text);
             ParseResult result = HtmlParser.parse(text, stream);
             List<FoldingRange> ranges = new ArrayList<>();

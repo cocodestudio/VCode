@@ -41,16 +41,26 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
         }
 
         try {
-            JsSyntaxTree tree = null;
+            ParseResult pr = null;
             try {
-                ParseResult pr = LanguageServiceFacade.getInstance()
+                pr = LanguageServiceFacade.getInstance()
                         .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-                if (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree) {
-                    tree = (JsSyntaxTree) pr.getSyntaxTree();
-                }
             } catch (Throwable ignored) {
             }
 
+            // Zero-copy direct native Tree-sitter symbol query
+            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
+                        pr.getNativeTreeHandle(), (descriptors, names) -> {
+                            reconstructHierarchicalSymbols(descriptors, names, nativeSymbols);
+                        });
+                if (!nativeSymbols.isEmpty()) {
+                    return nativeSymbols;
+                }
+            }
+
+            JsSyntaxTree tree = (pr != null && !pr.isClosed()) ? pr.getSyntaxTree() : null;
             if (tree == null) {
                 TokenStream tokens = JsLexer.tokenize(text);
                 tree = JsParser.parseFull(text, tokens);
@@ -219,5 +229,64 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
         int safeStart = Math.max(0, Math.min(startOffset, snapshot.length()));
         int safeEnd = Math.max(safeStart, Math.min(endOffset, snapshot.length()));
         return snapshot.toRange(safeStart, safeEnd);
+    }
+
+    private static void reconstructHierarchicalSymbols(int[] descriptors, String[] names, List<DocumentSymbol> rootOutput) {
+        if (descriptors == null || names == null) return;
+        int count = Math.min(descriptors.length / 8, names.length);
+        if (count == 0) return;
+
+        class SymbolFrame {
+            final DocumentSymbol symbol;
+            final int startLine;
+            final int startCol;
+            final int endLine;
+            final int endCol;
+
+            SymbolFrame(DocumentSymbol symbol, int startLine, int startCol, int endLine, int endCol) {
+                this.symbol = symbol;
+                this.startLine = startLine;
+                this.startCol = startCol;
+                this.endLine = endLine;
+                this.endCol = endCol;
+            }
+
+            boolean contains(int sLine, int sCol, int eLine, int eCol) {
+                if (sLine < startLine || (sLine == startLine && sCol < startCol)) return false;
+                if (eLine > endLine || (eLine == endLine && eCol > endCol)) return false;
+                return true;
+            }
+        }
+
+        List<SymbolFrame> stack = new ArrayList<>();
+
+        for (int i = 0; i < count; i++) {
+            int base = i * 8;
+            int kindValue = descriptors[base + 0];
+            int startLine = descriptors[base + 1];
+            int startCol = descriptors[base + 2];
+            int endLine = descriptors[base + 3];
+            int endCol = descriptors[base + 4];
+            String name = names[i];
+            if (name == null || name.isEmpty()) {
+                name = "symbol";
+            }
+
+            SymbolKind kind = SymbolKind.fromValue(kindValue);
+            LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
+            DocumentSymbol docSymbol = new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>());
+
+            while (!stack.isEmpty() && !stack.get(stack.size() - 1).contains(startLine, startCol, endLine, endCol)) {
+                stack.remove(stack.size() - 1);
+            }
+
+            if (stack.isEmpty()) {
+                rootOutput.add(docSymbol);
+            } else {
+                stack.get(stack.size() - 1).symbol.children.add(docSymbol);
+            }
+
+            stack.add(new SymbolFrame(docSymbol, startLine, startCol, endLine, endCol));
+        }
     }
 }

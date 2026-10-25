@@ -24,4 +24,20 @@ public final class HtmlLanguageModule extends LegacyLspLanguageModule {
         registry.registerDocumentSymbolProvider("html", new com.cocode.vcode.ide.core.provider.HtmlDocumentSymbolProvider());
         registry.registerFoldingRangeProvider("html", new com.cocode.vcode.ide.core.provider.HtmlFoldingRangeProvider());
     }
+
+    @NonNull
+    @Override
+    public com.cocode.vcode.ide.core.language.SyntaxParser createParser() {
+        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            try {
+                com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser parser =
+                        new com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser(getLanguageId());
+                if (parser.isNativeActive()) {
+                    return parser;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new com.cocode.vcode.ide.core.language.JavaSyntaxParser(getLanguageId());
+    }
 }

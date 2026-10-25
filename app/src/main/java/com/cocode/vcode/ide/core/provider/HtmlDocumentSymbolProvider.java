@@ -39,6 +39,68 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
         }
 
         try {
+            com.cocode.vcode.ide.core.language.ParseResult pr = null;
+            try {
+                pr = com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
+            } catch (Throwable ignored) {
+            }
+
+            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
+                        pr.getNativeTreeHandle(), (descriptors, names) -> {
+                            int count = Math.min(descriptors.length / 8, names.length);
+                            for (int i = 0; i < count; i++) {
+                                int base = i * 8;
+                                int kindVal = descriptors[base + 0];
+                                int startLine = descriptors[base + 1];
+                                int startCol = descriptors[base + 2];
+                                int endLine = descriptors[base + 3];
+                                int endCol = descriptors[base + 4];
+                                String name = names[i];
+                                if (name == null || name.isEmpty()) name = "tag";
+                                SymbolKind kind = SymbolKind.fromValue(kindVal);
+                                LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
+                                nativeSymbols.add(new DocumentSymbol("<" + name + ">", null, kind, null, range, range, new ArrayList<>()));
+                            }
+                        });
+
+                // Extract embedded injection symbols (<script>, <style>)
+                try {
+                    com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor[] injections =
+                            com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
+                    if (injections != null && injections.length > 0) {
+                        for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
+                            if (inj != null && inj.getNativeTreeHandle() != 0L) {
+                                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
+                                        inj.getNativeTreeHandle(), (subDesc, subNames) -> {
+                                            int subCount = Math.min(subDesc.length / 8, subNames.length);
+                                            for (int s = 0; s < subCount; s++) {
+                                                int base = s * 8;
+                                                int sKind = subDesc[base + 0];
+                                                int sRow = subDesc[base + 1];
+                                                int sCol = subDesc[base + 2];
+                                                int eRow = subDesc[base + 3];
+                                                int eCol = subDesc[base + 4];
+                                                String sName = subNames[s];
+                                                if (sName == null || sName.isEmpty()) sName = "embedded";
+                                                SymbolKind kind = SymbolKind.fromValue(sKind);
+                                                LspRange range = new LspRange(new LspPosition(sRow, sCol), new LspPosition(eRow, eCol));
+                                                nativeSymbols.add(new DocumentSymbol(sName, "[" + inj.getLanguageId() + "]", kind, null, range, range, new ArrayList<>()));
+                                            }
+                                        });
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+
+                if (!nativeSymbols.isEmpty()) {
+                    return nativeSymbols;
+                }
+            }
+
             HtmlTokenStream stream = HtmlLexer.tokenize(text);
             ParseResult result = HtmlParser.parse(text, stream);
             if (result == null || result.htmlTree == null || result.htmlTree.nodeCount <= 1) {

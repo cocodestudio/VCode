@@ -33,9 +33,18 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         this.fallbackParser = new JavaSyntaxParser(languageId);
 
         if (NativeTreeSitterBridge.isAvailable()) {
-            int langId = "typescript".equalsIgnoreCase(languageId)
-                    ? NativeTreeSitterBridge.LANG_TYPESCRIPT
-                    : NativeTreeSitterBridge.LANG_JAVASCRIPT;
+            int langId;
+            if ("typescript".equalsIgnoreCase(languageId) || "ts".equalsIgnoreCase(languageId)) {
+                langId = NativeTreeSitterBridge.LANG_TYPESCRIPT;
+            } else if ("html".equalsIgnoreCase(languageId) || "htm".equalsIgnoreCase(languageId)) {
+                langId = NativeTreeSitterBridge.LANG_HTML;
+            } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
+                langId = NativeTreeSitterBridge.LANG_CSS;
+            } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
+                langId = NativeTreeSitterBridge.LANG_MARKDOWN;
+            } else {
+                langId = NativeTreeSitterBridge.LANG_JAVASCRIPT;
+            }
             try {
                 this.parserPtr = NativeTreeSitterBridge.nativeNewParser(langId);
             } catch (Throwable ignored) {
@@ -101,13 +110,7 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 return fallbackParser.parse(source, oldResult, token);
             }
 
-            JsSyntaxTree syntaxTree = new JsSyntaxTree(1024);
-            NativeTreeSitterBridge.nativeFlattenToSyntaxTree(newTree, syntaxTree);
-            if (syntaxTree.nodesByOffset == null) {
-                syntaxTree.buildNodesByOffset();
-            }
-
-            return new ParseResult(syntaxTree, newTree, false, () -> {
+            return new ParseResult(null, newTree, false, () -> {
                 NativeTreeSitterBridge.nativeDeleteTree(newTree);
             });
         } catch (Throwable t) {
@@ -195,13 +198,7 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 return parse(source, oldResult, token);
             }
 
-            JsSyntaxTree syntaxTree = new JsSyntaxTree(1024);
-            NativeTreeSitterBridge.nativeFlattenToSyntaxTree(newTree, syntaxTree);
-            if (syntaxTree.nodesByOffset == null) {
-                syntaxTree.buildNodesByOffset();
-            }
-
-            return new ParseResult(syntaxTree, newTree, true, () -> {
+            return new ParseResult(null, newTree, true, () -> {
                 NativeTreeSitterBridge.nativeDeleteTree(newTree);
             });
         } catch (Throwable t) {

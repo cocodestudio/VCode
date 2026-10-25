@@ -24,4 +24,20 @@ public final class CssLanguageModule extends LegacyLspLanguageModule {
         registry.registerDocumentSymbolProvider("css", new com.cocode.vcode.ide.core.provider.CssDocumentSymbolProvider());
         registry.registerFoldingRangeProvider("css", new com.cocode.vcode.ide.core.provider.CssFoldingRangeProvider());
     }
+
+    @NonNull
+    @Override
+    public com.cocode.vcode.ide.core.language.SyntaxParser createParser() {
+        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            try {
+                com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser parser =
+                        new com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser(getLanguageId());
+                if (parser.isNativeActive()) {
+                    return parser;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new com.cocode.vcode.ide.core.language.JavaSyntaxParser(getLanguageId());
+    }
 }

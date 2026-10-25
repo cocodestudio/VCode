@@ -28,13 +28,21 @@ target_link_libraries(vcode-pty
     ${log-lib}
 )
 
-# Tree-sitter C99 runtime and JavaScript / TypeScript grammars (TSX excluded)
+# Tree-sitter C99 runtime and JavaScript / TypeScript / HTML / CSS / Markdown grammars
 add_library(vcode-treesitter SHARED
     treesitter/tree-sitter/lib/src/lib.c
     treesitter/grammars/javascript/src/parser.c
     treesitter/grammars/javascript/src/scanner.c
     treesitter/grammars/typescript/src/parser.c
     treesitter/grammars/typescript/src/scanner.c
+    treesitter/grammars/html/src/parser.c
+    treesitter/grammars/html/src/scanner.c
+    treesitter/grammars/css/src/parser.c
+    treesitter/grammars/css/src/scanner.c
+    treesitter/grammars/markdown/src/parser.c
+    treesitter/grammars/markdown/src/scanner.c
+    treesitter/grammars/markdown-inline/src/parser.c
+    treesitter/grammars/markdown-inline/src/scanner.c
     vcode_treesitter_jni.c
 )
 
@@ -43,6 +51,10 @@ target_include_directories(vcode-treesitter PRIVATE
     treesitter/tree-sitter/lib/src
     treesitter/grammars/typescript/src
     treesitter/grammars/javascript/src
+    treesitter/grammars/html/src
+    treesitter/grammars/css/src
+    treesitter/grammars/markdown/src
+    treesitter/grammars/markdown-inline/src
 )
 
 target_compile_options(vcode-treesitter PRIVATE
