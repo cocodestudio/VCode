@@ -29,6 +29,35 @@ public class ModuleResolver {
             }
             return new LspLocation(resolved.getPath(), new LspRange(0, 0, 0, 0));
         }
+
+        File base = new File(cleanUri).getParentFile();
+        if (base == null) return null;
+
+        ProjectIndex index = ProjectIndex.getInstance();
+        if (index != null) {
+            File target = new File(base, importPath);
+            String targetNorm = normalize(target);
+            if (index.getParseResult(targetNorm) != null || index.getDocument(targetNorm) != null) {
+                return new LspLocation(targetNorm, new LspRange(0, 0, 0, 0));
+            }
+
+            for (String ext : new String[]{".js", ".ts", ".mjs", ".cjs", ".tsx", ".jsx"}) {
+                File extTarget = new File(base, importPath + ext);
+                String extNorm = normalize(extTarget);
+                if (index.getParseResult(extNorm) != null || index.getDocument(extNorm) != null) {
+                    return new LspLocation(extNorm, new LspRange(0, 0, 0, 0));
+                }
+            }
+
+            for (String ext : new String[]{"index.js", "index.ts", "index.mjs", "index.cjs", "index.tsx", "index.jsx"}) {
+                File idxTarget = new File(target, ext);
+                String idxNorm = normalize(idxTarget);
+                if (index.getParseResult(idxNorm) != null || index.getDocument(idxNorm) != null) {
+                    return new LspLocation(idxNorm, new LspRange(0, 0, 0, 0));
+                }
+            }
+        }
+
         return null;
     }
 

@@ -16,7 +16,9 @@ import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.service.Callback;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
@@ -518,8 +520,10 @@ public class CodeFileViewer implements IFileViewer {
                     return;
                 }
 
-                String text = codeEditText.getTextAsString();
-                OffsetIndexCache cache = new OffsetIndexCache(text);
+                TextSnapshot snapshot = DocumentStore.getInstance().getSnapshot(uri);
+                OffsetIndexCache cache = (snapshot != null)
+                        ? snapshot.getOffsetIndexCache()
+                        : new OffsetIndexCache(codeEditText.getText());
                 List<BreadcrumbView.BreadcrumbSymbol> symbolChain = buildBreadcrumbChain(symbols, cache, cursorOffset);
                 if (editorCallback != null) {
                     editorCallback.reportBreadcrumbSymbols(file, symbolChain);

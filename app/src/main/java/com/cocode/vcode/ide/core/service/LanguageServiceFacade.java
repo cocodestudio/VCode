@@ -2,12 +2,14 @@ package com.cocode.vcode.ide.core.service;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import android.content.Context;
 
 import com.cocode.vcode.ide.core.extension.LanguageExtensionRegistry;
 import com.cocode.vcode.ide.core.extension.LanguageModule;
 import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.HoverInfo;
+import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.LspClientManager;
 import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
@@ -130,6 +132,30 @@ public final class LanguageServiceFacade {
     }
 
     /**
+     * Sets the Android application context for underlying language services.
+     */
+    public void setApplicationContext(@NonNull Context context) {
+        LspClientManager.getInstance().setApplicationContext(context);
+    }
+
+    /**
+     * Checks if language services are registered or available for the specified language.
+     */
+    public boolean hasLanguageSupport(@NonNull String languageId) {
+        return extensionRegistry.getModule(languageId) != null
+                || LspClientManager.getInstance().hasServerForLanguage(languageId);
+    }
+
+    /**
+     * Retrieves trigger characters for autocomplete for the specified language.
+     */
+    @Nullable
+    public String getTriggerCharacters(@NonNull String languageId) {
+        LspServer server = LspClientManager.getInstance().getServer(languageId);
+        return (server != null) ? server.getTriggerCharacters() : null;
+    }
+
+    /**
      * Notifies the facade that a document was opened in the editor.
      */
     public void didOpen(@NonNull String uri,
@@ -200,18 +226,17 @@ public final class LanguageServiceFacade {
         if (key != null) {
             activeDiagnostics.remove(key);
         }
-        String langId = extensionRegistry.getProviderRegistry() != null ? "plaintext" : "plaintext";
-        LspClientManager.getInstance().didClose(new TextDocumentIdentifier(uri), langId);
+        LspDocumentManager.getInstance().closeDocument(new TextDocumentIdentifier(uri));
         WorkspaceIndexService.getInstance().closeDocument(uri);
-
         scheduler.runOnCpu(() -> {
             try {
-                for (LanguageModule mod : extensionRegistry.getAllModules()) {
-                    LanguageServiceProviderRegistry.DocumentSyncProvider sync =
-                            extensionRegistry.getProviderRegistry().getDocumentSyncProvider(mod.getLanguageId());
-                    if (sync != null) {
-                        sync.didClose(uri);
-                    }
+                String langId = resolveLanguageId(uri);
+                LanguageServiceProviderRegistry.DocumentSyncProvider sync =
+                        extensionRegistry.getProviderRegistry().getDocumentSyncProvider(langId);
+                if (sync != null) {
+                    sync.didClose(uri);
+                } else {
+                    LspClientManager.getInstance().didClose(new TextDocumentIdentifier(uri), langId);
                 }
             } catch (Throwable ignored) {
             }
@@ -225,8 +250,20 @@ public final class LanguageServiceFacade {
      * @param languageId optional LSP language identifier
      */
     public void didSave(@NonNull String uri, @Nullable String languageId) {
-        String langId = (languageId != null && !languageId.isEmpty()) ? languageId : resolveLanguageId(uri);
-        LspClientManager.getInstance().didSave(new TextDocumentIdentifier(uri), langId);
+        final String langId = (languageId != null && !languageId.isEmpty()) ? languageId : resolveLanguageId(uri);
+        scheduler.runOnCpu(() -> {
+            try {
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                LanguageServiceProviderRegistry.DocumentSyncProvider sync =
+                        extensionRegistry.getProviderRegistry().getDocumentSyncProvider(langId);
+                if (sync != null && snapshot != null) {
+                    sync.didSave(snapshot);
+                } else {
+                    LspClientManager.getInstance().didSave(new TextDocumentIdentifier(uri), langId);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     private String resolveLanguageId(@NonNull String uri) {
@@ -1726,6 +1763,36 @@ public final class LanguageServiceFacade {
                 } else {
                     deliverResult(cb, Collections.emptyList());
                 }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Requests document formatting edits for the specified document.
+     */
+    public void requestFormatting(@NonNull String uri,
+                                  @NonNull FormattingOptions options,
+                                  @NonNull Callback<List<TextEdit>> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+                LspDocument doc = snapshot.toLspDocument();
+                LspClientManager.getInstance().requestFormatting(doc, options, new LspCallback<List<TextEdit>>() {
+                    @Override
+                    public void onResult(List<TextEdit> result) {
+                        deliverResult(cb, result != null ? result : Collections.emptyList());
+                    }
+                    @Override
+                    public void onError(String errorMessage) {
+                        deliverError(cb, errorMessage);
+                    }
+                });
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }

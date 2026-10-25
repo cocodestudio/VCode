@@ -3821,7 +3821,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (lineCollapsedMask == null || lineCollapsedMask.length < n) {
             lineCollapsedMask = new boolean[n + 64];
         } else {
-            java.util.Arrays.fill(lineCollapsedMask, 0, n, false);
+            java.util.Arrays.fill(lineCollapsedMask, false);
         }
 
         if (!collapsedStartLines.isEmpty() && !foldingRanges.isEmpty()) {

@@ -6,14 +6,10 @@ import android.os.Looper;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
-import com.cocode.vcode.ide.core.lsp.model.CodeActionContext;
-import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
-import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
-import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.model.CompletionItem;
@@ -36,7 +32,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Bridges {@link CodeEditText} to the in-process {@link LspClientManager}.
+ * Bridges {@link CodeEditText} to the in-process {@link LanguageServiceFacade}.
  *
  * <h3>Responsibilities</h3>
  * <ul>
@@ -607,8 +603,8 @@ public final class LspEditorBridge {
         codeEditor.addContentChangeListener(contentListener);
         codeEditor.addCursorChangeListener(cursorChangeListener);
         codeEditor.addTextLoadListener(textLoadListener);
-        // Pass the application context so LSP servers can load JSON assets (keywords, etc.)
-        LspClientManager.getInstance().setApplicationContext(codeEditor.getContext());
+        // Pass the application context so language services can load JSON assets (keywords, etc.)
+        LanguageServiceFacade.getInstance().setApplicationContext(codeEditor.getContext());
     }
 
     public void setDiagnosticsEnabled(boolean enabled) {
@@ -638,8 +634,7 @@ public final class LspEditorBridge {
             updateProjectIndex();
             if (!previousFile.equals(file)) {
                 String prevPath = previousFile.getAbsolutePath();
-                String prevLang = (fileType != null) ? fileType.getLspLanguageId() : "plaintext";
-                LspClientManager.getInstance().didClose(new TextDocumentIdentifier(prevPath), prevLang);
+                LanguageServiceFacade.getInstance().didClose(prevPath);
                 com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().invalidateFile(prevPath);
                 ProjectIndex.getInstance().reindexFile(previousFile);
                 com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().updateFileFromIndex(previousFile);
@@ -672,7 +667,7 @@ public final class LspEditorBridge {
         }
 
         String languageId = this.fileType != null ? this.fileType.getLspLanguageId() : "plaintext";
-        hasLspServer = LspClientManager.getInstance().hasServerForLanguage(languageId);
+        hasLspServer = LanguageServiceFacade.getInstance().hasLanguageSupport(languageId);
         // ONE-TIME incremental project scan per session. Unlike indexProject() this does
         // NOT wipe live in-memory data — it only fills gaps for files not yet opened.
         if (file != null && hasIndexedProject.compareAndSet(false, true)) {
@@ -928,7 +923,17 @@ public final class LspEditorBridge {
         }
         int tabSize = (editor != null) ? editor.getTabSize() : 4;
         FormattingOptions options = new FormattingOptions(tabSize, true);
-        LspClientManager.getInstance().requestFormatting(doc, options, callback);
+        LanguageServiceFacade.getInstance().requestFormatting(doc.uri, options, new Callback<List<TextEdit>>() {
+            @Override
+            public void onResult(List<TextEdit> edits) {
+                if (callback != null) callback.onResult(edits);
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (callback != null) callback.onError(errorMessage);
+            }
+        });
     }
 
     /**
@@ -971,8 +976,7 @@ public final class LspEditorBridge {
     public void reset() {
         if (currentFile != null) {
             String uri = currentFile.getAbsolutePath();
-            String lang = (fileType != null) ? fileType.getLspLanguageId() : "plaintext";
-            LspClientManager.getInstance().didClose(new TextDocumentIdentifier(uri), lang);
+            LanguageServiceFacade.getInstance().didClose(uri);
         }
         detach();
         currentFile = null;
@@ -1251,9 +1255,9 @@ public final class LspEditorBridge {
             editor.dismissAutoCompletePopup();
             return;
         }
-        LspServer server = LspClientManager.getInstance().getServer(langId);
-        String triggerChars = (server != null && server.getTriggerCharacters() != null && !server.getTriggerCharacters().isEmpty())
-                ? server.getTriggerCharacters()
+        String facadeTriggers = LanguageServiceFacade.getInstance().getTriggerCharacters(langId);
+        String triggerChars = (facadeTriggers != null && !facadeTriggers.isEmpty())
+                ? facadeTriggers
                 : (editor != null ? editor.getTriggerCharacters() : AutoCompleteEngine.getTriggerCharacters(ft != null ? ft : FileType.TEXT));
         boolean isTriggerChar = triggerChars.indexOf(lastChar) >= 0;
         boolean isIdentifier = Character.isLetterOrDigit(lastChar)
@@ -1481,25 +1485,7 @@ public final class LspEditorBridge {
         try {
             List<CodeAction> facadeActions = LanguageServiceFacade.getInstance()
                     .requestCodeActionSync(uri, range, Collections.singletonList(diag), 150);
-            if (facadeActions != null && !facadeActions.isEmpty()) {
-                return facadeActions;
-            }
-        } catch (Exception ignored) {
-            // Gracefully fall through to legacy server actions if facade resolution failed
-        }
-
-        LspServer server = LspClientManager.getInstance().getServer(langId);
-        if (server == null) return Collections.emptyList();
-
-        CodeActionContext context = new CodeActionContext(
-                Collections.singletonList(diag),
-                Collections.singletonList(CodeActionKind.QUICKFIX)
-        );
-        CodeActionParams params = new CodeActionParams(new TextDocumentIdentifier(uri), range, context);
-
-        try {
-            List<CodeAction> actions = server.codeAction(params, new CancellationToken());
-            return actions != null ? actions : Collections.emptyList();
+            return facadeActions != null ? facadeActions : Collections.emptyList();
         } catch (Exception e) {
             return Collections.emptyList();
         }
