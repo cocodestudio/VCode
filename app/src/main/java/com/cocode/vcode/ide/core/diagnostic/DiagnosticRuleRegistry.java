@@ -163,6 +163,18 @@ public final class DiagnosticRuleRegistry {
     public ParseResult parseDocument(@NonNull VirtualFile file,
                                      @NonNull String text,
                                      @NonNull String languageId) {
+        return parseDocument(file, text, languageId, null);
+    }
+
+    /**
+     * Constructs a parsed AST snapshot for the given document and language,
+     * reusing a precomputed or cached JsSyntaxTree if available to eliminate duplicate parses.
+     */
+    @NonNull
+    public ParseResult parseDocument(@NonNull VirtualFile file,
+                                     @NonNull String text,
+                                     @NonNull String languageId,
+                                     @Nullable JsSyntaxTree existingTree) {
         String lang = languageId.toLowerCase(Locale.ROOT);
         File javaFile = file.toJavaFile();
 
@@ -170,8 +182,8 @@ public final class DiagnosticRuleRegistry {
             case "javascript":
             case "typescript": {
                 com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = JsLexer.tokenize(text);
-                JsSyntaxTree tree = JsParser.parseFull(text, tokens);
-                if (tree != null) {
+                JsSyntaxTree tree = (existingTree != null) ? existingTree : JsParser.parseFull(text, tokens);
+                if (tree != null && tree.nodesByOffset == null) {
                     tree.buildNodesByOffset();
                 }
                 ScopeTree scopeTree = ScopeTree.build(tree);

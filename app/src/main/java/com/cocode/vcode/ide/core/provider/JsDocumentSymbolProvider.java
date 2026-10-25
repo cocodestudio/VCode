@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
@@ -12,6 +13,7 @@ import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
@@ -20,7 +22,7 @@ import java.util.List;
 
 /**
  * Hierarchical document symbol outline provider for JavaScript and TypeScript.
- * Parses and traverses syntax tree nodes to construct nested symbol outlines:
+ * Traverses syntax tree nodes from the unified AST cache to construct nested symbol outlines:
  * classes contain methods and properties, interfaces contain members, and functions
  * contain nested declarations.
  */
@@ -39,8 +41,21 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
         }
 
         try {
-            TokenStream tokens = JsLexer.tokenize(text);
-            JsSyntaxTree tree = JsParser.parseFull(text, tokens);
+            JsSyntaxTree tree = null;
+            try {
+                ParseResult pr = LanguageServiceFacade.getInstance()
+                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
+                if (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree) {
+                    tree = (JsSyntaxTree) pr.getSyntaxTree();
+                }
+            } catch (Throwable ignored) {
+            }
+
+            if (tree == null) {
+                TokenStream tokens = JsLexer.tokenize(text);
+                tree = JsParser.parseFull(text, tokens);
+            }
+
             if (tree == null || tree.nodeCount <= 1) {
                 return Collections.emptyList();
             }

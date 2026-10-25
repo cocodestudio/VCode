@@ -49,7 +49,15 @@ public class ExecutorProvider {
             t.setDaemon(true);
             return t;
         });
-        mainHandler = new Handler(Looper.getMainLooper());
+        Handler handler = null;
+        try {
+            Looper mainLooper = Looper.getMainLooper();
+            if (mainLooper != null) {
+                handler = new Handler(mainLooper);
+            }
+        } catch (Throwable ignored) {
+        }
+        mainHandler = handler;
     }
 
     /**
@@ -107,7 +115,13 @@ public class ExecutorProvider {
      * Dispatches a runnable to the Android main (UI) thread.
      */
     public void runOnMain(Runnable r) {
-        if (r != null) mainHandler.post(r);
+        if (r != null) {
+            if (mainHandler != null) {
+                mainHandler.post(r);
+            } else {
+                r.run();
+            }
+        }
     }
 
     public Handler getMainHandler() {

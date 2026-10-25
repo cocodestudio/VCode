@@ -58,9 +58,32 @@ public class JavaSyntaxParser implements SyntaxParser {
 
     @NonNull
     @Override
+    public ParseResult parse(@NonNull TextSource source,
+                             @Nullable ParseResult oldResult,
+                             @Nullable com.cocode.vcode.ide.core.lsp.CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return (oldResult != null) ? oldResult : parse(source, oldResult);
+        }
+        return parse(source, oldResult);
+    }
+
+    @NonNull
+    @Override
     public ParseResult parseIncremental(@NonNull TextSource source, @NonNull TextEdit edit, @NonNull ParseResult oldResult) {
         // Pure-Java parser performs a clean full parse on edit to prevent array corruption
         return parse(source, oldResult);
+    }
+
+    @NonNull
+    @Override
+    public ParseResult parseIncremental(@NonNull TextSource source,
+                                        @NonNull TextEdit edit,
+                                        @NonNull ParseResult oldResult,
+                                        @Nullable com.cocode.vcode.ide.core.lsp.CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return oldResult;
+        }
+        return parse(source, oldResult, token);
     }
 
     @Override

@@ -59,6 +59,7 @@ extern const TSLanguage *tree_sitter_typescript(void);
 
 typedef struct {
     TSTree *tree;
+    TSTree *working_tree;
     uint8_t *utf8_copy;
     uint32_t utf8_len;
 } VCodeTree;
@@ -169,11 +170,17 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr != 0) {
         VCodeTree *vtree = (VCodeTree *)(intptr_t)treePtr;
+        if (vtree->working_tree) {
+            ts_tree_delete(vtree->working_tree);
+            vtree->working_tree = NULL;
+        }
         if (vtree->tree) {
             ts_tree_delete(vtree->tree);
+            vtree->tree = NULL;
         }
         if (vtree->utf8_copy) {
             free(vtree->utf8_copy);
+            vtree->utf8_copy = NULL;
         }
         free(vtree);
     }
@@ -192,6 +199,12 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     VCodeTree *vtree = (VCodeTree *)(intptr_t)treePtr;
     if (!vtree || !vtree->tree) return;
 
+    // Transactional isolation: mutate a working copy instead of corrupting the established tree
+    if (!vtree->working_tree) {
+        vtree->working_tree = ts_tree_copy(vtree->tree);
+    }
+    if (!vtree->working_tree) return;
+
     TSInputEdit edit;
     edit.start_byte = (uint32_t)startByte;
     edit.old_end_byte = (uint32_t)oldEndByte;
@@ -203,12 +216,12 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     edit.new_end_point.row = (uint32_t)newEndRow;
     edit.new_end_point.column = (uint32_t)newEndCol;
 
-    ts_tree_edit(vtree->tree, &edit);
+    ts_tree_edit(vtree->working_tree, &edit);
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeParse(
-        JNIEnv *env, jclass clazz, jlong parserPtr, jobject source, jlong oldTreePtr) {
+        JNIEnv *env, jclass clazz, jlong parserPtr, jobject source, jlong oldTreePtr, jlong cancellationFlagPtr) {
     (void)clazz;
     if (parserPtr == 0 || !source) return 0;
     TSParser *parser = (TSParser *)(intptr_t)parserPtr;
@@ -225,17 +238,40 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     if (!raw) return 0;
 
     TSTree *old_ts_tree = NULL;
+    VCodeTree *old_vtree = NULL;
     if (oldTreePtr != 0) {
-        VCodeTree *old_vtree = (VCodeTree *)(intptr_t)oldTreePtr;
-        if (old_vtree) old_ts_tree = old_vtree->tree;
+        old_vtree = (VCodeTree *)(intptr_t)oldTreePtr;
+        if (old_vtree) {
+            old_ts_tree = old_vtree->working_tree ? old_vtree->working_tree : old_vtree->tree;
+        }
+    }
+
+    if (cancellationFlagPtr != 0) {
+        ts_parser_set_cancellation_flag(parser, (const size_t *)(intptr_t)cancellationFlagPtr);
+    } else {
+        ts_parser_set_cancellation_flag(parser, NULL);
     }
 
     TSTree *new_ts_tree = ts_parser_parse_string_encoding(
             parser, old_ts_tree, (const char *)raw, (uint32_t)len, TSInputEncodingUTF8);
 
+    // Reset cancellation flag so subsequent parser invocations are unaffected
+    ts_parser_set_cancellation_flag(parser, NULL);
+
     if (!new_ts_tree) {
+        // Discard failed working copy; previous committed tree remains untouched and uncorrupted
+        if (old_vtree && old_vtree->working_tree) {
+            ts_tree_delete(old_vtree->working_tree);
+            old_vtree->working_tree = NULL;
+        }
         (*env)->ReleaseByteArrayElements(env, bytes, raw, JNI_ABORT);
         return 0;
+    }
+
+    // Success: clean up transient working copy
+    if (old_vtree && old_vtree->working_tree) {
+        ts_tree_delete(old_vtree->working_tree);
+        old_vtree->working_tree = NULL;
     }
 
     VCodeTree *vtree = (VCodeTree *)malloc(sizeof(VCodeTree));
@@ -246,6 +282,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     }
 
     vtree->tree = new_ts_tree;
+    vtree->working_tree = NULL;
     vtree->utf8_len = (uint32_t)len;
     vtree->utf8_copy = (uint8_t *)malloc(len > 0 ? len : 1);
     if (vtree->utf8_copy && len > 0) {
@@ -254,6 +291,36 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 
     (*env)->ReleaseByteArrayElements(env, bytes, raw, JNI_ABORT);
     return (jlong)(intptr_t)vtree;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeCreateCancellationFlag(
+        JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    size_t *flag = (size_t *)calloc(1, sizeof(size_t));
+    return (jlong)(intptr_t)flag;
+}
+
+JNIEXPORT void JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeSetCancellationFlag(
+        JNIEnv *env, jclass clazz, jlong flagPtr, jboolean cancelled) {
+    (void)env;
+    (void)clazz;
+    if (flagPtr != 0) {
+        size_t *flag = (size_t *)(intptr_t)flagPtr;
+        *flag = cancelled ? 1 : 0;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeDeleteCancellationFlag(
+        JNIEnv *env, jclass clazz, jlong flagPtr) {
+    (void)env;
+    (void)clazz;
+    if (flagPtr != 0) {
+        free((void *)(intptr_t)flagPtr);
+    }
 }
 
 // Stack element for iterative depth-first traversal of TSTree

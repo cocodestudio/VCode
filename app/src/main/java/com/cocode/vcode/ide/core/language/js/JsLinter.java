@@ -23,13 +23,37 @@ public class JsLinter {
     }
 
     public static AnalysisContext prepareContext(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index) {
+        return prepareContext(file, text, mask, index, null);
+    }
+
+    /**
+     * Prepares the lexical and AST analysis context for JavaScript and TypeScript files.
+     * Reuses an existing pre-parsed JsSyntaxTree when supplied to avoid redundant parsing.
+     */
+    public static AnalysisContext prepareContext(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index, JsSyntaxTree existingTree) {
         if (mask == null) {
             mask = JsLexer.tokenize(text);
         }
         JsSyntaxTree tree;
         ScopeTree scopeTree;
-        if (index != null) {
-            String filePath = file != null ? file.getAbsolutePath() : "";
+        String filePath = file != null ? file.getAbsolutePath() : "";
+
+        if (existingTree != null) {
+            tree = existingTree;
+            if (tree.nodesByOffset == null) {
+                tree.buildNodesByOffset();
+            }
+            scopeTree = ScopeTree.build(tree);
+            if (index != null && !filePath.isEmpty()) {
+                ParseResult freshPr = new ParseResult(file, text, mask, tree, scopeTree, ParseResult.MODE_FULL);
+                index.updateParseResult(filePath, freshPr);
+                String langId = (filePath.endsWith(".ts") || filePath.endsWith(".tsx")) ? "typescript" : "javascript";
+                index.updateDocumentSnapshot(filePath, text, langId);
+                java.util.List<com.cocode.vcode.ide.core.lsp.SymbolEntry> syms =
+                        com.cocode.vcode.ide.core.lsp.SymbolExtractor.extractJsSymbolsFromTree(filePath, text, tree);
+                index.updateFileSymbols(filePath, syms);
+            }
+        } else if (index != null) {
             com.cocode.vcode.ide.core.language.js.ParseResult cached = !filePath.isEmpty() ? index.getParseResult(filePath) : null;
             if (cached != null && cached.tree != null && text.equals(cached.source)) {
                 tree = cached.tree;
@@ -64,10 +88,14 @@ public class JsLinter {
     }
 
     public static List<Problem> analyze(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index) {
+        return analyze(file, text, mask, index, null);
+    }
+
+    public static List<Problem> analyze(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index, JsSyntaxTree existingTree) {
         if (text == null || text.trim().isEmpty()) return java.util.Collections.emptyList();
 
         List<Problem> problems = new ArrayList<>();
-        AnalysisContext ctx = prepareContext(file, text, mask, index);
+        AnalysisContext ctx = prepareContext(file, text, mask, index, existingTree);
         JsSemanticLinter.analyze(file, text, ctx.stream, ctx.tree, ctx.scopeTree, index, problems);
 
         return problems;

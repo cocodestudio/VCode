@@ -4,28 +4,26 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Computes code folding ranges for JavaScript and TypeScript documents.
  * Inspects block statements, class definitions, function bodies, object literals,
- * interfaces, enums, and multiline block comments.
+ * interfaces, enums, and multiline block comments using the shared AST.
  */
 public final class JsFoldingRangeProvider implements FoldingRangeProvider {
 
-    private static final ThreadLocal<TokenStream> TOKEN_STREAM_CACHE = new ThreadLocal<>();
-    private static final ThreadLocal<JsSyntaxTree> SYNTAX_TREE_CACHE = new ThreadLocal<>();
     private static final ThreadLocal<FastLongSet> SEEN_RANGES_CACHE = ThreadLocal.withInitial(FastLongSet::new);
 
     @NonNull
@@ -41,13 +39,20 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
         }
 
         try {
-            TokenStream tokenBuffer = TOKEN_STREAM_CACHE.get();
-            TokenStream tokens = JsLexer.tokenize(text, tokenBuffer);
-            TOKEN_STREAM_CACHE.set(tokens);
+            JsSyntaxTree tree = null;
+            try {
+                ParseResult pr = LanguageServiceFacade.getInstance()
+                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
+                if (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree) {
+                    tree = (JsSyntaxTree) pr.getSyntaxTree();
+                }
+            } catch (Throwable ignored) {
+            }
 
-            JsSyntaxTree treeBuffer = SYNTAX_TREE_CACHE.get();
-            JsSyntaxTree tree = JsParser.parseFull(text, tokens, treeBuffer);
-            SYNTAX_TREE_CACHE.set(tree);
+            if (tree == null) {
+                TokenStream tokens = JsLexer.tokenize(text);
+                tree = JsParser.parseFull(text, tokens);
+            }
 
             List<FoldingRange> ranges = new ArrayList<>(Math.min(tree != null ? tree.nodeCount : 64, 256));
             FastLongSet seenRanges = SEEN_RANGES_CACHE.get();

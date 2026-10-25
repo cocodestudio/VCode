@@ -1,5 +1,10 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import androidx.annotation.NonNull;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
 /**
  * Lightweight cooperative cancellation token for background analysis, AST parsing,
  * linters, and completions.
@@ -10,12 +15,31 @@ package com.cocode.vcode.ide.core.lsp;
 public final class CancellationToken {
 
     private volatile boolean cancelled = false;
+    private final List<Runnable> cancelListeners = new CopyOnWriteArrayList<>();
 
     /**
-     * Marks this token as cancelled.
+     * Registers a callback invoked immediately when cancellation is triggered.
+     * If the token is already cancelled, runs the callback synchronously.
+     */
+    public void onCancelled(@NonNull Runnable action) {
+        if (cancelled) {
+            action.run();
+        } else {
+            cancelListeners.add(action);
+        }
+    }
+
+    /**
+     * Marks this token as cancelled and notifies all registered listeners.
      */
     public void cancel() {
         this.cancelled = true;
+        for (Runnable listener : cancelListeners) {
+            try {
+                listener.run();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /**

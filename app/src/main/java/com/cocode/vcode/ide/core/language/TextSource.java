@@ -3,6 +3,9 @@ package com.cocode.vcode.ide.core.language;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -12,15 +15,34 @@ import java.nio.charset.StandardCharsets;
 public final class TextSource implements CharSequence {
 
     private final CharSequence charSequence;
+    private final OffsetIndexCache offsetIndexCache;
     private byte[] cachedUtf8Bytes;
 
     public TextSource(@NonNull CharSequence charSequence) {
+        this(charSequence, null);
+    }
+
+    public TextSource(@NonNull CharSequence charSequence, @Nullable OffsetIndexCache offsetIndexCache) {
         this.charSequence = charSequence != null ? charSequence : "";
+        this.offsetIndexCache = offsetIndexCache;
     }
 
     @NonNull
     public static TextSource from(@Nullable CharSequence cs) {
         return new TextSource(cs != null ? cs : "");
+    }
+
+    @NonNull
+    public static TextSource from(@Nullable TextSnapshot snapshot) {
+        if (snapshot == null) {
+            return new TextSource("");
+        }
+        return new TextSource(snapshot.getText(), snapshot.getOffsetIndexCache());
+    }
+
+    @Nullable
+    public OffsetIndexCache getOffsetIndexCache() {
+        return offsetIndexCache;
     }
 
     @Override

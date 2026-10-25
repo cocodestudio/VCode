@@ -8,9 +8,12 @@ import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.SyntaxParser;
 import com.cocode.vcode.ide.core.language.TextSource;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
@@ -58,14 +61,44 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
     @NonNull
     @Override
     public synchronized ParseResult parse(@NonNull TextSource source, @Nullable ParseResult oldResult) {
+        return parse(source, oldResult, null);
+    }
+
+    @NonNull
+    @Override
+    public synchronized ParseResult parse(@NonNull TextSource source,
+                                          @Nullable ParseResult oldResult,
+                                          @Nullable CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return fallbackParser.parse(source, oldResult, token);
+        }
         if (parserPtr == 0L || closed) {
-            return fallbackParser.parse(source, oldResult);
+            return fallbackParser.parse(source, oldResult, token);
+        }
+
+        long cancelFlag = 0L;
+        if (token != null && NativeTreeSitterBridge.isAvailable()) {
+            try {
+                cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
+                final long flagRef = cancelFlag;
+                token.onCancelled(() -> {
+                    try {
+                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                    } catch (Throwable ignored) {
+                    }
+                });
+                if (token.isCancelled()) {
+                    NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                }
+            } catch (Throwable ignored) {
+                cancelFlag = 0L;
+            }
         }
 
         try {
-            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, 0L);
+            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, 0L, cancelFlag);
             if (newTree == 0L) {
-                return fallbackParser.parse(source, oldResult);
+                return fallbackParser.parse(source, oldResult, token);
             }
 
             JsSyntaxTree syntaxTree = new JsSyntaxTree(1024);
@@ -78,46 +111,88 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 NativeTreeSitterBridge.nativeDeleteTree(newTree);
             });
         } catch (Throwable t) {
-            return fallbackParser.parse(source, oldResult);
+            return fallbackParser.parse(source, oldResult, token);
+        } finally {
+            if (cancelFlag != 0L) {
+                try {
+                    NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 
     @NonNull
     @Override
-    public synchronized ParseResult parseIncremental(@NonNull TextSource source, @NonNull TextEdit edit, @NonNull ParseResult oldResult) {
+    public synchronized ParseResult parseIncremental(@NonNull TextSource source,
+                                                     @NonNull TextEdit edit,
+                                                     @NonNull ParseResult oldResult) {
+        return parseIncremental(source, edit, oldResult, null);
+    }
+
+    @NonNull
+    @Override
+    public synchronized ParseResult parseIncremental(@NonNull TextSource source,
+                                                     @NonNull TextEdit edit,
+                                                     @NonNull ParseResult oldResult,
+                                                     @Nullable CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return parse(source, oldResult, token);
+        }
         if (parserPtr == 0L || closed || oldResult == null || oldResult.getNativeTreeHandle() == 0L) {
-            return parse(source, oldResult);
+            return parse(source, oldResult, token);
         }
 
         long oldTree = oldResult.getNativeTreeHandle();
-        try {
-            // Compute byte and line/column metrics for native tree edit
-            String text = source.getText();
-            byte[] utf8 = source.getUtf8Bytes();
+        long cancelFlag = 0L;
+        if (token != null && NativeTreeSitterBridge.isAvailable()) {
+            try {
+                cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
+                final long flagRef = cancelFlag;
+                token.onCancelled(() -> {
+                    try {
+                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                    } catch (Throwable ignored) {
+                    }
+                });
+                if (token.isCancelled()) {
+                    NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                }
+            } catch (Throwable ignored) {
+                cancelFlag = 0L;
+            }
+        }
 
+        try {
+            String text = source.getText();
             int startRow = edit.range.start.line;
             int startCol = edit.range.start.character;
             int oldEndRow = edit.range.end.line;
             int oldEndCol = edit.range.end.character;
 
-            int startCharOffset = getCharOffset(text, startRow, startCol);
-            int oldEndCharOffset = getCharOffset(text, oldEndRow, oldEndCol);
+            OffsetIndexCache cache = source.getOffsetIndexCache();
+            int startCharOffset = (cache != null)
+                    ? cache.toOffset(startRow, startCol)
+                    : getCharOffset(text, startRow, startCol);
+            int oldEndCharOffset = (cache != null)
+                    ? cache.toOffset(oldEndRow, oldEndCol)
+                    : getCharOffset(text, oldEndRow, oldEndCol);
 
-            int startByte = getByteOffset(text, startCharOffset);
-            int oldEndByte = getByteOffset(text, oldEndCharOffset);
-            int newTextByteLen = edit.newText != null ? edit.newText.getBytes(StandardCharsets.UTF_8).length : 0;
+            int startByte = getUtf8ByteOffset(text, startCharOffset);
+            int oldEndByte = getUtf8ByteOffset(text, oldEndCharOffset);
+            int newTextByteLen = edit.newText != null ? countUtf8Bytes(edit.newText) : 0;
             int newEndByte = startByte + newTextByteLen;
 
-            int[] newEndRowCol = computeRowColAfterEdit(startRow, startCol, edit.newText);
-            int newEndRow = newEndRowCol[0];
-            int newEndCol = newEndRowCol[1];
+            long packedRowCol = computeRowColAfterEdit(startRow, startCol, edit.newText);
+            int newEndRow = (int) (packedRowCol >>> 32);
+            int newEndCol = (int) (packedRowCol & 0xFFFFFFFFL);
 
             NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
                     startRow, startCol, oldEndRow, oldEndCol, newEndRow, newEndCol);
 
-            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, oldTree);
+            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, oldTree, cancelFlag);
             if (newTree == 0L) {
-                return parse(source, oldResult);
+                return parse(source, oldResult, token);
             }
 
             JsSyntaxTree syntaxTree = new JsSyntaxTree(1024);
@@ -130,12 +205,157 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 NativeTreeSitterBridge.nativeDeleteTree(newTree);
             });
         } catch (Throwable t) {
-            return parse(source, oldResult);
+            return parse(source, oldResult, token);
+        } finally {
+            if (cancelFlag != 0L) {
+                try {
+                    NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 
-    private static int getCharOffset(String text, int row, int col) {
-        if (text == null || text.isEmpty()) return 0;
+    @NonNull
+    @Override
+    public synchronized ParseResult parseIncremental(@NonNull TextSource source,
+                                                     @NonNull DocumentStore.EditDiff editDiff,
+                                                     @NonNull ParseResult oldResult,
+                                                     @Nullable CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return parse(source, oldResult, token);
+        }
+        if (parserPtr == 0L || closed || oldResult == null || oldResult.getNativeTreeHandle() == 0L) {
+            return parse(source, oldResult, token);
+        }
+
+        long oldTree = oldResult.getNativeTreeHandle();
+        long cancelFlag = 0L;
+        if (token != null && NativeTreeSitterBridge.isAvailable()) {
+            try {
+                cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
+                final long flagRef = cancelFlag;
+                token.onCancelled(() -> {
+                    try {
+                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                    } catch (Throwable ignored) {
+                    }
+                });
+                if (token.isCancelled()) {
+                    NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                }
+            } catch (Throwable ignored) {
+                cancelFlag = 0L;
+            }
+        }
+
+        try {
+            String text = source.getText();
+            int startCharOffset = editDiff.startOffset;
+            int oldEndCharOffset = editDiff.startOffset + editDiff.oldLength;
+
+            int startRow = 0;
+            int startCol = 0;
+            int oldEndRow = 0;
+            int oldEndCol = 0;
+
+            OffsetIndexCache cache = source.getOffsetIndexCache();
+            if (cache != null) {
+                LspPosition startPos = cache.toPosition(startCharOffset);
+                LspPosition oldEndPos = cache.toPosition(oldEndCharOffset);
+                startRow = startPos.line;
+                startCol = startPos.character;
+                oldEndRow = oldEndPos.line;
+                oldEndCol = oldEndPos.character;
+            }
+
+            int startByte = getUtf8ByteOffset(text, startCharOffset);
+            int oldEndByte = getUtf8ByteOffset(text, oldEndCharOffset);
+            int newTextByteLen = editDiff.text != null ? countUtf8Bytes(editDiff.text) : 0;
+            int newEndByte = startByte + newTextByteLen;
+
+            long packedRowCol = computeRowColAfterEdit(startRow, startCol, editDiff.text);
+            int newEndRow = (int) (packedRowCol >>> 32);
+            int newEndCol = (int) (packedRowCol & 0xFFFFFFFFL);
+
+            NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
+                    startRow, startCol, oldEndRow, oldEndCol, newEndRow, newEndCol);
+
+            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, oldTree, cancelFlag);
+            if (newTree == 0L) {
+                return parse(source, oldResult, token);
+            }
+
+            JsSyntaxTree syntaxTree = new JsSyntaxTree(1024);
+            NativeTreeSitterBridge.nativeFlattenToSyntaxTree(newTree, syntaxTree);
+            if (syntaxTree.nodesByOffset == null) {
+                syntaxTree.buildNodesByOffset();
+            }
+
+            return new ParseResult(syntaxTree, newTree, true, () -> {
+                NativeTreeSitterBridge.nativeDeleteTree(newTree);
+            });
+        } catch (Throwable t) {
+            return parse(source, oldResult, token);
+        } finally {
+            if (cancelFlag != 0L) {
+                try {
+                    NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Walks the given character sequence up to charOffset calculating UTF-8 byte length
+     * using zero-allocation bitwise checks.
+     */
+    public static int getUtf8ByteOffset(@Nullable CharSequence cs, int charOffset) {
+        if (cs == null || charOffset <= 0) return 0;
+        int limit = Math.min(cs.length(), charOffset);
+        int byteCount = 0;
+        for (int i = 0; i < limit; i++) {
+            char c = cs.charAt(i);
+            if (c <= 0x7F) {
+                byteCount++;
+            } else if (c <= 0x7FF) {
+                byteCount += 2;
+            } else if (Character.isHighSurrogate(c)) {
+                byteCount += 4;
+                i++; // Skip low surrogate
+            } else {
+                byteCount += 3;
+            }
+        }
+        return byteCount;
+    }
+
+    /**
+     * Counts the exact UTF-8 byte length of a character sequence without array or String allocations.
+     */
+    public static int countUtf8Bytes(@Nullable CharSequence cs) {
+        if (cs == null) return 0;
+        int len = cs.length();
+        int byteCount = 0;
+        for (int i = 0; i < len; i++) {
+            char c = cs.charAt(i);
+            if (c <= 0x7F) {
+                byteCount++;
+            } else if (c <= 0x7FF) {
+                byteCount += 2;
+            } else if (Character.isHighSurrogate(c)) {
+                byteCount += 4;
+                i++; // Skip low surrogate
+            } else {
+                byteCount += 3;
+            }
+        }
+        return byteCount;
+    }
+
+    private static int getCharOffset(CharSequence text, int row, int col) {
+        if (text == null || text.length() == 0) return 0;
         int currentLine = 0;
         int index = 0;
         int len = text.length();
@@ -149,19 +369,14 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         return Math.min(len, index + col);
     }
 
-    private static int getByteOffset(String text, int charOffset) {
-        if (text == null || charOffset <= 0) return 0;
-        int len = Math.min(text.length(), charOffset);
-        return text.substring(0, len).getBytes(StandardCharsets.UTF_8).length;
-    }
-
-    private static int[] computeRowColAfterEdit(int startRow, int startCol, String newText) {
-        if (newText == null || newText.isEmpty()) {
-            return new int[]{startRow, startCol};
+    private static long computeRowColAfterEdit(int startRow, int startCol, @Nullable CharSequence newText) {
+        if (newText == null || newText.length() == 0) {
+            return (((long) startRow) << 32) | (startCol & 0xFFFFFFFFL);
         }
         int row = startRow;
         int col = startCol;
-        for (int i = 0; i < newText.length(); i++) {
+        int len = newText.length();
+        for (int i = 0; i < len; i++) {
             char c = newText.charAt(i);
             if (c == '\n') {
                 row++;
@@ -170,7 +385,7 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 col++;
             }
         }
-        return new int[]{row, col};
+        return (((long) row) << 32) | (col & 0xFFFFFFFFL);
     }
 
     @Override
