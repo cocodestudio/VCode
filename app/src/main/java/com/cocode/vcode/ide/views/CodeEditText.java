@@ -29,6 +29,7 @@ import androidx.core.view.GestureDetectorCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
+import com.cocode.vcode.ide.core.completion.staticdata.SnippetCursorParser;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
@@ -605,6 +606,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         int ascent = fm.ascent;
 
         int charsPerRow = wordWrap ? Math.max(1, (int) ((getWidth() - getPaddingLeft() - getPaddingRight()) / charWidth)) : Integer.MAX_VALUE;
+        boolean hasUncomputedTokens = false;
+        boolean canHighlight = syntaxHighlighter != null
+                && (content.lineCount() <= LARGE_FILE_LINE_THRESHOLD || forceLargeFileHighlighting);
 
         for (int line = firstLine; line <= lastLine; line++) {
             if (isLineInsideCollapsedBlock(line)) {
@@ -616,17 +620,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             int subRows = wordWrap ? getSubRowCount(line) : 1;
 
             com.cocode.vcode.ide.core.editor.text.ContentLine contentLine = content.getLine(line);
-            boolean canHighlight = syntaxHighlighter != null
-                    && (content.lineCount() <= LARGE_FILE_LINE_THRESHOLD || forceLargeFileHighlighting);
             if (contentLine.tokens == null && canHighlight) {
-                int state = contentLine.getTokenizerStartState();
-                int internalState = state & 0xFFFF;
-                int depth = (state >>> 16) & 0xFFFF;
-                String lineStr = contentLine.toLineString();
-                contentLine.tokens = syntaxHighlighter.tokenizeLine(lineStr, line, internalState);
-                if (rainbowBrackets) {
-                    BracketMatcher.applyRainbowBrackets(contentLine.tokens, lineStr, rainbowColors, depth, internalState, line, fileType);
-                }
+                hasUncomputedTokens = true;
             }
             List<HighlightToken> lineTokens = contentLine.tokens;
 
@@ -753,6 +748,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 textPaint.setColor(defaultTextColor);
                 canvas.drawText(FOLD_ELLIPSIS, lastX, baseY, textPaint);
             }
+        }
+
+        if (hasUncomputedTokens && canHighlight) {
+            requestAsyncViewportTokenization(firstLine, lastLine);
         }
 
         // 5. Bracket match highlights
@@ -1039,9 +1038,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         reusableGenericDecorationPaint.setStrokeWidth(3f);
 
         for (TextDecoration dec : list) {
-            if ("diagnostic".equals(dec.getTag()) && currentProblems != null && !currentProblems.isEmpty()) {
-                continue;
-            }
             reusableGenericDecorationPaint.setColor(dec.getColor());
             int lineIdx = dec.getStartLine();
             if (lineIdx < firstLine || lineIdx > lastLine || lineIdx >= content.lineCount()) continue;
@@ -3574,25 +3570,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public void applyDiagnostics(List<Problem> problems) {
         this.currentProblems = problems != null ? new ArrayList<>(problems) : new ArrayList<>();
-        textDecorationManager.removeDecorationsByTag("diagnostic");
-        if (problems != null && !problems.isEmpty()) {
-            List<TextDecoration> decs = new ArrayList<>();
-            for (Problem p : problems) {
-                int line = p.getLine() - 1;
-                int colStart = Math.max(0, p.getColumn() - 1);
-                int colEnd = colStart + Math.max(1, p.getLength());
-                int color = p.getSeverity() == Problem.Severity.ERROR ? cachedErrorColor :
-                        (p.getSeverity() == Problem.Severity.WARNING ? cachedWarningColor : cachedInfoColor);
-                decs.add(TextDecoration.builder(TextDecoration.Type.SQUIGGLY_UNDERLINE)
-                        .id("diag_" + p.getLine() + "_" + p.getColumn() + "_" + (p.getCode() != null ? p.getCode() : p.getMessage().hashCode()))
-                        .line(line, colStart, colEnd)
-                        .color(color)
-                        .tooltip(p.getMessage())
-                        .tag("diagnostic")
-                        .build());
-            }
-            textDecorationManager.addDecorations(decs);
-        }
         invalidate();
         notifyDiagnosticsChanged();
     }
@@ -4021,24 +3998,30 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         String formattedSnippet = getFormattedSnippet(snippetTemplate, flatCursor, currentText);
 
         boolean isMarkdownTable = formattedSnippet.contains("| ---") || formattedSnippet.contains("|---");
-        int pipeIndex = isMarkdownTable ? -1 : formattedSnippet.indexOf('|');
-        if (pipeIndex != -1) {
-            formattedSnippet = formattedSnippet.substring(0, pipeIndex)
-                    + formattedSnippet.substring(pipeIndex + 1).replace("|", "");
+        int targetCursorOffset = -1;
+
+        if (!isMarkdownTable && (formattedSnippet.contains("$") || formattedSnippet.contains("|"))) {
+            SnippetCursorParser.Result r = SnippetCursorParser.parse(formattedSnippet);
+            if (r != null) {
+                formattedSnippet = r.insertText;
+                targetCursorOffset = r.cursorOffset;
+            }
         }
 
         isApplyingHighlight = true;
         ContentPosition insertStart = cursor;
         UndoStack.EditorSnapshot before = snapshotAt(insertStart, selectionAnchor);
         content.insert(cursor.line, cursor.column, formattedSnippet);
-        if (pipeIndex != -1) {
-            cursor = content.positionAt(flatCursor + pipeIndex);
+
+        if (targetCursorOffset >= 0) {
+            cursor = content.positionAt(flatCursor + targetCursorOffset);
         } else if (isMarkdownTable) {
             int firstCell = formattedSnippet.indexOf("| ");
             cursor = content.positionAt(flatCursor + (firstCell != -1 ? firstCell + 2 : 0));
         } else {
             cursor = content.positionAt(flatCursor + formattedSnippet.length());
         }
+
         UndoStack.EditorSnapshot after = snapshotAt(cursor, null);
         // Commit any pending group first so the snippet is always its own undo step.
         undoStack.commitPending();
@@ -4260,6 +4243,70 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
         }
         invalidate();
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean isTokenizingViewport =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile int pendingTokenizeFirstLine = -1;
+    private volatile int pendingTokenizeLastLine = -1;
+
+    private void requestAsyncViewportTokenization(int firstLine, int lastLine) {
+        if (syntaxHighlighter == null) return;
+        pendingTokenizeFirstLine = Math.max(0, firstLine - 5);
+        pendingTokenizeLastLine = Math.min(content.lineCount() - 1, lastLine + 10);
+
+        if (!isTokenizingViewport.compareAndSet(false, true)) {
+            return;
+        }
+
+        final SyntaxHighlighter hl = this.syntaxHighlighter;
+        final FileType ft = this.fileType;
+        final boolean rb = this.rainbowBrackets;
+        final int[] rbColors = this.rainbowColors;
+
+        ExecutorProvider.getInstance().runOnCpu(() -> {
+            try {
+                while (true) {
+                    int start = pendingTokenizeFirstLine;
+                    int end = pendingTokenizeLastLine;
+                    if (start < 0 || end < start) break;
+                    long ver = content.getVersion();
+
+                    boolean anyUpdated = false;
+                    content.acquireReadLock();
+                    try {
+                        for (int l = start; l <= end && l < content.lineCount(); l++) {
+                            if (content.getVersion() != ver) break;
+                            com.cocode.vcode.ide.core.editor.text.ContentLine lineObj = content.getLine(l);
+                            if (lineObj.tokens == null) {
+                                int state = lineObj.getTokenizerStartState();
+                                int internalState = state & 0xFFFF;
+                                int depth = (state >>> 16) & 0xFFFF;
+                                String lineStr = lineObj.toLineString();
+                                List<HighlightToken> tokens = hl.tokenizeLine(lineStr, l, internalState);
+                                if (rb && tokens != null) {
+                                    BracketMatcher.applyRainbowBrackets(tokens, lineStr, rbColors, depth, internalState, l, ft);
+                                }
+                                lineObj.tokens = tokens;
+                                anyUpdated = true;
+                            }
+                        }
+                    } finally {
+                        content.releaseReadLock();
+                    }
+
+                    if (anyUpdated) {
+                        mainHandler.post(this::invalidate);
+                    }
+
+                    if (start == pendingTokenizeFirstLine && end == pendingTokenizeLastLine) {
+                        break;
+                    }
+                }
+            } finally {
+                isTokenizingViewport.set(false);
+            }
+        });
     }
 
     private void scheduleAutoComplete() {
@@ -4918,7 +4965,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             if (edits == null || edits.isEmpty()) continue;
 
             File targetFile = com.cocode.vcode.ide.utils.FileUtils.uriToFile(uri);
-            if (targetFile != null && cur != null && targetFile.getAbsolutePath().equals(cur.getAbsolutePath())) {
+            if (targetFile != null && cur != null && com.cocode.vcode.ide.utils.FileUtils.isSameFile(targetFile, cur)) {
                 applyTextEdits(edits);
             } else if (targetFile != null) {
                 try {

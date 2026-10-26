@@ -8,6 +8,8 @@ import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
+import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
@@ -19,9 +21,11 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.completion.staticdata.SnippetCursorParser;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.service.Callback;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.views.CodeEditText;
 
@@ -517,10 +521,9 @@ public final class LspEditorBridge {
         return filtered;
     }
 
-    private final CodeEditText.OnContentChangeListener contentListener = () -> {
+    private void handleContentMutated() {
         if (!attached || editor == null) return;
         lastActionWasTextChange = true;
-        docVersion.incrementAndGet();
 
         // Cancel active background tasks immediately to prevent CPU churn without allocating new objects
         if (activeDiagnosticToken != null) {
@@ -573,7 +576,37 @@ public final class LspEditorBridge {
 
         mainHandler.removeCallbacks(signatureHelpRunnable);
         mainHandler.postDelayed(signatureHelpRunnable, COMPLETION_DEBOUNCE_MS);
+    }
+
+    private final ContentChangeListener rawContentListener = new ContentChangeListener() {
+        @Override
+        public void onInsert(int line, int column, CharSequence inserted) {
+            if (!attached || editor == null || currentFile == null) return;
+            if (contentSyncPending || editor.isSettingText()) return;
+            int newVersion = docVersion.incrementAndGet();
+            LspPosition pos = new LspPosition(line, column);
+            LspRange range = new LspRange(pos, pos);
+            String text = (inserted != null) ? inserted.toString() : "";
+            LanguageServiceFacade.getInstance().didChange(currentFile.getAbsolutePath(), newVersion, range, 0, text);
+            invalidateSnapshotCache();
+            handleContentMutated();
+        }
+
+        @Override
+        public void onDelete(int startLine, int startColumn, int endLine, int endColumn) {
+            if (!attached || editor == null || currentFile == null) return;
+            if (contentSyncPending || editor.isSettingText()) return;
+            int newVersion = docVersion.incrementAndGet();
+            LspPosition start = new LspPosition(startLine, startColumn);
+            LspPosition end = new LspPosition(endLine, endColumn);
+            LspRange range = new LspRange(start, end);
+            LanguageServiceFacade.getInstance().didChange(currentFile.getAbsolutePath(), newVersion, range, 0, "");
+            invalidateSnapshotCache();
+            handleContentMutated();
+        }
     };
+
+    private final CodeEditText.OnContentChangeListener contentListener = this::handleContentMutated;
 
     // -------------------------------------------------------------------------
     // Public API
@@ -600,6 +633,9 @@ public final class LspEditorBridge {
         this.attached = true;
         this.pathEngine = new PathAutoCompleteEngine(codeEditor.getContext());
         codeEditor.setLspBridge(this);
+        if (codeEditor.getContent() != null) {
+            codeEditor.getContent().addChangeListener(rawContentListener);
+        }
         codeEditor.addContentChangeListener(contentListener);
         codeEditor.addCursorChangeListener(cursorChangeListener);
         codeEditor.addTextLoadListener(textLoadListener);
@@ -958,6 +994,9 @@ public final class LspEditorBridge {
         mainHandler.removeCallbacks(updateProjectIndexRunnable);
         mainHandler.removeCallbacks(silentIndexRunnable);
         if (editor != null) {
+            if (editor.getContent() != null) {
+                editor.getContent().removeChangeListener(rawContentListener);
+            }
             editor.setLspBridge(null);
             editor.removeContentChangeListener(contentListener);
             editor.removeCursorChangeListener(cursorChangeListener);
@@ -997,17 +1036,14 @@ public final class LspEditorBridge {
     private void performChangeSync() {
         if (!attached || editor == null || currentFile == null) return;
         if (contentSyncPending && editor.isSettingText()) return;
-        LspDocument doc = buildSnapshot();
-        if (doc == null) return;
-
-        final int currentVer = doc.version;
+        final int currentVer = docVersion.get();
         if (currentVer <= lastSyncedVersion) {
             return;
         }
         lastSyncedVersion = currentVer;
 
-        LanguageServiceFacade.getInstance().didChange(doc.uri, currentVer, null, 0, doc.text);
-        LanguageServiceFacade.getInstance().requestFoldingRanges(doc.uri, new Callback<List<FoldingRange>>() {
+        String uri = currentFile.getAbsolutePath();
+        LanguageServiceFacade.getInstance().requestFoldingRanges(uri, new Callback<List<FoldingRange>>() {
             @Override
             public void onResult(List<FoldingRange> ranges) {
                 mainHandler.post(() -> {
@@ -1348,10 +1384,14 @@ public final class LspEditorBridge {
             if (li == null || li.label == null) continue;
             String insert = (li.insertText != null && !li.insertText.isEmpty())
                     ? li.insertText : li.label;
-            // The '|' convention is used by the autocomplete engines to mark cursor position.
-            // Retain '|' in insert text so CodeEditText.insertCompletion can position the caret
-            // accurately even after multi-line base indentation is applied.
             int cursorOffset = 0;
+            if (insert != null && (insert.contains("$") || insert.contains("|"))) {
+                SnippetCursorParser.Result r = SnippetCursorParser.parse(insert);
+                if (r != null) {
+                    insert = r.insertText;
+                    cursorOffset = r.cursorOffset;
+                }
+            }
             CompletionItem ci = new CompletionItem(
                     li.label, insert, li.detail, mapKindToLegacy(li.kind), cursorOffset);
             ci.setReplaceLength(li.replaceLength);
@@ -1384,7 +1424,13 @@ public final class LspEditorBridge {
             return cachedSnapshotDoc;
         }
 
-        String text = editor.getText() != null ? editor.getText().toString() : "";
+        String text;
+        TextSnapshot facadeSnap = LanguageServiceFacade.getInstance().resolveSnapshot(currentUri);
+        if (facadeSnap != null && facadeSnap.getVersion() == currentVersion) {
+            text = facadeSnap.getText().toString();
+        } else {
+            text = editor.getText() != null ? editor.getText().toString() : "";
+        }
         String languageId = fileType != null ? fileType.getLspLanguageId() : "plaintext";
         LspDocument doc = new LspDocument(currentUri, text, languageId, currentVersion);
 

@@ -249,25 +249,33 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         try {
             String text = source.getText();
             int startCharOffset = editDiff.startOffset;
-            int oldEndCharOffset = editDiff.startOffset + editDiff.oldLength;
 
-            int startRow = 0;
-            int startCol = 0;
-            int oldEndRow = 0;
-            int oldEndCol = 0;
+            int startRow = editDiff.startLine;
+            int startCol = editDiff.startCol;
+            int oldEndRow = editDiff.oldEndLine;
+            int oldEndCol = editDiff.oldEndCol;
 
-            OffsetIndexCache cache = source.getOffsetIndexCache();
-            if (cache != null) {
-                LspPosition startPos = cache.toPosition(startCharOffset);
-                LspPosition oldEndPos = cache.toPosition(oldEndCharOffset);
-                startRow = startPos.line;
-                startCol = startPos.character;
-                oldEndRow = oldEndPos.line;
-                oldEndCol = oldEndPos.character;
+            // Fallback to cache lookup only if line/col info was not supplied
+            if (startRow == 0 && startCol == 0 && oldEndRow == 0 && oldEndCol == 0 && editDiff.oldLength > 0) {
+                OffsetIndexCache cache = source.getOffsetIndexCache();
+                if (cache != null) {
+                    LspPosition startPos = cache.toPosition(startCharOffset);
+                    LspPosition oldEndPos = cache.toPosition(startCharOffset + editDiff.oldLength);
+                    startRow = startPos.line;
+                    startCol = startPos.character;
+                    oldEndRow = oldEndPos.line;
+                    oldEndCol = oldEndPos.character;
+                }
             }
 
+            // Start byte in both old and new documents is identical because startCharOffset is before the edit
             int startByte = getUtf8ByteOffset(text, startCharOffset);
-            int oldEndByte = getUtf8ByteOffset(text, oldEndCharOffset);
+
+            // Compute oldEndByte accurately from startByte + deleted UTF-8 byte length
+            int oldDeletedByteLen = (editDiff.deletedText != null) ? countUtf8Bytes(editDiff.deletedText) : 0;
+            int oldEndByte = startByte + oldDeletedByteLen;
+
+            // Compute newEndByte accurately from startByte + inserted UTF-8 byte length
             int newTextByteLen = editDiff.text != null ? countUtf8Bytes(editDiff.text) : 0;
             int newEndByte = startByte + newTextByteLen;
 

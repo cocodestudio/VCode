@@ -225,10 +225,9 @@ public final class LanguageServiceFacade {
         TextSnapshot snapshot = documentStore.getSnapshot(uri);
         if (snapshot == null) return;
 
-        LspDocumentManager.getInstance().updateDocument(uri, snapshot.getText(), version);
-
         scheduler.runOnCpu(() -> {
             try {
+                LspDocumentManager.getInstance().updateDocument(uri, snapshot.getText(), version);
                 LanguageServiceProviderRegistry.DocumentSyncProvider sync =
                         extensionRegistry.getProviderRegistry().getDocumentSyncProvider(snapshot.getLanguageId());
                 if (sync != null) {
@@ -385,7 +384,13 @@ public final class LanguageServiceFacade {
             TextSource source = TextSource.from(snapshot);
             com.cocode.vcode.ide.core.language.ParseResult newResult;
 
-            if (oldResult != null && oldResult.getNativeTreeHandle() != 0L && editDiff != null) {
+            boolean canParseIncrementally = oldResult != null
+                    && oldResult.getNativeTreeHandle() != 0L
+                    && editDiff != null
+                    && cached != null
+                    && (cached.version + 1 == snapshot.getVersion());
+
+            if (canParseIncrementally) {
                 newResult = parser.parseIncremental(source, editDiff, oldResult, token);
             } else {
                 newResult = parser.parse(source, oldResult, token);
@@ -583,6 +588,21 @@ public final class LanguageServiceFacade {
                 registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
                 if (token != null && token.isCancelled()) return;
 
+                LanguageServiceProviderRegistry.DiagnosticProvider diagProvider =
+                        extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
+                if (diagProvider != null) {
+                    List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
+                    if (serverDiags != null && !serverDiags.isEmpty()) {
+                        Set<Diagnostic> existing = new HashSet<>(collector.getDiagnostics());
+                        for (Diagnostic d : serverDiags) {
+                            if (d != null && existing.add(d)) {
+                                collector.report(d);
+                            }
+                        }
+                    }
+                }
+                if (token != null && token.isCancelled()) return;
+
                 List<Diagnostic> diags = collector.getDiagnostics();
                 if (diags != null) {
                     activeDiagnostics.put(DocumentStore.canonicalize(uri), Collections.unmodifiableList(new ArrayList<>(diags)));
@@ -659,6 +679,21 @@ public final class LanguageServiceFacade {
 
                 DiagnosticCollector collector = new DiagnosticCollector();
                 registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
+                if (token != null && token.isCancelled()) return;
+
+                LanguageServiceProviderRegistry.DiagnosticProvider diagProvider =
+                        extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
+                if (diagProvider != null) {
+                    List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
+                    if (serverDiags != null && !serverDiags.isEmpty()) {
+                        Set<Diagnostic> existing = new HashSet<>(collector.getDiagnostics());
+                        for (Diagnostic d : serverDiags) {
+                            if (d != null && existing.add(d)) {
+                                collector.report(d);
+                            }
+                        }
+                    }
+                }
                 if (token != null && token.isCancelled()) return;
 
                 deliverResult(cb, collector.getDiagnostics());
@@ -1831,7 +1866,7 @@ public final class LanguageServiceFacade {
     // -------------------------------------------------------------------------
 
     @Nullable
-    private TextSnapshot resolveSnapshot(@NonNull String uri) {
+    public TextSnapshot resolveSnapshot(@NonNull String uri) {
         TextSnapshot snapshot = documentStore.getSnapshot(uri);
         if (snapshot == null) {
             LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);

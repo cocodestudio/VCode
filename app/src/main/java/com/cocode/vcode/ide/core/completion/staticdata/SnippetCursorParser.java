@@ -32,19 +32,60 @@ public final class SnippetCursorParser {
      */
     public static Result parse(String snippet) {
         if (snippet == null || snippet.isEmpty()) return null;
+
+        // 1. Support legacy pipe '|' syntax
         int firstPipe = snippet.indexOf('|');
-        if (firstPipe < 0) return null;
-        // The cursor offset is the number of characters in the
-        // pre-pipe prefix. The insertText is the snippet with the
-        // FIRST pipe removed; any subsequent pipes (which the data
-        // shouldn't contain) are also removed.
-        StringBuilder sb = new StringBuilder(snippet.length() - 1);
-        sb.append(snippet, 0, firstPipe);
-        for (int i = firstPipe + 1; i < snippet.length(); i++) {
-            char c = snippet.charAt(i);
-            if (c != '|') sb.append(c);
+        if (firstPipe >= 0 && !snippet.contains("${") && !snippet.contains("$0")) {
+            StringBuilder sb = new StringBuilder(snippet.length() - 1);
+            sb.append(snippet, 0, firstPipe);
+            for (int i = firstPipe + 1; i < snippet.length(); i++) {
+                char c = snippet.charAt(i);
+                if (c != '|') sb.append(c);
+            }
+            return new Result(sb.toString(), firstPipe);
         }
-        return new Result(sb.toString(), firstPipe);
+
+        // 2. Parse LSP 3.17 syntax: ${1:placeholder}, $0, $1
+        if (!snippet.contains("$")) {
+            return null;
+        }
+
+        StringBuilder out = new StringBuilder(snippet.length());
+        int firstCursorOffset = -1;
+        int i = 0;
+        int len = snippet.length();
+
+        while (i < len) {
+            char c = snippet.charAt(i);
+            if (c == '$' && i + 1 < len) {
+                char next = snippet.charAt(i + 1);
+                if (next == '{') {
+                    int close = snippet.indexOf('}', i + 2);
+                    if (close > 0) {
+                        String inside = snippet.substring(i + 2, close);
+                        int colon = inside.indexOf(':');
+                        String defaultValue = colon >= 0 ? inside.substring(colon + 1) : "";
+                        if (firstCursorOffset < 0) {
+                            firstCursorOffset = out.length();
+                        }
+                        out.append(defaultValue);
+                        i = close + 1;
+                        continue;
+                    }
+                } else if (Character.isDigit(next)) {
+                    if (firstCursorOffset < 0) {
+                        firstCursorOffset = out.length();
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
+        }
+
+        int cursor = firstCursorOffset >= 0 ? firstCursorOffset : out.length();
+        return new Result(out.toString(), cursor);
     }
 
     /**

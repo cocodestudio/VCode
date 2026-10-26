@@ -66,6 +66,8 @@ import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
@@ -184,7 +186,7 @@ public final class JsLspServer implements LspServer {
             openDocs.put(document.uri, existing);
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
             if (wis != null) {
-                wis.updateDocument(existing);
+                wis.updateDocumentSnapshot(document.uri, existing.text, "javascript");
             }
             return;
         }
@@ -212,7 +214,7 @@ public final class JsLspServer implements LspServer {
         openDocs.put(document.uri, updated);
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
-            wis.updateDocument(updated);
+            wis.updateDocumentSnapshot(document.uri, updated.text, "javascript");
         }
     }
 
@@ -414,9 +416,9 @@ public final class JsLspServer implements LspServer {
         if (params.range != null) {
             int cursorOffset = doc.toOffset(params.range.start);
             if (cursorOffset >= 0 && cursorOffset < doc.text.length()) {
-                TokenStream ts = JsLexer.tokenize(doc.text);
-                JsSyntaxTree tree = JsParser.parseFull(doc.text, ts);
-                for (int k = 1; k < tree.nodeCount; k++) {
+                JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
+                if (tree != null) {
+                    for (int k = 1; k < tree.nodeCount; k++) {
                     if (tree.nodeType[k] == JsSyntaxTree.N_FUNC_DECL
                             && cursorOffset >= tree.nodeStart[k] && cursorOffset <= tree.nodeEnd[k]) {
                         String fnName = tree.nodeName[k];
@@ -449,6 +451,7 @@ public final class JsLspServer implements LspServer {
                         }
                         break;
                     }
+                }
                 }
             }
         }
@@ -569,8 +572,7 @@ public final class JsLspServer implements LspServer {
         if (doc == null || doc.text == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        TokenStream tokens = JsLexer.tokenize(doc.text);
-        JsSyntaxTree tree = JsParser.parseFull(doc.text, tokens);
+        JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
         if (tree == null || tree.nodeCount <= 1) return Collections.emptyList();
 
         List<DocumentSymbol> symbols = new ArrayList<>();
@@ -693,7 +695,7 @@ public final class JsLspServer implements LspServer {
         if (token != null && token.isCancelled()) return null;
 
         TokenStream stream = JsLexer.tokenize(doc.text);
-        JsSyntaxTree tree = JsParser.parseFull(doc.text, stream);
+        JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
 
         List<RawToken> rawTokens = new ArrayList<>();
         int len = doc.text.length();
@@ -845,8 +847,8 @@ public final class JsLspServer implements LspServer {
         int offset = doc.toOffset(pos);
         if (offset < 0 || offset > doc.text.length()) return null;
 
-        TokenStream tokens = JsLexer.tokenize(doc.text);
-        JsSyntaxTree tree = JsParser.parseFull(doc.text, tokens);
+        JsSyntaxTree tree = getOrComputeSyntaxTree(doc, null);
+        if (tree == null) return null;
 
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == JsSyntaxTree.N_IMPORT) {
@@ -875,6 +877,7 @@ public final class JsLspServer implements LspServer {
             if (declType == JsSyntaxTree.N_PARAM) {
                 declNameOffset = tree.nodeStart[declNodeId];
             } else {
+                TokenStream tokens = JsLexer.tokenize(doc.text);
                 for (int t = 0; t < tokens.types.length; t++) {
                     if (tokens.tokenStart[t] < tree.nodeStart[declNodeId]) continue;
                     if (tokens.tokenStart[t] >= tree.nodeEnd[declNodeId]) break;
@@ -923,7 +926,45 @@ public final class JsLspServer implements LspServer {
         String word = extractWord(doc.text, offset >= 0 ? offset : 0);
         if (word.isEmpty()) return Collections.emptyList();
 
-        return findUsagesInProject(word);
+        List<LspLocation> localRefs = JsSymbolRenamer.rename(doc, pos);
+
+        JsSyntaxTree tree = getOrComputeSyntaxTree(doc, null);
+        boolean isLocalOnly = false;
+        if (tree != null) {
+            ScopeTree scopeTree = ScopeTree.build(tree);
+            int scopeId = scopeTree.findScopeAt(offset, tree);
+            int[] resolved = scopeTree.lookupSymbol(word, scopeId, offset, tree);
+            if (resolved != null) {
+                int declScopeId = resolved[0];
+                int declKind = resolved[2];
+                if (declScopeId > 0 || declKind == JsSyntaxTree.N_PARAM) {
+                    isLocalOnly = true;
+                } else if (declScopeId == 0) {
+                    boolean isExported = isSymbolExported(tree, doc.uri, word);
+                    if (!isExported) {
+                        isLocalOnly = true;
+                    }
+                }
+            }
+        }
+
+        if (isLocalOnly) {
+            return localRefs != null ? localRefs : Collections.emptyList();
+        }
+
+        List<LspLocation> projectRefs = findUsagesInProject(word);
+        List<LspLocation> combined = new ArrayList<>();
+        if (localRefs != null) {
+            combined.addAll(localRefs);
+        }
+        if (projectRefs != null) {
+            for (LspLocation loc : projectRefs) {
+                if (loc != null && !doc.uri.equals(loc.uri)) {
+                    combined.add(loc);
+                }
+            }
+        }
+        return combined;
     }
 
     private List<LspLocation> findUsagesInProject(String word) {
@@ -1017,23 +1058,51 @@ public final class JsLspServer implements LspServer {
         }
         LspDocument doc = getDocument(params.textDocument.uri);
         if (doc == null || doc.text == null) return null;
+        if (token != null && token.isCancelled()) return null;
 
         LspPosition legacyPos = toLegacyPosition(params.position);
-        List<LspLocation> locations = JsSymbolRenamer.rename(doc, legacyPos);
-        if (locations == null || locations.isEmpty()) return null;
-
-        Map<String, List<TextEdit>> changes = new HashMap<>();
-        for (LspLocation loc : locations) {
-            if (loc == null || loc.uri == null || loc.range == null) continue;
-            List<TextEdit> edits = changes.computeIfAbsent(loc.uri, k -> new ArrayList<>());
-            edits.add(new TextEdit(loc.range, params.newName));
-        }
-        return new WorkspaceEdit(changes);
+        return JsSymbolRenamer.renameWorkspace(doc, legacyPos, params.newName);
     }
 
     @Override
     public List<LspLocation> rename(LspDocument doc, LspPosition pos) {
         return JsSymbolRenamer.rename(doc, pos);
+    }
+
+    private JsSyntaxTree getOrComputeSyntaxTree(LspDocument doc, CancellationToken token) {
+        if (doc == null || doc.text == null) return null;
+        JsSyntaxTree tree = null;
+        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.uri);
+        if (snapshot != null) {
+            com.cocode.vcode.ide.core.language.ParseResult pr =
+                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, token);
+            if (pr != null && !pr.isClosed()) {
+                tree = pr.getSyntaxTree();
+            }
+        }
+        if (tree == null) {
+            TokenStream tokens = JsLexer.tokenize(doc.text);
+            tree = JsParser.parseFull(doc.text, tokens);
+        }
+        if (tree != null) {
+            tree.buildNodesByOffset();
+        }
+        return tree;
+    }
+
+    private boolean isSymbolExported(JsSyntaxTree tree, String uri, String symbolName) {
+        if (tree == null || uri == null || symbolName == null || symbolName.isEmpty()) {
+            return false;
+        }
+        JsExportTable exportTable = JsExportTable.build(tree, uri);
+        if (exportTable != null && exportTable.exportName != null) {
+            for (int i = 0; i < exportTable.count; i++) {
+                if (symbolName.equals(exportTable.exportName[i])) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // -------------------------------------------------------------------------
@@ -1122,7 +1191,7 @@ public final class JsLspServer implements LspServer {
                 return new HoverInfo(new LspRange(doc.toPosition(s), doc.toPosition(e)), "### `" + word + "`\n\nJavaScript Keyword");
             }
 
-            JsSyntaxTree tree = JsParser.parseFull(doc.text, tokens);
+            JsSyntaxTree tree = getOrComputeSyntaxTree(doc, null);
             if (tree != null) {
                 ParseResult localPr = new ParseResult(null, doc.text, tokens, tree, null, ParseResult.MODE_FULL);
 
@@ -1337,8 +1406,8 @@ public final class JsLspServer implements LspServer {
             pr = null;
         }
         if (pr == null && targetDoc != null && targetDoc.text != null) {
+            JsSyntaxTree tree = getOrComputeSyntaxTree(targetDoc, null);
             TokenStream tokens = JsLexer.tokenize(targetDoc.text);
-            JsSyntaxTree tree = JsParser.parseFull(targetDoc.text, tokens);
             if (tree != null) {
                 tree.buildNodesByOffset();
                 ScopeTree scopeTree = ScopeTree.build(tree);

@@ -303,10 +303,19 @@ public final class DocumentStore {
             if (range == null) {
                 // Full buffer replacement
                 int oldLength = buffer.length();
+                int oldEndRow = offsetIndexCache != null ? offsetIndexCache.getLineCount() - 1 : 0;
+                int oldEndCol = 0;
+                if (offsetIndexCache != null && oldLength > 0) {
+                    LspPosition endPos = offsetIndexCache.toPosition(oldLength);
+                    oldEndRow = endPos.line;
+                    oldEndCol = endPos.character;
+                }
+                String deletedText = buffer.toString();
                 buffer.setLength(0);
                 buffer.append(textToInsert);
                 offsetIndexCache = new OffsetIndexCache(buffer);
-                return new EditDiff(0, oldLength, textToInsert.length(), textToInsert);
+                return new EditDiff(0, oldLength, textToInsert.length(), textToInsert,
+                        0, 0, oldEndRow, oldEndCol, deletedText);
             }
 
             int startOffset = offsetIndexCache.toOffset(range.start);
@@ -326,12 +335,14 @@ public final class DocumentStore {
             }
 
             int oldLength = endOffset - startOffset;
+            String deletedText = (oldLength > 0) ? buffer.substring(startOffset, endOffset) : "";
             buffer.replace(startOffset, endOffset, textToInsert);
 
             // Recompute zero-copy line offset index across the updated buffer
             offsetIndexCache = offsetIndexCache.update(startOffset, oldLength, textToInsert.length(), textToInsert);
 
-            return new EditDiff(startOffset, oldLength, textToInsert.length(), textToInsert);
+            return new EditDiff(startOffset, oldLength, textToInsert.length(), textToInsert,
+                    range.start.line, range.start.character, range.end.line, range.end.character, deletedText);
         }
     }
 
@@ -343,12 +354,27 @@ public final class DocumentStore {
         public final int oldLength;
         public final int newLength;
         public final String text;
+        public final int startLine;
+        public final int startCol;
+        public final int oldEndLine;
+        public final int oldEndCol;
+        public final String deletedText;
 
         public EditDiff(int startOffset, int oldLength, int newLength, @NonNull String text) {
+            this(startOffset, oldLength, newLength, text, 0, 0, 0, 0, "");
+        }
+
+        public EditDiff(int startOffset, int oldLength, int newLength, @NonNull String text,
+                        int startLine, int startCol, int oldEndLine, int oldEndCol, @NonNull String deletedText) {
             this.startOffset = startOffset;
             this.oldLength = oldLength;
             this.newLength = newLength;
-            this.text = text;
+            this.text = text != null ? text : "";
+            this.startLine = startLine;
+            this.startCol = startCol;
+            this.oldEndLine = oldEndLine;
+            this.oldEndCol = oldEndCol;
+            this.deletedText = deletedText != null ? deletedText : "";
         }
 
         @NonNull
@@ -359,6 +385,10 @@ public final class DocumentStore {
                     ", oldLength=" + oldLength +
                     ", newLength=" + newLength +
                     ", text='" + text + '\'' +
+                    ", startLine=" + startLine +
+                    ", startCol=" + startCol +
+                    ", oldEndLine=" + oldEndLine +
+                    ", oldEndCol=" + oldEndCol +
                     '}';
         }
     }

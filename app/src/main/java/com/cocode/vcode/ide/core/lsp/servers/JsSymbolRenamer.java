@@ -7,14 +7,24 @@ import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.language.js.JsExportTable;
+import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.LspPosition;
 import com.cocode.vcode.ide.core.lsp.LspRange;
+import com.cocode.vcode.ide.core.lsp.ModuleResolver;
+import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -43,8 +53,19 @@ public final class JsSymbolRenamer {
         String word = extractWord(text, offset);
         if (word.isEmpty() || isNonRenamableKeyword(word)) return Collections.emptyList();
 
+        JsSyntaxTree tree = null;
+        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.uri);
+        if (snapshot != null) {
+            com.cocode.vcode.ide.core.language.ParseResult pr =
+                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, null);
+            if (pr != null && !pr.isClosed()) {
+                tree = pr.getSyntaxTree();
+            }
+        }
         TokenStream tokens = JsLexer.tokenize(text);
-        JsSyntaxTree tree = JsParser.parseFull(text, tokens);
+        if (tree == null) {
+            tree = JsParser.parseFull(text, tokens);
+        }
         if (tree != null) {
             tree.buildNodesByOffset();
         }
@@ -117,6 +138,162 @@ public final class JsSymbolRenamer {
         }
 
         return deduplicateLocations(locations);
+    }
+
+    /**
+     * Resolves all edits across the workspace when renaming a symbol, including
+     * updating cross-file import statements when the symbol is exported.
+     */
+    public static WorkspaceEdit renameWorkspace(LspDocument doc, LspPosition pos, String newName) {
+        if (doc == null || doc.text == null || pos == null || newName == null) return null;
+        List<LspLocation> localLocs = rename(doc, pos);
+        if (localLocs == null || localLocs.isEmpty()) return null;
+
+        Map<String, List<TextEdit>> changes = new HashMap<>();
+        List<TextEdit> originEdits = new ArrayList<>();
+        for (LspLocation loc : localLocs) {
+            if (loc != null && loc.range != null) {
+                originEdits.add(new TextEdit(loc.range, newName));
+            }
+        }
+        if (!originEdits.isEmpty()) {
+            changes.put(doc.uri, originEdits);
+        }
+
+        int offset = doc.toOffset(pos);
+        String word = extractWord(doc.text, offset >= 0 ? offset : 0);
+        if (word.isEmpty() || isNonRenamableKeyword(word)) {
+            return new WorkspaceEdit(changes);
+        }
+
+        // Check if the symbol is exported from doc
+        JsSyntaxTree tree = null;
+        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.uri);
+        if (snapshot != null) {
+            com.cocode.vcode.ide.core.language.ParseResult pr =
+                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, null);
+            if (pr != null && !pr.isClosed()) {
+                tree = pr.getSyntaxTree();
+            }
+        }
+        if (tree == null) {
+            TokenStream tokens = JsLexer.tokenize(doc.text);
+            tree = JsParser.parseFull(doc.text, tokens);
+        }
+
+        boolean isExported = false;
+        if (tree != null) {
+            JsExportTable exportTable = JsExportTable.build(tree, doc.uri);
+            if (exportTable != null && exportTable.exportName != null) {
+                for (int i = 0; i < exportTable.count; i++) {
+                    if (word.equals(exportTable.exportName[i])) {
+                        isExported = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!isExported) {
+            return new WorkspaceEdit(changes);
+        }
+
+        // Cross-file renaming: search project for files importing from doc.uri
+        ProjectIndex pIndex = ProjectIndex.getInstance();
+        List<String> uris = pIndex != null ? pIndex.getAllUris() : Collections.emptyList();
+
+        for (String uri : uris) {
+            if (uri == null || uri.equals(doc.uri)) continue;
+            if (!uri.endsWith(".js") && !uri.endsWith(".ts") && !uri.endsWith(".jsx") && !uri.endsWith(".tsx")) {
+                continue;
+            }
+
+            LspDocument targetDoc = ProjectIndex.getInstance() != null
+                    ? ProjectIndex.getInstance().getDocument(uri)
+                    : com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().getDocument(uri);
+            if (targetDoc == null || targetDoc.text == null) continue;
+            if (!targetDoc.text.contains(word)) continue;
+
+            JsSyntaxTree targetTree = null;
+            TextSnapshot targetSnap = LanguageServiceFacade.getInstance().resolveSnapshot(uri);
+            if (targetSnap != null) {
+                com.cocode.vcode.ide.core.language.ParseResult pr =
+                        LanguageServiceFacade.getInstance().getOrComputeParseResult(uri, targetSnap, null);
+                if (pr != null && !pr.isClosed()) {
+                    targetTree = pr.getSyntaxTree();
+                }
+            }
+            if (targetTree == null) {
+                TokenStream targetTokens = JsLexer.tokenize(targetDoc.text);
+                targetTree = JsParser.parseFull(targetDoc.text, targetTokens);
+            }
+            if (targetTree == null) continue;
+
+            List<TextEdit> targetEdits = new ArrayList<>();
+            for (int k = 1; k < targetTree.nodeCount; k++) {
+                if (targetTree.nodeType[k] == JsSyntaxTree.N_IMPORT) {
+                    String modPath = targetTree.nodeName[k];
+                    if (modPath == null) continue;
+                    LspLocation resolvedLoc = ModuleResolver.resolveModulePath(uri, modPath);
+                    if (resolvedLoc != null && doc.uri.equals(resolvedLoc.uri)) {
+                        for (int ch = targetTree.nodeChild[k]; ch > 0; ch = targetTree.nodeSibling[ch]) {
+                            if (targetTree.nodeType[ch] == JsSyntaxTree.N_VAR_DECL) {
+                                String typeAnn = targetTree.nodeTypeAnn[ch];
+                                String importedSymbol = null;
+                                if (typeAnn != null && typeAnn.startsWith("@IMPORT:")) {
+                                    int lastColon = typeAnn.lastIndexOf(':');
+                                    if (lastColon >= 0) {
+                                        importedSymbol = typeAnn.substring(lastColon + 1);
+                                    }
+                                }
+                                if (importedSymbol == null) {
+                                    importedSymbol = targetTree.nodeName[ch];
+                                }
+
+                                if (word.equals(importedSymbol)) {
+                                    int impStart = targetTree.nodeStart[k];
+                                    int impEnd = targetTree.nodeEnd[k] > impStart ? targetTree.nodeEnd[k] : targetDoc.text.length();
+                                    int matchOffset = findExactWord(targetDoc.text, word, impStart, impEnd);
+                                    if (matchOffset >= 0) {
+                                        LspPosition pStart = SymbolExtractor.offsetToPosition(targetDoc.text, matchOffset);
+                                        LspPosition pEnd = SymbolExtractor.offsetToPosition(targetDoc.text, matchOffset + word.length());
+                                        targetEdits.add(new TextEdit(new LspRange(pStart, pEnd), newName));
+                                    }
+
+                                    if (word.equals(targetTree.nodeName[ch])) {
+                                        LspPosition declPos = SymbolExtractor.offsetToPosition(targetDoc.text, targetTree.nodeStart[ch]);
+                                        List<LspLocation> depLocs = rename(targetDoc, declPos);
+                                        if (depLocs != null) {
+                                            for (LspLocation depLoc : depLocs) {
+                                                if (depLoc != null && depLoc.range != null) {
+                                                    boolean alreadyAdded = false;
+                                                    for (TextEdit existing : targetEdits) {
+                                                        if (existing.range.start.line == depLoc.range.start.line
+                                                                && existing.range.start.character == depLoc.range.start.character) {
+                                                            alreadyAdded = true;
+                                                            break;
+                                                        }
+                                                    }
+                                                    if (!alreadyAdded) {
+                                                        targetEdits.add(new TextEdit(depLoc.range, newName));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!targetEdits.isEmpty()) {
+                changes.put(uri, targetEdits);
+            }
+        }
+
+        return new WorkspaceEdit(changes);
     }
 
     private static void renameThisProperty(LspDocument doc, String text, String word, int wordStart,

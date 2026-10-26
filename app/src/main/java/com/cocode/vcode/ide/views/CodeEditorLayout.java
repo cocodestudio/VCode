@@ -7,6 +7,17 @@ import android.util.AttributeSet;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * Composite container linking the editor workspace components.
  * Manages layout, scrolling synchronization, and selection toolbar binding
@@ -180,53 +191,26 @@ public class CodeEditorLayout extends LinearLayout {
     }
 
     /**
-     * Executes a global rename of a symbol across all provided locations within this editor.
-     * Starts an undo group to allow rolling back the entire rename operation at once.
-     * Locations are processed bottom-up to avoid offset shifting.
+     * Executes a rename of a symbol across all provided locations across open and closed files.
+     * Groups edits into a {@link WorkspaceEdit} and delegates application to {@link CodeEditText#applyWorkspaceEdit}.
      */
-    public void onRenameSymbol(String newName, java.util.List<com.cocode.vcode.ide.core.lsp.LspLocation> locations) {
-        if (codeEditText == null || locations == null || locations.isEmpty() || newName == null)
+    public void onRenameSymbol(String newName, List<LspLocation> locations) {
+        if (codeEditText == null || locations == null || locations.isEmpty() || newName == null) {
             return;
-
-        com.cocode.vcode.ide.core.editor.text.Content content = codeEditText.getContent();
-        com.cocode.vcode.ide.core.editor.text.UndoStack undoStack = codeEditText.getUndoStack();
-        if (content == null || undoStack == null) return;
-
-        // Sort locations backwards (highest offset first) so earlier offsets aren't invalidated by length changes
-        java.util.Collections.sort(locations, (a, b) -> {
-            int offsetA = codeEditText.toOffset(a.range.start);
-            int offsetB = codeEditText.toOffset(b.range.start);
-            return Integer.compare(offsetB, offsetA);
-        });
-
-        codeEditText.cancelAutoComplete();
-        codeEditText.setProgrammaticChange(true);
-        try {
-            undoStack.beginAtomicGroup();
-            for (com.cocode.vcode.ide.core.lsp.LspLocation loc : locations) {
-                // Only rename if it's the current file
-                if (!loc.uri.equals(codeEditText.getCurrentFile().getAbsolutePath())) continue;
-
-                int startOff = codeEditText.toOffset(loc.range.start);
-                int endOff = codeEditText.toOffset(loc.range.end);
-
-                if (startOff >= 0 && endOff > startOff) {
-                    String oldText = content.getSubstring(startOff, endOff);
-
-                    com.cocode.vcode.ide.core.editor.text.ContentPosition startPos = content.positionAt(startOff);
-                    com.cocode.vcode.ide.core.editor.text.ContentPosition endPos = content.positionAt(endOff);
-
-                    com.cocode.vcode.ide.core.editor.text.UndoStack.EditorSnapshot snap = new com.cocode.vcode.ide.core.editor.text.UndoStack.EditorSnapshot(startPos, null, codeEditText.getScrollX(), codeEditText.getScrollY());
-                    undoStack.recordReplace(startPos.line, startPos.column, endPos.line, endPos.column, oldText, newName, snap, snap);
-                    content.replace(startPos.line, startPos.column, endPos.line, endPos.column, newName);
-                }
-            }
-            codeEditText.getHandler().post(undoStack::endAtomicGroup);
-        } finally {
-            codeEditText.setProgrammaticChange(false);
         }
 
-        // Notify the editor of the content change
+        Map<String, List<TextEdit>> changes = new HashMap<>();
+        for (LspLocation loc : locations) {
+            if (loc == null || loc.range == null || loc.uri == null) continue;
+            LspPosition start = new LspPosition(loc.range.start.line, loc.range.start.character);
+            LspPosition end = new LspPosition(loc.range.end.line, loc.range.end.character);
+            LspRange range = new LspRange(start, end);
+            changes.computeIfAbsent(loc.uri, k -> new ArrayList<>())
+                   .add(new TextEdit(range, newName));
+        }
+
+        codeEditText.cancelAutoComplete();
+        codeEditText.applyWorkspaceEdit(new WorkspaceEdit(changes));
         codeEditText.invalidate();
     }
 
