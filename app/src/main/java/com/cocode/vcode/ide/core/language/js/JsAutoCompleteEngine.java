@@ -1133,9 +1133,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private List<CompletionItem> getMemberCompletions(String text, int dotPos, String word, @Nullable String receiverExpression) {
-        List<String> chain = (receiverExpression != null && !receiverExpression.isEmpty())
-                ? parseChainFromReceiver(receiverExpression)
-                : extractChainBeforeDot(text, dotPos);
+        List<String> chain = extractChainBeforeDot(text, dotPos);
         if (chain.isEmpty()) return new ArrayList<>();
 
         boolean isChained = chain.size() > 1;

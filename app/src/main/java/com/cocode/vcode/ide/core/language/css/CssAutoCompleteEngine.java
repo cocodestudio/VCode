@@ -206,7 +206,10 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        CssContextScanner.CssContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveCssContext(getActiveParseResult(fullText, "css"), fullText, cursorPos, isInlineStyle);
+        com.cocode.vcode.ide.core.language.ParseResult activePr = getActiveParseResult(fullText, "css");
+        CssContextScanner.CssContext ctx = (activePr != null && activePr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
+                ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveCssContext(activePr, fullText, cursorPos, isInlineStyle)
+                : CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
         if (ctx.isInsideComment) {
             return Collections.emptyList();
         }

@@ -50,6 +50,10 @@ public final class CstContextResolver {
         public final boolean isRelativeImport;
         @Nullable public final String calleeName;
         public final int argumentIndex;
+        @Nullable public final JsContextScanner.ContextType legacyType;
+        public final boolean isInsideTemplateExpr;
+        public final boolean isInsideComment;
+        public final boolean isInsideString;
 
         public JsCstContext(@NonNull JsContextKind kind,
                             @NonNull String word,
@@ -59,6 +63,21 @@ public final class CstContextResolver {
                             boolean isRelativeImport,
                             @Nullable String calleeName,
                             int argumentIndex) {
+            this(kind, word, receiverExpression, dotOffset, importPath, isRelativeImport, calleeName, argumentIndex, null, false, false, false);
+        }
+
+        public JsCstContext(@NonNull JsContextKind kind,
+                            @NonNull String word,
+                            @Nullable String receiverExpression,
+                            int dotOffset,
+                            @Nullable String importPath,
+                            boolean isRelativeImport,
+                            @Nullable String calleeName,
+                            int argumentIndex,
+                            @Nullable JsContextScanner.ContextType legacyType,
+                            boolean isInsideTemplateExpr,
+                            boolean isInsideComment,
+                            boolean isInsideString) {
             this.kind = Objects.requireNonNull(kind, "kind must not be null");
             this.word = word != null ? word : "";
             this.receiverExpression = receiverExpression;
@@ -67,32 +86,38 @@ public final class CstContextResolver {
             this.isRelativeImport = isRelativeImport;
             this.calleeName = calleeName;
             this.argumentIndex = argumentIndex;
+            this.legacyType = legacyType;
+            this.isInsideTemplateExpr = isInsideTemplateExpr;
+            this.isInsideComment = isInsideComment;
+            this.isInsideString = isInsideString;
         }
 
         @NonNull
         public JsContextScanner.JsContext toJsContext() {
-            JsContextScanner.ContextType mappedType;
-            switch (kind) {
-                case DOT_ACCESS:
-                    mappedType = JsContextScanner.ContextType.DOT_MEMBER;
-                    break;
-                case IMPORT_PATH:
-                    mappedType = JsContextScanner.ContextType.IMPORT_PATH;
-                    break;
-                case IMPORT_SPECIFIER:
-                    mappedType = JsContextScanner.ContextType.IMPORT_CLAUSE;
-                    break;
-                case TYPE_POSITION:
-                    mappedType = JsContextScanner.ContextType.TYPE_ANNOTATION;
-                    break;
-                case TRIVIA:
-                    mappedType = JsContextScanner.ContextType.STRING_OR_COMMENT;
-                    break;
-                case SCOPE:
-                case FUNCTION_ARGUMENT:
-                default:
-                    mappedType = JsContextScanner.ContextType.SCOPE;
-                    break;
+            JsContextScanner.ContextType mappedType = legacyType;
+            if (mappedType == null) {
+                switch (kind) {
+                    case DOT_ACCESS:
+                        mappedType = JsContextScanner.ContextType.DOT_MEMBER;
+                        break;
+                    case IMPORT_PATH:
+                        mappedType = JsContextScanner.ContextType.IMPORT_PATH;
+                        break;
+                    case IMPORT_SPECIFIER:
+                        mappedType = JsContextScanner.ContextType.IMPORT_CLAUSE;
+                        break;
+                    case TYPE_POSITION:
+                        mappedType = JsContextScanner.ContextType.TYPE_ANNOTATION;
+                        break;
+                    case TRIVIA:
+                        mappedType = JsContextScanner.ContextType.STRING_OR_COMMENT;
+                        break;
+                    case SCOPE:
+                    case FUNCTION_ARGUMENT:
+                    default:
+                        mappedType = JsContextScanner.ContextType.SCOPE;
+                        break;
+                }
             }
             return new JsContextScanner.JsContext(
                     mappedType,
@@ -102,9 +127,9 @@ public final class CstContextResolver {
                     importPath,
                     isRelativeImport,
                     calleeName,
-                    false,
-                    kind == JsContextKind.TRIVIA,
-                    kind == JsContextKind.TRIVIA
+                    isInsideTemplateExpr,
+                    isInsideComment || kind == JsContextKind.TRIVIA,
+                    isInsideString || kind == JsContextKind.TRIVIA || mappedType == JsContextScanner.ContextType.STRING_OR_COMMENT
             );
         }
     }
@@ -145,6 +170,13 @@ public final class CstContextResolver {
                         boolean isRelative = rawPath.startsWith(".") || rawPath.startsWith("/");
                         return new JsCstContext(JsContextKind.IMPORT_PATH, word, null, -1, rawPath, isRelative, null, 0);
                     }
+                    // Retain specialized string contexts (e.g. getElementById, addEventListener, querySelector)
+                    JsContextScanner.JsContext legacy = JsContextScanner.scan(fullText, cursorPos, isTypeScript);
+                    if (legacy.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID ||
+                            legacy.type == JsContextScanner.ContextType.EVENT_NAME ||
+                            legacy.type == JsContextScanner.ContextType.DOM_SELECTOR) {
+                        return fromLegacyJs(legacy);
+                    }
                     return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0);
                 }
                 if (t.equals("import_specifier") || t.equals("named_imports") || t.equals("export_specifier")) {
@@ -166,6 +198,9 @@ public final class CstContextResolver {
                                                              @NonNull String fullText,
                                                              int cursorPos,
                                                              boolean isTypeScript) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return JsContextScanner.scan(fullText, cursorPos, isTypeScript);
+        }
         return resolveJs(pr, fullText, cursorPos, isTypeScript).toJsContext();
     }
 
@@ -195,7 +230,7 @@ public final class CstContextResolver {
                 kind = JsContextKind.SCOPE;
                 break;
         }
-        return new JsCstContext(kind, ctx.word, ctx.receiverExpression, ctx.dotOffset, ctx.importPath, ctx.isRelativeImport, ctx.calleeName, 0);
+        return new JsCstContext(kind, ctx.word, ctx.receiverExpression, ctx.dotOffset, ctx.importPath, ctx.isRelativeImport, ctx.calleeName, 0, ctx.type, ctx.isInsideTemplateExpr, ctx.isInsideComment, ctx.isInsideString);
     }
 
     // =========================================================================
@@ -320,6 +355,9 @@ public final class CstContextResolver {
     public static JsonContextScanner.JsonContext resolveJsonContext(@Nullable ParseResult pr,
                                                                     @NonNull String fullText,
                                                                     int cursorPos) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return JsonContextScanner.scan(fullText, cursorPos);
+        }
         return resolveJson(pr, fullText, cursorPos).toLegacyJsonContext();
     }
 
@@ -441,6 +479,9 @@ public final class CstContextResolver {
     public static HtmlTagParser.HtmlContext resolveHtmlContext(@Nullable ParseResult pr,
                                                                @NonNull String fullText,
                                                                int cursorPos) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return HtmlTagParser.parseContext(fullText, cursorPos);
+        }
         return resolveHtml(pr, fullText, cursorPos).toLegacyHtmlContext();
     }
 
@@ -547,6 +588,9 @@ public final class CstContextResolver {
                                                                  @NonNull String fullText,
                                                                  int cursorPos,
                                                                  boolean isInlineStyle) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+        }
         return resolveCss(pr, fullText, cursorPos, isInlineStyle).toLegacyCssContext();
     }
 

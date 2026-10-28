@@ -1507,7 +1507,9 @@ public final class JsLspServer implements LspServer {
 
     private ParseResult getTargetParseResult(ProjectIndex pIndex, String uri) {
         if (pIndex == null || uri == null) return null;
-        String cleanUri = uri.startsWith("file://") ? uri.substring(7) : uri;
+        File docFile = FileUtils.fileFromUri(uri);
+        String cleanUri = docFile != null ? docFile.getAbsolutePath() : (uri.startsWith("file://") ? uri.substring(7) : uri);
+        File f = docFile != null ? docFile : new File(cleanUri);
         LspDocument targetDoc = openDocs.get(uri);
         if (targetDoc == null) {
             targetDoc = openDocs.get(cleanUri);
@@ -1526,7 +1528,6 @@ public final class JsLspServer implements LspServer {
             pr = null;
         }
         if (pr != null && targetDoc == null) {
-            File f = new File(cleanUri);
             if (f.exists() && f.lastModified() > pr.fileLastModified) {
                 pr = null;
             }
@@ -1538,16 +1539,33 @@ public final class JsLspServer implements LspServer {
                 tree.buildNodesByOffset();
                 ScopeTree scopeTree = ScopeTree.build(tree);
                 pr = new ParseResult(
-                        new File(cleanUri), targetDoc.text, tokens, tree, scopeTree,
+                        f, targetDoc.text, tokens, tree, scopeTree,
                         ParseResult.MODE_FULL);
                 pIndex.updateParseResult(uri, pr);
                 pIndex.updateParseResult(cleanUri, pr);
             }
         }
         if (pr == null) {
-            File f = new File(cleanUri);
             if (f.exists()) {
                 pr = pIndex.getOrParseJsFile(f);
+            } else {
+                targetDoc = pIndex.getDocument(uri);
+                if (targetDoc == null) {
+                    targetDoc = pIndex.getDocument(cleanUri);
+                }
+                if (targetDoc != null && targetDoc.text != null) {
+                    JsSyntaxTree tree = getOrComputeSyntaxTree(targetDoc, null);
+                    TokenStream tokens = JsLexer.tokenize(targetDoc.text);
+                    if (tree != null) {
+                        tree.buildNodesByOffset();
+                        ScopeTree scopeTree = ScopeTree.build(tree);
+                        pr = new ParseResult(
+                                f, targetDoc.text, tokens, tree, scopeTree,
+                                ParseResult.MODE_FULL);
+                        pIndex.updateParseResult(uri, pr);
+                        pIndex.updateParseResult(cleanUri, pr);
+                    }
+                }
             }
         }
         return pr;

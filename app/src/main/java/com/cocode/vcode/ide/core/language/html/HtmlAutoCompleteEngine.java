@@ -141,7 +141,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             if (ampIdx >= 0) {
                 String afterAmp = lineBefore.substring(ampIdx + 1);
                 if (!afterAmp.contains(";") && !afterAmp.contains(" ") && afterAmp.length() <= 10) {
-                    HtmlTagParser.HtmlContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(getActiveParseResult(fullText, "html"), fullText, cursorPos);
+                    com.cocode.vcode.ide.core.language.ParseResult pr = getActiveParseResult(fullText, "html");
+                    HtmlTagParser.HtmlContext ctx = (pr != null && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
+                            ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(pr, fullText, cursorPos)
+                            : HtmlTagParser.parseContext(fullText, cursorPos);
                     boolean insideCode = (("script".equalsIgnoreCase(ctx.unclosedTag) || "style".equalsIgnoreCase(ctx.unclosedTag)))
                             || (ctx.isInsideAttributeValue && ctx.currentAttributeName != null &&
                             (ctx.currentAttributeName.startsWith("on") || "style".equalsIgnoreCase(ctx.currentAttributeName)));
@@ -209,7 +212,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         // 6. Context Scanning via Lexical State Machine
-        HtmlTagParser.HtmlContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(getActiveParseResult(fullText, "html"), fullText, cursorPos);
+        com.cocode.vcode.ide.core.language.ParseResult pr = getActiveParseResult(fullText, "html");
+        HtmlTagParser.HtmlContext ctx = (pr != null && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
+                ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(pr, fullText, cursorPos)
+                : HtmlTagParser.parseContext(fullText, cursorPos);
         if (ctx.isInsideComment) {
             return Collections.emptyList();
         }
