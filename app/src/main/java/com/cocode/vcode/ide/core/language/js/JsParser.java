@@ -11,6 +11,18 @@ import java.util.Collections;
  * Traverses module scopes, class declarations, functions, and nested statement blocks, constructing flat AST node
  * arrays with parent/child offset mapping without deep recursive call stacks to ensure sub-millisecond AST construction.
  */
+/**
+ * Internal pure-Java fallback parser for JavaScript token streams.
+ *
+ * <p>Primary JavaScript/TypeScript concrete syntax trees, folding ranges, outline symbols,
+ * and semantic token generation are powered natively via Tree-Sitter ({@link com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser}).
+ * This class is retained as an internal pure-Java fallback for offline/headless test execution
+ * where the native runtime is unavailable.
+ *
+ * @deprecated Use Tree-Sitter CST services via {@link com.cocode.vcode.ide.core.service.LanguageServiceFacade}
+ *             instead of invoking manual parsing directly.
+ */
+@Deprecated
 public class JsParser {
 
 

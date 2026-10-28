@@ -430,6 +430,11 @@ public final class LanguageServiceFacade {
      * or null if not yet parsed or outdated.
      */
     @Nullable
+    public com.cocode.vcode.ide.core.language.ParseResult getParseResult(@Nullable String uri) {
+        return getCachedParseResult(uri);
+    }
+
+    @Nullable
     public com.cocode.vcode.ide.core.language.ParseResult getCachedParseResult(@Nullable String uri) {
         String canonicalUri = DocumentStore.canonicalize(uri);
         if (canonicalUri == null) return null;

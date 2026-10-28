@@ -59,6 +59,39 @@ public final class MarkdownFoldingRangeProvider implements FoldingRangeProvider 
                             }
                         }
                     }
+
+                    // Extract embedded code block injections for sub-range folding
+                    try {
+                        com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor[] injections =
+                                NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
+                        if (injections != null && injections.length > 0) {
+                            for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
+                                try {
+                                    if (inj != null && inj.getNativeTreeHandle() != 0L) {
+                                        int[] subRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(inj.getNativeTreeHandle());
+                                        if (subRanges != null) {
+                                            for (int s = 0; s < subRanges.length; s += 2) {
+                                                int sLine = subRanges[s];
+                                                int eLine = subRanges[s + 1];
+                                                if (eLine > sLine) {
+                                                    long key = (((long) sLine) << 32) | (eLine & 0xFFFFFFFFL);
+                                                    if (seen.add(key)) {
+                                                        ranges.add(new FoldingRange(sLine, eLine));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } finally {
+                                    if (inj != null) {
+                                        inj.close();
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+
                     return ranges;
                 }
             }

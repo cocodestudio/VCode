@@ -7,6 +7,8 @@ import androidx.annotation.NonNull;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.model.CompletionItem;
@@ -285,7 +287,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         ensureDocumentIndexed(fullText);
         if (cursorPos < 0 || cursorPos > fullText.length()) return new ArrayList<>();
 
-        JsContextScanner.JsContext ctx = JsContextScanner.scan(fullText, cursorPos, false);
+        JsContextScanner.JsContext ctx = CstContextResolver.resolveJsContext(getActiveParseResult(fullText, "javascript"), fullText, cursorPos, false);
 
         // 1. Suppress inside regular string literals and comments
         if (ctx.type == JsContextScanner.ContextType.STRING_OR_COMMENT) {
@@ -344,7 +346,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 7. Dot-member access completions (strictly isolated to object members)
         if (ctx.type == JsContextScanner.ContextType.DOT_MEMBER) {
-            return getMemberCompletions(fullText, ctx.dotOffset, ctx.word);
+            return getMemberCompletions(fullText, ctx.dotOffset, ctx.word, ctx.receiverExpression);
         }
 
         // 8. Inside an object literal (after { or ,), suggest known property keys
@@ -1114,7 +1116,26 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      * The namespace is already in the document — we insert only AFTER the dot.
      */
     private List<CompletionItem> getMemberCompletions(String text, int dotPos, String word) {
-        List<String> chain = extractChainBeforeDot(text, dotPos);
+        return getMemberCompletions(text, dotPos, word, null);
+    }
+
+    private static List<String> parseChainFromReceiver(String receiver) {
+        if (receiver == null || receiver.isEmpty()) return Collections.emptyList();
+        List<String> chain = new ArrayList<>();
+        String[] parts = receiver.split("\\.");
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty()) {
+                chain.add(trimmed);
+            }
+        }
+        return chain;
+    }
+
+    private List<CompletionItem> getMemberCompletions(String text, int dotPos, String word, @Nullable String receiverExpression) {
+        List<String> chain = (receiverExpression != null && !receiverExpression.isEmpty())
+                ? parseChainFromReceiver(receiverExpression)
+                : extractChainBeforeDot(text, dotPos);
         if (chain.isEmpty()) return new ArrayList<>();
 
         boolean isChained = chain.size() > 1;

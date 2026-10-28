@@ -30,6 +30,8 @@ public final class JsonLanguageModule extends LegacyLspLanguageModule {
     public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
         super.registerProviders(registry);
         registry.registerHoverProvider("json", new JsonHoverProvider());
+        registry.registerDocumentSymbolProvider("json", new com.cocode.vcode.ide.core.provider.JsonDocumentSymbolProvider());
+        registry.registerFoldingRangeProvider("json", new com.cocode.vcode.ide.core.provider.JsonFoldingRangeProvider());
     }
 
     @NonNull

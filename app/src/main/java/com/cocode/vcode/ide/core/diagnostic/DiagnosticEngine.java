@@ -65,6 +65,20 @@ public class DiagnosticEngine {
      * Validates bracket nesting, JSON structure, and basic lexical errors.
      */
     public static List<Problem> runSyntacticLint(File file, String text, FileType type) {
+        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable() && file != null) {
+            try {
+                com.cocode.vcode.ide.core.language.ParseResult pr =
+                        com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance().getParseResult(file.getAbsolutePath());
+                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
+                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
+                            .getProblems(file, pr, text);
+                    if (cstProblems != null && !cstProblems.isEmpty()) {
+                        return cstProblems;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         if (text == null || text.isEmpty()) return new ArrayList<>();
         List<Problem> problems = new ArrayList<>();
         try {

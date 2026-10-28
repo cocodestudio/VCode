@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.language.html.HtmlAutoCompleteEngine;
@@ -396,6 +397,20 @@ public final class HtmlLspServer implements LspServer {
 
             // 1. Lint host HTML structure (BracketMatcher is intentionally suppressed on raw HTML
             // to avoid emitting false-positive errors on valid HTML/JS/CSS brackets)
+            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                try {
+                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "html", doc.text);
+                    com.cocode.vcode.ide.core.language.ParseResult pr =
+                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                                    .getOrComputeParseResult(doc.uri, snapshot, null);
+                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
+                            .getProblems(file, pr, doc.text);
+                    if (cstProblems != null && !cstProblems.isEmpty()) {
+                        problems.addAll(cstProblems);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             List<Problem> htmlProblems = HtmlLinter.analyze(file, doc.text);
             if (htmlProblems != null) {
                 problems.addAll(htmlProblems);

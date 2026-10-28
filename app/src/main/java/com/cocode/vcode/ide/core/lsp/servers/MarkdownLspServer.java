@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.language.md.MarkdownAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.md.MarkdownDocumentationProvider;
@@ -373,7 +374,26 @@ public final class MarkdownLspServer implements LspServer {
 
         try {
             File docFile = doc.uri != null ? new File(doc.uri) : null;
-            return MarkdownLinter.analyze(docFile, doc.text);
+            List<Problem> problems = new ArrayList<>();
+            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                try {
+                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "markdown", doc.text);
+                    com.cocode.vcode.ide.core.language.ParseResult pr =
+                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                                    .getOrComputeParseResult(doc.uri, snapshot, null);
+                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
+                            .getProblems(docFile, pr, doc.text);
+                    if (cstProblems != null && !cstProblems.isEmpty()) {
+                        problems.addAll(cstProblems);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            List<Problem> mdProblems = MarkdownLinter.analyze(docFile, doc.text);
+            if (mdProblems != null) {
+                problems.addAll(mdProblems);
+            }
+            return com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine.deduplicateAndSort(docFile, problems);
         } catch (Throwable t) {
             return Collections.emptyList();
         }

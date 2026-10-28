@@ -50,6 +50,57 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
                 NativeTreeSitterBridge.nativeExtractSymbols(pr.getNativeTreeHandle(), (descriptors, names) -> {
                     reconstructMarkdownSymbols(descriptors, names, nativeSymbols);
                 });
+
+                // Extract embedded injection symbols from fenced code blocks
+                try {
+                    com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor[] injections =
+                            NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
+                    if (injections != null && injections.length > 0) {
+                        for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
+                            try {
+                                if (inj != null && inj.getNativeTreeHandle() != 0L) {
+                                    NativeTreeSitterBridge.nativeExtractSymbols(inj.getNativeTreeHandle(), (subDesc, subNames) -> {
+                                        if (subDesc == null || subNames == null) return;
+                                        int subCount = Math.min(subDesc.length / 8, subNames.length);
+                                        for (int s = 0; s < subCount; s++) {
+                                            int base = s * 8;
+                                            int sKind = subDesc[base + 0];
+                                            int sRow = subDesc[base + 1];
+                                            int sCol = subDesc[base + 2];
+                                            int eRow = subDesc[base + 3];
+                                            int eCol = subDesc[base + 4];
+                                            String sName = subNames[s];
+                                            if (sName == null || sName.isEmpty()) sName = "embedded";
+                                            SymbolKind kind = SymbolKind.fromValue(sKind);
+                                            LspRange r = new LspRange(new LspPosition(sRow, sCol), new LspPosition(eRow, eCol));
+                                            DocumentSymbol childSymbol = new DocumentSymbol(
+                                                    sName + " [" + inj.getLanguageId() + "]",
+                                                    "[" + inj.getLanguageId() + "]",
+                                                    kind,
+                                                    null,
+                                                    r,
+                                                    r,
+                                                    new ArrayList<>()
+                                            );
+                                            DocumentSymbol targetParent = findDeepestContainingSymbol(nativeSymbols, sRow, sCol, eRow, eCol);
+                                            if (targetParent != null && targetParent.children != null) {
+                                                targetParent.children.add(childSymbol);
+                                            } else {
+                                                nativeSymbols.add(childSymbol);
+                                            }
+                                        }
+                                    });
+                                }
+                            } finally {
+                                if (inj != null) {
+                                    inj.close();
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+
                 if (!nativeSymbols.isEmpty()) {
                     return nativeSymbols;
                 }
@@ -102,5 +153,31 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
             LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
             output.add(new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>()));
         }
+    }
+
+    @Nullable
+    private static DocumentSymbol findDeepestContainingSymbol(List<DocumentSymbol> symbols,
+                                                              int startRow, int startCol,
+                                                              int endRow, int endCol) {
+        if (symbols == null) return null;
+        for (DocumentSymbol sym : symbols) {
+            if (sym.range != null) {
+                int pStartRow = sym.range.start.line;
+                int pStartCol = sym.range.start.character;
+                int pEndRow = sym.range.end.line;
+                int pEndCol = sym.range.end.character;
+
+                boolean contains = (startRow > pStartRow || (startRow == pStartRow && startCol >= pStartCol))
+                        && (endRow < pEndRow || (endRow == pEndRow && endCol <= pEndCol));
+                if (contains) {
+                    if (sym.children != null && !sym.children.isEmpty()) {
+                        DocumentSymbol deeper = findDeepestContainingSymbol(sym.children, startRow, startCol, endRow, endCol);
+                        if (deeper != null) return deeper;
+                    }
+                    return sym;
+                }
+            }
+        }
+        return null;
     }
 }

@@ -366,7 +366,23 @@ public final class JsLspServer implements LspServer {
         }
         try {
             File file = new File(doc.uri);
-            List<Problem> problems = new ArrayList<>(BracketMatcher.findMismatches(file, doc.text));
+            List<Problem> problems = new ArrayList<>();
+            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                try {
+                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "javascript", doc.text);
+                    com.cocode.vcode.ide.core.language.ParseResult pr =
+                            LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, null);
+                    List<Problem> tsProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
+                            .getProblems(file, pr, doc.text);
+                    if (tsProblems != null && !tsProblems.isEmpty()) {
+                        problems.addAll(tsProblems);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (problems.isEmpty()) {
+                problems.addAll(BracketMatcher.findMismatches(file, doc.text));
+            }
             List<Problem> jsProblems = JsLinter.analyze(file, doc.text, ProjectIndex.getInstance());
             if (jsProblems != null) problems.addAll(jsProblems);
             return DiagnosticEngine.deduplicateAndSort(file, problems);

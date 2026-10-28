@@ -5,6 +5,18 @@ package com.cocode.vcode.ide.core.language.json;
  * Implements a zero-allocation, iterative, fault-tolerant state machine.
  * Supports both strict RFC 8259 mode and JSONC mode.
  */
+/**
+ * Internal pure-Java fallback parser for JSON token streams.
+ *
+ * <p>Primary JSON concrete syntax trees, folding ranges, and outline symbols are
+ * powered natively via Tree-Sitter ({@link com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser}).
+ * This class is retained as a robust pure-Java fallback for offline/headless environments
+ * where the native runtime is unavailable.
+ *
+ * @deprecated Use Tree-Sitter CST services via {@link com.cocode.vcode.ide.core.service.LanguageServiceFacade}
+ *             instead of invoking manual parsing directly.
+ */
+@Deprecated
 public class JsonParser {
 
     public static JsonSyntaxTree parse(JsonTokenStream stream, String source) {

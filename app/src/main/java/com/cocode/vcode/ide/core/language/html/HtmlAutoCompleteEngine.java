@@ -141,7 +141,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             if (ampIdx >= 0) {
                 String afterAmp = lineBefore.substring(ampIdx + 1);
                 if (!afterAmp.contains(";") && !afterAmp.contains(" ") && afterAmp.length() <= 10) {
-                    HtmlTagParser.HtmlContext ctx = HtmlTagParser.parseContext(fullText, cursorPos);
+                    HtmlTagParser.HtmlContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(getActiveParseResult(fullText, "html"), fullText, cursorPos);
                     boolean insideCode = (("script".equalsIgnoreCase(ctx.unclosedTag) || "style".equalsIgnoreCase(ctx.unclosedTag)))
                             || (ctx.isInsideAttributeValue && ctx.currentAttributeName != null &&
                             (ctx.currentAttributeName.startsWith("on") || "style".equalsIgnoreCase(ctx.currentAttributeName)));
@@ -209,7 +209,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         // 6. Context Scanning via Lexical State Machine
-        HtmlTagParser.HtmlContext ctx = HtmlTagParser.parseContext(fullText, cursorPos);
+        HtmlTagParser.HtmlContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(getActiveParseResult(fullText, "html"), fullText, cursorPos);
         if (ctx.isInsideComment) {
             return Collections.emptyList();
         }

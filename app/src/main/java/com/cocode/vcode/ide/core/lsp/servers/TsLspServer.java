@@ -357,7 +357,24 @@ public final class TsLspServer implements LspServer {
         if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
         try {
             File file = new File(doc.uri);
-            List<Problem> problems = new ArrayList<>(BracketMatcher.findMismatches(file, doc.text));
+            List<Problem> problems = new ArrayList<>();
+            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                try {
+                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "typescript", doc.text);
+                    com.cocode.vcode.ide.core.language.ParseResult pr =
+                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                                    .getOrComputeParseResult(doc.uri, snapshot, null);
+                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
+                            .getProblems(file, pr, doc.text);
+                    if (cstProblems != null && !cstProblems.isEmpty()) {
+                        problems.addAll(cstProblems);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (problems.isEmpty()) {
+                problems.addAll(BracketMatcher.findMismatches(file, doc.text));
+            }
             List<Problem> tsProblems = TsLinter.analyze(file, doc.text, ProjectIndex.getInstance());
             if (tsProblems != null) problems.addAll(tsProblems);
             return DiagnosticEngine.deduplicateAndSort(file, problems);

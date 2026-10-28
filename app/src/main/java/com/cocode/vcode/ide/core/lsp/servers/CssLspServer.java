@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
@@ -396,7 +397,25 @@ public final class CssLspServer implements LspServer {
 
         try {
             File file = new File(doc.uri);
-            List<Problem> problems = CssLinter.analyze(file, doc.text);
+            List<Problem> problems = new ArrayList<>();
+            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                try {
+                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "css", doc.text);
+                    com.cocode.vcode.ide.core.language.ParseResult pr =
+                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
+                                    .getOrComputeParseResult(doc.uri, snapshot, null);
+                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
+                            .getProblems(file, pr, doc.text);
+                    if (cstProblems != null && !cstProblems.isEmpty()) {
+                        problems.addAll(cstProblems);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            List<Problem> lintProblems = CssLinter.analyze(file, doc.text);
+            if (lintProblems != null) {
+                problems.addAll(lintProblems);
+            }
 
             List<Problem> filtered = new ArrayList<>();
             if (problems != null) {

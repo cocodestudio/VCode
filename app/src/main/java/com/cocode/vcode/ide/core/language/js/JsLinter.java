@@ -62,7 +62,7 @@ public class JsLinter {
                 }
                 scopeTree = (cached.scopeTree != null) ? cached.scopeTree : ScopeTree.build(tree);
             } else {
-                tree = JsParser.parseFull(text, mask);
+                tree = resolveSyntaxTree(filePath, text, mask);
                 if (tree != null) {
                     tree.buildNodesByOffset();
                 }
@@ -78,7 +78,7 @@ public class JsLinter {
                 }
             }
         } else {
-            tree = JsParser.parseFull(text, mask);
+            tree = resolveSyntaxTree(filePath, text, mask);
             if (tree != null) {
                 tree.buildNodesByOffset();
             }
@@ -99,6 +99,24 @@ public class JsLinter {
         JsSemanticLinter.analyze(file, text, ctx.stream, ctx.tree, ctx.scopeTree, index, problems);
 
         return problems;
+    }
+
+    private static JsSyntaxTree resolveSyntaxTree(String filePath, String text, TokenStream mask) {
+        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()
+                && filePath != null && !filePath.isEmpty()) {
+            try {
+                com.cocode.vcode.ide.core.language.ParseResult pr =
+                        com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance().getParseResult(filePath);
+                if (pr != null && !pr.isClosed()) {
+                    JsSyntaxTree tsTree = pr.getSyntaxTree();
+                    if (tsTree != null) {
+                        return tsTree;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return JsParser.parseFull(text, mask);
     }
 
     public static class AnalysisContext {

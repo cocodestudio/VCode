@@ -10,6 +10,18 @@ import java.util.Arrays;
  * Implements a zero-allocation parsing loop (aside from String extraction for node names/values)
  * and robust sync-to-tag recovery for malformed HTML.
  */
+/**
+ * Internal pure-Java fallback parser for HTML token streams.
+ *
+ * <p>Primary HTML concrete syntax trees, folding ranges, and outline symbols are
+ * powered natively via Tree-Sitter ({@link com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser}).
+ * This class is retained as a robust pure-Java fallback for offline/headless environments
+ * where the native runtime is unavailable.
+ *
+ * @deprecated Use Tree-Sitter CST services via {@link com.cocode.vcode.ide.core.service.LanguageServiceFacade}
+ *             instead of invoking manual parsing directly.
+ */
+@Deprecated
 public class HtmlParser {
 
     /**

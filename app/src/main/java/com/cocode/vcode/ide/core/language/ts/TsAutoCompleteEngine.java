@@ -56,7 +56,7 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
         ensureDocumentIndexed(fullText);
 
-        JsContextScanner.JsContext ctx = JsContextScanner.scan(fullText, cursorPos, true);
+        JsContextScanner.JsContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveJsContext(getActiveParseResult(fullText, "typescript"), fullText, cursorPos, true);
 
         // 1. Suppress inside regular string literals and comments
         if (ctx.type == JsContextScanner.ContextType.STRING_OR_COMMENT) {

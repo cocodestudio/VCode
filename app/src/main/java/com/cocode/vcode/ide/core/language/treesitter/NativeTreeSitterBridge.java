@@ -64,7 +64,7 @@ public final class NativeTreeSitterBridge {
 
     public static native int[] nativeGetSemanticTokens(long treePtr);
 
-    public static native EmbeddedTreeDescriptor[] nativeExtractInjections(long htmlTreePtr);
+    public static native EmbeddedTreeDescriptor[] nativeExtractInjections(long treePtr);
 
     public static native int[] nativeGetNodeAtOffset(long treePtr, int byteOffset);
 
@@ -72,7 +72,17 @@ public final class NativeTreeSitterBridge {
 
     public static native String nativeGetNodeText(long treePtr, int startByte, int endByte);
 
+    public static native String nativeGetJsReceiver(long treePtr, int byteOffset);
+
+    public static native String[] nativeGetJsonContext(long treePtr, int byteOffset);
+
+    public static native String[] nativeGetHtmlContext(long treePtr, int byteOffset);
+
+    public static native String[] nativeGetCssContext(long treePtr, int byteOffset);
+
     public static native int[] nativeGetViewportHighlightTokens(long treePtr, int startByte, int endByte);
+
+    public static native int[] nativeGetSyntaxErrors(long treePtr);
 
     public static native void nativeDeleteTree(long treePtr);
 

@@ -3,7 +3,14 @@ package com.cocode.vcode.ide.core.autocomplete;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.model.CompletionItem;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -82,6 +89,23 @@ public abstract class AutoCompleteEngine {
 
     public void setCurrentFile(File file) {
         this.currentFile = file;
+    }
+
+    @Nullable
+    protected ParseResult getActiveParseResult(@NonNull String fullText, @NonNull String languageId) {
+        if (!NativeTreeSitterBridge.isAvailable()) {
+            return null;
+        }
+        try {
+            String uri = (currentFile != null) ? currentFile.toURI().toString() : ("virtual://buffer/" + languageId);
+            return LanguageServiceFacade.getInstance().getOrComputeParseResult(
+                    uri,
+                    new TextSnapshot(uri, 1, languageId, fullText),
+                    null
+            );
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     // Text extraction helpers

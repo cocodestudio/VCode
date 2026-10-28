@@ -166,7 +166,7 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
         if (fullText == null || cursorPos < 0 || cursorPos > fullText.length())
             return new ArrayList<>();
 
-        JsonContextScanner.JsonContext ctx = JsonContextScanner.scan(fullText, cursorPos);
+        JsonContextScanner.JsonContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveJsonContext(getActiveParseResult(fullText, "json"), fullText, cursorPos);
         if (ctx.type == JsonContextScanner.ContextType.COMMENT || ctx.type == JsonContextScanner.ContextType.NONE) {
             return new ArrayList<>();
         }
