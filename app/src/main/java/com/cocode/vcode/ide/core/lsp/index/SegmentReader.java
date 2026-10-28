@@ -168,7 +168,7 @@ public class SegmentReader implements Closeable {
             BlockMeta meta = blockIndex[b];
             // If the block's first key is already lexicographically greater than prefix
             // and doesn't start with prefix, we can stop searching.
-            if (b > startBlock && meta.firstKey.compareTo(prefix) > 0 && !meta.firstKey.startsWith(prefix)) {
+            if (meta.firstKey.compareTo(prefix) > 0 && !meta.firstKey.startsWith(prefix)) {
                 break;
             }
 
