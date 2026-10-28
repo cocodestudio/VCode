@@ -173,6 +173,18 @@ public class WorkspaceIndexService {
         }
     }
 
+    public boolean isBuilding() {
+        return isBuilding.get();
+    }
+
+    public boolean isIncrementalScanRunning() {
+        return isIncrementalScanRunning.get();
+    }
+
+    public boolean isIndexing() {
+        return isBuilding.get() || isIncrementalScanRunning.get();
+    }
+
     // -------------------------------------------------------------------------
     // Path Canonicalization & File Helpers
     // -------------------------------------------------------------------------
@@ -260,8 +272,14 @@ public class WorkspaceIndexService {
     }
 
     public void buildIndex(File rootDir, Runnable onComplete) {
-        if (rootDir == null) return;
-        if (!isBuilding.compareAndSet(false, true)) return;
+        if (rootDir == null) {
+            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            return;
+        }
+        if (isIncrementalScanRunning.get() || !isBuilding.compareAndSet(false, true)) {
+            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            return;
+        }
 
         String newRootPath = rootDir.getAbsolutePath();
         ExecutorProvider.getInstance().runOnIo(() -> {
@@ -376,13 +394,43 @@ public class WorkspaceIndexService {
             if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
             return;
         }
-        if (!isIncrementalScanRunning.compareAndSet(false, true)) {
+        if (isBuilding.get() || !isIncrementalScanRunning.compareAndSet(false, true)) {
             if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
             return;
         }
         projectRoot = root.getAbsolutePath();
 
         ExecutorProvider.getInstance().runOnIo(() -> {
+            IndexingProgressListener forwarder = new IndexingProgressListener() {
+                @Override
+                public void onIndexingStarted(int totalFiles) {
+                    for (IndexingProgressListener l : progressListeners) {
+                        try { l.onIndexingStarted(totalFiles); } catch (Exception ignored) {}
+                    }
+                }
+
+                @Override
+                public void onIndexingProgress(int processed, int total, String currentFile) {
+                    for (IndexingProgressListener l : progressListeners) {
+                        try { l.onIndexingProgress(processed, total, currentFile); } catch (Exception ignored) {}
+                    }
+                }
+
+                @Override
+                public void onIndexingCompleted(int totalSymbols, long durationMs) {
+                    for (IndexingProgressListener l : progressListeners) {
+                        try { l.onIndexingCompleted(totalSymbols, durationMs); } catch (Exception ignored) {}
+                    }
+                }
+
+                @Override
+                public void onIndexingError(Throwable error) {
+                    for (IndexingProgressListener l : progressListeners) {
+                        try { l.onIndexingError(error); } catch (Exception ignored) {}
+                    }
+                }
+            };
+
             try {
                 if (segmentedStore == null) {
                     segmentedStore = new SegmentedSymbolStore(root);
@@ -390,6 +438,8 @@ public class WorkspaceIndexService {
                 List<File> candidateFiles = new ArrayList<>();
                 collectCandidateFiles(root, candidateFiles);
                 pruneDeletedFiles(root, candidateFiles);
+
+                segmentedStore.addProgressListener(forwarder);
 
                 Set<String> classNames = new HashSet<>();
                 Set<String> cssIds = new HashSet<>();
@@ -407,7 +457,9 @@ public class WorkspaceIndexService {
                         indexJsFile(file, relPath, entries, fileId);
                     }
                     return entries;
-                }, true);
+                }, false);
+
+                segmentedStore.removeProgressListener(forwarder);
 
                 for (File f : candidateFiles) {
                     boolean alreadyIndexed = fileSymbols.containsKey(f.getAbsolutePath())
@@ -870,7 +922,10 @@ public class WorkspaceIndexService {
         if (file.exists() && file.length() > 500 * 1024) return null;
         String uri = file.getAbsolutePath();
         ParseResult cached = getParseResult(uri);
-        LspDocument doc = getDocument(uri);
+        LspDocument doc = documents.get(uri);
+        if (doc == null) {
+            doc = documents.get(canonicalize(uri));
+        }
         String currentContent = (doc != null && doc.text != null) ? doc.text : null;
 
         if (cached != null && cached.tree != null) {
@@ -878,7 +933,7 @@ public class WorkspaceIndexService {
                 if (currentContent.equals(cached.source)) {
                     return cached;
                 }
-            } else if (cached.file != null && file.lastModified() <= cached.file.lastModified()) {
+            } else if (cached.file != null && file.lastModified() <= cached.fileLastModified) {
                 return cached;
             }
         }

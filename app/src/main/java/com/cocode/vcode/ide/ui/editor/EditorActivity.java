@@ -202,13 +202,13 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         binding.tvProjectName.setTypeface(FontManager.getInstance().getUiSemiBold(this));
         binding.tvOpenFileFromTree.setTypeface(FontManager.getInstance().getUiMedium(this));
 
+        setupIndexingProgressCard();
         viewModel.initProject(projectDirectory, projectId, projectName, isFromIntent);
 
         setupFragments();
         setupFloatingPreviewStyles();
         setupListeners();
         setupObservers();
-        setupIndexingProgressCard();
         com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().buildIndex(projectDirectory);
         com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
                 new com.cocode.vcode.ide.core.events.ProjectEvent.ProjectLoadedEvent(
@@ -1680,32 +1680,51 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     public void navigateToLocation(com.cocode.vcode.ide.core.lsp.LspLocation result) {
-        if (result == null) {
+        if (result == null || result.uri == null || result.uri.trim().isEmpty()) {
             Toast.makeText(this, R.string.vcode_lsp_no_definition_found, Toast.LENGTH_SHORT).show();
             return;
         }
-        String path = result.uri;
-        if (path.startsWith("file://")) {
-            try {
-                path = new java.net.URI(result.uri).getPath();
-            } catch (Exception e) {
-                path = path.substring(7);
-            }
-        }
-        File target = new File(path);
-        int line = result.range != null ? result.range.start.line + 1 : 1;
 
-        if (!target.exists()) {
+        File target = FileUtils.fileFromUri(result.uri);
+        if (target == null) {
             Toast.makeText(this, R.string.vcode_lsp_no_definition_found, Toast.LENGTH_SHORT).show();
             return;
         }
-        viewModel.openFile(target);
-        binding.viewerContainer.postDelayed(() -> {
-            CodeEditText editor = getActiveCodeEditor();
-            if (editor != null && line > 1) {
-                editor.goToLine(line);
+
+        boolean isAlreadyOpen = false;
+        if (viewModel != null && viewModel.getOpenFiles() != null) {
+            List<EditorFile> openFiles = viewModel.getOpenFiles().getValue();
+            if (openFiles != null) {
+                for (EditorFile ef : openFiles) {
+                    if (ef != null && ef.getFile() != null && FileUtils.isSameFile(ef.getFile(), target)) {
+                        isAlreadyOpen = true;
+                        break;
+                    }
+                }
             }
-        }, 300);
+        }
+
+        if (!isAlreadyOpen && !target.exists()) {
+            Toast.makeText(this, R.string.vcode_lsp_no_definition_found, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (viewModel != null) {
+            viewModel.openFile(target);
+        }
+
+        int line = result.range != null && result.range.start != null ? result.range.start.line + 1 : 1;
+        boolean hasSpecificSymbolRange = result.range != null 
+                && ((result.range.start != null && result.range.start.line > 0)
+                || (result.range.end != null && (result.range.end.line > 0 || result.range.end.character > 0)));
+        if (hasSpecificSymbolRange || isAlreadyOpen || line > 1) {
+            binding.viewerContainer.postDelayed(() -> {
+                CodeEditText editor = getActiveCodeEditor();
+                if (editor != null) {
+                    editor.goToLine(line);
+                }
+            }, 300);
+        }
     }
 
     @Override

@@ -850,9 +850,42 @@ public final class JsLspServer implements LspServer {
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, null);
         if (tree == null) return null;
 
+        String word = extractWord(doc.text, offset);
+
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == JsSyntaxTree.N_IMPORT) {
                 if (offset >= tree.nodeStart[i] && offset <= tree.nodeEnd[i]) {
+                    // Check if offset is on one of the imported identifier symbols
+                    boolean onSymbol = false;
+                    for (int k = 1; k < tree.nodeCount; k++) {
+                        if (tree.nodeParent[k] == i || (tree.nodeType[k] == JsSyntaxTree.N_VAR_DECL && offset >= tree.nodeStart[k] && offset <= tree.nodeEnd[k])) {
+                            if ((offset >= tree.nodeStart[k] && offset <= tree.nodeEnd[k]) || (!word.isEmpty() && word.equals(tree.nodeName[k]))) {
+                                onSymbol = true;
+                                String modPath = tree.nodeName[i];
+                                String expName = !word.isEmpty() ? word : tree.nodeName[k];
+                                String typeAnn = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[k] : null;
+                                if (typeAnn != null && typeAnn.startsWith("@IMPORT:")) {
+                                    int colon = typeAnn.indexOf(':', 8);
+                                    if (colon != -1) {
+                                        modPath = typeAnn.substring(8, colon);
+                                        expName = typeAnn.substring(colon + 1);
+                                    }
+                                }
+                                LspLocation loc = resolveImportedSymbolDefinition(doc.uri, modPath, expName);
+                                if (loc != null) return loc;
+                            }
+                        }
+                    }
+                    if (!onSymbol && !word.isEmpty() && !"from".equals(word) && !"import".equals(word) && !"as".equals(word) && !"default".equals(word)) {
+                        int fromOffset = doc.text.indexOf("from", tree.nodeStart[i]);
+                        if (fromOffset != -1 && offset < fromOffset) {
+                            String modPath = tree.nodeName[i];
+                            LspLocation loc = resolveImportedSymbolDefinition(doc.uri, modPath, word);
+                            if (loc != null) return loc;
+                        }
+                    }
+
+                    // Treat offset as being on the module specifier path only when not on an imported symbol
                     String importPath = tree.nodeName[i];
                     if (importPath != null && !importPath.isEmpty()) {
                         LspLocation resolved = ModuleResolver.resolveModulePath(doc.uri, importPath);
@@ -862,7 +895,6 @@ public final class JsLspServer implements LspServer {
             }
         }
 
-        String word = extractWord(doc.text, offset);
         if (word.isEmpty()) return null;
 
         ScopeTree scopeTree = ScopeTree.build(tree);
@@ -871,6 +903,44 @@ public final class JsLspServer implements LspServer {
 
         if (resolved != null) {
             int declNodeId = resolved[1];
+
+            // When the declared symbol originates from an import, jump directly to target module declaration
+            boolean isImportDecl = (tree.nodeParent[declNodeId] > 0 && tree.nodeType[tree.nodeParent[declNodeId]] == JsSyntaxTree.N_IMPORT)
+                    || (tree.nodeTypeAnn != null && tree.nodeTypeAnn[declNodeId] != null &&
+                        (tree.nodeTypeAnn[declNodeId].startsWith("@IMPORT:") || tree.nodeTypeAnn[declNodeId].startsWith("@REQUIRE:") || tree.nodeTypeAnn[declNodeId].startsWith("@REQUIRE_PROP:")));
+
+            if (isImportDecl) {
+                String modPath = null;
+                String expName = word;
+                String typeAnn = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[declNodeId] : null;
+                if (typeAnn != null && typeAnn.startsWith("@IMPORT:")) {
+                    int colon = typeAnn.indexOf(':', 8);
+                    if (colon != -1) {
+                        modPath = typeAnn.substring(8, colon);
+                        expName = typeAnn.substring(colon + 1);
+                    }
+                } else if (typeAnn != null && typeAnn.startsWith("@REQUIRE_PROP:")) {
+                    int colon = typeAnn.indexOf(':', 14);
+                    if (colon != -1) {
+                        modPath = typeAnn.substring(14, colon);
+                        expName = typeAnn.substring(colon + 1);
+                    }
+                } else if (typeAnn != null && typeAnn.startsWith("@REQUIRE:")) {
+                    modPath = typeAnn.substring(9);
+                    expName = "default";
+                } else if (tree.nodeParent[declNodeId] > 0 && tree.nodeType[tree.nodeParent[declNodeId]] == JsSyntaxTree.N_IMPORT) {
+                    modPath = tree.nodeName[tree.nodeParent[declNodeId]];
+                    expName = word;
+                }
+
+                if (modPath != null) {
+                    LspLocation crossLoc = resolveImportedSymbolDefinition(doc.uri, modPath, expName);
+                    if (crossLoc != null) {
+                        return crossLoc;
+                    }
+                }
+            }
+
             int declType = tree.nodeType[declNodeId];
             int declNameOffset = -1;
 
@@ -1344,6 +1414,34 @@ public final class JsLspServer implements LspServer {
         return null;
     }
 
+    /**
+     * Resolves the definition of an imported symbol inside its target module file.
+     *
+     * @param docUri  URI of the document importing the symbol
+     * @param modPath Module specifier path from the import declaration
+     * @param expName Exported symbol name to resolve inside the target module
+     * @return LspLocation pointing to declaration in the target file, or null if unresolvable
+     */
+    public LspLocation resolveImportedSymbolDefinition(String docUri, String modPath, String expName) {
+        if (docUri == null || modPath == null || expName == null) return null;
+        LspLocation targetLoc = ModuleResolver.resolveModulePath(docUri, modPath);
+        if (targetLoc == null || targetLoc.uri == null) return null;
+        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        ParseResult targetPr = getTargetParseResult(pIndex, targetLoc.uri);
+        if (targetPr == null || targetPr.tree == null || targetPr.source == null) {
+            return null;
+        }
+        int targetNode = findSymbolNodeInTarget(targetPr.tree, expName);
+        if (targetNode > 0) {
+            int s = targetPr.tree.nodeStart[targetNode];
+            int e = s + expName.length();
+            LspPosition startPos = SymbolExtractor.offsetToPosition(targetPr.source, s);
+            LspPosition endPos = SymbolExtractor.offsetToPosition(targetPr.source, e);
+            return new LspLocation(targetLoc.uri, new LspRange(startPos, endPos));
+        }
+        return null;
+    }
+
     private HoverInfo resolveCrossFileHover(
             LspDocument doc, int s, int e, String modPath, String expName, String displayName) {
         if (doc == null || modPath == null || modPath.isEmpty()) return null;
@@ -1394,9 +1492,15 @@ public final class JsLspServer implements LspServer {
     private ParseResult getTargetParseResult(ProjectIndex pIndex, String uri) {
         if (pIndex == null || uri == null) return null;
         String cleanUri = uri.startsWith("file://") ? uri.substring(7) : uri;
-        LspDocument targetDoc = pIndex.getDocument(uri);
+        LspDocument targetDoc = openDocs.get(uri);
         if (targetDoc == null) {
-            targetDoc = pIndex.getDocument(cleanUri);
+            targetDoc = openDocs.get(cleanUri);
+        }
+        if (targetDoc == null) {
+            targetDoc = LspDocumentManager.getInstance().getDocument(uri);
+            if (targetDoc == null) {
+                targetDoc = LspDocumentManager.getInstance().getDocument(cleanUri);
+            }
         }
         ParseResult pr = pIndex.getParseResult(uri);
         if (pr == null) {
@@ -1404,6 +1508,12 @@ public final class JsLspServer implements LspServer {
         }
         if (pr != null && targetDoc != null && targetDoc.text != null && !targetDoc.text.equals(pr.source)) {
             pr = null;
+        }
+        if (pr != null && targetDoc == null) {
+            File f = new File(cleanUri);
+            if (f.exists() && f.lastModified() > pr.fileLastModified) {
+                pr = null;
+            }
         }
         if (pr == null && targetDoc != null && targetDoc.text != null) {
             JsSyntaxTree tree = getOrComputeSyntaxTree(targetDoc, null);

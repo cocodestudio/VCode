@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -646,18 +647,34 @@ public class FileUtils {
         }
     }
 
-    public static File uriToFile(String uri) {
+    /**
+     * Resolves a File from a URI string or filesystem path.
+     * Supports file:///, file://, file:/, raw file paths, and URL-decoded strings.
+     * Normalizes Windows paths when a leading slash precedes a drive letter (e.g. /C:/... -> C:\...).
+     */
+    public static File fileFromUri(String uri) {
         if (uri == null || uri.trim().isEmpty()) return null;
         String path = uri.trim();
+        try {
+            path = URLDecoder.decode(path, StandardCharsets.UTF_8.name());
+        } catch (Exception ignored) {
+        }
         if (path.startsWith("file:///")) {
             path = path.substring(7);
-            if (path.length() > 2 && path.charAt(0) == '/' && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
-                path = path.substring(1);
-            }
         } else if (path.startsWith("file://")) {
             path = path.substring(7);
+        } else if (path.startsWith("file:/")) {
+            path = path.substring(5);
+        }
+        // Normalize Windows paths if a leading slash precedes a drive letter (e.g. /C:/... -> C:\...)
+        if (path.length() >= 3 && path.charAt(0) == '/' && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
+            path = path.substring(1);
         }
         return new File(path);
+    }
+
+    public static File uriToFile(String uri) {
+        return fileFromUri(uri);
     }
 
     public interface ProgressListener {

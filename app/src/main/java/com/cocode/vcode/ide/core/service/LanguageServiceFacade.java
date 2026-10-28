@@ -1567,7 +1567,7 @@ public final class LanguageServiceFacade {
 
         if (target != null && target.exists()) {
             File jf = target.toJavaFile();
-            String targetUri = jf != null ? ("file://" + jf.getAbsolutePath()) : target.getPath();
+            String targetUri = jf != null ? jf.getAbsolutePath() : target.getPath();
             return new LspLocation(targetUri, new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
         }
 
@@ -1576,11 +1576,17 @@ public final class LanguageServiceFacade {
 
     @Nullable
     public static String findImportSpecifierOnLine(@NonNull String line, int col) {
+        if (line == null) return null;
         String trimmed = line.trim();
-        if (!trimmed.startsWith("import") && !trimmed.startsWith("export") && !trimmed.contains("require(")) {
+        boolean hasFrom = line.contains("from ") || line.contains("from\t");
+        boolean isImportExport = trimmed.startsWith("import") || trimmed.startsWith("export")
+                || line.contains("import ") || line.contains("export ")
+                || line.contains("require(") || line.contains("import(");
+        if (!hasFrom && !isImportExport) {
             return null;
         }
 
+        List<int[]> quotedRanges = new ArrayList<>();
         int firstQuote = -1;
         char quoteChar = 0;
 
@@ -1591,17 +1597,66 @@ public final class LanguageServiceFacade {
                     firstQuote = i;
                     quoteChar = c;
                 } else if (c == quoteChar) {
-                    int secondQuote = i;
-                    if (col >= firstQuote && col <= secondQuote + 1) {
-                        return line.substring(firstQuote + 1, secondQuote);
-                    }
-                    if (trimmed.startsWith("import ") && !trimmed.contains("{")) {
-                        return line.substring(firstQuote + 1, secondQuote);
-                    }
-                    if (trimmed.contains("require(")) {
-                        return line.substring(firstQuote + 1, secondQuote);
-                    }
+                    quotedRanges.add(new int[]{firstQuote, i});
                     firstQuote = -1;
+                    quoteChar = 0;
+                }
+            }
+        }
+
+        if (quotedRanges.isEmpty()) {
+            return null;
+        }
+
+        // Locate 'from ' or 'from\t' keyword boundary if present
+        int fromIdx = -1;
+        int idx1 = line.indexOf("from ");
+        int idx2 = line.indexOf("from\t");
+        if (idx1 != -1 && idx2 != -1) {
+            fromIdx = Math.min(idx1, idx2);
+        } else if (idx1 != -1) {
+            fromIdx = idx1;
+        } else {
+            fromIdx = idx2;
+        }
+
+        if (fromIdx != -1) {
+            for (int[] r : quotedRanges) {
+                if (r[0] > fromIdx) {
+                    int startQuote = r[0];
+                    int endQuote = r[1];
+                    // If the cursor is on or around 'from <specifier>', return the clean module specifier
+                    int endThreshold = Math.min(line.length(), endQuote + 2);
+                    if (col >= fromIdx && col <= endThreshold) {
+                        return line.substring(startQuote + 1, endQuote);
+                    }
+                    if (col >= startQuote && col <= endQuote + 1) {
+                        return line.substring(startQuote + 1, endQuote);
+                    }
+                    // When the cursor is positioned before 'from', it targets imported symbol names
+                    return null;
+                }
+            }
+        }
+
+        // Handle require(...), import(...), or direct module path imports without 'from'
+        for (int[] r : quotedRanges) {
+            int startQuote = r[0];
+            int endQuote = r[1];
+            if (col >= startQuote && col <= endQuote + 1) {
+                return line.substring(startQuote + 1, endQuote);
+            }
+            if (line.contains("require(") || line.contains("import(")) {
+                int callIdx = line.indexOf("require(");
+                if (callIdx == -1) callIdx = line.indexOf("import(");
+                if (callIdx != -1 && col >= callIdx && col <= endQuote + 1) {
+                    return line.substring(startQuote + 1, endQuote);
+                }
+            }
+            if (trimmed.startsWith("import ") && !line.contains("{")) {
+                int impIdx = line.indexOf("import");
+                if (col >= impIdx && col <= endQuote + 1) {
+                    return line.substring(startQuote + 1, endQuote);
                 }
             }
         }

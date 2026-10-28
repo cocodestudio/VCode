@@ -393,6 +393,11 @@ public final class TsLspServer implements LspServer {
             for (int i = 1; i < tree.nodeCount; i++) {
                 if (tree.nodeType[i] == JsSyntaxTree.N_IMPORT) {
                     if (offset >= tree.nodeStart[i] && offset <= tree.nodeEnd[i]) {
+                        // Delegate import symbol and module path resolution to jsLspServer
+                        if (jsLspServer != null) {
+                            LspLocation jsDef = jsLspServer.definition(doc, pos);
+                            if (jsDef != null) return jsDef;
+                        }
                         String importPath = tree.nodeName[i];
                         if (importPath != null && !importPath.isEmpty()) {
                             LspLocation resolved = ModuleResolver.resolveModulePath(doc.uri, importPath);
@@ -406,11 +411,27 @@ public final class TsLspServer implements LspServer {
         String word = extractWord(doc.text, offset);
         if (word.isEmpty()) return null;
 
-        // Check local constructor or function first
+        // Check local constructor, function, or imported declaration
         if (tree != null) {
             for (int i = 1; i < tree.nodeCount; i++) {
                 int t = tree.nodeType[i];
                 if ((t == JsSyntaxTree.N_CLASS_DECL || t == JsSyntaxTree.N_FUNC_DECL || t == JsSyntaxTree.N_VAR_DECL) && word.equals(tree.nodeName[i])) {
+                    if (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_IMPORT) {
+                        String modPath = tree.nodeName[tree.nodeParent[i]];
+                        String expName = word;
+                        String typeAnn = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[i] : null;
+                        if (typeAnn != null && typeAnn.startsWith("@IMPORT:")) {
+                            int colon = typeAnn.indexOf(':', 8);
+                            if (colon != -1) {
+                                modPath = typeAnn.substring(8, colon);
+                                expName = typeAnn.substring(colon + 1);
+                            }
+                        }
+                        if (jsLspServer != null) {
+                            LspLocation crossLoc = jsLspServer.resolveImportedSymbolDefinition(doc.uri, modPath, expName);
+                            if (crossLoc != null) return crossLoc;
+                        }
+                    }
                     LspPosition p = doc.toPosition(tree.nodeStart[i]);
                     return new LspLocation(doc.uri, new com.cocode.vcode.ide.core.lsp.model.LspRange(
                             new com.cocode.vcode.ide.core.lsp.model.LspPosition(p.line, p.character),

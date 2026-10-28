@@ -394,7 +394,6 @@ public class EditorViewModel extends ViewModel {
         isEditorLoadingLiveData.setValue(true);
 
         // Load project-specific state (open tabs, scroll positions) from the metadata repository
-        WorkspaceIndexService.getInstance().indexProjectIncremental(projectRoot);
         ExecutorProvider.getInstance().runOnIo(() -> {
             ProjectState state = stateRepo.loadStateSync(projectRoot, projectId, isFromIntent);
             ExecutorProvider.getInstance().runOnMain(() -> {

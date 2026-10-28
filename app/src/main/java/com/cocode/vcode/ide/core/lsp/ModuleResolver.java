@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.utils.FileUtils;
+
 import java.io.File;
 import java.io.IOException;
 
@@ -17,7 +19,8 @@ public class ModuleResolver {
      */
     public static LspLocation resolveModulePath(String docUri, String importPath) {
         if (docUri == null || importPath == null) return null;
-        String cleanUri = docUri.startsWith("file://") ? docUri.substring(7) : docUri;
+        File docFile = FileUtils.fileFromUri(docUri);
+        String cleanUri = docFile != null ? docFile.getAbsolutePath() : (docUri.startsWith("file://") ? docUri.substring(7) : docUri);
 
         com.cocode.vcode.ide.core.vfs.VirtualFile fromVf = com.cocode.vcode.ide.core.vfs.VirtualFile.fromPath(cleanUri);
         com.cocode.vcode.ide.core.vfs.VirtualFile resolved =
@@ -30,12 +33,30 @@ public class ModuleResolver {
             return new LspLocation(resolved.getPath(), new LspRange(0, 0, 0, 0));
         }
 
-        File base = new File(cleanUri).getParentFile();
+        File base = docFile != null ? docFile.getParentFile() : new File(cleanUri).getParentFile();
         if (base == null) return null;
+
+        File target = new File(base, importPath);
+        if (target.isFile()) {
+            return new LspLocation(normalize(target), new LspRange(0, 0, 0, 0));
+        }
+
+        for (String ext : new String[]{".js", ".ts", ".mjs", ".cjs", ".tsx", ".jsx"}) {
+            File extTarget = new File(base, importPath + ext);
+            if (extTarget.isFile()) {
+                return new LspLocation(normalize(extTarget), new LspRange(0, 0, 0, 0));
+            }
+        }
+
+        for (String ext : new String[]{"index.js", "index.ts", "index.mjs", "index.cjs", "index.tsx", "index.jsx"}) {
+            File idxTarget = new File(target, ext);
+            if (idxTarget.isFile()) {
+                return new LspLocation(normalize(idxTarget), new LspRange(0, 0, 0, 0));
+            }
+        }
 
         ProjectIndex index = ProjectIndex.getInstance();
         if (index != null) {
-            File target = new File(base, importPath);
             String targetNorm = normalize(target);
             if (index.getParseResult(targetNorm) != null || index.getDocument(targetNorm) != null) {
                 return new LspLocation(targetNorm, new LspRange(0, 0, 0, 0));

@@ -21,6 +21,7 @@ public class ParseResult {
     public static final int MODE_TOKENIZE_ONLY = 3;
 
     public final File file;
+    public final long fileLastModified;
     public final String source;
     public final TokenStream tokens;
     public final JsSyntaxTree tree;
@@ -41,6 +42,7 @@ public class ParseResult {
 
     public ParseResult(File file, String source, TokenStream tokens, JsSyntaxTree tree, ScopeTree scopeTree, int mode) {
         this.file = file;
+        this.fileLastModified = (file != null && file.exists()) ? file.lastModified() : 0L;
         this.source = source;
         this.tokens = tokens;
         this.tree = tree;
@@ -64,6 +66,7 @@ public class ParseResult {
 
     public ParseResult(File file, String source, HtmlTokenStream htmlTokens, HtmlSyntaxTree htmlTree, List<EmbeddedResult> embeddedResults) {
         this.file = file;
+        this.fileLastModified = (file != null && file.exists()) ? file.lastModified() : 0L;
         this.source = source;
         this.htmlTokens = htmlTokens;
         this.htmlTree = htmlTree;
@@ -83,6 +86,7 @@ public class ParseResult {
     // Constructor for CSS parsing
     public ParseResult(File file, String source, CssTokenStream cssTokens, CssSyntaxTree cssTree) {
         this.file = file;
+        this.fileLastModified = (file != null && file.exists()) ? file.lastModified() : 0L;
         this.source = source;
         this.cssTokens = cssTokens;
         this.cssTree = cssTree;
@@ -102,6 +106,7 @@ public class ParseResult {
     // Constructor for JSON parsing
     public ParseResult(File file, String source, com.cocode.vcode.ide.core.language.json.JsonTokenStream jsonTokens, com.cocode.vcode.ide.core.language.json.JsonSyntaxTree jsonTree) {
         this.file = file;
+        this.fileLastModified = (file != null && file.exists()) ? file.lastModified() : 0L;
         this.source = source;
         this.jsonTokens = jsonTokens;
         this.jsonTree = jsonTree;
@@ -121,6 +126,7 @@ public class ParseResult {
     // Constructor for Markdown parsing
     public ParseResult(File file, String source, com.cocode.vcode.ide.core.language.md.MdLineStream mdTokens, com.cocode.vcode.ide.core.language.md.MdSyntaxTree mdTree) {
         this.file = file;
+        this.fileLastModified = (file != null && file.exists()) ? file.lastModified() : 0L;
         this.source = source;
         this.mdTokens = mdTokens;
         this.mdTree = mdTree;
