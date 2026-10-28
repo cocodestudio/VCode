@@ -1,6 +1,11 @@
 package com.cocode.vcode.ide.core.extension;
 
+import android.content.Context;
+
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 
 import java.util.List;
 
@@ -38,5 +43,16 @@ public interface LanguageModule {
     @NonNull
     default com.cocode.vcode.ide.core.language.SyntaxParser createParser() {
         return new com.cocode.vcode.ide.core.language.JavaSyntaxParser(getLanguageId());
+    }
+
+    /**
+     * Creates a syntax highlighter instance configured for this language module.
+     *
+     * @param context Android application context for resource resolution
+     * @return configured syntax highlighter, or null if unsupported
+     */
+    @Nullable
+    default SyntaxHighlighter createHighlighter(@NonNull Context context) {
+        return null;
     }
 }

@@ -36,6 +36,10 @@ public class JsLanguageBackend implements LanguageBackend {
 
     @Override
     public SyntaxHighlighter createHighlighter(Context context) {
+        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            return new com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter(
+                    context, getLanguageId(), new JsSyntaxHighlighter(context));
+        }
         return new JsSyntaxHighlighter(context);
     }
 

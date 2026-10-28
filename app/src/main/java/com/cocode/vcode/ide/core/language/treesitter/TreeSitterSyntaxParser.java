@@ -42,6 +42,8 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 langId = NativeTreeSitterBridge.LANG_CSS;
             } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
                 langId = NativeTreeSitterBridge.LANG_MARKDOWN;
+            } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
+                langId = NativeTreeSitterBridge.LANG_JSON;
             } else {
                 langId = NativeTreeSitterBridge.LANG_JAVASCRIPT;
             }

@@ -1,5 +1,17 @@
 package com.cocode.vcode.ide.core.extension;
 
+import android.content.Context;
+
+import androidx.annotation.NonNull;
+
+import com.cocode.vcode.ide.core.language.JavaSyntaxParser;
+import com.cocode.vcode.ide.core.language.SyntaxParser;
+import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.md.MarkdownSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser;
+
 import java.util.Arrays;
 
 /**
@@ -14,25 +26,33 @@ public final class MdLanguageModule extends LegacyLspLanguageModule {
     }
 
     @Override
-    public void registerProviders(@androidx.annotation.NonNull LanguageServiceProviderRegistry registry) {
+    public void registerProviders(@NonNull LanguageServiceProviderRegistry registry) {
         super.registerProviders(registry);
         registry.registerDocumentSymbolProvider("markdown", new com.cocode.vcode.ide.core.provider.MarkdownDocumentSymbolProvider());
         registry.registerFoldingRangeProvider("markdown", new com.cocode.vcode.ide.core.provider.MarkdownFoldingRangeProvider());
     }
 
-    @androidx.annotation.NonNull
+    @NonNull
     @Override
-    public com.cocode.vcode.ide.core.language.SyntaxParser createParser() {
-        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+    public SyntaxParser createParser() {
+        if (NativeTreeSitterBridge.isAvailable()) {
             try {
-                com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser parser =
-                        new com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser(getLanguageId());
+                TreeSitterSyntaxParser parser = new TreeSitterSyntaxParser(getLanguageId());
                 if (parser.isNativeActive()) {
                     return parser;
                 }
             } catch (Throwable ignored) {
             }
         }
-        return new com.cocode.vcode.ide.core.language.JavaSyntaxParser(getLanguageId());
+        return new JavaSyntaxParser(getLanguageId());
+    }
+
+    @NonNull
+    @Override
+    public SyntaxHighlighter createHighlighter(@NonNull Context context) {
+        if (NativeTreeSitterBridge.isAvailable()) {
+            return new TreeSitterSyntaxHighlighter(context, getLanguageId(), new MarkdownSyntaxHighlighter(context));
+        }
+        return new MarkdownSyntaxHighlighter(context);
     }
 }

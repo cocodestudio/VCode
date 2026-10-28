@@ -1,12 +1,16 @@
 package com.cocode.vcode.ide.core.extension;
 
+import android.content.Context;
+
 import androidx.annotation.NonNull;
 
 import com.cocode.vcode.ide.core.language.JavaSyntaxParser;
 import com.cocode.vcode.ide.core.language.SyntaxParser;
+import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser;
-
 
 import java.util.Arrays;
 
@@ -41,5 +45,14 @@ public final class JsLanguageModule extends LegacyLspLanguageModule {
             }
         }
         return new JavaSyntaxParser(getLanguageId());
+    }
+
+    @NonNull
+    @Override
+    public SyntaxHighlighter createHighlighter(@NonNull Context context) {
+        if (NativeTreeSitterBridge.isAvailable()) {
+            return new TreeSitterSyntaxHighlighter(context, getLanguageId(), new JsSyntaxHighlighter(context));
+        }
+        return new JsSyntaxHighlighter(context);
     }
 }

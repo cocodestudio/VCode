@@ -3704,35 +3704,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         if (fileType != null) {
             Context ctx = getContext();
-            switch (fileType) {
-                case HTML:
-                    this.syntaxHighlighter = new HtmlSyntaxHighlighter(ctx);
-                    break;
-                case CSS:
-                    this.syntaxHighlighter = new CssSyntaxHighlighter(ctx);
-                    break;
-                case JAVASCRIPT:
-                    this.syntaxHighlighter = new JsSyntaxHighlighter(ctx);
-                    break;
-                case TYPESCRIPT:
-                    this.syntaxHighlighter = new TsSyntaxHighlighter(ctx);
-                    break;
-                case JSON:
-                    this.syntaxHighlighter = new JsonSyntaxHighlighter(ctx);
-                    break;
-                case MARKDOWN:
-                    this.syntaxHighlighter = new MarkdownSyntaxHighlighter(ctx);
-                    break;
-                case GITIGNORE:
-                    this.syntaxHighlighter = null;
-                    break;
-                case SVG:
-                    this.syntaxHighlighter = new SvgSyntaxHighlighter(ctx);
-                    break;
-                default:
-                    this.syntaxHighlighter = null;
-                    break;
-            }
+            com.cocode.vcode.ide.core.language.base.LanguageBackend backend =
+                    com.cocode.vcode.ide.core.language.base.LanguageRegistry.getInstance().getBackend(fileType);
+            this.syntaxHighlighter = (backend != null) ? backend.createHighlighter(ctx) : null;
         } else {
             this.syntaxHighlighter = null;
         }
@@ -4275,6 +4249,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     boolean anyUpdated = false;
                     content.acquireReadLock();
                     try {
+                        hl.highlightViewport(content, start, end);
                         for (int l = start; l <= end && l < content.lineCount(); l++) {
                             if (content.getVersion() != ver) break;
                             com.cocode.vcode.ide.core.editor.text.ContentLine lineObj = content.getLine(l);
@@ -4288,6 +4263,14 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                                     BracketMatcher.applyRainbowBrackets(tokens, lineStr, rbColors, depth, internalState, l, ft);
                                 }
                                 lineObj.tokens = tokens;
+                                anyUpdated = true;
+                            } else {
+                                if (rb && lineObj.tokens != null) {
+                                    int state = lineObj.getTokenizerStartState();
+                                    int internalState = state & 0xFFFF;
+                                    int depth = (state >>> 16) & 0xFFFF;
+                                    BracketMatcher.applyRainbowBrackets(lineObj.tokens, lineObj.toLineString(), rbColors, depth, internalState, l, ft);
+                                }
                                 anyUpdated = true;
                             }
                         }

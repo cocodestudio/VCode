@@ -17,6 +17,7 @@ public final class NativeTreeSitterBridge {
     public static final int LANG_HTML = 3;
     public static final int LANG_CSS = 4;
     public static final int LANG_MARKDOWN = 5;
+    public static final int LANG_JSON = 6;
 
     private static volatile boolean sNativeLoaded = false;
 
@@ -64,6 +65,14 @@ public final class NativeTreeSitterBridge {
     public static native int[] nativeGetSemanticTokens(long treePtr);
 
     public static native EmbeddedTreeDescriptor[] nativeExtractInjections(long htmlTreePtr);
+
+    public static native int[] nativeGetNodeAtOffset(long treePtr, int byteOffset);
+
+    public static native String[] nativeGetNodeTypesAtOffset(long treePtr, int byteOffset);
+
+    public static native String nativeGetNodeText(long treePtr, int startByte, int endByte);
+
+    public static native int[] nativeGetViewportHighlightTokens(long treePtr, int startByte, int endByte);
 
     public static native void nativeDeleteTree(long treePtr);
 

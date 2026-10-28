@@ -136,6 +136,33 @@ public class SyntaxHighlighter {
         return allTokens;
     }
 
+    /**
+     * Highlights lines in the specified visible viewport range.
+     * Subclasses can override this to run spatially bounded queries.
+     */
+    public void highlightViewport(Content content, int startLine, int endLine) {
+        if (content == null) return;
+
+        int lineCount = content.lineCount();
+        int safeStart = Math.max(0, startLine);
+        int safeEnd = Math.min(lineCount - 1, endLine);
+        if (safeStart > safeEnd) return;
+
+        int state = 0;
+        if (safeStart > 0) {
+            state = content.getLine(safeStart - 1).getTokenizerEndState();
+        }
+
+        for (int i = safeStart; i <= safeEnd; i++) {
+            com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(i);
+            if (line.tokens == null) {
+                line.tokens = tokenizeLine(line.toLineString(), i, state);
+                line.setTokenizerEndState(lastLineState);
+            }
+            state = line.getTokenizerEndState();
+        }
+    }
+
     public int getLastLineState() {
         return lastLineState;
     }

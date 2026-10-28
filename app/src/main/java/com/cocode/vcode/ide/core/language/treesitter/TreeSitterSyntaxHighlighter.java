@@ -1,0 +1,372 @@
+package com.cocode.vcode.ide.core.language.treesitter;
+
+import android.content.Context;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+
+import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.editor.text.ContentLine;
+import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.TextSource;
+import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
+
+import java.io.Closeable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * High-performance viewport syntax highlighter backed by native Tree-sitter queries.
+ *
+ * <p>Executes compiled {@code highlights.scm} queries directly against the in-memory
+ * concrete syntax tree, spatially restricted to visible line bounds via query byte ranges.
+ * This guarantees 100% grammar-accurate syntax colouring across arbitrary multi-line
+ * constructs without the state-packing glitches inherent to regex line scanners.
+ *
+ * <p>Falls back seamlessly to language-specific {@link SyntaxHighlighter} implementations
+ * whenever the native runtime is unavailable.
+ */
+public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Closeable {
+
+    private final String languageId;
+    private final TreeSitterSyntaxParser parser;
+    private final SyntaxHighlighter fallbackHighlighter;
+
+    protected final int colorFunction;
+    protected final int colorType;
+    protected final int colorTag;
+    protected final int colorAttribute;
+    protected final int colorProperty;
+    protected final int colorVariable;
+
+    private ParseResult currentParseResult;
+    private long lastContentVersion = -1L;
+    private boolean closed = false;
+
+    public TreeSitterSyntaxHighlighter(@NonNull Context context,
+                                      @NonNull String languageId,
+                                      @Nullable SyntaxHighlighter fallbackHighlighter) {
+        super(context);
+        this.languageId = Objects.requireNonNull(languageId, "languageId must not be null");
+        this.fallbackHighlighter = fallbackHighlighter;
+        this.parser = new TreeSitterSyntaxParser(languageId);
+
+        Context appCtx = context.getApplicationContext();
+        if ("html".equalsIgnoreCase(languageId) || "htm".equalsIgnoreCase(languageId)) {
+            this.colorTag = resolveColor(appCtx, R.color.vcode_color_html_tag);
+            this.colorAttribute = resolveColor(appCtx, R.color.vcode_color_html_attribute);
+            this.colorProperty = resolveColor(appCtx, R.color.vcode_color_html_attribute);
+            this.colorFunction = resolveColor(appCtx, R.color.vcode_color_js_function);
+            this.colorType = resolveColor(appCtx, R.color.vcode_color_js_function);
+            this.colorVariable = 0;
+        } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
+            this.colorTag = resolveColor(appCtx, R.color.vcode_color_css_selector);
+            this.colorAttribute = resolveColor(appCtx, R.color.vcode_color_css_property);
+            this.colorProperty = resolveColor(appCtx, R.color.vcode_color_css_property);
+            this.colorFunction = resolveColor(appCtx, R.color.vcode_color_css_selector);
+            this.colorType = resolveColor(appCtx, R.color.vcode_color_css_property);
+            this.colorVariable = 0;
+        } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
+            this.colorTag = 0;
+            this.colorAttribute = resolveColor(appCtx, R.color.vcode_color_json_key);
+            this.colorProperty = resolveColor(appCtx, R.color.vcode_color_json_key);
+            this.colorFunction = 0;
+            this.colorType = 0;
+            this.colorVariable = 0;
+        } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
+            this.colorTag = 0;
+            this.colorAttribute = 0;
+            this.colorProperty = resolveColor(appCtx, R.color.vcode_color_md_header);
+            this.colorFunction = resolveColor(appCtx, R.color.vcode_color_md_bold);
+            this.colorType = resolveColor(appCtx, R.color.vcode_color_md_italic);
+            this.colorVariable = 0;
+        } else {
+            // JavaScript, TypeScript, and standard scripting languages
+            this.colorTag = resolveColor(appCtx, R.color.vcode_color_html_tag);
+            this.colorAttribute = resolveColor(appCtx, R.color.vcode_color_html_attribute);
+            this.colorProperty = resolveColor(appCtx, R.color.vcode_color_html_attribute);
+            this.colorFunction = resolveColor(appCtx, R.color.vcode_color_js_function);
+            this.colorType = resolveColor(appCtx, R.color.vcode_color_js_function);
+            this.colorVariable = 0;
+        }
+    }
+
+    /**
+     * Test-only constructor skipping Android Context and system color lookups.
+     */
+    public TreeSitterSyntaxHighlighter(@NonNull String languageId,
+                                      @Nullable SyntaxHighlighter fallbackHighlighter) {
+        super(0xFF565F89, 0xFF9ECE6A, 0xFFBB9AF7, 0xFFFF9E64, 0xFF89DCEB);
+        this.languageId = Objects.requireNonNull(languageId, "languageId must not be null");
+        this.fallbackHighlighter = fallbackHighlighter;
+        this.parser = new TreeSitterSyntaxParser(languageId);
+
+        this.colorFunction = 0xFF7DCFFF;
+        this.colorType = 0xFF7AA2F7;
+        this.colorTag = 0xFFF7768E;
+        this.colorAttribute = 0xFFE0AF68;
+        this.colorProperty = 0xFF7AA2F7;
+        this.colorVariable = 0;
+    }
+
+    private static int resolveColor(@Nullable Context context, int resId) {
+        if (context == null) return 0;
+        try {
+            return ContextCompat.getColor(context, resId);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    @NonNull
+    public String getLanguageId() {
+        return languageId;
+    }
+
+    @Nullable
+    public SyntaxHighlighter getFallbackHighlighter() {
+        return fallbackHighlighter;
+    }
+
+    @Override
+    public List<HighlightToken> tokenizeLine(String lineStr, int lineIndex, int startState) {
+        if (fallbackHighlighter != null) {
+            return fallbackHighlighter.tokenizeLine(lineStr, lineIndex, startState);
+        }
+        return super.tokenizeLine(lineStr, lineIndex, startState);
+    }
+
+    @Override
+    public int computeEndState(ContentLine line, int startState) {
+        if (fallbackHighlighter != null) {
+            return fallbackHighlighter.computeEndState(line, startState);
+        }
+        return super.computeEndState(line, startState);
+    }
+
+    @Override
+    public int getLastLineState() {
+        if (fallbackHighlighter != null) {
+            return fallbackHighlighter.getLastLineState();
+        }
+        return super.getLastLineState();
+    }
+
+    @Override
+    public void highlightViewport(Content content, int startLine, int endLine) {
+        if (content == null) return;
+
+        int lineCount = content.lineCount();
+        int safeStart = Math.max(0, startLine);
+        int safeEnd = Math.min(lineCount - 1, endLine);
+        if (safeStart > safeEnd) return;
+
+        ParseResult pr = getOrUpdateParseResult(content);
+        if (pr == null || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            if (fallbackHighlighter != null) {
+                fallbackHighlighter.highlightViewport(content, safeStart, safeEnd);
+            } else {
+                super.highlightViewport(content, safeStart, safeEnd);
+            }
+            return;
+        }
+
+        long treePtr = pr.getNativeTreeHandle();
+        int startOffset = content.flatOffset(new ContentPosition(safeStart, 0));
+        int endOffset = content.flatOffset(new ContentPosition(safeEnd, content.lineLength(safeEnd)));
+
+        int queryStartByte = Math.max(0, startOffset - 256);
+        int queryEndByte = endOffset + 512;
+
+        int[] rawTokens;
+        try {
+            rawTokens = NativeTreeSitterBridge.nativeGetViewportHighlightTokens(treePtr, queryStartByte, queryEndByte);
+        } catch (Throwable ignored) {
+            rawTokens = null;
+        }
+
+        if (rawTokens == null || rawTokens.length == 0) {
+            for (int r = safeStart; r <= safeEnd; r++) {
+                ContentLine line = content.getLine(r);
+                if (line.tokens == null) {
+                    line.tokens = new ArrayList<>();
+                }
+            }
+            return;
+        }
+
+        Map<Integer, List<HighlightToken>> lineMap = new HashMap<>();
+        int tokenCount = rawTokens.length / 7;
+        for (int k = 0; k < tokenCount; k++) {
+            int base = k * 7;
+            int startRow = rawTokens[base + 2];
+            int startCol = rawTokens[base + 3];
+            int endRow = rawTokens[base + 4];
+            int endCol = rawTokens[base + 5];
+            int tokenType = rawTokens[base + 6];
+
+            if (startRow > endRow) continue;
+            int color = getColorForType(tokenType);
+            if (color == 0) continue;
+
+            if (startRow == endRow) {
+                if (startRow >= safeStart && startRow <= safeEnd && startRow < lineCount) {
+                    int lineLen = content.lineLength(startRow);
+                    int sCol = Math.max(0, Math.min(startCol, lineLen));
+                    int eCol = Math.max(sCol, Math.min(endCol, lineLen));
+                    if (eCol > sCol) {
+                        lineMap.computeIfAbsent(startRow, key -> new ArrayList<>())
+                               .add(new HighlightToken(startRow, sCol, eCol, color, tokenType, false, false, 0, null));
+                    }
+                }
+            } else {
+                for (int r = Math.max(startRow, safeStart); r <= Math.min(endRow, safeEnd); r++) {
+                    if (r < 0 || r >= lineCount) continue;
+                    int lineLen = content.lineLength(r);
+                    int sCol = (r == startRow) ? Math.max(0, Math.min(startCol, lineLen)) : 0;
+                    int eCol = (r == endRow) ? Math.max(sCol, Math.min(endCol, lineLen)) : lineLen;
+                    if (eCol > sCol) {
+                        lineMap.computeIfAbsent(r, key -> new ArrayList<>())
+                               .add(new HighlightToken(r, sCol, eCol, color, tokenType, false, false, 0, null));
+                    }
+                }
+            }
+        }
+
+        for (int r = safeStart; r <= safeEnd; r++) {
+            List<HighlightToken> lineTokens = lineMap.get(r);
+            if (lineTokens == null) {
+                lineTokens = new ArrayList<>();
+            } else {
+                lineTokens = deduplicateAndSort(lineTokens);
+            }
+            content.getLine(r).tokens = lineTokens;
+        }
+    }
+
+    @Override
+    public List<HighlightToken> highlightLines(Content content, int startLine, int endLine) {
+        if (content == null) return new ArrayList<>();
+
+        int lineCount = content.lineCount();
+        int safeStart = Math.max(0, startLine);
+        int safeEnd = Math.min(lineCount - 1, endLine);
+        if (safeStart > safeEnd) return new ArrayList<>();
+
+        highlightViewport(content, safeStart, safeEnd);
+
+        List<HighlightToken> allTokens = new ArrayList<>();
+        for (int r = safeStart; r <= safeEnd; r++) {
+            List<HighlightToken> lineTokens = content.getLine(r).tokens;
+            if (lineTokens != null) {
+                allTokens.addAll(lineTokens);
+            }
+        }
+        return allTokens;
+    }
+
+    protected int getColorForType(int tokenType) {
+        switch (tokenType) {
+            case HighlightToken.TYPE_KEYWORD:
+                return colorKeyword;
+            case HighlightToken.TYPE_STRING:
+                return colorString;
+            case HighlightToken.TYPE_NUMBER:
+                return colorNumber;
+            case HighlightToken.TYPE_FUNCTION:
+                return colorFunction;
+            case HighlightToken.TYPE_TYPE:
+                return colorType;
+            case HighlightToken.TYPE_VARIABLE:
+                return colorVariable;
+            case HighlightToken.TYPE_COMMENT:
+                return colorComment;
+            case HighlightToken.TYPE_TAG:
+                return colorTag;
+            case HighlightToken.TYPE_ATTRIBUTE:
+                return colorAttribute;
+            case HighlightToken.TYPE_OPERATOR:
+                return colorOperator;
+            case HighlightToken.TYPE_PROPERTY:
+                return colorProperty;
+            default:
+                return 0;
+        }
+    }
+
+    private List<HighlightToken> deduplicateAndSort(List<HighlightToken> tokens) {
+        if (tokens.size() <= 1) return tokens;
+        tokens.sort((a, b) -> {
+            if (a.startCol != b.startCol) return Integer.compare(a.startCol, b.startCol);
+            return Integer.compare(b.endCol, a.endCol);
+        });
+
+        List<HighlightToken> result = new ArrayList<>(tokens.size());
+        for (HighlightToken t : tokens) {
+            if (result.isEmpty()) {
+                result.add(t);
+                continue;
+            }
+            HighlightToken prev = result.get(result.size() - 1);
+            if (prev.startCol == t.startCol && prev.endCol == t.endCol) {
+                if (prev.tokenType == HighlightToken.TYPE_VARIABLE && t.tokenType != HighlightToken.TYPE_VARIABLE) {
+                    result.set(result.size() - 1, t);
+                }
+            } else if (t.startCol >= prev.endCol) {
+                result.add(t);
+            } else if (t.endCol <= prev.endCol) {
+                if (prev.tokenType == HighlightToken.TYPE_VARIABLE) {
+                    result.set(result.size() - 1, t);
+                }
+            } else {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    private synchronized ParseResult getOrUpdateParseResult(Content content) {
+        if (content == null || closed) return null;
+        long version = content.getVersion();
+        if (currentParseResult != null && !currentParseResult.isClosed() && lastContentVersion == version) {
+            return currentParseResult;
+        }
+
+        String text = content.getText();
+        ParseResult oldResult = currentParseResult;
+        ParseResult newResult;
+        try {
+            newResult = parser.parse(TextSource.from(text), oldResult);
+        } catch (Throwable t) {
+            newResult = null;
+        }
+
+        if (newResult != null && newResult != oldResult) {
+            if (oldResult != null && !oldResult.isClosed()) {
+                oldResult.close();
+            }
+            currentParseResult = newResult;
+            lastContentVersion = version;
+        }
+        return currentParseResult;
+    }
+
+    @Override
+    public synchronized void close() {
+        closed = true;
+        if (currentParseResult != null && !currentParseResult.isClosed()) {
+            currentParseResult.close();
+            currentParseResult = null;
+        }
+        if (parser != null) {
+            parser.close();
+        }
+    }
+}

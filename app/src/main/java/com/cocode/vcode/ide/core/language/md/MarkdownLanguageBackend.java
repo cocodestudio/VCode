@@ -35,6 +35,10 @@ public class MarkdownLanguageBackend implements LanguageBackend {
 
     @Override
     public SyntaxHighlighter createHighlighter(Context context) {
+        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            return new com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter(
+                    context, getLanguageId(), new MarkdownSyntaxHighlighter(context));
+        }
         return new MarkdownSyntaxHighlighter(context);
     }
 

@@ -43,6 +43,7 @@ add_library(vcode-treesitter SHARED
     treesitter/grammars/markdown/src/scanner.c
     treesitter/grammars/markdown-inline/src/parser.c
     treesitter/grammars/markdown-inline/src/scanner.c
+    treesitter/grammars/json/src/parser.c
     vcode_treesitter_jni.c
 )
 
@@ -55,6 +56,7 @@ target_include_directories(vcode-treesitter PRIVATE
     treesitter/grammars/css/src
     treesitter/grammars/markdown/src
     treesitter/grammars/markdown-inline/src
+    treesitter/grammars/json/src
 )
 
 target_compile_options(vcode-treesitter PRIVATE

@@ -19,6 +19,7 @@ extern const TSLanguage *tree_sitter_html(void);
 extern const TSLanguage *tree_sitter_css(void);
 extern const TSLanguage *tree_sitter_markdown(void);
 extern const TSLanguage *tree_sitter_markdown_inline(void);
+extern const TSLanguage *tree_sitter_json(void);
 
 // JsSyntaxTree node constants matching JsSyntaxTree.java
 #define N_NONE 0
@@ -120,6 +121,7 @@ static const TSLanguage *get_language_by_id(int langId) {
         case 3: return tree_sitter_html();
         case 4: return tree_sitter_css();
         case 5: return tree_sitter_markdown();
+        case 6: return tree_sitter_json();
         default: return tree_sitter_javascript();
     }
 }
@@ -573,6 +575,13 @@ static TSQuery *s_sym_query_md = NULL;
 
 static TSQuery *s_sem_query_js = NULL;
 static TSQuery *s_inj_query_html = NULL;
+
+static TSQuery *s_high_query_js = NULL;
+static TSQuery *s_high_query_ts = NULL;
+static TSQuery *s_high_query_html = NULL;
+static TSQuery *s_high_query_css = NULL;
+static TSQuery *s_high_query_json = NULL;
+static TSQuery *s_high_query_md = NULL;
 
 static pthread_mutex_t s_query_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1066,6 +1075,322 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     }
     (*env)->DeleteLocalRef(env, result);
     return trimmed;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetNodeAtOffset(
+        JNIEnv *env, jclass clazz, jlong treePtr, jint byteOffset) {
+    (void)clazz;
+    if (treePtr == 0) return NULL;
+    VCodeTree *vtree = (VCodeTree *)(intptr_t)treePtr;
+    if (!is_valid_tree(vtree) || !vtree->tree) return NULL;
+
+    TSNode root = ts_tree_root_node(vtree->tree);
+    if (ts_node_is_null(root)) return NULL;
+
+    uint32_t offset = (byteOffset < 0) ? 0 : (uint32_t)byteOffset;
+    if (vtree->utf8_len > 0 && offset > vtree->utf8_len) {
+        offset = vtree->utf8_len;
+    }
+
+    TSNode node = ts_node_descendant_for_byte_range(root, offset, offset);
+    if (ts_node_is_null(node)) {
+        node = root;
+    }
+
+    TSNode parent = ts_node_parent(node);
+
+    jint data[9];
+    data[0] = (jint)ts_node_symbol(node);
+    data[1] = (jint)ts_node_start_byte(node);
+    data[2] = (jint)ts_node_end_byte(node);
+    TSPoint sp = ts_node_start_point(node);
+    TSPoint ep = ts_node_end_point(node);
+    data[3] = (jint)sp.row;
+    data[4] = (jint)sp.column;
+    data[5] = (jint)ep.row;
+    data[6] = (jint)ep.column;
+    data[7] = !ts_node_is_null(parent) ? (jint)ts_node_symbol(parent) : -1;
+
+    jint flags = 0;
+    if (ts_node_is_named(node)) flags |= 1;
+    if (ts_node_is_error(node)) flags |= 2;
+    if (ts_node_has_error(node)) flags |= 4;
+    if (ts_node_is_missing(node)) flags |= 8;
+    data[8] = flags;
+
+    jintArray res = (*env)->NewIntArray(env, 9);
+    if (res) {
+        (*env)->SetIntArrayRegion(env, res, 0, 9, data);
+    }
+    return res;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetNodeTypesAtOffset(
+        JNIEnv *env, jclass clazz, jlong treePtr, jint byteOffset) {
+    (void)clazz;
+    if (treePtr == 0) return NULL;
+    VCodeTree *vtree = (VCodeTree *)(intptr_t)treePtr;
+    if (!is_valid_tree(vtree) || !vtree->tree) return NULL;
+
+    TSNode root = ts_tree_root_node(vtree->tree);
+    if (ts_node_is_null(root)) return NULL;
+
+    uint32_t offset = (byteOffset < 0) ? 0 : (uint32_t)byteOffset;
+    if (vtree->utf8_len > 0 && offset > vtree->utf8_len) {
+        offset = vtree->utf8_len;
+    }
+
+    TSNode node = ts_node_descendant_for_byte_range(root, offset, offset);
+    if (ts_node_is_null(node)) {
+        node = root;
+    }
+
+    TSNode parent = ts_node_parent(node);
+    TSNode grandparent = !ts_node_is_null(parent) ? ts_node_parent(parent) : (TSNode){0};
+
+    const char *self_type = ts_node_type(node);
+    const char *parent_type = !ts_node_is_null(parent) ? ts_node_type(parent) : NULL;
+    const char *grandparent_type = !ts_node_is_null(grandparent) ? ts_node_type(grandparent) : NULL;
+
+    jclass strClass = (*env)->FindClass(env, "java/lang/String");
+    if (!strClass) return NULL;
+
+    jobjectArray res = (*env)->NewObjectArray(env, 3, strClass, NULL);
+    if (!res) return NULL;
+
+    if (self_type) {
+        jstring s = (*env)->NewStringUTF(env, self_type);
+        (*env)->SetObjectArrayElement(env, res, 0, s);
+        if (s) (*env)->DeleteLocalRef(env, s);
+    }
+    if (parent_type) {
+        jstring s = (*env)->NewStringUTF(env, parent_type);
+        (*env)->SetObjectArrayElement(env, res, 1, s);
+        if (s) (*env)->DeleteLocalRef(env, s);
+    }
+    if (grandparent_type) {
+        jstring s = (*env)->NewStringUTF(env, grandparent_type);
+        (*env)->SetObjectArrayElement(env, res, 2, s);
+        if (s) (*env)->DeleteLocalRef(env, s);
+    }
+
+    return res;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetNodeText(
+        JNIEnv *env, jclass clazz, jlong treePtr, jint startByte, jint endByte) {
+    (void)clazz;
+    if (treePtr == 0 || startByte < 0 || endByte <= startByte) return NULL;
+    VCodeTree *vtree = (VCodeTree *)(intptr_t)treePtr;
+    if (!is_valid_tree(vtree) || !vtree->utf8_copy) return NULL;
+
+    uint32_t sb = (uint32_t)startByte;
+    uint32_t eb = (uint32_t)endByte;
+    if (sb >= vtree->utf8_len) return NULL;
+    if (eb > vtree->utf8_len) eb = vtree->utf8_len;
+    uint32_t len = eb - sb;
+    if (len == 0) return NULL;
+
+    char stack_buf[256];
+    char *buf = (len < 255) ? stack_buf : (char *)malloc(len + 1);
+    if (!buf) return NULL;
+
+    memcpy(buf, vtree->utf8_copy + sb, len);
+    buf[len] = '\0';
+
+    jstring res = (*env)->NewStringUTF(env, buf);
+    if (buf != stack_buf) free(buf);
+    return res;
+}
+
+static const char *s_high_query_js_src =
+        "(comment) @comment\n"
+        "(string) @string\n"
+        "(template_string) @string\n"
+        "(regex) @string\n"
+        "(number) @number\n"
+        "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
+        "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
+        "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
+        "\"new\" \"of\" \"return\" \"set\" \"static\" \"super\" \"switch\" \"this\" \"throw\" "
+        "\"try\" \"typeof\" \"var\" \"void\" \"while\" \"with\" \"yield\" ] @keyword\n"
+        "(function_declaration name: (identifier) @function)\n"
+        "(method_definition name: (property_identifier) @function)\n"
+        "(call_expression function: (identifier) @function)\n"
+        "(call_expression function: (member_expression property: (property_identifier) @function))\n"
+        "(property_identifier) @property\n"
+        "(identifier) @variable";
+
+static const char *s_high_query_ts_src =
+        "(comment) @comment\n"
+        "(string) @string\n"
+        "(template_string) @string\n"
+        "(regex) @string\n"
+        "(number) @number\n"
+        "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
+        "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
+        "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
+        "\"new\" \"of\" \"return\" \"set\" \"static\" \"super\" \"switch\" \"this\" \"throw\" "
+        "\"try\" \"typeof\" \"var\" \"void\" \"while\" \"with\" \"yield\" "
+        "\"interface\" \"type\" \"enum\" \"implements\" \"declare\" \"namespace\" \"as\" ] @keyword\n"
+        "(function_declaration name: (identifier) @function)\n"
+        "(method_definition name: (property_identifier) @function)\n"
+        "(call_expression function: (identifier) @function)\n"
+        "(call_expression function: (member_expression property: (property_identifier) @function))\n"
+        "(type_identifier) @type\n"
+        "(predefined_type) @type\n"
+        "(property_identifier) @property\n"
+        "(identifier) @variable";
+
+static const char *s_high_query_html_src =
+        "(comment) @comment\n"
+        "(doctype) @keyword\n"
+        "(tag_name) @tag\n"
+        "(attribute_name) @attribute\n"
+        "(attribute_value) @string\n"
+        "(quoted_attribute_value) @string";
+
+static const char *s_high_query_css_src =
+        "(comment) @comment\n"
+        "(tag_name) @tag\n"
+        "(class_name) @function\n"
+        "(id_name) @function\n"
+        "(property_name) @property\n"
+        "(color_value) @number\n"
+        "(integer_value) @number\n"
+        "(float_value) @number\n"
+        "(string_value) @string";
+
+static const char *s_high_query_json_src =
+        "(comment) @comment\n"
+        "(pair key: (string) @property)\n"
+        "(string) @string\n"
+        "(number) @number\n"
+        "[ \"true\" \"false\" \"null\" ] @keyword";
+
+static const char *s_high_query_md_src =
+        "(atx_heading) @keyword\n"
+        "(setext_heading) @keyword\n"
+        "(fenced_code_block) @string\n"
+        "(indented_code_block) @string\n"
+        "(emphasis) @function\n"
+        "(strong_emphasis) @function";
+
+JNIEXPORT jintArray JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetViewportHighlightTokens(
+        JNIEnv *env, jclass clazz, jlong treePtr, jint startByte, jint endByte) {
+    (void)clazz;
+    if (treePtr == 0) return (*env)->NewIntArray(env, 0);
+    VCodeTree *vtree = (VCodeTree *)(intptr_t)treePtr;
+    if (!is_valid_tree(vtree) || !vtree->tree) return (*env)->NewIntArray(env, 0);
+
+    const TSLanguage *lang = ts_tree_language(vtree->tree);
+    if (!lang) return (*env)->NewIntArray(env, 0);
+
+    TSQuery *query = NULL;
+    if (lang == tree_sitter_javascript()) {
+        query = get_or_create_query(&s_high_query_js, lang, s_high_query_js_src);
+    } else if (lang == tree_sitter_typescript()) {
+        query = get_or_create_query(&s_high_query_ts, lang, s_high_query_ts_src);
+    } else if (lang == tree_sitter_html()) {
+        query = get_or_create_query(&s_high_query_html, lang, s_high_query_html_src);
+    } else if (lang == tree_sitter_css()) {
+        query = get_or_create_query(&s_high_query_css, lang, s_high_query_css_src);
+    } else if (lang == tree_sitter_json()) {
+        query = get_or_create_query(&s_high_query_json, lang, s_high_query_json_src);
+    } else if (lang == tree_sitter_markdown()) {
+        query = get_or_create_query(&s_high_query_md, lang, s_high_query_md_src);
+    }
+
+    if (!query) return (*env)->NewIntArray(env, 0);
+
+    TSNode root = ts_tree_root_node(vtree->tree);
+    if (ts_node_is_null(root)) return (*env)->NewIntArray(env, 0);
+
+    TSQueryCursor *cursor = ts_query_cursor_new();
+    if (!cursor) return (*env)->NewIntArray(env, 0);
+
+    uint32_t sb = (startByte < 0) ? 0 : (uint32_t)startByte;
+    uint32_t eb = (endByte <= startByte || (uint32_t)endByte > vtree->utf8_len) ? vtree->utf8_len : (uint32_t)endByte;
+
+    ts_query_cursor_exec(cursor, query, root);
+    if (eb > sb) {
+        ts_query_cursor_set_byte_range(cursor, sb, eb);
+    }
+
+    bool is_ascii = false;
+    const uint8_t *source = vtree->utf8_copy;
+    uint32_t source_len = vtree->utf8_len;
+    int *u8_to_u16 = (source && source_len > 0) ? build_utf8_to_utf16_map(source, source_len, &is_ascii) : NULL;
+
+    int capacity = 256;
+    int tokenCount = 0;
+    int *buf = (int *)malloc(capacity * 7 * sizeof(int));
+    if (!buf) {
+        ts_query_cursor_delete(cursor);
+        if (u8_to_u16) free(u8_to_u16);
+        return (*env)->NewIntArray(env, 0);
+    }
+
+    TSQueryMatch match;
+    while (ts_query_cursor_next_match(cursor, &match)) {
+        for (uint16_t c = 0; c < match.capture_count; c++) {
+            TSNode node = match.captures[c].node;
+            uint32_t cap_len = 0;
+            const char *cap_name = ts_query_capture_name_for_id(query, match.captures[c].index, &cap_len);
+
+            int tokenType = 0;
+            if (strcmp(cap_name, "comment") == 0) tokenType = 7;
+            else if (strcmp(cap_name, "string") == 0) tokenType = 2;
+            else if (strcmp(cap_name, "keyword") == 0) tokenType = 1;
+            else if (strcmp(cap_name, "number") == 0) tokenType = 3;
+            else if (strcmp(cap_name, "function") == 0) tokenType = 4;
+            else if (strcmp(cap_name, "type") == 0) tokenType = 5;
+            else if (strcmp(cap_name, "variable") == 0) tokenType = 6;
+            else if (strcmp(cap_name, "tag") == 0) tokenType = 8;
+            else if (strcmp(cap_name, "attribute") == 0) tokenType = 9;
+            else if (strcmp(cap_name, "operator") == 0) tokenType = 10;
+            else if (strcmp(cap_name, "property") == 0) tokenType = 11;
+
+            int n_sb = (int)ts_node_start_byte(node);
+            int n_eb = (int)ts_node_end_byte(node);
+            int start_char = utf8_to_utf16(n_sb, u8_to_u16, is_ascii, source_len);
+            int end_char = utf8_to_utf16(n_eb, u8_to_u16, is_ascii, source_len);
+
+            TSPoint sp = ts_node_start_point(node);
+            TSPoint ep = ts_node_end_point(node);
+
+            if (tokenCount >= capacity) {
+                capacity *= 2;
+                int *new_buf = (int *)realloc(buf, capacity * 7 * sizeof(int));
+                if (!new_buf) break;
+                buf = new_buf;
+            }
+
+            int base = tokenCount * 7;
+            buf[base + 0] = start_char;
+            buf[base + 1] = end_char;
+            buf[base + 2] = (int)sp.row;
+            buf[base + 3] = (int)sp.column;
+            buf[base + 4] = (int)ep.row;
+            buf[base + 5] = (int)ep.column;
+            buf[base + 6] = tokenType;
+            tokenCount++;
+        }
+    }
+
+    ts_query_cursor_delete(cursor);
+    if (u8_to_u16) free(u8_to_u16);
+
+    jintArray res = (*env)->NewIntArray(env, tokenCount * 7);
+    if (res && tokenCount > 0) {
+        (*env)->SetIntArrayRegion(env, res, 0, tokenCount * 7, (const jint *)buf);
+    }
+    free(buf);
+    return res;
 }
 
 // Stack element for iterative depth-first traversal of TSTree (retained for backward compatibility)
