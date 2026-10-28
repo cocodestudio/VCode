@@ -14,6 +14,10 @@ import com.cocode.vcode.ide.core.language.html.HtmlLexer;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
+import com.cocode.vcode.ide.core.language.json.JsonLexer;
+import com.cocode.vcode.ide.core.language.json.JsonParser;
+import com.cocode.vcode.ide.core.language.json.JsonSyntaxTree;
+import com.cocode.vcode.ide.core.language.json.JsonTokenStream;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
@@ -106,7 +110,8 @@ public class WorkspaceIndexService {
     private volatile List<CompletionItem> htmlIdItems = Collections.emptyList();
     private final ConcurrentHashMap<String, Set<String>> fileCssClasses = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<String>> fileCssIds = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Set<String>> fileHtmlIds = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, Set<String>> fileHtmlIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Map<String, String>> fileCssVariables = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Map<String, CompletionItem>> fileJsSymbols = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CompletionItem>> jsFileExports = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CompletionItem>> dependencyExports = new ConcurrentHashMap<>();
@@ -120,7 +125,7 @@ public class WorkspaceIndexService {
     private volatile String projectRoot = null;
     private volatile SegmentedSymbolStore segmentedStore = null;
 
-    private WorkspaceIndexService() {
+    WorkspaceIndexService() {
         for (SymbolScope scope : SymbolScope.values()) {
             scopedSymbols.put(scope, new ConcurrentHashMap<>());
         }
@@ -1250,6 +1255,7 @@ public class WorkspaceIndexService {
             fileCssClasses.clear();
             fileCssIds.clear();
             fileHtmlIds.clear();
+            fileCssVariables.clear();
             fileJsSymbols.clear();
             cssClassItems = Collections.emptyList();
             cssIdItems = Collections.emptyList();
@@ -1504,7 +1510,8 @@ public class WorkspaceIndexService {
 
         Set<String> fileClasses = new HashSet<>();
         Set<String> fileIds = new HashSet<>();
-        extractSelectorsFromCssText(content, fileClasses, fileIds);
+        Map<String, String> fileVars = new HashMap<>();
+        extractSelectorsFromCssText(content, fileClasses, fileIds, fileVars);
 
         classNames.addAll(fileClasses);
         cssIds.addAll(fileIds);
@@ -1517,6 +1524,7 @@ public class WorkspaceIndexService {
             }
             fileCssClasses.put(pathKey, new HashSet<>(fileClasses));
             fileCssIds.put(pathKey, new HashSet<>(fileIds));
+            fileCssVariables.put(pathKey, new HashMap<>(fileVars));
         }
 
         if (entries != null) {
@@ -1525,6 +1533,12 @@ public class WorkspaceIndexService {
             }
             for (String id : fileIds) {
                 entries.add(new IndexSymbolEntry(SymbolKey.cssId(id), id, IndexSymbolEntry.KIND_CSS_ID, IndexSymbolEntry.FLAG_NONE, fileId, 1, "CSS ID"));
+            }
+            for (Map.Entry<String, String> v : fileVars.entrySet()) {
+                String varName = v.getKey();
+                String val = v.getValue();
+                String detail = (val != null && !val.isEmpty()) ? val + " (" + file.getName() + ")" : "CSS Variable (" + file.getName() + ")";
+                entries.add(new IndexSymbolEntry(SymbolKey.cssVar(varName), varName, IndexSymbolEntry.KIND_CSS_VARIABLE, IndexSymbolEntry.FLAG_NONE, fileId, 1, detail));
             }
         }
     }
@@ -1578,6 +1592,7 @@ public class WorkspaceIndexService {
 
         Set<String> styleClasses = new HashSet<>();
         Set<String> styleIds = new HashSet<>();
+        Map<String, String> styleCssVars = new HashMap<>();
         if (result != null && result.embeddedResults != null) {
             for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
                 if (emb.result != null && emb.result.cssTree != null) {
@@ -1592,11 +1607,25 @@ public class WorkspaceIndexService {
                             if (sel != null && !sel.isEmpty() && !sel.startsWith("@")) {
                                 extractCssClassesAndIds(sel, styleClasses, styleIds);
                             }
+                        } else if (cTree.nodeType[j] == CssSyntaxTree.N_PROPERTY) {
+                            String propName = cTree.nodeName[j];
+                            if (propName != null && propName.startsWith("--")) {
+                                String valText = "";
+                                int sib = cTree.nodeSibling[j];
+                                if (sib > 0 && sib < cTree.nodeCount && cTree.nodeType[sib] == CssSyntaxTree.N_VALUE) {
+                                    valText = cTree.nodeValue[sib] != null ? cTree.nodeValue[sib].trim() : "";
+                                }
+                                styleCssVars.put(propName, valText);
+                            }
                         }
                     }
                 }
             }
         }
+        if (styleCssVars.isEmpty() && content.contains("<style")) {
+            extractEmbeddedStyleSymbolsFromText(content, styleClasses, styleIds, styleCssVars);
+        }
+
         fileClasses.addAll(styleClasses);
         extractedHtmlIds.addAll(styleIds);
 
@@ -1620,6 +1649,7 @@ public class WorkspaceIndexService {
             }
             fileCssClasses.put(pathKey, new HashSet<>(styleClasses));
             fileCssIds.put(pathKey, new HashSet<>(styleIds));
+            fileCssVariables.put(pathKey, new HashMap<>(styleCssVars));
             this.fileHtmlIds.put(pathKey, new HashSet<>(extractedHtmlIds));
             fileJsSymbols.put(pathKey, scriptSymbols);
         }
@@ -1633,34 +1663,581 @@ public class WorkspaceIndexService {
             for (String id : extractedHtmlIds) {
                 entries.add(new IndexSymbolEntry(SymbolKey.htmlId(id), id, IndexSymbolEntry.KIND_HTML_ID, IndexSymbolEntry.FLAG_NONE, fileId, 1, "HTML ID"));
             }
+            for (Map.Entry<String, String> v : styleCssVars.entrySet()) {
+                String varName = v.getKey();
+                String val = v.getValue();
+                String detail = (val != null && !val.isEmpty()) ? val + " (" + file.getName() + ")" : "CSS Variable (" + file.getName() + ")";
+                entries.add(new IndexSymbolEntry(SymbolKey.cssVar(varName), varName, IndexSymbolEntry.KIND_CSS_VARIABLE, IndexSymbolEntry.FLAG_NONE, fileId, 1, detail));
+            }
         }
     }
 
-    private void indexJsFile(File file, String relPath, List<IndexSymbolEntry> entries, int fileId) {
-        indexJsFile(file);
-        if (entries != null) {
-            String pathKey = file.getAbsolutePath();
-            try {
-                pathKey = file.getCanonicalPath();
-            } catch (Exception ignored) {
+    /**
+     * Extracts segment symbols for any supported workspace file (.css, .html, .js, .ts, .json).
+     * Centralized dispatcher ensuring consistent indexing across initial, incremental, and live saves.
+     */
+    List<IndexSymbolEntry> extractSegmentSymbolsForFile(File file, String relPath, int fileId,
+                                                               Set<String> classNames, Set<String> cssIds, Set<String> htmlIds) {
+        List<IndexSymbolEntry> entries = new ArrayList<>();
+        indexFile(file);
+        String name = file.getName().toLowerCase(Locale.US);
+        if (name.endsWith(".css") || name.endsWith(".scss")) {
+            indexCssFile(file, classNames, cssIds, entries, fileId);
+        } else if (name.endsWith(".html") || name.endsWith(".htm")) {
+            indexHtmlFile(file, classNames, htmlIds, entries, fileId);
+        } else if (name.endsWith(".js") || name.endsWith(".ts") || name.endsWith(".jsx") || name.endsWith(".tsx") || name.endsWith(".mjs")) {
+            indexJsFile(file, relPath, entries, fileId);
+        } else if (name.endsWith(".json")) {
+            indexJsonFile(file, relPath, entries, fileId);
+        }
+        return entries;
+    }
+
+    /**
+     * Indexes top-level and 2nd-level property keys from JSON documents into the segmented index.
+     */
+    private void indexJsonFile(File file, String relPath, List<IndexSymbolEntry> entries, int fileId) {
+        if (file == null || !file.exists() || file.length() > 500 * 1024) return;
+        String content = readFile(file);
+        if (content == null || content.isEmpty()) return;
+
+        try {
+            JsonTokenStream stream = JsonLexer.tokenize(content);
+            JsonSyntaxTree tree = JsonParser.parse(stream, content, true);
+            if (tree == null || tree.nodeCount <= 1) return;
+
+            int rootNode = 1;
+            while (rootNode < tree.nodeCount && tree.nodeParent[rootNode] != 0) {
+                rootNode++;
             }
-            List<CompletionItem> exports = jsFileExports.get(pathKey);
-            if (exports != null) {
-                for (CompletionItem ci : exports) {
-                    String name = ci.getEffectiveInsertText();
-                    String key = SymbolKey.jsExport(relPath, name);
-                    entries.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, 1, ci.getDetail()));
+            if (rootNode >= tree.nodeCount || tree.nodeType[rootNode] != JsonSyntaxTree.N_OBJECT) {
+                return;
+            }
+
+            int child = tree.nodeChild[rootNode];
+            while (child > 0 && child < tree.nodeCount) {
+                if (tree.nodeType[child] == JsonSyntaxTree.N_KEY) {
+                    String rawKey = tree.nodeName[child];
+                    String topKey = stripQuotes(rawKey).trim();
+                    if (!topKey.isEmpty()) {
+                        int valNode = tree.nodeChild[child];
+                        String typeHint = getJsonValueTypeHint(tree, valNode);
+                        int line = computeLineNumber(content, tree.nodeStart[child]);
+                        String key = SymbolKey.jsonKey(relPath, topKey);
+                        entries.add(new IndexSymbolEntry(key, topKey, IndexSymbolEntry.KIND_JSON_KEY, IndexSymbolEntry.FLAG_NONE, fileId, line, typeHint));
+
+                        // 2nd-level keys if value is an object
+                        if (valNode > 0 && valNode < tree.nodeCount && tree.nodeType[valNode] == JsonSyntaxTree.N_OBJECT) {
+                            int grandChild = tree.nodeChild[valNode];
+                            while (grandChild > 0 && grandChild < tree.nodeCount) {
+                                if (tree.nodeType[grandChild] == JsonSyntaxTree.N_KEY) {
+                                    String rawSubKey = tree.nodeName[grandChild];
+                                    String subKey = stripQuotes(rawSubKey).trim();
+                                    if (!subKey.isEmpty()) {
+                                        int subValNode = tree.nodeChild[grandChild];
+                                        String subTypeHint = getJsonValueTypeHint(tree, subValNode);
+                                        int subLine = computeLineNumber(content, tree.nodeStart[grandChild]);
+                                        String fullPathKey = topKey + "." + subKey;
+                                        String fullKey = SymbolKey.jsonKey(relPath, fullPathKey);
+                                        entries.add(new IndexSymbolEntry(fullKey, fullPathKey, IndexSymbolEntry.KIND_JSON_KEY, IndexSymbolEntry.FLAG_NONE, fileId, subLine, subTypeHint));
+                                    }
+                                }
+                                grandChild = tree.nodeSibling[grandChild];
+                            }
+                        }
+                    }
+                }
+                child = tree.nodeSibling[child];
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String getJsonValueTypeHint(JsonSyntaxTree tree, int valNode) {
+        if (tree == null || valNode <= 0 || valNode >= tree.nodeCount) return "unknown";
+        byte type = tree.nodeType[valNode];
+        switch (type) {
+            case JsonSyntaxTree.N_OBJECT: return "object";
+            case JsonSyntaxTree.N_ARRAY: return "array";
+            case JsonSyntaxTree.N_VALUE_STRING: return "string";
+            case JsonSyntaxTree.N_VALUE_NUMBER: return "number";
+            case JsonSyntaxTree.N_VALUE_BOOL: return "boolean";
+            case JsonSyntaxTree.N_VALUE_NULL: return "null";
+            default: return "value";
+        }
+    }
+
+    public static class ObjectPropDescriptor {
+        public final String name;
+        public final String detail;
+        public final int offset;
+        public final int childObjStart;
+        public final int childObjEnd;
+
+        public ObjectPropDescriptor(String name, String detail, int offset, int childObjStart, int childObjEnd) {
+            this.name = name;
+            this.detail = detail != null ? detail : "";
+            this.offset = offset;
+            this.childObjStart = childObjStart;
+            this.childObjEnd = childObjEnd;
+        }
+    }
+
+    public static List<ObjectPropDescriptor> extractObjectLiteralMembers(String content, int objStart, int objEnd) {
+        List<ObjectPropDescriptor> results = new ArrayList<>();
+        if (content == null || objStart < 0 || objEnd <= objStart || objEnd > content.length()) {
+            return results;
+        }
+
+        String snippet = content.substring(objStart, objEnd);
+        TokenStream stream = JsLexer.tokenize(snippet);
+        int len = stream.length;
+        int depth = 0;
+        int parenDepth = 0;
+        int bracketDepth = 0;
+
+        int i = 0;
+        while (i < len && results.size() < 200) {
+            byte type = stream.types[i];
+            int tokStart = stream.tokenStart[i];
+            char c = (tokStart < snippet.length()) ? snippet.charAt(tokStart) : 0;
+
+            if (type == TokenStream.TK_PUNCT) {
+                if (c == '{') depth++;
+                else if (c == '}') depth--;
+                else if (c == '(') parenDepth++;
+                else if (c == ')' && parenDepth > 0) parenDepth--;
+                else if (c == '[') bracketDepth++;
+                else if (c == ']' && bracketDepth > 0) bracketDepth--;
+                i++;
+                continue;
+            }
+
+            if (depth == 1 && parenDepth == 0 && bracketDepth == 0) {
+                boolean isAsync = false;
+                if (type == TokenStream.TK_KEYWORD && "async".equals(getWord(snippet, stream, i))) {
+                    isAsync = true;
+                    i = skipWsAndComments(stream, i + 1);
+                    if (i >= len) break;
+                    type = stream.types[i];
+                    tokStart = stream.tokenStart[i];
+                }
+
+                if (type == TokenStream.TK_IDENTIFIER || type == TokenStream.TK_KEYWORD || type == TokenStream.TK_STRING) {
+                    String propName = getWord(snippet, stream, i);
+                    if (type == TokenStream.TK_STRING && propName.length() >= 2) {
+                        propName = propName.substring(1, propName.length() - 1);
+                    }
+
+                    int nextTok = skipWsAndComments(stream, i + 1);
+                    if (nextTok < len) {
+                        char nextChar = (stream.tokenStart[nextTok] < snippet.length()) ? snippet.charAt(stream.tokenStart[nextTok]) : 0;
+
+                        if (nextChar == ':') {
+                            int valTok = skipWsAndComments(stream, nextTok + 1);
+                            String detail = "property";
+                            int nestedStart = -1;
+                            int nestedEnd = -1;
+
+                            if (valTok < len) {
+                                byte valType = stream.types[valTok];
+                                int valOffset = stream.tokenStart[valTok];
+                                char valChar = (valOffset < snippet.length()) ? snippet.charAt(valOffset) : 0;
+
+                                if (valChar == '{') {
+                                    detail = "object";
+                                    int absValStart = objStart + valOffset;
+                                    int matchingEnd = findMatchingBrace(content, absValStart);
+                                    if (matchingEnd > absValStart) {
+                                        nestedStart = absValStart;
+                                        nestedEnd = matchingEnd + 1;
+                                    }
+                                } else if (valChar == '[') {
+                                    detail = "array";
+                                } else if (valType == TokenStream.TK_STRING) {
+                                    detail = "string";
+                                } else if (valType == TokenStream.TK_NUMBER) {
+                                    detail = "number";
+                                } else if (valType == TokenStream.TK_KEYWORD) {
+                                    String kw = getWord(snippet, stream, valTok);
+                                    if ("true".equals(kw) || "false".equals(kw)) {
+                                        detail = "boolean";
+                                    } else if ("function".equals(kw)) {
+                                        detail = "()";
+                                    } else {
+                                        detail = kw;
+                                    }
+                                }
+                            }
+
+                            if (isValidJsIdentifier(propName)) {
+                                results.add(new ObjectPropDescriptor(propName, detail, objStart + tokStart, nestedStart, nestedEnd));
+                            }
+                            int skipTarget = stream.tokenStart[nextTok];
+                            if (nestedEnd > 0) {
+                                skipTarget = nestedEnd - objStart - 1;
+                            }
+                            while (i < len && stream.tokenStart[i] <= skipTarget) {
+                                i++;
+                            }
+                            continue;
+                        } else if (nextChar == '(') {
+                            int closeParen = snippet.indexOf(')', stream.tokenStart[nextTok]);
+                            String sig = "()";
+                            if (closeParen > stream.tokenStart[nextTok]) {
+                                sig = snippet.substring(stream.tokenStart[nextTok], closeParen + 1).trim();
+                            }
+                            if (isAsync) sig = "async " + sig;
+                            if (isValidJsIdentifier(propName)) {
+                                results.add(new ObjectPropDescriptor(propName, sig, objStart + tokStart, -1, -1));
+                            }
+                            int skipTarget = (closeParen > 0) ? closeParen : stream.tokenStart[nextTok];
+                            int methodBodyOpen = (closeParen > 0) ? snippet.indexOf('{', closeParen) : -1;
+                            if (methodBodyOpen > 0) {
+                                int methodBodyClose = findMatchingBrace(snippet, methodBodyOpen);
+                                if (methodBodyClose > methodBodyOpen) {
+                                    skipTarget = methodBodyClose;
+                                }
+                            }
+                            while (i < len && stream.tokenStart[i] <= skipTarget) {
+                                i++;
+                            }
+                            continue;
+                        } else if (nextChar == ',' || nextChar == '}') {
+                            if (isValidJsIdentifier(propName)) {
+                                results.add(new ObjectPropDescriptor(propName, "property", objStart + tokStart, -1, -1));
+                            }
+                            i = nextTok;
+                            continue;
+                        }
+                    }
                 }
             }
-            Map<String, List<CompletionItem>> classes = fileClassMembers.get(pathKey);
-            if (classes != null) {
-                for (Map.Entry<String, List<CompletionItem>> entry : classes.entrySet()) {
-                    String className = entry.getKey();
-                    for (CompletionItem member : entry.getValue()) {
-                        String memberName = member.getLabel();
-                        String key = SymbolKey.jsClassMember(className, memberName);
-                        entries.add(new IndexSymbolEntry(key, memberName, IndexSymbolEntry.KIND_JS_CLASS_MEMBER, IndexSymbolEntry.FLAG_NONE, fileId, 1, member.getDetail()));
+
+            i++;
+        }
+
+        return results;
+    }
+
+    private static int skipWsAndComments(TokenStream stream, int index) {
+        while (index < stream.length && (stream.types[index] == TokenStream.TK_WHITESPACE || stream.types[index] == TokenStream.TK_COMMENT)) {
+            index++;
+        }
+        return index;
+    }
+
+    private static String getWord(String text, TokenStream stream, int index) {
+        if (index < 0 || index >= stream.length) return "";
+        int start = stream.tokenStart[index];
+        int end = (index + 1 < stream.length) ? stream.tokenStart[index + 1] : text.length();
+        if (start < 0 || start >= text.length()) return "";
+        end = Math.min(end, text.length());
+        return text.substring(start, end).trim();
+    }
+
+    private static int computeLineNumber(String text, int offset) {
+        if (text == null || offset <= 0) return 1;
+        int line = 1;
+        int limit = Math.min(offset, text.length());
+        for (int i = 0; i < limit; i++) {
+            if (text.charAt(i) == '\n') line++;
+        }
+        return line;
+    }
+
+    private static int findMatchingBrace(String text, int openIndex) {
+        if (text == null || openIndex < 0 || openIndex >= text.length() || text.charAt(openIndex) != '{') {
+            return -1;
+        }
+        int depth = 0;
+        boolean inString = false;
+        char quote = 0;
+        boolean inComment = false;
+        int len = text.length();
+
+        for (int i = openIndex; i < len; i++) {
+            char c = text.charAt(i);
+            char next = (i + 1 < len) ? text.charAt(i + 1) : 0;
+
+            if (inComment) {
+                if (c == '\n') inComment = false;
+                continue;
+            }
+            if (!inString && c == '/' && next == '/') {
+                inComment = true;
+                i++;
+                continue;
+            }
+            if (!inString && c == '/' && next == '*') {
+                int closeComment = text.indexOf("*/", i + 2);
+                if (closeComment != -1) {
+                    i = closeComment + 1;
+                    continue;
+                }
+            }
+            if (inString) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'' || c == 96) {
+                inString = true;
+                quote = c;
+                continue;
+            }
+
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int findReturnedObjectBrace(String content, int start, int end) {
+        if (content == null || start < 0 || end <= start || end > content.length()) return -1;
+        String fnText = content.substring(start, end);
+
+        int retIdx = 0;
+        while ((retIdx = fnText.indexOf("return", retIdx)) != -1) {
+            boolean boundaryBefore = retIdx == 0 || !Character.isJavaIdentifierPart(fnText.charAt(retIdx - 1));
+            boolean boundaryAfter = retIdx + 6 >= fnText.length() || !Character.isJavaIdentifierPart(fnText.charAt(retIdx + 6));
+            if (boundaryBefore && boundaryAfter) {
+                int p = retIdx + 6;
+                while (p < fnText.length() && Character.isWhitespace(fnText.charAt(p))) p++;
+                if (p < fnText.length() && fnText.charAt(p) == '{') {
+                    return start + p;
+                }
+            }
+            retIdx += 6;
+        }
+
+        int arrowIdx = fnText.indexOf("=>");
+        if (arrowIdx != -1) {
+            int p = arrowIdx + 2;
+            while (p < fnText.length() && Character.isWhitespace(fnText.charAt(p))) p++;
+            if (p < fnText.length() && fnText.charAt(p) == '(') {
+                p++;
+                while (p < fnText.length() && Character.isWhitespace(fnText.charAt(p))) p++;
+                if (p < fnText.length() && fnText.charAt(p) == '{') {
+                    return start + p;
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * Extracts symbols, dual-key exports, top-level globals, object shapes, and TS types from JS/TS documents.
+     */
+    private void indexJsFile(File file, String relPath, List<IndexSymbolEntry> entries, int fileId) {
+        indexJsFile(file);
+        if (entries == null) return;
+
+        String pathKey = file.getAbsolutePath();
+        try {
+            pathKey = file.getCanonicalPath();
+        } catch (Exception ignored) {
+        }
+
+        String content = readFile(file);
+        if (content == null || content.isEmpty()) return;
+
+        TokenStream stream = JsLexer.tokenize(content);
+        JsSyntaxTree tree = JsParser.parseTopLevel(content, stream);
+        if (tree == null) return;
+
+        Map<String, String> signatures = new HashMap<>();
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int type = tree.nodeType[i];
+            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC) {
+                String name = tree.nodeName[i];
+                if (name != null && !name.isEmpty() && isValidJsIdentifier(name)) {
+                    StringBuilder sig = new StringBuilder("(");
+                    boolean first = true;
+                    int child = tree.nodeChild[i];
+                    while (child != 0) {
+                        if (tree.nodeType[child] == JsSyntaxTree.N_PARAM) {
+                            if (!first) sig.append(", ");
+                            sig.append(tree.nodeName[child] != null ? tree.nodeName[child] : "arg");
+                            first = false;
+                        }
+                        child = tree.nodeSibling[child];
                     }
+                    sig.append(")");
+                    signatures.put(name, sig.toString());
+                }
+            }
+        }
+
+        // 1. Dual-keying exports
+        List<CompletionItem> exports = jsFileExports.get(pathKey);
+        Set<String> exportedNames = new HashSet<>();
+        if (exports != null) {
+            for (CompletionItem ci : exports) {
+                String name = ci.getEffectiveInsertText();
+                if (name == null || name.isEmpty() || !isValidJsIdentifier(name)) continue;
+                exportedNames.add(name);
+
+                String detail = ci.getDetail();
+                int line = 1;
+                for (int i = 1; i < tree.nodeCount; i++) {
+                    if (name.equals(tree.nodeName[i])) {
+                        line = computeLineNumber(content, tree.nodeStart[i]);
+                        break;
+                    }
+                }
+
+                // Entry 1: js:exp:<relPath>#<name>
+                String key1 = SymbolKey.jsExport(relPath, name);
+                entries.add(new IndexSymbolEntry(key1, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, detail));
+
+                // Entry 2: js:sym:<lowerName>#<relPath>
+                String key2 = SymbolKey.jsSymbolGlobalLookup(name, relPath);
+                entries.add(new IndexSymbolEntry(key2, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, detail));
+            }
+        }
+
+        // 2. Top-level script globals (strictly parent == 0, never function locals)
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int parent = tree.nodeParent[i];
+            if (parent != 0) continue;
+
+            int type = tree.nodeType[i];
+            String name = tree.nodeName[i];
+            if (name == null || name.isEmpty() || !isValidJsIdentifier(name)) continue;
+            if (exportedNames.contains(name)) continue;
+
+            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC || type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_CLASS_DECL) {
+                int line = computeLineNumber(content, tree.nodeStart[i]);
+                String detail = signatures.getOrDefault(name, "global");
+                String key = SymbolKey.jsGlobal(relPath, name);
+                entries.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_GLOBAL, IndexSymbolEntry.FLAG_NONE, fileId, line, detail));
+            }
+        }
+
+        // 3. Object literal shapes & function return shapes (capped at 500 KB)
+        if (content.length() <= 500 * 1024) {
+            for (int i = 1; i < tree.nodeCount; i++) {
+                int parent = tree.nodeParent[i];
+                if (parent != 0 && tree.nodeType[parent] != JsSyntaxTree.N_EXPORT) continue;
+                if (tree.nodeType[i] != JsSyntaxTree.N_VAR_DECL) continue;
+
+                String varName = tree.nodeName[i];
+                if (varName == null || varName.isEmpty() || !isValidJsIdentifier(varName)) continue;
+
+                int eqIdx = content.indexOf('=', tree.nodeStart[i]);
+                if (eqIdx != -1 && (tree.nodeEnd[i] <= 0 || eqIdx < tree.nodeEnd[i])) {
+                    int p = eqIdx + 1;
+                    while (p < content.length() && Character.isWhitespace(content.charAt(p))) p++;
+                    if (p < content.length() && content.charAt(p) == '{') {
+                        int closeBrace = findMatchingBrace(content, p);
+                        if (closeBrace > p) {
+                            List<ObjectPropDescriptor> props = extractObjectLiteralMembers(content, p, closeBrace + 1);
+                            for (ObjectPropDescriptor prop : props) {
+                                int propLine = computeLineNumber(content, prop.offset);
+                                String memKey = SymbolKey.jsMember(relPath, varName, prop.name);
+                                byte memFlags = exportedNames.contains(varName) ? IndexSymbolEntry.FLAG_EXPORTED : IndexSymbolEntry.FLAG_NONE;
+                                entries.add(new IndexSymbolEntry(memKey, prop.name, IndexSymbolEntry.KIND_JS_MEMBER, memFlags, fileId, propLine, prop.detail));
+
+                                // 2nd-level nested object shape
+                                if (prop.childObjStart > 0 && prop.childObjEnd > prop.childObjStart) {
+                                    List<ObjectPropDescriptor> subProps = extractObjectLiteralMembers(content, prop.childObjStart, prop.childObjEnd);
+                                    for (ObjectPropDescriptor subProp : subProps) {
+                                        int subLine = computeLineNumber(content, subProp.offset);
+                                        String subMemKey = SymbolKey.jsMember(relPath, varName + "." + prop.name, subProp.name);
+                                        entries.add(new IndexSymbolEntry(subMemKey, subProp.name, IndexSymbolEntry.KIND_JS_MEMBER, memFlags, fileId, subLine, subProp.detail));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Function return shapes: function returning { ... }
+            for (int i = 1; i < tree.nodeCount; i++) {
+                int parent = tree.nodeParent[i];
+                if (parent != 0 && tree.nodeType[parent] != JsSyntaxTree.N_EXPORT) continue;
+                int type = tree.nodeType[i];
+                if (type != JsSyntaxTree.N_FUNC_DECL && type != JsSyntaxTree.N_ARROW_FUNC) continue;
+
+                String fnName = tree.nodeName[i];
+                if (fnName == null || fnName.isEmpty() || !isValidJsIdentifier(fnName)) continue;
+
+                int fnStart = tree.nodeStart[i];
+                int fnEnd = tree.nodeEnd[i] > fnStart ? tree.nodeEnd[i] : content.length();
+                fnEnd = Math.min(fnEnd, content.length());
+
+                int retBrace = findReturnedObjectBrace(content, fnStart, fnEnd);
+                if (retBrace != -1) {
+                    int closeBrace = findMatchingBrace(content, retBrace);
+                    if (closeBrace > retBrace) {
+                        List<ObjectPropDescriptor> retProps = extractObjectLiteralMembers(content, retBrace, closeBrace + 1);
+                        if (!retProps.isEmpty()) {
+                            String ownerName = fnName + ".__return";
+                            String shapeTag = "@SHAPE:" + relPath + "#" + ownerName;
+
+                            for (ObjectPropDescriptor prop : retProps) {
+                                int propLine = computeLineNumber(content, prop.offset);
+                                String memKey = SymbolKey.jsMember(relPath, ownerName, prop.name);
+                                entries.add(new IndexSymbolEntry(memKey, prop.name, IndexSymbolEntry.KIND_JS_MEMBER, IndexSymbolEntry.FLAG_NONE, fileId, propLine, prop.detail));
+                            }
+
+                            // Update function's export / global entries with shape tag in detail
+                            for (int e = 0; e < entries.size(); e++) {
+                                IndexSymbolEntry entry = entries.get(e);
+                                if (entry.getName().equals(fnName) && (entry.getKind() == IndexSymbolEntry.KIND_JS_EXPORT || entry.getKind() == IndexSymbolEntry.KIND_JS_GLOBAL)) {
+                                    String sig = IndexSymbolEntry.extractSignature(entry.getDetail());
+                                    if (sig.isEmpty()) sig = signatures.getOrDefault(fnName, "()");
+                                    String updatedDetail = IndexSymbolEntry.formatDetail(sig, shapeTag);
+                                    entries.set(e, new IndexSymbolEntry(entry.getKey(), entry.getName(), entry.getKind(), entry.getFlags(), entry.getFileId(), entry.getLine(), updatedDetail));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Classes & TypeScript interfaces / types
+        Map<String, List<CompletionItem>> classes = fileClassMembers.get(pathKey);
+        if (classes != null) {
+            for (Map.Entry<String, List<CompletionItem>> entry : classes.entrySet()) {
+                String className = entry.getKey();
+                if (className == null || className.isEmpty()) continue;
+
+                boolean isTsType = false;
+                for (int i = 1; i < tree.nodeCount; i++) {
+                    if ((tree.nodeType[i] == JsSyntaxTree.N_INTERFACE || tree.nodeType[i] == JsSyntaxTree.N_TYPE_ALIAS) && className.equals(tree.nodeName[i])) {
+                        isTsType = true;
+                        String tsKey = SymbolKey.tsType(relPath, className);
+                        byte flags = exportedNames.contains(className) ? IndexSymbolEntry.FLAG_EXPORTED : IndexSymbolEntry.FLAG_NONE;
+                        entries.add(new IndexSymbolEntry(tsKey, className, IndexSymbolEntry.KIND_TS_TYPE, flags, fileId, computeLineNumber(content, tree.nodeStart[i]), "interface"));
+                        break;
+                    }
+                }
+
+                for (CompletionItem member : entry.getValue()) {
+                    String memberName = member.getLabel();
+                    if (memberName == null || memberName.isEmpty()) continue;
+
+                    if (!isTsType) {
+                        String legacyKey = SymbolKey.jsClassMember(className, memberName);
+                        entries.add(new IndexSymbolEntry(legacyKey, memberName, IndexSymbolEntry.KIND_JS_CLASS_MEMBER, IndexSymbolEntry.FLAG_NONE, fileId, 1, member.getDetail()));
+                    }
+
+                    String memberKey = SymbolKey.jsMember(relPath, className, memberName);
+                    entries.add(new IndexSymbolEntry(memberKey, memberName, IndexSymbolEntry.KIND_JS_MEMBER, IndexSymbolEntry.FLAG_NONE, fileId, 1, member.getDetail()));
                 }
             }
         }
@@ -2244,6 +2821,10 @@ public class WorkspaceIndexService {
     }
 
     public static void extractSelectorsFromCssText(String cssContent, Set<String> classNames, Set<String> cssIds) {
+        extractSelectorsFromCssText(cssContent, classNames, cssIds, null);
+    }
+
+    public static void extractSelectorsFromCssText(String cssContent, Set<String> classNames, Set<String> cssIds, Map<String, String> cssVars) {
         if (cssContent == null || cssContent.isEmpty()) return;
         try {
             CssTokenStream stream = CssLexer.tokenize(cssContent);
@@ -2258,9 +2839,36 @@ public class WorkspaceIndexService {
                     if (sel != null && !sel.isEmpty() && !sel.startsWith("@")) {
                         extractCssClassesAndIds(sel, classNames, cssIds);
                     }
+                } else if (tree.nodeType[i] == CssSyntaxTree.N_PROPERTY && cssVars != null) {
+                    String propName = tree.nodeName[i];
+                    if (propName != null && propName.startsWith("--")) {
+                        String valText = "";
+                        int sib = tree.nodeSibling[i];
+                        if (sib > 0 && sib < tree.nodeCount && tree.nodeType[sib] == CssSyntaxTree.N_VALUE) {
+                            valText = tree.nodeValue[sib] != null ? tree.nodeValue[sib].trim() : "";
+                        }
+                        cssVars.put(propName, valText);
+                    }
                 }
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    public static void extractEmbeddedStyleSymbolsFromText(String html, Set<String> targetClasses, Set<String> targetIds, Map<String, String> targetVars) {
+        if (html == null || !html.contains("<style")) return;
+        int len = html.length();
+        int p = 0;
+        while (p < len) {
+            int styleStart = html.indexOf("<style", p);
+            if (styleStart == -1) break;
+            int tagClose = html.indexOf('>', styleStart);
+            if (tagClose == -1) break;
+            int styleEnd = html.indexOf("</style>", tagClose);
+            if (styleEnd == -1) styleEnd = len;
+            String css = html.substring(tagClose + 1, styleEnd);
+            extractSelectorsFromCssText(css, targetClasses, targetIds, targetVars);
+            p = styleEnd + 8;
         }
     }
 
