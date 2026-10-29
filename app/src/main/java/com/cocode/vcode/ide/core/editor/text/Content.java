@@ -68,6 +68,13 @@ public final class Content {
     private int bitCapacity = 0;
     private volatile int cachedMaxLineLength = -1;
 
+    /**
+     * Modification count tracking text mutations for zero-allocation full-text snapshot caching.
+     */
+    private volatile int modCount = 0;
+    private volatile String cachedFullText = null;
+    private volatile int cachedTextModCount = -1;
+
     // Construction
 
     public Content() {
@@ -157,6 +164,8 @@ public final class Content {
         lock.writeLock().lock();
         try {
             insertInternal(line, column, text);
+            modCount++;
+            cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
@@ -175,6 +184,8 @@ public final class Content {
         lock.writeLock().lock();
         try {
             deleteInternal(startLine, startColumn, endLine, endColumn);
+            modCount++;
+            cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
@@ -192,6 +203,8 @@ public final class Content {
         try {
             deleteInternal(startLine, startColumn, endLine, endColumn);
             insertInternal(startLine, startColumn, newText != null ? newText : "");
+            modCount++;
+            cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
@@ -226,6 +239,8 @@ public final class Content {
                 lines.add(new ContentLine(text.substring(start)));
             }
             rebuildBit();
+            modCount++;
+            cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
@@ -245,6 +260,8 @@ public final class Content {
             bit = loaded.bit;
             bitCapacity = loaded.bitCapacity;
             cachedMaxLineLength = loaded.longestLineLength;
+            modCount++;
+            cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
@@ -421,20 +438,42 @@ public final class Content {
      * This method is intentionally only called for file-save operations and full-document
      * search operations, neither of which is per-keystroke.
      */
+    private String buildFullText() {
+        int total = (int) (bitQuery(lines.size()) - 1);
+        StringBuilder sb = new StringBuilder(Math.max(0, total));
+        for (int i = 0; i < lines.size(); i++) {
+            ContentLine cl = lines.get(i);
+            cl.appendTo(sb);
+            if (i < lines.size() - 1) sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Materialises the entire document as a {@link String}.
+     *
+     * <p>Caches the resulting string by {@code modCount}, guaranteeing zero allocations
+     * for repeated calls when the document has not mutated.
+     */
     public String getText() {
         lock.readLock().lock();
         try {
-            int total = (int) (bitQuery(lines.size()) - 1);
-            StringBuilder sb = new StringBuilder(Math.max(0, total));
-            for (int i = 0; i < lines.size(); i++) {
-                ContentLine cl = lines.get(i);
-                cl.appendTo(sb);
-                if (i < lines.size() - 1) sb.append('\n');
+            if (cachedTextModCount == modCount && cachedFullText != null) {
+                return cachedFullText;
             }
-            return sb.toString();
+            cachedFullText = buildFullText();
+            cachedTextModCount = modCount;
+            return cachedFullText;
         } finally {
             lock.readLock().unlock();
         }
+    }
+
+    /**
+     * Returns the modification count, incremented on every structural edit.
+     */
+    public int getModCount() {
+        return modCount;
     }
 
     /**

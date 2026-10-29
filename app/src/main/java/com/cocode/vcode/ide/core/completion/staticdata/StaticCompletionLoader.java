@@ -576,6 +576,9 @@ public final class StaticCompletionLoader {
         getJsonSchemaKeysMap();
 
         com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine.loadBuiltinTypeTable();
+
+        // Evict raw unparsed JSON strings from StaticAssetReader to reclaim heap memory
+        StaticAssetReader.clearRawJsonStrings();
     }
 
     // --- Reset (test-only) ---------------------------------------------
@@ -584,7 +587,15 @@ public final class StaticCompletionLoader {
      * Drop all cached state. Intended for tests that want to
      * inject custom JSON.
      */
+    /**
+     * Clears raw unparsed JSON strings from StaticAssetReader.
+     */
+    public static void clearRawJsonStrings() {
+        StaticAssetReader.clearRawJsonStrings();
+    }
+
     public static synchronized void resetForTest() {
+        StaticAssetReader.resetForTest();
         jsKeywordsCache = null;
         htmlTagsCache = null;
         htmlGlobalAttributesCache = null;

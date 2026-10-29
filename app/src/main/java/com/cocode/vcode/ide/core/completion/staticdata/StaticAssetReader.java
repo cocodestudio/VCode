@@ -57,6 +57,15 @@ public final class StaticAssetReader {
     }
 
     /**
+     * Clears cached raw unparsed asset strings from memory.
+     * Call after static datasets have been parsed and loaded into binary indices
+     * to reclaim heap memory on constrained devices.
+     */
+    public static void clearRawJsonStrings() {
+        assetCache.clear();
+    }
+
+    /**
      * Drop all overrides, cached asset content, and the cached context (test-only).
      */
     public static synchronized void resetForTest() {

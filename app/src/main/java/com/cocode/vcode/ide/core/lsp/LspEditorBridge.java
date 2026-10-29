@@ -1254,84 +1254,128 @@ public final class LspEditorBridge {
             performGitIgnoreCompletion();
             return;
         }
-        LspDocument doc = buildSnapshot();
-        if (doc == null || doc.text == null) return;
 
-        // Guarantee the server has the current text before querying. The 75ms sync debounce
-        // usually fires first, but if the user types faster than that window, flush now.
-        if (doc.version > lastSyncedVersion) {
-            performChangeSync();
+        // Fast UI-thread pre-flight: check line bounds and character triggers without
+        // materializing the full document string.
+        final com.cocode.vcode.ide.core.editor.text.Content content = editor.getContent();
+        if (content == null) return;
+        final int curLine = editor.getCursorLine();
+        final int curCol = editor.getCursorColumn();
+        if (curLine < 0 || curLine >= content.lineCount()) {
+            editor.dismissAutoCompletePopup();
+            return;
         }
-
-        // Fast-path: prevent autocomplete popup from flashing/triggering on
-        // newlines, spaces, backspaces on empty lines, and non-trigger symbols.
-        int flatCursor = getCursorFlatOffset();
-        if (flatCursor <= 0 || flatCursor > doc.text.length()) {
+        int lineLen = content.lineLength(curLine);
+        if (curCol < 0 || curCol > lineLen) {
+            editor.dismissAutoCompletePopup();
+            return;
+        }
+        if (curCol == 0 && curLine == 0) {
             editor.dismissAutoCompletePopup();
             return;
         }
 
-        FileType ft = (editor != null && editor.getFileType() != null)
+        char lastChar = curCol > 0 ? content.charAt(curLine, curCol - 1) : '\n';
+        FileType ft = (editor.getFileType() != null)
                 ? editor.getFileType()
-                : (doc != null ? FileType.fromExtension(doc.uri) : FileType.TEXT);
-        String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
+                : (currentFile != null ? FileType.fromExtension(currentFile.getName()) : FileType.TEXT);
+        final String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
+        final boolean isJsOrTs = "javascript".equals(langId) || "typescript".equals(langId);
 
-        final boolean isInsideCallArgs = ("javascript".equals(langId) || "typescript".equals(langId))
-                && isInsideCallArguments(doc.text, flatCursor);
-        final boolean isInsideFuncDef = ("javascript".equals(langId) || "typescript".equals(langId))
-                && isInsideFunctionDefinition(doc.text, flatCursor);
+        // Inspect only the current line slice on the UI thread for fast early-exit guards
+        String lineSlice = content.getLineCopy(curLine);
+        String lineBefore = curCol <= lineSlice.length() ? lineSlice.substring(0, curCol) : lineSlice;
+        boolean lineHasCallArgHint = isJsOrTs && (lineBefore.lastIndexOf('(') > lineBefore.lastIndexOf(')') || lineBefore.contains(","));
 
-        if (isInsideFuncDef) {
+        if (Character.isWhitespace(lastChar) && !lineHasCallArgHint) {
             editor.dismissAutoCompletePopup();
             return;
         }
 
-        char lastChar = doc.text.charAt(flatCursor - 1);
-        if (Character.isWhitespace(lastChar) && !isInsideCallArgs) {
-            editor.dismissAutoCompletePopup();
-            return;
-        }
         String facadeTriggers = LanguageServiceFacade.getInstance().getTriggerCharacters(langId);
         String triggerChars = (facadeTriggers != null && !facadeTriggers.isEmpty())
                 ? facadeTriggers
-                : (editor != null ? editor.getTriggerCharacters() : AutoCompleteEngine.getTriggerCharacters(ft != null ? ft : FileType.TEXT));
-        boolean isTriggerChar = triggerChars.indexOf(lastChar) >= 0;
+                : (editor.getTriggerCharacters() != null ? editor.getTriggerCharacters() : AutoCompleteEngine.getTriggerCharacters(ft != null ? ft : FileType.TEXT));
+        boolean isTriggerChar = triggerChars != null && triggerChars.indexOf(lastChar) >= 0;
         boolean isIdentifier = Character.isLetterOrDigit(lastChar)
                 || lastChar == '_' || lastChar == '$' || lastChar == '-';
 
-        if (!isIdentifier && !isTriggerChar && !isInsideCallArgs) {
+        if (!isIdentifier && !isTriggerChar && !lineHasCallArgHint) {
             editor.dismissAutoCompletePopup();
             return;
         }
 
-        LspPosition pos = cursorPosition();
+        final LspPosition pos = new LspPosition(curLine, curCol);
         final int capturedVersion = docVersion.get();
+        if (currentFile == null) return;
+        final String currentUri = currentFile.getAbsolutePath();
+
         activeCompletionToken = new CancellationToken();
         final CancellationToken token = activeCompletionToken;
 
-        LanguageServiceFacade.getInstance().requestCompletionItems(doc.uri, pos, token, new Callback<List<LspCompletionItem>>() {
-            @Override
-            public void onResult(List<LspCompletionItem> result) {
-                if (capturedVersion != docVersion.get() || !attached || editor == null || (token != null && token.isCancelled())) return;
+        // Perform full document snapshot and resolution asynchronously off the UI thread
+        com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnCpu(() -> {
+            if (token != null && token.isCancelled()) return;
+            if (capturedVersion != docVersion.get() || !attached) return;
 
-                if (result != null && isInsideCallArgs) {
-                    result = filterForArgumentContext(result);
-                }
+            LspDocument doc = buildSnapshot();
+            if (doc == null || doc.text == null) return;
 
-                if (result != null && !result.isEmpty()) {
-                    editor.showLspCompletions(convertToLegacy(result));
-                } else {
-                    editor.dismissAutoCompletePopup();
-                }
+            if (doc.version > lastSyncedVersion) {
+                mainHandler.post(this::performChangeSync);
             }
 
-            @Override
-            public void onError(String errorMessage) {
-                if (token != null && token.isCancelled()) return;
-                if (attached && editor != null && capturedVersion == docVersion.get()) {
-                    editor.dismissAutoCompletePopup();
-                }
+            int flatCursor = content.flatOffset(new com.cocode.vcode.ide.core.editor.text.ContentPosition(pos.line, pos.character));
+            if (flatCursor <= 0 || flatCursor > doc.text.length()) {
+                mainHandler.post(() -> {
+                    if (attached && editor != null && capturedVersion == docVersion.get()) {
+                        editor.dismissAutoCompletePopup();
+                    }
+                });
+                return;
             }
+
+            final boolean isInsideCallArgs = isJsOrTs && isInsideCallArguments(doc.text, flatCursor);
+            final boolean isInsideFuncDef = isJsOrTs && isInsideFunctionDefinition(doc.text, flatCursor);
+
+            if (isInsideFuncDef) {
+                mainHandler.post(() -> {
+                    if (attached && editor != null && capturedVersion == docVersion.get()) {
+                        editor.dismissAutoCompletePopup();
+                    }
+                });
+                return;
+            }
+
+            LanguageServiceFacade.getInstance().requestCompletionItems(doc.uri, pos, token, new Callback<List<LspCompletionItem>>() {
+                @Override
+                public void onResult(List<LspCompletionItem> result) {
+                    mainHandler.post(() -> {
+                        if (capturedVersion != docVersion.get() || !attached || editor == null || (token != null && token.isCancelled())) return;
+
+                        List<LspCompletionItem> items = result;
+                        if (items != null && isInsideCallArgs) {
+                            items = filterForArgumentContext(items);
+                        }
+
+                        if (items != null && !items.isEmpty()) {
+                            editor.showLspCompletions(convertToLegacy(items));
+                        } else {
+                            editor.dismissAutoCompletePopup();
+                        }
+                    });
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (token != null && token.isCancelled()) return;
+                    mainHandler.post(() -> {
+                        if (attached && editor != null && capturedVersion == docVersion.get()) {
+                            editor.dismissAutoCompletePopup();
+                        }
+                    });
+                }
+            });
         });
     }
 
