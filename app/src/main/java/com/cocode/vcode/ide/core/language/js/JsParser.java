@@ -2741,7 +2741,15 @@ public class JsParser {
                 String methodName = fullName.substring(lastDot + 1);
                 if (isArrayIterationMethod(methodName)) {
                     elemType = "@ELEMENT_OF:" + recName;
+                } else if ("addEventListener".equals(methodName) || "on".equals(methodName) || "addListener".equals(methodName)) {
+                    elemType = "@DOM_EVENT";
+                } else if ("then".equals(methodName)) {
+                    if (recName.contains("fetch") || "fetch".equals(recName)) {
+                        elemType = "@RESPONSE";
+                    }
                 }
+            } else if ("addEventListener".equals(fullName) || "on".equals(fullName)) {
+                elemType = "@DOM_EVENT";
             }
         }
 
@@ -2793,6 +2801,42 @@ public class JsParser {
                                 elemType = "@ELEMENT_OF:" + recName;
                             } else if (recTok >= 0 && stream.types[recTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[recTok]) == ']') {
                                 elemType = "@ANY";
+                            }
+                        }
+                    } else if ("addEventListener".equals(methodName) || "on".equals(methodName) || "addListener".equals(methodName)) {
+                        elemType = "@DOM_EVENT";
+                    } else if ("then".equals(methodName)) {
+                        int dotTok = skipWsAndCommentsBack(stream, cur - 1);
+                        if (dotTok >= 0 && stream.types[dotTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[dotTok]) == '.') {
+                            int prev = skipWsAndCommentsBack(stream, dotTok - 1);
+                            if (prev >= 0 && stream.types[prev] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[prev]) == ')') {
+                                int pDepth = 0;
+                                while (prev >= 0) {
+                                    if (stream.types[prev] == TokenStream.TK_PUNCT) {
+                                        char c = source.charAt(stream.tokenStart[prev]);
+                                        if (c == ')') pDepth++;
+                                        else if (c == '(') {
+                                            pDepth--;
+                                            if (pDepth <= 0) {
+                                                prev--;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    prev--;
+                                }
+                                prev = skipWsAndCommentsBack(stream, prev);
+                                if (prev >= 0 && (stream.types[prev] == TokenStream.TK_IDENTIFIER || stream.types[prev] == TokenStream.TK_KEYWORD)) {
+                                    String callee = getWord(source, stream, prev);
+                                    if ("fetch".equals(callee)) {
+                                        elemType = "@RESPONSE";
+                                    }
+                                }
+                            } else if (prev >= 0 && (stream.types[prev] == TokenStream.TK_IDENTIFIER || stream.types[prev] == TokenStream.TK_KEYWORD)) {
+                                String prevName = getWord(source, stream, prev);
+                                if ("fetch".equals(prevName)) {
+                                    elemType = "@RESPONSE";
+                                }
                             }
                         }
                     }

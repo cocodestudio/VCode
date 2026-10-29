@@ -70,6 +70,22 @@ public final class JsTypeInference {
             String kw = getWord(source, stream, start);
             if ("typeof".equals(kw)) return "@STRING";
             if ("void".equals(kw)) return "@UNDEFINED";
+            if ("await".equals(kw)) {
+                int nextTok = skipWs(stream, skipToken(stream, start), end);
+                String innerType = inferFromTokens(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
+                if (innerType != null) {
+                    if (innerType.startsWith("@PROMISE<") && innerType.endsWith(">")) {
+                        return innerType.substring(9, innerType.length() - 1);
+                    } else if (innerType.startsWith("@PROMISE_OF_TS:")) {
+                        return innerType.substring(15);
+                    } else if (innerType.startsWith("@PROMISE_INLINE_SHAPE:")) {
+                        return "@INLINE_SHAPE:" + innerType.substring(22);
+                    } else if ("@PROMISE".equals(innerType)) {
+                        return "@ANY";
+                    }
+                    return innerType;
+                }
+            }
         } else if (firstType == TokenStream.TK_OPERATOR) {
             char opChar = source.charAt(stream.tokenStart[start]);
             if (opChar == '!') return "@BOOLEAN";
@@ -87,6 +103,12 @@ public final class JsTypeInference {
                     case "Map": return "@MAP";
                     case "Set": return "@SET";
                     case "Promise": return "@PROMISE";
+                    case "URL": return "@URL";
+                    case "URLSearchParams": return "@URLSEARCHPARAMS";
+                    case "FormData": return "@FORMDATA";
+                    case "Headers": return "@HEADERS";
+                    case "Request": return "@REQUEST";
+                    case "Response": return "@RESPONSE";
                     case "Error":
                     case "TypeError":
                     case "RangeError":
@@ -527,6 +549,23 @@ public final class JsTypeInference {
             }
         }
 
+        if ("document".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
+            int methodTok = skipWs(stream, skipToken(stream, dotOrParen), end);
+            if (methodTok < end) {
+                String m = getWord(source, stream, methodTok);
+                if ("getElementById".equals(m) || "querySelector".equals(m) || "createElement".equals(m)) {
+                    return "@DOM_ELEMENT";
+                }
+                if ("querySelectorAll".equals(m) || "getElementsByClassName".equals(m) || "getElementsByTagName".equals(m)) {
+                    return "@NODE_LIST";
+                }
+            }
+        }
+
+        if ("fetch".equals(id)) {
+            return "@PROMISE<@RESPONSE>";
+        }
+
         return null;
     }
 
@@ -646,6 +685,36 @@ public final class JsTypeInference {
                     case "catch":
                     case "finally":
                         return "@PROMISE";
+
+                    case "getElementById":
+                    case "querySelector":
+                    case "createElement":
+                    case "closest":
+                    case "parentElement":
+                    case "firstElementChild":
+                    case "lastElementChild":
+                    case "nextElementSibling":
+                    case "previousElementSibling":
+                        return "@DOM_ELEMENT";
+
+                    case "querySelectorAll":
+                    case "getElementsByClassName":
+                    case "getElementsByTagName":
+                    case "children":
+                    case "childNodes":
+                        return "@NODE_LIST";
+
+                    case "classList":
+                        return "@DOM_TOKEN_LIST";
+
+                    case "style":
+                        return "@CSS_STYLE_DECL";
+
+                    case "dataset":
+                        return "@DOM_DATASET";
+
+                    case "json":
+                        return "@JSON_DATA";
                 }
             }
         }
