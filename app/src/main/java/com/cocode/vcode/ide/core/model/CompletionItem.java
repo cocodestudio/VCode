@@ -21,6 +21,7 @@ public class CompletionItem {
      */
     private String sourceUri;
     private String autoImportPath;
+    private int proximityBoost = 0;
     private android.graphics.drawable.Drawable iconDrawable;
     private int customColor = 0;
     private java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> additionalTextEdits;
@@ -77,6 +78,7 @@ public class CompletionItem {
         this.sortScore = other.sortScore;
         this.sourceUri = other.sourceUri;
         this.autoImportPath = other.autoImportPath;
+        this.proximityBoost = other.proximityBoost;
         this.iconDrawable = other.iconDrawable;
         this.customColor = other.customColor;
         this.additionalTextEdits = other.additionalTextEdits != null
@@ -193,16 +195,61 @@ public class CompletionItem {
     }
 
     /**
+     * Returns the semantic proximity boost score for this item.
+     * Uses explicitly configured values (140, 120, 100, 70, 40) or dynamically
+     * infers from symbol type, detail, and declaration locality.
+     */
+    public int getProximityBoost() {
+        if (proximityBoost > 0) {
+            return proximityBoost;
+        }
+        return computeDefaultProximityBoost();
+    }
+
+    public void setProximityBoost(int proximityBoost) {
+        this.proximityBoost = proximityBoost;
+    }
+
+    private int computeDefaultProximityBoost() {
+        if (autoImportPath != null || (detail != null && detail.startsWith("Auto-import"))) {
+            return 40; // Tier 5: Cross-file auto-imports
+        }
+        if (type == Type.SNIPPET) {
+            return 40; // Tier 5: Template snippets
+        }
+        if (type == Type.KEYWORD || type == Type.BUILTIN) {
+            return 70; // Tier 4: Keywords & builtins
+        }
+        if (type == Type.TAG || type == Type.ATTRIBUTE || type == Type.CSS_PROPERTY || type == Type.CSS_VALUE) {
+            return 100; // Tier 3: HTML / CSS
+        }
+        if (detail != null) {
+            if (detail.contains("DOM") || detail.contains("Web API") || detail.contains("HTML") || detail.contains("CSS")) {
+                return 100; // Tier 3: HTML/CSS/DOM APIs
+            }
+            if (detail.equals("Local Variable") || detail.equals("Parameter") || detail.contains("member") || detail.equals("Property")) {
+                return 140; // Tier 1: Local variables, parameters, members
+            }
+            if (detail.equals("Function") || detail.equals("Global Variable") || detail.equals("Class") || detail.equals("Export") || detail.equals("Interface")) {
+                return 120; // Tier 2: Top-level declarations & exports
+            }
+        }
+        if (type == Type.VALUE || type == Type.FUNCTION) {
+            return 120; // Tier 2 default for user values and functions
+        }
+        return 70;
+    }
+
+    /**
      * Returns the base priority rank for this item's Type.
-     * Mirrors VS Code's CompletionItemKind sort priority: snippets > functions > keywords > values.
-     * Emmet/snippets get the highest priority to always appear first.
+     * Functions and user variables outrank static keywords and snippets.
      */
     public int getTypePriority() {
         if (type == null) return 0;
         switch (type) {
-            case SNIPPET:
-                return 10;
             case FUNCTION:
+                return 7;
+            case VALUE:
                 return 6;
             case BUILTIN:
                 return 5;
@@ -216,9 +263,9 @@ public class CompletionItem {
                 return 3;
             case CSS_VALUE:
                 return 2;
-            case VALUE:
-                return 2;
             case JSON_KEY:
+                return 2;
+            case SNIPPET:
                 return 2;
             case FILE:
                 return 1;

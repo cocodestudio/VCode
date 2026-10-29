@@ -356,7 +356,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 7. Dot-member access completions (strictly isolated to object members)
         if (ctx.type == JsContextScanner.ContextType.DOT_MEMBER) {
-            return getMemberCompletions(fullText, ctx.dotOffset, ctx.word, ctx.receiverExpression);
+            List<CompletionItem> members = getMemberCompletions(fullText, ctx.dotOffset, ctx.word, ctx.receiverExpression);
+            return members != null ? members : Collections.emptyList();
         }
 
         // 8. Inside an object literal (after { or ,), suggest known property keys
@@ -371,14 +372,30 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         String word = ctx.word;
 
+        // Strict guard: if preceding non-whitespace token is a member dot, suppress general scope/keywords
+        int checkDot = cursorPos - word.length() - 1;
+        checkDot = skipWhitespaceAndCommentsBack(fullText, checkDot);
+        if (checkDot >= 0 && fullText.charAt(checkDot) == '.' && !(checkDot >= 2 && fullText.charAt(checkDot - 1) == '.' && fullText.charAt(checkDot - 2) == '.')) {
+            List<CompletionItem> members = getMemberCompletions(fullText, checkDot, word, null);
+            return members != null ? members : Collections.emptyList();
+        }
+
         // 9. Lexical scope symbols, globals, and keyword completions
         List<CompletionItem> staticItems = JsStaticCompletionDispatcher.buildCompletions();
         List<CompletionItem> baseKeywords = (staticItems != null && !staticItems.isEmpty()) ? staticItems : builtinItems;
         List<CompletionItem> filteredKeywords = JsStaticCompletionDispatcher.filterStructural(baseKeywords, fullText, cursorPos);
 
-        List<CompletionItem> all = new ArrayList<>(filteredKeywords);
+        List<CompletionItem> all = new ArrayList<>();
         Set<String> added = new HashSet<>();
-        for (CompletionItem item : filteredKeywords) added.add(item.getLabel());
+        for (CompletionItem item : filteredKeywords) {
+            if (item.getType() == CompletionItem.Type.SNIPPET) {
+                item.setProximityBoost(40); // Tier 5: Template snippets
+            } else {
+                item.setProximityBoost(70); // Tier 4: Standard keywords and builtins
+            }
+            all.add(item);
+            added.add(item.getLabel());
+        }
 
         if (cachedTree != null && cachedScopeTree != null) {
             int currentScope = cachedScopeTree.findScopeAt(cursorPos, cachedTree);
@@ -387,15 +404,25 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 int[] resolved = cachedScopeTree.lookupSymbol(name, currentScope);
                 if (resolved != null) {
                     added.add(name);
+                    int scopeId = resolved[0];
                     int kind = resolved[2];
                     CompletionItem.Type type = mapKindToCompletionType(kind);
-                    all.add(new CompletionItem(name, name, getDetailForKind(kind), type, 0));
+                    CompletionItem item = new CompletionItem(name, name, getDetailForKind(kind), type, 0);
+                    if (scopeId == currentScope && currentScope > 0) {
+                        item.setProximityBoost(140); // Tier 1: Innermost local scope variables & parameters
+                    } else if (scopeId > 0) {
+                        item.setProximityBoost(130); // Enclosing function/block scope
+                    } else {
+                        item.setProximityBoost(120); // Tier 2: Same-file top-level declarations
+                    }
+                    all.add(item);
                 }
             }
         }
 
         for (CompletionItem item : cachedGenericSymbols) {
             if (added.add(item.getLabel())) {
+                item.setProximityBoost(120); // Tier 2: Same-file top-level declarations & imports
                 all.add(item);
             }
         }
@@ -403,6 +430,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         if (scopedHtmlSymbols != null) {
             for (CompletionItem item : scopedHtmlSymbols) {
                 if (added.add(item.getLabel())) {
+                    item.setProximityBoost(100); // Tier 3: HTML linked/embedded globals
                     all.add(item);
                 } else {
                     for (CompletionItem existing : all) {
@@ -468,6 +496,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             0
                     );
                     autoItem.setAutoImportPath(importSpecifier);
+                    autoItem.setProximityBoost(40); // Tier 5: Cross-file auto-imports
                     all.add(autoItem);
                 }
             }
@@ -1355,7 +1384,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     if (shape != null) {
                         List<CompletionItem> shapeMembers = new ArrayList<>();
                         for (String key : shape) {
-                            shapeMembers.add(new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0));
+                            CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+                            ci.setProximityBoost(140);
+                            shapeMembers.add(ci);
                         }
                         if (!shapeMembers.isEmpty()) return fuzzyFilter(shapeMembers, word);
                     }
@@ -2079,11 +2110,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                                 return buildMemberList(normType, specificMethods, word, CompletionItem.Type.FUNCTION);
                             }
                         }
-                        methods = new String[]{
-                                "toString", "valueOf", "hasOwnProperty", "isPrototypeOf",
-                                "propertyIsEnumerable", "toLocaleString", "constructor"
-                        };
-                        return buildMemberList("Object", methods, word, CompletionItem.Type.FUNCTION);
+                        return new ArrayList<>();
                     }
                 }
             } else if (inferredType != null) {
@@ -2173,24 +2200,6 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             return fuzzyFilter(depMembers, word);
         }
 
-        // e. Heuristic name-based guess
-        String lower = objectToken.toLowerCase();
-        for (Map.Entry<String, String[]> entry : JsStandardLibrary.PROTOTYPE_METHODS.entrySet()) {
-            String key = entry.getKey();
-            if (lower.contains(key) || (key.equals("array") && (lower.contains("arr") || lower.contains("list") || lower.contains("items") || lower.endsWith("s")))
-                    || (key.equals("element") && (lower.startsWith("el") || lower.contains("elem") || lower.contains("node") || lower.contains("btn") || lower.contains("div")))) {
-                return buildMemberList(key, entry.getValue(), word, CompletionItem.Type.FUNCTION);
-            }
-        }
-
-        if (!objectToken.isEmpty()) {
-            String[] objectMethods = new String[]{
-                    "toString", "valueOf", "hasOwnProperty", "isPrototypeOf",
-                    "propertyIsEnumerable", "toLocaleString", "constructor"
-            };
-            return buildMemberList("Object", objectMethods, word, CompletionItem.Type.FUNCTION);
-        }
-
         return new ArrayList<>();
     }
 
@@ -2211,6 +2220,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             // insertText is just the method name — the dot and namespace are already in the doc
             String insert = isConstant ? m : m + "(|)";
             CompletionItem ci = new CompletionItem(m, insert, ns + " member", type, 0);
+            ci.setProximityBoost(140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
         }
@@ -2977,7 +2987,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     if (key != null && !key.isEmpty() && !isIgnoredClassMember(key)) {
                         if (!key.startsWith("#") || allowPrivate) {
                             if (!isStaticMemberOfClass(tree, classNodeId, key) && seen.add(key)) {
-                                items.add(new CompletionItem(key, key, className + " property", CompletionItem.Type.VALUE, 0));
+                                CompletionItem ci = new CompletionItem(key, key, className + " property", CompletionItem.Type.VALUE, 0);
+                                ci.setProximityBoost(140);
+                                items.add(ci);
                             }
                         }
                     }
@@ -3051,11 +3063,15 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     if (type == JsSyntaxTree.N_METHOD) {
                         seen.add(name);
                         String detail = targetClassName + (memberIsStatic ? " static method" : " method");
-                        items.add(new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0));
+                        CompletionItem ci = new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0);
+                        ci.setProximityBoost(140);
+                        items.add(ci);
                     } else if (type == JsSyntaxTree.N_PROPERTY || type == JsSyntaxTree.N_GETTER || type == JsSyntaxTree.N_SETTER) {
                         seen.add(name);
                         String detail = targetClassName + (memberIsStatic ? " static property" : " property");
-                        items.add(new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0));
+                        CompletionItem ci = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
+                        ci.setProximityBoost(140);
+                        items.add(ci);
                     }
                 }
             }

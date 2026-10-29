@@ -36,7 +36,7 @@ public abstract class AutoCompleteEngine {
     /**
      * Maximum number of suggestions shown in the popup.
      */
-    protected static final int MAX_SUGGESTIONS = 20;
+    protected static final int MAX_SUGGESTIONS = 35;
 
     protected final Context context;
     protected File currentFile;
@@ -389,11 +389,15 @@ public abstract class AutoCompleteEngine {
     protected List<CompletionItem> fuzzyFilter(List<CompletionItem> all, String prefix) {
         if (all == null) return new ArrayList<>();
 
-        // Empty prefix → return top items ordered by type priority
+        // Empty prefix → return top items ordered by proximity boost
         if (prefix == null || prefix.isEmpty()) {
             List<CompletionItem> copy = new ArrayList<>(all);
-            for (CompletionItem item : copy) item.setSortScore(item.getTypePriority() * 10);
-            Collections.sort(copy, (a, b) -> b.getSortScore() - a.getSortScore());
+            for (CompletionItem item : copy) item.setSortScore(item.getProximityBoost());
+            Collections.sort(copy, (a, b) -> {
+                int scoreDiff = b.getSortScore() - a.getSortScore();
+                if (scoreDiff != 0) return scoreDiff;
+                return b.getTypePriority() - a.getTypePriority();
+            });
             return copy.size() > MAX_SUGGESTIONS ? copy.subList(0, MAX_SUGGESTIONS) : copy;
         }
 
@@ -404,13 +408,18 @@ public abstract class AutoCompleteEngine {
             if (item.getLabel() == null) continue;
             int score = computeFuzzyScore(item.getLabel(), lowerPrefix);
             if (score > 0) {
-                item.setSortScore(score + item.getTypePriority() * 10);
+                int totalScore = score + item.getProximityBoost();
+                item.setSortScore(totalScore);
                 matched.add(item);
             }
         }
 
-        // Stable sort: higher score first
-        Collections.sort(matched, (a, b) -> b.getSortScore() - a.getSortScore());
+        // Stable sort: higher score first, with type priority tie-breaker
+        Collections.sort(matched, (a, b) -> {
+            int scoreDiff = b.getSortScore() - a.getSortScore();
+            if (scoreDiff != 0) return scoreDiff;
+            return b.getTypePriority() - a.getTypePriority();
+        });
 
         return matched.size() > MAX_SUGGESTIONS ? matched.subList(0, MAX_SUGGESTIONS) : matched;
     }
@@ -438,7 +447,7 @@ public abstract class AutoCompleteEngine {
         int labelLen = lowerLabel.length();
 
         // Exact match
-        if (lowerLabel.equals(lowerQuery)) return 1000;
+        if (lowerLabel.equals(lowerQuery)) return 825;
 
         // Prefix match
         if (lowerLabel.startsWith(lowerQuery)) {
