@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -316,26 +317,44 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 // class="..."
                 if ("class".equals(attrName)) {
                     ensureHtmlSelectorsResolved(fullText);
-                    if (!cachedHtmlClassItems.isEmpty()) {
+                    List<CompletionItem> classSource = new ArrayList<>(cachedHtmlClassItems);
+                    Set<String> seenClassNames = new HashSet<>();
+                    for (CompletionItem ci : cachedHtmlClassItems) {
+                        seenClassNames.add(ci.getLabel().toLowerCase(Locale.ROOT));
+                    }
+                    for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssClassItems()) {
+                        String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+                        if (seenClassNames.add(clean.toLowerCase(Locale.ROOT))) {
+                            classSource.add(ci);
+                        }
+                    }
+                    if (!classSource.isEmpty()) {
+                        int lastWs = -1;
+                        for (int i = typedValue.length() - 1; i >= 0; i--) {
+                            if (Character.isWhitespace(typedValue.charAt(i))) {
+                                lastWs = i;
+                                break;
+                            }
+                        }
+                        String activePrefix = lastWs != -1 ? typedValue.substring(lastWs + 1) : typedValue;
+
                         Set<String> alreadyChosen = new HashSet<>();
                         String[] tokens = typedValue.split("\\s+");
                         for (String t : tokens) {
-                            if (!t.isEmpty()) alreadyChosen.add(t.toLowerCase());
+                            if (!t.isEmpty()) alreadyChosen.add(t.toLowerCase(Locale.ROOT));
                         }
-                        alreadyChosen.remove(attrWord.toLowerCase());
+                        alreadyChosen.remove(activePrefix.toLowerCase(Locale.ROOT));
 
                         List<CompletionItem> candidates = new ArrayList<>();
-                        for (CompletionItem ci : cachedHtmlClassItems) {
-                            if (!alreadyChosen.contains(ci.getLabel().toLowerCase())) {
-                                candidates.add(ci);
+                        for (CompletionItem ci : classSource) {
+                            if (!alreadyChosen.contains(ci.getLabel().toLowerCase(Locale.ROOT))) {
+                                CompletionItem copy = new CompletionItem(ci);
+                                copy.setReplaceLength(activePrefix.length());
+                                candidates.add(copy);
                             }
                         }
 
-                        List<CompletionItem> res = fuzzyFilter(candidates, attrWord);
-                        for (CompletionItem ci : res) {
-                            ci.setReplaceLength(attrWord.length());
-                        }
-                        return res;
+                        return fuzzyFilter(candidates, activePrefix);
                     }
                     return Collections.emptyList();
                 }
@@ -343,8 +362,19 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 // id="..."
                 if ("id".equals(attrName)) {
                     ensureHtmlSelectorsResolved(fullText);
-                    if (!cachedHtmlIdItems.isEmpty()) {
-                        List<CompletionItem> res = fuzzyFilter(cachedHtmlIdItems, attrWord);
+                    List<CompletionItem> idSource = new ArrayList<>(cachedHtmlIdItems);
+                    Set<String> seenIdNames = new HashSet<>();
+                    for (CompletionItem ci : cachedHtmlIdItems) {
+                        seenIdNames.add(ci.getLabel().toLowerCase(Locale.ROOT));
+                    }
+                    for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+                        String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+                        if (seenIdNames.add(clean.toLowerCase(Locale.ROOT))) {
+                            idSource.add(ci);
+                        }
+                    }
+                    if (!idSource.isEmpty()) {
+                        List<CompletionItem> res = fuzzyFilter(idSource, attrWord);
                         for (CompletionItem ci : res) {
                             ci.setReplaceLength(attrWord.length());
                         }
@@ -811,8 +841,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        // 3. HTML element id="..." attributes declared in fullText
+        // 3. HTML element id="..." and class="..." attributes declared in fullText
         extractHtmlDocumentIds(fullText, idOrigins);
+        extractHtmlDocumentClasses(fullText, classOrigins);
 
         for (Map.Entry<String, String> entry : classOrigins.entrySet()) {
             cachedHtmlClassItems.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0));
@@ -849,6 +880,45 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                         }
                     } else {
                         idOrigins.put(cleanId, "HTML");
+                    }
+                }
+                p = tagEnd + 1;
+                continue;
+            }
+            p++;
+        }
+    }
+
+    public static void extractHtmlDocumentClasses(String html, Map<String, String> classOrigins) {
+        if (html == null || !html.contains("class")) return;
+        int len = html.length();
+        int p = 0;
+        while (p < len) {
+            if (html.startsWith("<!--", p)) {
+                int end = html.indexOf("-->", p + 4);
+                p = (end == -1) ? len : end + 3;
+                continue;
+            }
+            if (html.charAt(p) == '<') {
+                int tagEnd = html.indexOf('>', p + 1);
+                if (tagEnd == -1) break;
+                String tag = html.substring(p, tagEnd);
+                String classVal = extractAttributeValue(tag, "class");
+                if (classVal != null && !classVal.trim().isEmpty()) {
+                    String[] tokens = classVal.split("\\s+");
+                    for (String token : tokens) {
+                        String clean = token.trim();
+                        if (clean.startsWith(".")) clean = clean.substring(1);
+                        if (!clean.isEmpty() && ProjectSymbolIndex.isValidCssClassName(clean)) {
+                            String prev = classOrigins.get(clean);
+                            if (prev != null) {
+                                if (!prev.contains("HTML")) {
+                                    classOrigins.put(clean, prev + ", HTML");
+                                }
+                            } else {
+                                classOrigins.put(clean, "HTML");
+                            }
+                        }
                     }
                 }
                 p = tagEnd + 1;

@@ -11,6 +11,8 @@ import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.autocomplete.AutoImportHelper;
 import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
@@ -463,13 +465,54 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 5. DOM getElementById ID string completions
         if (ctx.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID) {
-            List<CompletionItem> ids = (scopedHtmlIds != null && !scopedHtmlIds.isEmpty())
-                    ? scopedHtmlIds
-                    : ProjectSymbolIndex.getInstance().getHtmlIdItems();
+            List<CompletionItem> ids;
+            if (scopedHtmlIds != null && !scopedHtmlIds.isEmpty()) {
+                ids = scopedHtmlIds;
+            } else {
+                ids = new ArrayList<>(ProjectSymbolIndex.getInstance().getHtmlIdItems());
+                Set<String> seen = new HashSet<>();
+                for (CompletionItem ci : ids) {
+                    seen.add(ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel());
+                }
+                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+                    String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+                    if (seen.add(clean)) ids.add(ci);
+                }
+            }
             List<CompletionItem> filtered = fuzzyFilter(ids, ctx.word);
             List<CompletionItem> out = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {
-                CompletionItem copy = new CompletionItem(ci);
+                String label = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+                String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText().substring(1) : ci.getEffectiveInsertText();
+                CompletionItem copy = new CompletionItem(label, insert, ci.getDetail() != null ? ci.getDetail() : "HTML ID", ci.getType(), ci.getCursorOffset());
+                copy.setReplaceLength(ctx.word.length());
+                out.add(copy);
+            }
+            return out;
+        }
+
+        // DOM getElementsByClassName and classList string completions
+        if (ctx.type == JsContextScanner.ContextType.DOM_CLASS_NAME) {
+            List<CompletionItem> classes;
+            if (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty()) {
+                classes = scopedHtmlClasses;
+            } else {
+                classes = new ArrayList<>(ProjectSymbolIndex.getInstance().getCssClassItems());
+                Set<String> seen = new HashSet<>();
+                for (CompletionItem ci : classes) {
+                    seen.add(ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel());
+                }
+                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
+                    String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+                    if (seen.add(clean)) classes.add(ci);
+                }
+            }
+            List<CompletionItem> filtered = fuzzyFilter(classes, ctx.word);
+            List<CompletionItem> out = new ArrayList<>(filtered.size());
+            for (CompletionItem ci : filtered) {
+                String label = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+                String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText().substring(1) : ci.getEffectiveInsertText();
+                CompletionItem copy = new CompletionItem(label, insert, ci.getDetail() != null ? ci.getDetail() : "CSS Class", ci.getType(), ci.getCursorOffset());
                 copy.setReplaceLength(ctx.word.length());
                 out.add(copy);
             }
@@ -478,9 +521,16 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 6. DOM querySelector / querySelectorAll CSS selector string completions
         if (ctx.type == JsContextScanner.ContextType.DOM_SELECTOR) {
-            List<CompletionItem> prefixed = getCompletionItems(ctx.word);
-            for (CompletionItem ci : prefixed) ci.setReplaceLength(ctx.word.length());
-            return fuzzyFilter(prefixed, ctx.word);
+            String token = ctx.word.substring(findSelectorTokenStart(ctx.word));
+            List<CompletionItem> candidates = getCompletionItems(token);
+            List<CompletionItem> filtered = fuzzyFilter(candidates, token);
+            List<CompletionItem> out = new ArrayList<>(filtered.size());
+            for (CompletionItem ci : filtered) {
+                CompletionItem copy = new CompletionItem(ci);
+                copy.setReplaceLength(token.length());
+                out.add(copy);
+            }
+            return out;
         }
 
         // 7. Dot-member access completions (strictly isolated to object members)
@@ -680,27 +730,137 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
     }
 
+    private static int findSelectorTokenStart(String text) {
+        if (text == null || text.isEmpty()) return 0;
+        for (int i = text.length() - 1; i >= 0; i--) {
+            char c = text.charAt(i);
+            if (c == ' ' || c == '\t' || c == '>' || c == '+' || c == '~' || c == ',') {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+
     @NonNull
     private List<CompletionItem> getCompletionItems(String typedQuery) {
-        List<CompletionItem> prefixed = new ArrayList<>();
-        List<CompletionItem> classes = (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty())
-                ? scopedHtmlClasses
-                : ProjectSymbolIndex.getInstance().getCssClassItems();
-        List<CompletionItem> ids = (scopedHtmlIds != null && !scopedHtmlIds.isEmpty())
-                ? scopedHtmlIds
-                : ProjectSymbolIndex.getInstance().getHtmlIdItems();
+        List<CompletionItem> results = new ArrayList<>();
+        String query = typedQuery != null ? typedQuery : "";
+        int repLen = query.length();
 
-        for (CompletionItem ci : classes) {
-            CompletionItem prefixedItem = new CompletionItem("." + ci.getLabel(), "." + ci.getEffectiveInsertText(), ci.getDetail(), ci.getType(), ci.getCursorOffset());
-            prefixedItem.setReplaceLength(Objects.requireNonNull(typedQuery).length());
-            prefixed.add(prefixedItem);
+        // 1. If prefix starts with '#', suggest only HTML/CSS IDs with '#' prefix
+        if (query.startsWith("#")) {
+            List<CompletionItem> ids;
+            if (scopedHtmlIds != null && !scopedHtmlIds.isEmpty()) {
+                ids = scopedHtmlIds;
+            } else {
+                ids = new ArrayList<>(ProjectSymbolIndex.getInstance().getHtmlIdItems());
+                Set<String> seen = new HashSet<>();
+                for (CompletionItem ci : ids) {
+                    seen.add(ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel());
+                }
+                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+                    String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+                    if (seen.add(clean)) ids.add(ci);
+                }
+            }
+            Set<String> seenIds = new HashSet<>();
+            for (CompletionItem ci : ids) {
+                String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+                if (clean.isEmpty() || !seenIds.add(clean)) continue;
+                CompletionItem item = new CompletionItem("#" + clean, "#" + clean, ci.getDetail() != null ? ci.getDetail() : "HTML ID", ci.getType(), ci.getCursorOffset());
+                item.setReplaceLength(repLen);
+                results.add(item);
+            }
+            return results;
         }
+
+        // 2. If prefix starts with '.', suggest only CSS/HTML classes with '.' prefix
+        if (query.startsWith(".")) {
+            List<CompletionItem> classes;
+            if (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty()) {
+                classes = scopedHtmlClasses;
+            } else {
+                classes = new ArrayList<>(ProjectSymbolIndex.getInstance().getCssClassItems());
+                Set<String> seen = new HashSet<>();
+                for (CompletionItem ci : classes) {
+                    seen.add(ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel());
+                }
+                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
+                    String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+                    if (seen.add(clean)) classes.add(ci);
+                }
+            }
+            Set<String> seenClasses = new HashSet<>();
+            for (CompletionItem ci : classes) {
+                String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+                if (clean.isEmpty() || !seenClasses.add(clean)) continue;
+                CompletionItem item = new CompletionItem("." + clean, "." + clean, ci.getDetail() != null ? ci.getDetail() : "CSS Class", ci.getType(), ci.getCursorOffset());
+                item.setReplaceLength(repLen);
+                results.add(item);
+            }
+            return results;
+        }
+
+        // 3. Otherwise (empty or tag prefix): suggest HTML tags, IDs with '#' prefix, and classes with '.' prefix
+        StaticCompletionItem[] tags = StaticCompletionLoader.getHtmlTags();
+        if (tags != null) {
+            for (StaticCompletionItem tag : tags) {
+                CompletionItem tagItem = new CompletionItem(tag.label, tag.label, "HTML Element", CompletionItem.Type.TAG, 0);
+                tagItem.setReplaceLength(repLen);
+                tagItem.setProximityBoost(60);
+                results.add(tagItem);
+            }
+        }
+
+        List<CompletionItem> ids;
+        if (scopedHtmlIds != null && !scopedHtmlIds.isEmpty()) {
+            ids = scopedHtmlIds;
+        } else {
+            ids = new ArrayList<>(ProjectSymbolIndex.getInstance().getHtmlIdItems());
+            Set<String> seen = new HashSet<>();
+            for (CompletionItem ci : ids) {
+                seen.add(ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel());
+            }
+            for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+                String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+                if (seen.add(clean)) ids.add(ci);
+            }
+        }
+        Set<String> seenIds = new HashSet<>();
         for (CompletionItem ci : ids) {
-            CompletionItem prefixedItem = new CompletionItem("#" + ci.getLabel(), "#" + ci.getEffectiveInsertText(), ci.getDetail(), ci.getType(), ci.getCursorOffset());
-            prefixedItem.setReplaceLength(Objects.requireNonNull(typedQuery).length());
-            prefixed.add(prefixedItem);
+            String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+            if (clean.isEmpty() || !seenIds.add(clean)) continue;
+            CompletionItem item = new CompletionItem("#" + clean, "#" + clean, ci.getDetail() != null ? ci.getDetail() : "HTML ID", ci.getType(), ci.getCursorOffset());
+            item.setReplaceLength(repLen);
+            item.setProximityBoost(70);
+            results.add(item);
         }
-        return prefixed;
+
+        List<CompletionItem> classes;
+        if (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty()) {
+            classes = scopedHtmlClasses;
+        } else {
+            classes = new ArrayList<>(ProjectSymbolIndex.getInstance().getCssClassItems());
+            Set<String> seen = new HashSet<>();
+            for (CompletionItem ci : classes) {
+                seen.add(ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel());
+            }
+            for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
+                String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+                if (seen.add(clean)) classes.add(ci);
+            }
+        }
+        Set<String> seenClasses = new HashSet<>();
+        for (CompletionItem ci : classes) {
+            String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+            if (clean.isEmpty() || !seenClasses.add(clean)) continue;
+            CompletionItem item = new CompletionItem("." + clean, "." + clean, ci.getDetail() != null ? ci.getDetail() : "CSS Class", ci.getType(), ci.getCursorOffset());
+            item.setReplaceLength(repLen);
+            item.setProximityBoost(70);
+            results.add(item);
+        }
+
+        return results;
     }
 
     /**
@@ -2846,9 +3006,42 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             String insert = isConstant ? m : m + "(|)";
             CompletionItem.Type type = isProp ? CompletionItem.Type.VALUE : defaultType;
             CompletionItem ci = new CompletionItem(m, insert, ns + (isProp ? " property" : " member"), type, 0);
-            ci.setProximityBoost(140);
+            if ("length".equals(m) || "size".equals(m)) {
+                ci.setProximityBoost(160);
+            } else {
+                ci.setProximityBoost(140);
+            }
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
+        }
+        if (ns != null && (ns.equalsIgnoreCase("array") || ns.equalsIgnoreCase("string"))) {
+            boolean hasLength = false;
+            for (CompletionItem ci : items) {
+                if ("length".equals(ci.getLabel())) {
+                    hasLength = true;
+                    break;
+                }
+            }
+            if (!hasLength) {
+                CompletionItem len = new CompletionItem("length", "length", ns + " property", CompletionItem.Type.VALUE, 0);
+                len.setProximityBoost(160);
+                len.setReplaceLength(word != null ? word.length() : 0);
+                items.add(0, len);
+            }
+        } else if (ns != null && (ns.equalsIgnoreCase("map") || ns.equalsIgnoreCase("set"))) {
+            boolean hasSize = false;
+            for (CompletionItem ci : items) {
+                if ("size".equals(ci.getLabel())) {
+                    hasSize = true;
+                    break;
+                }
+            }
+            if (!hasSize) {
+                CompletionItem size = new CompletionItem("size", "size", ns + " property", CompletionItem.Type.VALUE, 0);
+                size.setProximityBoost(160);
+                size.setReplaceLength(word != null ? word.length() : 0);
+                items.add(0, size);
+            }
         }
         if (word == null || word.isEmpty()) {
             return items;

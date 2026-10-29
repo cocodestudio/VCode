@@ -413,6 +413,14 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                     }
                 }
             }
+            List<CompletionItem> workspaceVars = ProjectSymbolIndex.getInstance().getCssVariableItems();
+            for (CompletionItem ci : workspaceVars) {
+                if (seenVars.add(ci.getLabel())) {
+                    CompletionItem copy = new CompletionItem(ci);
+                    copy.setReplaceLength(word.length());
+                    varItems.add(copy);
+                }
+            }
             return fuzzyFilter(varItems, word);
         }
 
@@ -435,6 +443,14 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                         copy.setReplaceLength(word.length());
                         items.add(copy);
                     }
+                }
+            }
+            List<CompletionItem> workspaceVars = ProjectSymbolIndex.getInstance().getCssVariableItems();
+            for (CompletionItem ci : workspaceVars) {
+                if (seen.add(ci.getLabel())) {
+                    CompletionItem copy = new CompletionItem(ci);
+                    copy.setReplaceLength(word.length());
+                    items.add(copy);
                 }
             }
         }
@@ -536,6 +552,13 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                     all.add(copy);
                 }
             }
+            List<CompletionItem> wsVars = ProjectSymbolIndex.getInstance().getCssVariableItems();
+            List<CompletionItem> wsVarMatches = fuzzyFilter(wsVars, word);
+            for (CompletionItem ci : wsVarMatches) {
+                CompletionItem copy = new CompletionItem(ci);
+                copy.setReplaceLength(word.length());
+                all.add(copy);
+            }
             return all;
         } else {
             List<CompletionItem> fallback = new ArrayList<>(propertyItems);
@@ -543,6 +566,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             if (scopedCustomProps != null) {
                 fallback.addAll(scopedCustomProps);
             }
+            fallback.addAll(ProjectSymbolIndex.getInstance().getCssVariableItems());
             List<CompletionItem> filtered = fuzzyFilter(fallback, word);
             List<CompletionItem> outFallback = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {
@@ -642,6 +666,14 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
             if (seen.add(label)) {
                 list.add(new CompletionItem(label, insert, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+            }
+        }
+        List<CompletionItem> htmlClasses = ProjectSymbolIndex.getInstance().getHtmlClassItems();
+        for (CompletionItem ci : htmlClasses) {
+            String label = ci.getLabel().startsWith(".") ? ci.getLabel() : ("." + ci.getLabel());
+            String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
+            if (seen.add(label)) {
+                list.add(new CompletionItem(label, insert, "HTML Class", CompletionItem.Type.CSS_VALUE, 0));
             }
         }
         return list;

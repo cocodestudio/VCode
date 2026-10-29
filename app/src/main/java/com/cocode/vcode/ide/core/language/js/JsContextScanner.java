@@ -12,8 +12,9 @@ public final class JsContextScanner {
         SCOPE,             // Lexical scope: statement begin or expression identifier position
         IMPORT_PATH,       // Inside from '...', require('...'), or import('...')
         IMPORT_CLAUSE,     // Inside import { ... } or export { ... }
-        DOM_SELECTOR,      // Inside querySelector('...'), querySelectorAll('...')
+        DOM_SELECTOR,      // Inside querySelector('...'), querySelectorAll('...'), closest('...')
         GET_ELEMENT_BY_ID, // Inside getElementById('...')
+        DOM_CLASS_NAME,    // Inside getElementsByClassName('...'), classList.add/remove/toggle/contains/replace('...')
         EVENT_NAME,        // Inside addEventListener('...'), removeEventListener('...'), on('...')
         STRING_OR_COMMENT, // Inside regular string literal or comment (suppress completions)
         // TypeScript-specific contexts
@@ -249,22 +250,31 @@ public final class JsContextScanner {
                     || typedInsideQuote.startsWith("/");
             return new JsContext(ContextType.IMPORT_PATH, word, -1, null, typedInsideQuote, isRel, null, false, false, true);
         }
-        if (lineBeforeQuote.endsWith("(")) {
-            String callee = lineBeforeQuote.substring(0, lineBeforeQuote.length() - 1).trim();
-            if (callee.endsWith("require") || callee.endsWith("import")) {
-                boolean isRel = typedInsideQuote.isEmpty()
-                        || typedInsideQuote.startsWith(".")
-                        || typedInsideQuote.startsWith("/");
-                return new JsContext(ContextType.IMPORT_PATH, word, -1, null, typedInsideQuote, isRel, null, false, false, true);
-            }
-            if (callee.endsWith("addEventListener") || callee.endsWith("removeEventListener") || callee.endsWith("on")) {
-                return new JsContext(ContextType.EVENT_NAME, typedInsideQuote, -1, null, null, false, "addEventListener", false, false, true);
-            }
-            if (callee.endsWith("getElementById")) {
-                return new JsContext(ContextType.GET_ELEMENT_BY_ID, typedInsideQuote, -1, null, null, false, "getElementById", false, false, true);
-            }
-            if (callee.endsWith("querySelector") || callee.endsWith("querySelectorAll")) {
-                return new JsContext(ContextType.DOM_SELECTOR, typedInsideQuote, -1, null, null, false, "querySelector", false, false, true);
+
+        int lastParen = lineBeforeQuote.lastIndexOf('(');
+        if (lastParen != -1) {
+            String callee = lineBeforeQuote.substring(0, lastParen).trim();
+            if (lineBeforeQuote.indexOf(')', lastParen) == -1) {
+                if (callee.endsWith("require") || callee.endsWith("import")) {
+                    boolean isRel = typedInsideQuote.isEmpty()
+                            || typedInsideQuote.startsWith(".")
+                            || typedInsideQuote.startsWith("/");
+                    return new JsContext(ContextType.IMPORT_PATH, word, -1, null, typedInsideQuote, isRel, null, false, false, true);
+                }
+                if (callee.endsWith("addEventListener") || callee.endsWith("removeEventListener") || callee.endsWith("on")) {
+                    return new JsContext(ContextType.EVENT_NAME, typedInsideQuote, -1, null, null, false, "addEventListener", false, false, true);
+                }
+                if (callee.endsWith("getElementById")) {
+                    return new JsContext(ContextType.GET_ELEMENT_BY_ID, typedInsideQuote, -1, null, null, false, "getElementById", false, false, true);
+                }
+                if (callee.endsWith("getElementsByClassName") ||
+                        (callee.contains("classList") && (callee.endsWith("add") || callee.endsWith("remove") ||
+                                callee.endsWith("toggle") || callee.endsWith("contains") || callee.endsWith("replace")))) {
+                    return new JsContext(ContextType.DOM_CLASS_NAME, typedInsideQuote, -1, null, null, false, callee, false, false, true);
+                }
+                if (callee.endsWith("querySelector") || callee.endsWith("querySelectorAll") || callee.endsWith("closest")) {
+                    return new JsContext(ContextType.DOM_SELECTOR, typedInsideQuote, -1, null, null, false, "querySelector", false, false, true);
+                }
             }
         }
 

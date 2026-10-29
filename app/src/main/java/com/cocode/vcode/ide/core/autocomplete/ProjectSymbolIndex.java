@@ -107,6 +107,14 @@ public class ProjectSymbolIndex {
         return WorkspaceIndexService.getInstance().getHtmlIdItems();
     }
 
+    public List<CompletionItem> getHtmlClassItems() {
+        return WorkspaceIndexService.getInstance().getHtmlClassItems();
+    }
+
+    public List<CompletionItem> getCssVariableItems() {
+        return WorkspaceIndexService.getInstance().getCssVariableItems();
+    }
+
     public List<CompletionItem> getClassMembers(String className) {
         return WorkspaceIndexService.getInstance().getClassMembers(className);
     }

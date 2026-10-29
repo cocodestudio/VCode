@@ -108,9 +108,12 @@ public class WorkspaceIndexService {
     private volatile List<CompletionItem> cssClassItems = Collections.emptyList();
     private volatile List<CompletionItem> cssIdItems = Collections.emptyList();
     private volatile List<CompletionItem> htmlIdItems = Collections.emptyList();
+    private volatile List<CompletionItem> htmlClassItems = Collections.emptyList();
+    private volatile List<CompletionItem> cssVariableItems = Collections.emptyList();
     private final ConcurrentHashMap<String, Set<String>> fileCssClasses = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<String>> fileCssIds = new ConcurrentHashMap<>();
-        private final ConcurrentHashMap<String, Set<String>> fileHtmlIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> fileHtmlClasses = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> fileHtmlIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Map<String, String>> fileCssVariables = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Map<String, CompletionItem>> fileJsSymbols = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CompletionItem>> jsFileExports = new ConcurrentHashMap<>();
@@ -630,11 +633,14 @@ public class WorkspaceIndexService {
         fileClassMembers.clear();
         fileCssClasses.clear();
         fileCssIds.clear();
+        fileHtmlClasses.clear();
         fileHtmlIds.clear();
         fileJsSymbols.clear();
         cssClassItems = Collections.emptyList();
         cssIdItems = Collections.emptyList();
         htmlIdItems = Collections.emptyList();
+        htmlClassItems = Collections.emptyList();
+        cssVariableItems = Collections.emptyList();
         jsFileExports.clear();
         dependencyExports.clear();
         dependencyMembers.clear();
@@ -840,6 +846,7 @@ public class WorkspaceIndexService {
             fileClassMembers.remove(canonical);
             fileCssClasses.remove(canonical);
             fileCssIds.remove(canonical);
+            fileHtmlClasses.remove(canonical);
             fileHtmlIds.remove(canonical);
             fileJsSymbols.remove(canonical);
             invertedIndex.removeFile(canonical);
@@ -849,6 +856,7 @@ public class WorkspaceIndexService {
         fileClassMembers.remove(absolutePath);
         fileCssClasses.remove(absolutePath);
         fileCssIds.remove(absolutePath);
+        fileHtmlClasses.remove(absolutePath);
         fileHtmlIds.remove(absolutePath);
         fileJsSymbols.remove(absolutePath);
         rebuildInMemorySelectorLists();
@@ -905,6 +913,40 @@ public class WorkspaceIndexService {
 
     public void updateFileFromIndex(File file) {
         updateFileSilently(file);
+    }
+
+    public void indexFileSyncForTest(File file) {
+        if (file == null) return;
+        String name = file.getName().toLowerCase(Locale.US);
+        boolean isCss = name.endsWith(".css") || name.endsWith(".scss");
+        boolean isHtml = name.endsWith(".html") || name.endsWith(".htm");
+        boolean isJs = name.endsWith(".js") || name.endsWith(".ts") || name.endsWith(".jsx")
+                || name.endsWith(".tsx") || name.endsWith(".mjs");
+        if (!isCss && !isHtml && !isJs) return;
+
+        if (isJs) {
+            indexJsFile(file);
+        }
+        if (isCss || isHtml) {
+            Set<String> classNames = new HashSet<>();
+            Set<String> ids = new HashSet<>();
+            if (isCss) {
+                indexCssFile(file, classNames, ids);
+            } else {
+                indexHtmlFile(file, classNames, ids);
+            }
+            rebuildInMemorySelectorLists();
+        }
+    }
+
+    public void setFileSelectorsForTest(String absolutePath, Set<String> cssClasses, Set<String> cssIds, Set<String> htmlClasses, Set<String> htmlIds, Map<String, String> cssVars) {
+        if (absolutePath == null) return;
+        if (cssClasses != null) fileCssClasses.put(absolutePath, new HashSet<>(cssClasses));
+        if (cssIds != null) fileCssIds.put(absolutePath, new HashSet<>(cssIds));
+        if (htmlClasses != null) fileHtmlClasses.put(absolutePath, new HashSet<>(htmlClasses));
+        if (htmlIds != null) fileHtmlIds.put(absolutePath, new HashSet<>(htmlIds));
+        if (cssVars != null) fileCssVariables.put(absolutePath, new HashMap<>(cssVars));
+        rebuildInMemorySelectorLists();
     }
 
     // -------------------------------------------------------------------------
@@ -1149,6 +1191,14 @@ public class WorkspaceIndexService {
         return htmlIdItems;
     }
 
+    public List<CompletionItem> getHtmlClassItems() {
+        return htmlClassItems;
+    }
+
+    public List<CompletionItem> getCssVariableItems() {
+        return cssVariableItems;
+    }
+
     public List<CompletionItem> getClassMembers(String className) {
         if (className == null) return Collections.emptyList();
         List<CompletionItem> members = classMembers.get(className);
@@ -1271,11 +1321,14 @@ public class WorkspaceIndexService {
             fileCssClasses.clear();
             fileCssIds.clear();
             fileHtmlIds.clear();
+            fileHtmlClasses.clear();
             fileCssVariables.clear();
             fileJsSymbols.clear();
             cssClassItems = Collections.emptyList();
             cssIdItems = Collections.emptyList();
             htmlIdItems = Collections.emptyList();
+            htmlClassItems = Collections.emptyList();
+            cssVariableItems = Collections.emptyList();
             jsFileExports.clear();
         }
     }
@@ -1695,6 +1748,7 @@ public class WorkspaceIndexService {
             fileCssClasses.put(pathKey, new HashSet<>(styleClasses));
             fileCssIds.put(pathKey, new HashSet<>(styleIds));
             fileCssVariables.put(pathKey, new HashMap<>(styleCssVars));
+            this.fileHtmlClasses.put(pathKey, new HashSet<>(fileClasses));
             this.fileHtmlIds.put(pathKey, new HashSet<>(extractedHtmlIds));
             fileJsSymbols.put(pathKey, scriptSymbols);
         }
@@ -2648,9 +2702,35 @@ public class WorkspaceIndexService {
             newHtmlIds.add(new CompletionItem(id, id, "HTML ID", CompletionItem.Type.VALUE, 0));
         }
 
+        Set<String> allHtmlClasses = new LinkedHashSet<>();
+        for (Set<String> set : fileHtmlClasses.values()) {
+            if (set != null) {
+                allHtmlClasses.addAll(set);
+            }
+        }
+        List<CompletionItem> newHtmlClasses = new ArrayList<>(allHtmlClasses.size());
+        for (String c : allHtmlClasses) {
+            newHtmlClasses.add(new CompletionItem(c, c, "HTML Class", CompletionItem.Type.VALUE, 0));
+        }
+
+        Map<String, String> allCssVars = new LinkedHashMap<>();
+        for (Map<String, String> map : fileCssVariables.values()) {
+            if (map != null) {
+                allCssVars.putAll(map);
+            }
+        }
+        List<CompletionItem> newCssVars = new ArrayList<>(allCssVars.size());
+        for (Map.Entry<String, String> v : allCssVars.entrySet()) {
+            String val = v.getValue();
+            String detail = (val != null && !val.isEmpty()) ? val : "CSS Variable";
+            newCssVars.add(new CompletionItem(v.getKey(), v.getKey(), detail, CompletionItem.Type.CSS_PROPERTY, 0));
+        }
+
         this.cssClassItems = Collections.unmodifiableList(newCssClasses);
         this.cssIdItems = Collections.unmodifiableList(newCssIds);
         this.htmlIdItems = Collections.unmodifiableList(newHtmlIds);
+        this.htmlClassItems = Collections.unmodifiableList(newHtmlClasses);
+        this.cssVariableItems = Collections.unmodifiableList(newCssVars);
     }
 
     public void ensureDependencyLoaded(File currentFile, String packageName) {

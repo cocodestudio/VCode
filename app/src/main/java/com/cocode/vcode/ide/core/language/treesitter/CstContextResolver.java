@@ -170,10 +170,11 @@ public final class CstContextResolver {
                         boolean isRelative = rawPath.startsWith(".") || rawPath.startsWith("/");
                         return new JsCstContext(JsContextKind.IMPORT_PATH, word, null, -1, rawPath, isRelative, null, 0);
                     }
-                    // Retain specialized string contexts (e.g. getElementById, addEventListener, querySelector)
+                    // Retain specialized string contexts (e.g. getElementById, addEventListener, querySelector, classList)
                     JsContextScanner.JsContext legacy = JsContextScanner.scan(fullText, cursorPos, isTypeScript);
                     if (legacy.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID ||
                             legacy.type == JsContextScanner.ContextType.EVENT_NAME ||
+                            legacy.type == JsContextScanner.ContextType.DOM_CLASS_NAME ||
                             legacy.type == JsContextScanner.ContextType.DOM_SELECTOR) {
                         return fromLegacyJs(legacy);
                     }
