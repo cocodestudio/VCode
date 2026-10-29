@@ -2,6 +2,8 @@ package com.cocode.vcode.ide.core.lsp;
 
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 
 import java.io.File;
@@ -139,6 +141,14 @@ public final class ProjectIndex {
 
     public String getProjectRoot() {
         return WorkspaceIndexService.getInstance().getProjectRoot();
+    }
+
+    public IndexCatalog getCatalog() {
+        return WorkspaceIndexService.getInstance().getCatalog();
+    }
+
+    public List<IndexSymbolEntry> queryPrefix(String keyPrefix, int limit) {
+        return WorkspaceIndexService.getInstance().queryPrefix(keyPrefix, limit);
     }
 
     public void indexFile(File file) {

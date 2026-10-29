@@ -130,4 +130,22 @@ public final class SymbolKey {
         }
         return key;
     }
+
+    public static String extractPath(String key) {
+        if (key == null) return "";
+        if (key.startsWith(PREFIX_JS_SYMBOL)) {
+            int hashIdx = key.indexOf('#');
+            return hashIdx >= 0 && hashIdx + 1 < key.length() ? key.substring(hashIdx + 1) : "";
+        } else if (key.startsWith(PREFIX_JS_EXPORT) || key.startsWith(PREFIX_JS_GLOBAL)
+                || key.startsWith(PREFIX_TS_TYPE) || key.startsWith(PREFIX_JS_MEMBER) || key.startsWith(PREFIX_JSON_KEY)) {
+            int firstColon = key.indexOf(':');
+            int secondColon = firstColon >= 0 ? key.indexOf(':', firstColon + 1) : -1;
+            int prefixLen = secondColon >= 0 ? secondColon + 1 : -1;
+            int hashIdx = key.indexOf('#');
+            if (prefixLen > 0 && hashIdx > prefixLen) {
+                return key.substring(prefixLen, hashIdx);
+            }
+        }
+        return "";
+    }
 }

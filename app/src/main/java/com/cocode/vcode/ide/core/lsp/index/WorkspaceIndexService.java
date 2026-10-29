@@ -162,6 +162,22 @@ public class WorkspaceIndexService {
         return segmentedStore;
     }
 
+    public void setSegmentedStoreForTesting(SegmentedSymbolStore store, String root) {
+        this.segmentedStore = store;
+        this.projectRoot = root;
+    }
+
+    public IndexCatalog getCatalog() {
+        return segmentedStore != null ? segmentedStore.getCatalog() : null;
+    }
+
+    public List<IndexSymbolEntry> queryPrefix(String keyPrefix, int limit) {
+        if (segmentedStore != null && keyPrefix != null) {
+            return segmentedStore.query(SegmentSearchQuery.prefix(keyPrefix, limit));
+        }
+        return Collections.emptyList();
+    }
+
     public InvertedSymbolIndex getInvertedIndex() {
         return invertedIndex;
     }

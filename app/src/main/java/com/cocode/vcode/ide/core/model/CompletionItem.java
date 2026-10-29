@@ -20,6 +20,7 @@ public class CompletionItem {
      * the relative path. {@code null} for non-cross-file completions.
      */
     private String sourceUri;
+    private String autoImportPath;
     private android.graphics.drawable.Drawable iconDrawable;
     private int customColor = 0;
     private java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> additionalTextEdits;
@@ -75,6 +76,7 @@ public class CompletionItem {
         this.replaceAfterLength = other.replaceAfterLength;
         this.sortScore = other.sortScore;
         this.sourceUri = other.sourceUri;
+        this.autoImportPath = other.autoImportPath;
         this.iconDrawable = other.iconDrawable;
         this.customColor = other.customColor;
         this.additionalTextEdits = other.additionalTextEdits != null
@@ -164,6 +166,14 @@ public class CompletionItem {
      */
     public void setSourceUri(String sourceUri) {
         this.sourceUri = sourceUri;
+    }
+
+    public String getAutoImportPath() {
+        return autoImportPath;
+    }
+
+    public void setAutoImportPath(String autoImportPath) {
+        this.autoImportPath = autoImportPath;
     }
 
     public android.graphics.drawable.Drawable getIconDrawable() {

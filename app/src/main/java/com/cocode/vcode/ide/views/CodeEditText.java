@@ -4492,6 +4492,21 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     undoStack.recordInsert(wordStartPos.line, wordStartPos.column, cleanInsert, before, after);
                 }
 
+                if (item.getAutoImportPath() != null && !item.getAutoImportPath().isEmpty() && !insideImport) {
+                    File curFile = getCurrentFile();
+                    com.cocode.vcode.ide.core.lsp.model.TextEdit importEdit =
+                            com.cocode.vcode.ide.core.autocomplete.AutoImportHelper.computeAutoImportEdit(
+                                    content.getText(), item.getAutoImportPath(), item.getLabel(), curFile);
+                    if (importEdit != null) {
+                        java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> edits = item.getAdditionalTextEdits();
+                        if (edits == null) {
+                            edits = new java.util.ArrayList<>();
+                            item.setAdditionalTextEdits(edits);
+                        }
+                        edits.add(importEdit);
+                    }
+                }
+
                 if (item.getAdditionalTextEdits() != null && !item.getAdditionalTextEdits().isEmpty()) {
                     int cursorFlat = content.flatOffset(cursor);
                     int adjustedCursorFlat = cursorFlat;

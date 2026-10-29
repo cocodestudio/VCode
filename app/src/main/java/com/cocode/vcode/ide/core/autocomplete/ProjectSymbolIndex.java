@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.IndexingProgressListener;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
@@ -51,6 +53,14 @@ public class ProjectSymbolIndex {
 
     public SegmentedSymbolStore getSymbolStore() {
         return WorkspaceIndexService.getInstance().getSymbolStore();
+    }
+
+    public IndexCatalog getCatalog() {
+        return WorkspaceIndexService.getInstance().getCatalog();
+    }
+
+    public List<IndexSymbolEntry> queryPrefix(String keyPrefix, int limit) {
+        return WorkspaceIndexService.getInstance().queryPrefix(keyPrefix, limit);
     }
 
     public void invalidateScope(SymbolScope scope) {

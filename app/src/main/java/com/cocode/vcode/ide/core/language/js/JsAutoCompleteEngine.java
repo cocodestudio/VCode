@@ -11,6 +11,12 @@ import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
+import com.cocode.vcode.ide.core.autocomplete.AutoImportHelper;
+import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
+import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 
@@ -296,6 +302,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 2. Import / require module path completion (relative project files or bare npm packages)
         if (ctx.type == JsContextScanner.ContextType.IMPORT_PATH) {
+            List<CompletionItem> catalogCompletions = buildCatalogPathCompletions(ctx.importPath);
+            if (catalogCompletions != null && !catalogCompletions.isEmpty()) {
+                return catalogCompletions;
+            }
             if (ctx.isRelativeImport || ctx.importPath.isEmpty() || ctx.importPath.startsWith("./")) {
                 List<CompletionItem> fileCompletions = buildFileCompletions(ctx.importPath);
                 if (fileCompletions != null && !fileCompletions.isEmpty()) {
@@ -405,6 +415,60 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             break;
                         }
                     }
+                }
+            }
+        }
+
+        // Auto-import suggestions from workspace binary index for typed identifiers
+        if (word != null && word.length() >= 2) {
+            WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+            List<IndexSymbolEntry> symEntries =
+                    indexService.queryPrefix("js:sym:" + word.toLowerCase(Locale.ROOT), 20);
+            if (symEntries != null && !symEntries.isEmpty()) {
+                String currentRelPath = null;
+                String projectRootStr = indexService.getProjectRoot();
+                if (currentFile != null) {
+                    File root = ProjectRepository.findProjectRoot(currentFile);
+                    if (root != null) {
+                        currentRelPath = SegmentedSymbolStore.getRelativePath(root, currentFile).replace('\\', '/');
+                        projectRootStr = root.getAbsolutePath();
+                    }
+                }
+
+                Set<String> seenAutoImport = new HashSet<>();
+                for (IndexSymbolEntry entry : symEntries) {
+                    String symName = entry.getName();
+                    if (symName == null || symName.isEmpty()) continue;
+                    if (added.contains(symName)) continue;
+
+                    String symKey = entry.getKey();
+                    String relPath = SymbolKey.extractPath(symKey);
+                    if (relPath == null || relPath.isEmpty()) {
+                        int hash = symKey != null ? symKey.indexOf('#') : -1;
+                        if (hash >= 0 && hash + 1 < symKey.length()) {
+                            relPath = symKey.substring(hash + 1);
+                        }
+                    }
+
+                    if (relPath == null || relPath.isEmpty()) continue;
+                    if (currentRelPath != null && currentRelPath.equalsIgnoreCase(relPath)) {
+                        continue;
+                    }
+
+                    if (!seenAutoImport.add(symName + "#" + relPath)) continue;
+
+                    String importSpecifier = AutoImportHelper.computeRelativeImportSpecifier(
+                            currentFile, relPath, projectRootStr);
+
+                    CompletionItem autoItem = new CompletionItem(
+                            symName,
+                            symName,
+                            "Auto-import from " + relPath,
+                            CompletionItem.Type.FUNCTION,
+                            0
+                    );
+                    autoItem.setAutoImportPath(importSpecifier);
+                    all.add(autoItem);
                 }
             }
         }
@@ -869,21 +933,60 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      * parsed.
      */
     private List<CompletionItem> getExportsFromPath(String path) {
-        List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, path);
-        if (depExports != null && !depExports.isEmpty()) {
-            return depExports;
-        }
-        List<CompletionItem> depMembers = ProjectSymbolIndex.getInstance().getDependencyMembers(currentFile, path);
-        if (depMembers != null && !depMembers.isEmpty()) {
-            return depMembers;
-        }
-        if (currentFile == null) return null;
+        if (currentFile == null || path == null) return null;
+
         com.cocode.vcode.ide.core.lsp.LspLocation loc =
                 com.cocode.vcode.ide.core.lsp.ModuleResolver.resolveModulePath(
                         currentFile.getAbsolutePath(), path);
+        if (loc != null && loc.uri != null) {
+            java.io.File targetFile = new java.io.File(loc.uri);
+            if (targetFile.exists()) {
+                File root = ProjectRepository.findProjectRoot(targetFile);
+                if (root == null && WorkspaceIndexService.getInstance().getProjectRoot() != null) {
+                    root = new File(WorkspaceIndexService.getInstance().getProjectRoot());
+                }
+                if (root != null) {
+                    String relPath = SegmentedSymbolStore.getRelativePath(root, targetFile).replace('\\', '/');
+                    WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+                    List<IndexSymbolEntry> jsExports = indexService.queryPrefix("js:exp:" + relPath + "#", 100);
+                    List<IndexSymbolEntry> tsTypes = indexService.queryPrefix("ts:typ:" + relPath + "#", 100);
+                    if ((jsExports != null && !jsExports.isEmpty()) || (tsTypes != null && !tsTypes.isEmpty())) {
+                        List<CompletionItem> items = new ArrayList<>();
+                        Set<String> seen = new HashSet<>();
+                        if (jsExports != null) {
+                            for (IndexSymbolEntry entry : jsExports) {
+                                String name = entry.getName();
+                                if (name != null && !name.isEmpty() && seen.add(name)) {
+                                    items.add(new CompletionItem(name, name, "Export", CompletionItem.Type.FUNCTION, 0, loc.uri));
+                                }
+                            }
+                        }
+                        if (tsTypes != null) {
+                            for (IndexSymbolEntry entry : tsTypes) {
+                                String name = entry.getName();
+                                if (name != null && !name.isEmpty() && seen.add(name)) {
+                                    items.add(new CompletionItem(name, name, "Type", CompletionItem.Type.KEYWORD, 0, loc.uri));
+                                }
+                            }
+                        }
+                        return items;
+                    }
+                }
+            }
+        }
+
+        List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, path);
+        if (depExports != null && !depExports.isEmpty()) {
+            return cleanImportSpecifierItems(depExports);
+        }
+        List<CompletionItem> depMembers = ProjectSymbolIndex.getInstance().getDependencyMembers(currentFile, path);
+        if (depMembers != null && !depMembers.isEmpty()) {
+            return cleanImportSpecifierItems(depMembers);
+        }
         if (loc == null || loc.uri == null) return null;
         java.io.File targetFile = new java.io.File(loc.uri);
         if (!targetFile.exists()) return null;
+
         com.cocode.vcode.ide.core.language.js.ParseResult parseResult =
                 com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().getParseResult(loc.uri);
         if (parseResult == null) {
@@ -933,6 +1036,19 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
         return exports;
+    }
+
+    private List<CompletionItem> cleanImportSpecifierItems(List<CompletionItem> items) {
+        if (items == null || items.isEmpty()) return items;
+        List<CompletionItem> cleaned = new ArrayList<>(items.size());
+        for (CompletionItem it : items) {
+            String label = it.getLabel();
+            if (label != null && label.endsWith("()")) {
+                label = label.substring(0, label.length() - 2);
+            }
+            cleaned.add(new CompletionItem(label, label, it.getDetail(), it.getType(), it.getCursorOffset(), it.getSourceUri()));
+        }
+        return cleaned;
     }
 
     /**
@@ -1086,6 +1202,67 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     /**
      * Returns file completions when cursor is inside an import/require path string.
      */
+    protected List<CompletionItem> buildCatalogPathCompletions(String typedPath) {
+        if (currentFile == null) return null;
+        WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+        IndexCatalog catalog = indexService.getCatalog();
+        if (catalog == null) return null;
+        Set<String> trackedFiles = catalog.getTrackedFiles();
+        if (trackedFiles == null || trackedFiles.isEmpty()) return null;
+
+        File root = ProjectRepository.findProjectRoot(currentFile);
+        if (root == null && indexService.getProjectRoot() != null) {
+            root = new File(indexService.getProjectRoot());
+        }
+        if (root == null) return null;
+
+        File baseDir = currentFile.getParentFile();
+        if (baseDir == null) return null;
+
+        String query = typedPath != null ? typedPath.trim().replace('\\', '/') : "";
+        List<CompletionItem> results = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+
+        for (String trackedRel : trackedFiles) {
+            if (trackedRel == null || trackedRel.isEmpty()) continue;
+            String lower = trackedRel.toLowerCase(Locale.ROOT);
+            if (!lower.endsWith(".js") && !lower.endsWith(".ts") && !lower.endsWith(".mjs")
+                    && !lower.endsWith(".json") && !lower.endsWith(".css")) {
+                continue;
+            }
+
+            File targetFile = new File(root, trackedRel);
+            if (targetFile.equals(currentFile)) continue;
+
+            String rel = PathAutoCompleteEngine.getRelativePath(baseDir, targetFile);
+            if (rel == null || rel.isEmpty()) continue;
+            rel = rel.replace('\\', '/');
+            if (!rel.startsWith("./") && !rel.startsWith("../")) {
+                rel = "./" + rel;
+            }
+
+            if (!query.isEmpty()) {
+                if (!rel.startsWith(query) && !rel.toLowerCase(Locale.ROOT).startsWith(query.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+            }
+
+            if (seen.add(rel)) {
+                CompletionItem item = new CompletionItem(rel, rel, "Module", CompletionItem.Type.FILE, 0);
+                item.setReplaceLength(query.length());
+                results.add(item);
+            }
+        }
+
+        if (results.isEmpty()) return null;
+        Collections.sort(results, (a, b) -> {
+            int lenCmp = Integer.compare(a.getLabel().length(), b.getLabel().length());
+            if (lenCmp != 0) return lenCmp;
+            return a.getLabel().compareToIgnoreCase(b.getLabel());
+        });
+        return results;
+    }
+
     protected List<CompletionItem> buildFileCompletions(String typedPath) {
         PathAutoCompleteEngine engine = getPathEngine();
         return engine.getSuggestionsForPath(typedPath, (f, isDirectory) -> isDirectory || isImportableFile(f.getName()) || (typedPath != null && typedPath.isEmpty()));
