@@ -1353,7 +1353,33 @@ public class WorkspaceIndexService {
         return set != null ? new HashSet<>(set) : Collections.emptySet();
     }
 
+    public synchronized Map<String, String> getCssVariablesForFile(File file) {
+        if (file == null) return Collections.emptyMap();
+        String pathKey = file.getAbsolutePath();
+        try {
+            pathKey = file.getCanonicalPath();
+        } catch (Exception ignored) {
+        }
+        Map<String, String> vars = fileCssVariables.get(pathKey);
+        if (vars == null) {
+            boolean canRead = file.exists() || hasDocument(file);
+            if (canRead) {
+                Set<String> classes = new HashSet<>();
+                Set<String> ids = new HashSet<>();
+                indexCssFile(file, classes, ids);
+                vars = fileCssVariables.get(pathKey);
+            } else {
+                fileCssVariables.put(pathKey, Collections.emptyMap());
+            }
+        }
+        return vars != null ? new HashMap<>(vars) : Collections.emptyMap();
+    }
+
     public synchronized void collectCssSelectorsRecursively(File file, Set<String> classNames, Set<String> cssIds, Set<String> visited) {
+        collectCssSelectorsRecursively(file, classNames, cssIds, null, visited);
+    }
+
+    public synchronized void collectCssSelectorsRecursively(File file, Set<String> classNames, Set<String> cssIds, Map<String, String> cssVars, Set<String> visited) {
         if (file == null) return;
         String pathKey = file.getAbsolutePath();
         try {
@@ -1364,12 +1390,15 @@ public class WorkspaceIndexService {
 
         classNames.addAll(getCssClassesForFile(file));
         cssIds.addAll(getCssIdsForFile(file));
+        if (cssVars != null) {
+            cssVars.putAll(getCssVariablesForFile(file));
+        }
 
         String content = readFile(file);
         if (content != null && content.contains("@import")) {
             List<File> importedFiles = extractCssImports(content, file);
             for (File imp : importedFiles) {
-                collectCssSelectorsRecursively(imp, classNames, cssIds, visited);
+                collectCssSelectorsRecursively(imp, classNames, cssIds, cssVars, visited);
             }
         }
     }

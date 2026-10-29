@@ -9,6 +9,8 @@ import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 
@@ -82,6 +84,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         cssEngine.setCurrentFile(file);
         if (pathEngine != null) pathEngine.setCurrentFile(file);
         cssEngine.setScopedHtmlSelectors(null, null);
+        cssEngine.setScopedCustomProperties(null);
     }
 
     // Tag loading
@@ -166,48 +169,26 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         // Delegate to CSS/JS completion engines for embedded <style> and <script> blocks
-        if (currentFile != null) {
-            com.cocode.vcode.ide.core.language.js.ParseResult cached = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().getParseResult(currentFile.getAbsolutePath());
-            if (cached != null && cached.embeddedResults != null) {
-                for (com.cocode.vcode.ide.core.language.js.ParseResult.EmbeddedResult emb : cached.embeddedResults) {
-                    if (cursorPos >= emb.startOffset && cursorPos <= emb.endOffset) {
-                        String embeddedContent = fullText.substring(emb.startOffset, Math.min(emb.endOffset, fullText.length()));
-                        int embeddedCursor = cursorPos - emb.startOffset;
-                        if (emb.result.tree != null) {
-                            ensureHtmlSelectorsResolved(fullText);
-                            ensureHtmlJsSymbolsResolved(fullText);
-                            return jsEngine.getSuggestions(embeddedContent, embeddedCursor);
-                        } else if (emb.result.cssTree != null) {
-                            ensureHtmlSelectorsResolved(fullText);
-                            cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
-                            return cssEngine.getSuggestions(embeddedContent, embeddedCursor);
-                        }
+        // Projects all embedded blocks simultaneously into a unified virtual document with 1:1 coordinates
+        List<HtmlEmbeddedProjector.EmbeddedRegion> embeddedRegions = HtmlEmbeddedProjector.findEmbeddedRegions(fullText);
+        HtmlEmbeddedProjector.EmbeddedRegion activeRegion = HtmlEmbeddedProjector.getRegionAt(embeddedRegions, cursorPos);
+        if (activeRegion != null) {
+            ensureHtmlSelectorsResolved(fullText);
+            ensureHtmlJsSymbolsResolved(fullText);
+            if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
+                String vCss = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
+                if (vCss != null) {
+                    cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
+                    if (!cachedHtmlCssVariables.isEmpty()) {
+                        cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
                     }
+                    return cssEngine.getSuggestions(vCss, cursorPos);
                 }
-            }
-        }
-
-        // 3b. Real-time fallback for embedded <style> / <script> if ProjectIndex is stale or null
-        int styleStart = findBlockContentStart(fullText, cursorPos, "style");
-        if (styleStart >= 0 && cursorPos >= styleStart) {
-            int styleEnd = fullText.indexOf("</style", styleStart);
-            if (styleEnd == -1 || cursorPos <= styleEnd) {
-                String embeddedContent = fullText.substring(styleStart, styleEnd == -1 ? fullText.length() : styleEnd);
-                int embeddedCursor = cursorPos - styleStart;
-                ensureHtmlSelectorsResolved(fullText);
-                cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
-                return cssEngine.getSuggestions(embeddedContent, embeddedCursor);
-            }
-        }
-        int scriptStart = findBlockContentStart(fullText, cursorPos, "script");
-        if (scriptStart >= 0 && cursorPos >= scriptStart) {
-            int scriptEnd = fullText.indexOf("</script", scriptStart);
-            if (scriptEnd == -1 || cursorPos <= scriptEnd) {
-                String embeddedContent = fullText.substring(scriptStart, scriptEnd == -1 ? fullText.length() : scriptEnd);
-                int embeddedCursor = cursorPos - scriptStart;
-                ensureHtmlSelectorsResolved(fullText);
-                ensureHtmlJsSymbolsResolved(fullText);
-                return jsEngine.getSuggestions(embeddedContent, embeddedCursor);
+            } else if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                String vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+                if (vJs != null) {
+                    return jsEngine.getSuggestions(vJs, cursorPos);
+                }
             }
         }
 
@@ -288,6 +269,11 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
                 // style="..." -> forward to cssEngine inline
                 if ("style".equals(attrName)) {
+                    ensureHtmlSelectorsResolved(fullText);
+                    cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
+                    if (!cachedHtmlCssVariables.isEmpty()) {
+                        cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
+                    }
                     return cssEngine.getSuggestions(typedValue, typedValue.length(), true);
                 }
 
@@ -295,7 +281,25 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 if (attrName.startsWith("on")) {
                     ensureHtmlSelectorsResolved(fullText);
                     ensureHtmlJsSymbolsResolved(fullText);
-                    return jsEngine.getSuggestions(typedValue, typedValue.length());
+                    List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length()));
+                    String eventWord = getWordBeforeCursor(typedValue, typedValue.length());
+                    Set<String> seen = new HashSet<>();
+                    for (CompletionItem ci : jsItems) {
+                        seen.add(ci.getLabel());
+                    }
+                    List<CompletionItem> idCandidates = new ArrayList<>();
+                    for (CompletionItem idItem : cachedHtmlIdItems) {
+                        if (seen.add(idItem.getLabel())) {
+                            CompletionItem copy = new CompletionItem(idItem.getLabel(), idItem.getEffectiveInsertText(), "HTML Element #" + idItem.getLabel(), CompletionItem.Type.VALUE, 0);
+                            copy.setReplaceLength(eventWord.length());
+                            copy.setProximityBoost(95);
+                            idCandidates.add(copy);
+                        }
+                    }
+                    if (!idCandidates.isEmpty()) {
+                        jsItems.addAll(fuzzyFilter(idCandidates, eventWord));
+                    }
+                    return jsItems;
                 }
 
                 // File path attributes
@@ -729,6 +733,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     // CSS and JS symbol completions for HTML
     private final List<CompletionItem> cachedHtmlClassItems = new ArrayList<>();
     private final List<CompletionItem> cachedHtmlIdItems = new ArrayList<>();
+    private final List<CompletionItem> cachedHtmlCssVariables = new ArrayList<>();
     private int lastHtmlSelectorsHash = 0;
 
     private final List<CompletionItem> cachedHtmlJsSymbols = new ArrayList<>();
@@ -743,9 +748,11 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         lastHtmlSelectorsHash = docHash;
         cachedHtmlClassItems.clear();
         cachedHtmlIdItems.clear();
+        cachedHtmlCssVariables.clear();
 
         Map<String, String> classOrigins = new LinkedHashMap<>();
         Map<String, String> idOrigins = new LinkedHashMap<>();
+        Map<String, String> varOrigins = new LinkedHashMap<>();
         Set<String> visitedFiles = new HashSet<>();
 
         // 1. Linked CSS files (<link rel="stylesheet" href="...">)
@@ -754,7 +761,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             String fileName = linkedFile.getName();
             Set<String> fClasses = new LinkedHashSet<>();
             Set<String> fIds = new LinkedHashSet<>();
-            ProjectSymbolIndex.getInstance().collectCssSelectorsRecursively(linkedFile, fClasses, fIds, visitedFiles);
+            Map<String, String> fVars = new LinkedHashMap<>();
+            ProjectSymbolIndex.getInstance().collectCssSelectorsRecursively(linkedFile, fClasses, fIds, fVars, visitedFiles);
             for (String c : fClasses) {
                 if (!classOrigins.containsKey(c)) {
                     classOrigins.put(c, fileName);
@@ -765,12 +773,18 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     idOrigins.put(id, fileName);
                 }
             }
+            for (Map.Entry<String, String> v : fVars.entrySet()) {
+                if (!varOrigins.containsKey(v.getKey())) {
+                    varOrigins.put(v.getKey(), (v.getValue() != null && !v.getValue().isEmpty()) ? v.getValue() + " (" + fileName + ")" : fileName);
+                }
+            }
         }
 
         // 2. Embedded <style> tags in fullText
         Set<String> styleClasses = new LinkedHashSet<>();
         Set<String> styleIds = new LinkedHashSet<>();
-        extractEmbeddedStyleSelectors(fullText, styleClasses, styleIds, currentFile, visitedFiles);
+        Map<String, String> styleVars = new LinkedHashMap<>();
+        WorkspaceIndexService.extractEmbeddedStyleSymbolsFromText(fullText, styleClasses, styleIds, styleVars);
 
         for (String c : styleClasses) {
             String prev = classOrigins.get(c);
@@ -788,6 +802,14 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 idOrigins.put(id, "<style>");
             }
         }
+        for (Map.Entry<String, String> v : styleVars.entrySet()) {
+            String prev = varOrigins.get(v.getKey());
+            if (prev != null) {
+                varOrigins.put(v.getKey(), "<style>, " + prev);
+            } else {
+                varOrigins.put(v.getKey(), (v.getValue() != null && !v.getValue().isEmpty()) ? v.getValue() + " (<style>)" : "<style>");
+            }
+        }
 
         // 3. HTML element id="..." attributes declared in fullText
         extractHtmlDocumentIds(fullText, idOrigins);
@@ -797,6 +819,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         }
         for (Map.Entry<String, String> entry : idOrigins.entrySet()) {
             cachedHtmlIdItems.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0));
+        }
+        for (Map.Entry<String, String> entry : varOrigins.entrySet()) {
+            cachedHtmlCssVariables.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_PROPERTY, 0));
         }
     }
 
@@ -887,6 +912,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                                 resolved = new File(root != null ? root : parentDir, href.substring(1));
                             } else if (parentDir != null) {
                                 resolved = new File(parentDir, href);
+                            } else {
+                                resolved = new File(href);
                             }
 
                             if (resolved != null) {
@@ -1101,23 +1128,19 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                                 resolved = new File(root != null ? root : parentDir, src.substring(1));
                             } else if (parentDir != null) {
                                 resolved = new File(parentDir, src);
+                            } else {
+                                resolved = new File(src);
                             }
 
                             if (resolved != null) {
-                                boolean exists = resolved.exists();
-                                if (!exists) {
-                                    exists = ProjectSymbolIndex.hasDocument(resolved);
+                                try {
+                                    resolved = resolved.getCanonicalFile();
+                                } catch (Exception e) {
+                                    resolved = resolved.getAbsoluteFile();
                                 }
-                                if (exists) {
-                                    try {
-                                        resolved = resolved.getCanonicalFile();
-                                    } catch (Exception e) {
-                                        resolved = resolved.getAbsoluteFile();
-                                    }
-                                    String canonical = resolved.getAbsolutePath();
-                                    if (seenPaths.add(canonical)) {
-                                        files.add(resolved);
-                                    }
+                                String canonical = resolved.getAbsolutePath();
+                                if (seenPaths.add(canonical)) {
+                                    files.add(resolved);
                                 }
                             }
                         }

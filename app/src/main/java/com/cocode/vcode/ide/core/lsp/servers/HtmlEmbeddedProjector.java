@@ -3,11 +3,6 @@ package com.cocode.vcode.ide.core.lsp.servers;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.language.html.HtmlLexer;
-import com.cocode.vcode.ide.core.language.html.HtmlParser;
-import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
-import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
-import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspPosition;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -53,138 +48,225 @@ public final class HtmlEmbeddedProjector {
     }
 
     /**
-     * Finds all embedded <style> and non-external <script> blocks within the HTML source.
+     * Finds all embedded <style> and non-external <script> blocks within the HTML source
+     * using a single-pass scanner that preserves exact document order and skips HTML comments.
      */
     public static List<EmbeddedRegion> findEmbeddedRegions(String html) {
         if (html == null || html.isEmpty()) return Collections.emptyList();
 
         List<EmbeddedRegion> regions = new ArrayList<>();
-        try {
-            HtmlTokenStream stream = HtmlLexer.tokenize(html);
-            ParseResult result = HtmlParser.parse(html, stream);
-            HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
-            if (tree != null) {
-                int count = tree.nodeCount;
-                for (int i = 1; i < count; i++) {
-                    if (tree.nodeType[i] == HtmlSyntaxTree.N_ELEMENT) {
-                        String name = tree.nodeName[i];
-                        if ("style".equalsIgnoreCase(name)) {
-                            collectStyleRegion(tree, i, html, regions);
-                        } else if ("script".equalsIgnoreCase(name)) {
-                            collectScriptRegion(tree, i, html, regions);
+        int len = html.length();
+        int p = 0;
+
+        while (p < len) {
+            // 1. Skip HTML comments <!-- ... -->
+            if (p + 3 < len && html.charAt(p) == '<' && html.charAt(p + 1) == '!'
+                    && html.charAt(p + 2) == '-' && html.charAt(p + 3) == '-') {
+                int commentEnd = html.indexOf("-->", p + 4);
+                p = (commentEnd == -1) ? len : commentEnd + 3;
+                continue;
+            }
+
+            // 2. Detect tag opening '<'
+            if (html.charAt(p) == '<') {
+                if (matchesTagStart(html, p, "script")) {
+                    int openTagEnd = findTagEnd(html, p + 7);
+                    if (openTagEnd == -1) {
+                        break;
+                    }
+                    String openTag = html.substring(p, openTagEnd + 1);
+                    if (!hasAttribute(openTag, "src") && isValidScriptType(openTag)) {
+                        int contentStart = openTagEnd + 1;
+                        int closeTag = indexOfIgnoreCase(html, "</script", contentStart);
+                        int contentEnd = (closeTag != -1) ? closeTag : len;
+                        regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, contentStart, contentEnd, "script"));
+                        if (closeTag != -1) {
+                            int closeTagEnd = html.indexOf('>', closeTag + 8);
+                            p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
+                            continue;
+                        } else {
+                            p = len;
+                            break;
+                        }
+                    } else {
+                        // External script or non-JS template; skip past its closing tag if present
+                        int closeTag = indexOfIgnoreCase(html, "</script", openTagEnd + 1);
+                        if (closeTag != -1) {
+                            int closeTagEnd = html.indexOf('>', closeTag + 8);
+                            p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
+                            continue;
+                        } else {
+                            p = openTagEnd + 1;
+                            continue;
+                        }
+                    }
+                } else if (matchesTagStart(html, p, "style")) {
+                    int openTagEnd = findTagEnd(html, p + 6);
+                    if (openTagEnd == -1) {
+                        break;
+                    }
+                    String openTag = html.substring(p, openTagEnd + 1);
+                    if (isValidStyleType(openTag)) {
+                        int contentStart = openTagEnd + 1;
+                        int closeTag = indexOfIgnoreCase(html, "</style", contentStart);
+                        int contentEnd = (closeTag != -1) ? closeTag : len;
+                        regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_CSS, contentStart, contentEnd, "style"));
+                        if (closeTag != -1) {
+                            int closeTagEnd = html.indexOf('>', closeTag + 7);
+                            p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
+                            continue;
+                        } else {
+                            p = len;
+                            break;
+                        }
+                    } else {
+                        int closeTag = indexOfIgnoreCase(html, "</style", openTagEnd + 1);
+                        if (closeTag != -1) {
+                            int closeTagEnd = html.indexOf('>', closeTag + 7);
+                            p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
+                            continue;
+                        } else {
+                            p = openTagEnd + 1;
+                            continue;
                         }
                     }
                 }
             }
-        } catch (Throwable ignored) {
-        }
-
-        if (regions.isEmpty()) {
-            findRegionsFallback(html, regions);
+            p++;
         }
 
         return regions;
     }
 
-    private static void collectStyleRegion(HtmlSyntaxTree tree, int node, String html, List<EmbeddedRegion> regions) {
-        int child = tree.nodeChild[node];
-        boolean found = false;
-        while (child > 0 && child < tree.nodeCount) {
-            if (tree.nodeType[child] == HtmlSyntaxTree.N_TEXT) {
-                int start = tree.nodeStart[child];
-                int end = tree.nodeEnd[child];
-                if (start <= end && start >= 0 && end <= html.length()) {
-                    regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_CSS, start, end, "style"));
-                    found = true;
-                }
-            }
-            child = tree.nodeSibling[child];
-        }
-        if (!found) {
-            int tagStart = tree.nodeStart[node];
-            int gt = html.indexOf('>', tagStart);
-            if (gt >= 0 && gt < html.length()) {
-                int contentStart = gt + 1;
-                int contentEnd = Math.max(contentStart, tree.nodeEnd[node]);
-                int closeTag = html.toLowerCase().indexOf("</style", contentStart);
-                if (closeTag >= contentStart && closeTag <= contentEnd) {
-                    contentEnd = closeTag;
-                }
-                regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_CSS, contentStart, contentEnd, "style"));
+    private static boolean matchesTagStart(String html, int offset, String tag) {
+        int tagLen = tag.length();
+        if (offset + 1 + tagLen > html.length()) return false;
+        for (int i = 0; i < tagLen; i++) {
+            char c1 = html.charAt(offset + 1 + i);
+            char c2 = tag.charAt(i);
+            if (Character.toLowerCase(c1) != Character.toLowerCase(c2)) {
+                return false;
             }
         }
+        if (offset + 1 + tagLen < html.length()) {
+            char next = html.charAt(offset + 1 + tagLen);
+            return Character.isWhitespace(next) || next == '>' || next == '/';
+        }
+        return true;
     }
 
-    private static void collectScriptRegion(HtmlSyntaxTree tree, int node, String html, List<EmbeddedRegion> regions) {
-        // Discard external scripts (<script src="...">)
-        int child = tree.nodeChild[node];
-        while (child > 0 && child < tree.nodeCount) {
-            if (tree.nodeType[child] == HtmlSyntaxTree.N_ATTRIBUTE && "src".equalsIgnoreCase(tree.nodeName[child])) {
-                return;
-            }
-            child = tree.nodeSibling[child];
-        }
-
-        child = tree.nodeChild[node];
-        boolean found = false;
-        while (child > 0 && child < tree.nodeCount) {
-            if (tree.nodeType[child] == HtmlSyntaxTree.N_TEXT) {
-                int start = tree.nodeStart[child];
-                int end = tree.nodeEnd[child];
-                if (start <= end && start >= 0 && end <= html.length()) {
-                    regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, start, end, "script"));
-                    found = true;
-                }
-            }
-            child = tree.nodeSibling[child];
-        }
-        if (!found) {
-            int tagStart = tree.nodeStart[node];
-            int gt = html.indexOf('>', tagStart);
-            if (gt >= 0 && gt < html.length()) {
-                int contentStart = gt + 1;
-                int contentEnd = Math.max(contentStart, tree.nodeEnd[node]);
-                int closeTag = html.toLowerCase().indexOf("</script", contentStart);
-                if (closeTag >= contentStart && closeTag <= contentEnd) {
-                    contentEnd = closeTag;
-                }
-                regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, contentStart, contentEnd, "script"));
-            }
-        }
-    }
-
-    private static void findRegionsFallback(String html, List<EmbeddedRegion> regions) {
-        int p = 0;
+    private static int findTagEnd(String html, int startPos) {
         int len = html.length();
-        while (p < len) {
-            int styleStart = html.toLowerCase().indexOf("<style", p);
-            if (styleStart == -1) break;
-            int gt = html.indexOf('>', styleStart + 6);
-            if (gt == -1) break;
-            int contentStart = gt + 1;
-            int styleEnd = html.toLowerCase().indexOf("</style", contentStart);
-            int contentEnd = styleEnd != -1 ? styleEnd : len;
-            regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_CSS, contentStart, contentEnd, "style"));
-            p = (styleEnd != -1) ? styleEnd + 8 : len;
-        }
-
-        p = 0;
-        while (p < len) {
-            int scriptStart = html.toLowerCase().indexOf("<script", p);
-            if (scriptStart == -1) break;
-            int gt = html.indexOf('>', scriptStart + 7);
-            if (gt == -1) break;
-            String openTag = html.substring(scriptStart, gt + 1);
-            if (!openTag.toLowerCase().contains("src=")) {
-                int contentStart = gt + 1;
-                int scriptEnd = html.toLowerCase().indexOf("</script", contentStart);
-                int contentEnd = scriptEnd != -1 ? scriptEnd : len;
-                regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, contentStart, contentEnd, "script"));
-                p = (scriptEnd != -1) ? scriptEnd + 9 : len;
-            } else {
-                p = gt + 1;
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        for (int i = startPos; i < len; i++) {
+            char c = html.charAt(i);
+            if (c == '\'' && !inDoubleQuote) {
+                inSingleQuote = !inSingleQuote;
+            } else if (c == '"' && !inSingleQuote) {
+                inDoubleQuote = !inDoubleQuote;
+            } else if (c == '>' && !inSingleQuote && !inDoubleQuote) {
+                return i;
             }
         }
+        return -1;
+    }
+
+    private static boolean hasAttribute(String tagStr, String attrName) {
+        String val = getAttributeValue(tagStr, attrName);
+        if (val != null) return true;
+        // Check for boolean attribute without equals sign (e.g. async, defer)
+        return containsAttributeName(tagStr, attrName);
+    }
+
+    private static boolean containsAttributeName(String tagStr, String attrName) {
+        if (tagStr == null || attrName == null) return false;
+        int len = tagStr.length();
+        int nameLen = attrName.length();
+        int i = 0;
+        while (i < len) {
+            int idx = indexOfIgnoreCase(tagStr, attrName, i);
+            if (idx == -1) break;
+            boolean leftOk = (idx == 0 || Character.isWhitespace(tagStr.charAt(idx - 1)));
+            int end = idx + nameLen;
+            boolean rightOk = (end >= len || Character.isWhitespace(tagStr.charAt(end))
+                    || tagStr.charAt(end) == '=' || tagStr.charAt(end) == '>' || tagStr.charAt(end) == '/');
+            if (leftOk && rightOk) {
+                return true;
+            }
+            i = end;
+        }
+        return false;
+    }
+
+    private static String getAttributeValue(String tagStr, String attrName) {
+        if (tagStr == null || attrName == null) return null;
+        int len = tagStr.length();
+        int nameLen = attrName.length();
+        int i = 0;
+        while (i < len) {
+            int idx = indexOfIgnoreCase(tagStr, attrName, i);
+            if (idx == -1) break;
+            boolean leftOk = (idx == 0 || Character.isWhitespace(tagStr.charAt(idx - 1)));
+            int end = idx + nameLen;
+            int p = end;
+            while (p < len && Character.isWhitespace(tagStr.charAt(p))) p++;
+            if (leftOk && p < len && tagStr.charAt(p) == '=') {
+                p++;
+                while (p < len && Character.isWhitespace(tagStr.charAt(p))) p++;
+                if (p < len) {
+                    char quote = tagStr.charAt(p);
+                    if (quote == '"' || quote == '\'') {
+                        int valStart = p + 1;
+                        int valEnd = tagStr.indexOf(quote, valStart);
+                        if (valEnd == -1) valEnd = len;
+                        return tagStr.substring(valStart, valEnd);
+                    } else {
+                        int valStart = p;
+                        int valEnd = p;
+                        while (valEnd < len && !Character.isWhitespace(tagStr.charAt(valEnd)) && tagStr.charAt(valEnd) != '>') {
+                            valEnd++;
+                        }
+                        return tagStr.substring(valStart, valEnd);
+                    }
+                }
+            }
+            i = end;
+        }
+        return null;
+    }
+
+    private static boolean isValidScriptType(String openTag) {
+        String type = getAttributeValue(openTag, "type");
+        if (type == null) return true;
+        type = type.trim().toLowerCase();
+        if (type.isEmpty()) return true;
+        return type.equals("text/javascript")
+                || type.equals("application/javascript")
+                || type.equals("text/ecmascript")
+                || type.equals("application/ecmascript")
+                || type.equals("javascript")
+                || type.equals("module");
+    }
+
+    private static boolean isValidStyleType(String openTag) {
+        String type = getAttributeValue(openTag, "type");
+        if (type == null) return true;
+        type = type.trim().toLowerCase();
+        if (type.isEmpty()) return true;
+        return type.equals("text/css");
+    }
+
+    private static int indexOfIgnoreCase(String src, String target, int fromIndex) {
+        if (src == null || target == null) return -1;
+        int targetLen = target.length();
+        int max = src.length() - targetLen;
+        for (int i = Math.max(0, fromIndex); i <= max; i++) {
+            if (src.regionMatches(true, i, target, 0, targetLen)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -230,7 +312,15 @@ public final class HtmlEmbeddedProjector {
                     for (int k = s; k < e; k++) {
                         mask[k] = html.charAt(k);
                     }
-                    if (s < e) hasRegion = true;
+                    if (s < e) {
+                        hasRegion = true;
+                    }
+                    // Virtual Document Trailing Semicolon Isolation for JS:
+                    // Place a ';' at r.endOffset (the '<' of the closing tag) if mask has ' ' there,
+                    // guaranteeing clean statement separation between disjoint scripts without shifting offsets.
+                    if (targetType == EmbeddedRegion.TYPE_JS && e < mask.length && mask[e] == ' ') {
+                        mask[e] = ';';
+                    }
                 }
             }
         }

@@ -85,6 +85,16 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         this.scopedHtmlIds = ids;
         this.scopedHtmlClasses = classes;
     }
+
+    private boolean isScopedHtmlId(String token) {
+        if (scopedHtmlIds == null || token == null) return false;
+        for (CompletionItem ci : scopedHtmlIds) {
+            if (token.equals(ci.getLabel())) {
+                return true;
+            }
+        }
+        return false;
+    }
     public JsAutoCompleteEngine(Context context) {
         super(context);
         if (BuiltinTypeTable.isEmpty()) {
@@ -562,6 +572,16 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             break;
                         }
                     }
+                }
+            }
+        }
+
+        if (scopedHtmlIds != null) {
+            for (CompletionItem item : scopedHtmlIds) {
+                if (added.add(item.getLabel())) {
+                    CompletionItem copy = new CompletionItem(item.getLabel(), item.getEffectiveInsertText(), "HTML Element #" + item.getLabel(), CompletionItem.Type.VALUE, 0);
+                    copy.setProximityBoost(95);
+                    all.add(copy);
                 }
             }
         }
@@ -1959,6 +1979,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 inferredType = "@WINDOW";
             } else if ("fetch".equals(baseToken)) {
                 inferredType = "@PROMISE<@RESPONSE>";
+            } else if (isScopedHtmlId(baseToken)) {
+                inferredType = "@DOM_ELEMENT";
             } else {
                 String cbType = inferCallbackParamType(baseToken, dotPos, text);
                 if (cbType != null) {

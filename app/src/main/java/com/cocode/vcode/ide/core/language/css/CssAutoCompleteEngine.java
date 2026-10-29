@@ -65,6 +65,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
     private final List<CompletionItem> cachedDocIds = new ArrayList<>();
     private List<CompletionItem> scopedHtmlClasses = null;
     private List<CompletionItem> scopedHtmlIds = null;
+    private List<CompletionItem> scopedCustomProps = null;
     private TwoTierIndex propertyIndex;
     private int lastTextHash = 0;
     private int lastDocClassTextHash = 0;
@@ -72,6 +73,10 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
     public void setScopedHtmlSelectors(List<CompletionItem> scopedClasses, List<CompletionItem> scopedIds) {
         this.scopedHtmlClasses = scopedClasses != null ? new ArrayList<>(scopedClasses) : null;
         this.scopedHtmlIds = scopedIds != null ? new ArrayList<>(scopedIds) : null;
+    }
+
+    public void setScopedCustomProperties(List<CompletionItem> customProps) {
+        this.scopedCustomProps = customProps != null ? new ArrayList<>(customProps) : null;
     }
 
     @Override
@@ -391,10 +396,22 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         // First argument of var() only accepts custom properties
         if (isInsideVarFirstArg(fullText, cursorPos)) {
             List<CompletionItem> varItems = new ArrayList<>();
+            java.util.Set<String> seenVars = new java.util.HashSet<>();
             for (CompletionItem ci : cachedCustomProps) {
-                CompletionItem copy = new CompletionItem(ci);
-                copy.setReplaceLength(word.length());
-                varItems.add(copy);
+                if (seenVars.add(ci.getLabel())) {
+                    CompletionItem copy = new CompletionItem(ci);
+                    copy.setReplaceLength(word.length());
+                    varItems.add(copy);
+                }
+            }
+            if (scopedCustomProps != null) {
+                for (CompletionItem ci : scopedCustomProps) {
+                    if (seenVars.add(ci.getLabel())) {
+                        CompletionItem copy = new CompletionItem(ci);
+                        copy.setReplaceLength(word.length());
+                        varItems.add(copy);
+                    }
+                }
             }
             return fuzzyFilter(varItems, word);
         }
@@ -409,6 +426,15 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                     CompletionItem copy = new CompletionItem(ci);
                     copy.setReplaceLength(word.length());
                     items.add(copy);
+                }
+            }
+            if (scopedCustomProps != null) {
+                for (CompletionItem ci : scopedCustomProps) {
+                    if (seen.add(ci.getLabel())) {
+                        CompletionItem copy = new CompletionItem(ci);
+                        copy.setReplaceLength(word.length());
+                        items.add(copy);
+                    }
                 }
             }
         }
@@ -502,10 +528,21 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 copy.setReplaceLength(word.length());
                 all.add(copy);
             }
+            if (scopedCustomProps != null) {
+                List<CompletionItem> scopedVarMatches = fuzzyFilter(scopedCustomProps, word);
+                for (CompletionItem ci : scopedVarMatches) {
+                    CompletionItem copy = new CompletionItem(ci);
+                    copy.setReplaceLength(word.length());
+                    all.add(copy);
+                }
+            }
             return all;
         } else {
             List<CompletionItem> fallback = new ArrayList<>(propertyItems);
             fallback.addAll(cachedCustomProps);
+            if (scopedCustomProps != null) {
+                fallback.addAll(scopedCustomProps);
+            }
             List<CompletionItem> filtered = fuzzyFilter(fallback, word);
             List<CompletionItem> outFallback = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {

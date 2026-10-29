@@ -159,8 +159,16 @@ public class ProjectSymbolIndex {
         return WorkspaceIndexService.getInstance().getCssIdsForFile(file);
     }
 
+    public Map<String, String> getCssVariablesForFile(File file) {
+        return WorkspaceIndexService.getInstance().getCssVariablesForFile(file);
+    }
+
     public void collectCssSelectorsRecursively(File file, Set<String> classNames, Set<String> cssIds, Set<String> visited) {
         WorkspaceIndexService.getInstance().collectCssSelectorsRecursively(file, classNames, cssIds, visited);
+    }
+
+    public void collectCssSelectorsRecursively(File file, Set<String> classNames, Set<String> cssIds, Map<String, String> cssVars, Set<String> visited) {
+        WorkspaceIndexService.getInstance().collectCssSelectorsRecursively(file, classNames, cssIds, cssVars, visited);
     }
 
     public Map<String, CompletionItem> getJsSymbolsForFile(File file) {
