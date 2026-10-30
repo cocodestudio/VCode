@@ -4325,12 +4325,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
      * Injects selected autocomplete text, properly computing replace range.
      */
     void insertCompletion(CompletionItem item) {
-        if (item == null) return;
+        if (item == null || isInsertingCompletion) return;
         String insertText = item.getEffectiveInsertText();
         if (insertText == null) return;
 
         isInsertingCompletion = true;
         try {
+            dismissAutoCompletePopup();
+            composingStart = -1;
+            composingEnd = -1;
             int flatCursor = content.flatOffset(cursor);
             int lineStartFlat = flatCursor - cursor.column;
             String linePrefix = content.getSubstring(lineStartFlat, flatCursor);
@@ -4347,6 +4350,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             int col;
             if (item.getReplaceLength() > 0) {
                 col = Math.max(0, cursor.column - item.getReplaceLength());
+                if (identCol < col) {
+                    col = identCol;
+                }
             } else if (item.getReplaceLength() == 0) {
                 col = cursor.column;
             } else {

@@ -83,15 +83,24 @@ public final class LspCompletionItem {
      */
     public final List<TextEdit> additionalTextEdits;
 
+    /**
+     * Relative module specifier for cross-file auto-import insertion (e.g. "./utils/math").
+     */
+    public final String autoImportPath;
+
     public LspCompletionItem(String label, String insertText, int kind, String detail, String documentation) {
-        this(label, insertText, kind, detail, documentation, -1, Collections.emptyList());
+        this(label, insertText, kind, detail, documentation, -1, Collections.emptyList(), null);
     }
 
     public LspCompletionItem(String label, String insertText, int kind, String detail, String documentation, int replaceLength) {
-        this(label, insertText, kind, detail, documentation, replaceLength, Collections.emptyList());
+        this(label, insertText, kind, detail, documentation, replaceLength, Collections.emptyList(), null);
     }
 
     public LspCompletionItem(String label, String insertText, int kind, String detail, String documentation, int replaceLength, List<TextEdit> additionalTextEdits) {
+        this(label, insertText, kind, detail, documentation, replaceLength, additionalTextEdits, null);
+    }
+
+    public LspCompletionItem(String label, String insertText, int kind, String detail, String documentation, int replaceLength, List<TextEdit> additionalTextEdits, String autoImportPath) {
         this.label = label;
         this.insertText = insertText != null ? insertText : label;
         this.kind = kind;
@@ -103,14 +112,15 @@ public final class LspCompletionItem {
         this.additionalTextEdits = additionalTextEdits != null
                 ? Collections.unmodifiableList(new ArrayList<>(additionalTextEdits))
                 : Collections.emptyList();
+        this.autoImportPath = autoImportPath;
     }
 
     public LspCompletionItem(String label, int kind) {
-        this(label, null, kind, null, null, -1, Collections.emptyList());
+        this(label, null, kind, null, null, -1, Collections.emptyList(), null);
     }
 
     public LspCompletionItem(String label, String insertText, int kind) {
-        this(label, insertText, kind, null, null, -1, Collections.emptyList());
+        this(label, insertText, kind, null, null, -1, Collections.emptyList(), null);
     }
 
     /**
@@ -122,5 +132,9 @@ public final class LspCompletionItem {
 
     public List<TextEdit> getAdditionalTextEdits() {
         return additionalTextEdits;
+    }
+
+    public String getAutoImportPath() {
+        return autoImportPath;
     }
 }

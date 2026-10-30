@@ -41,7 +41,9 @@ public final class LspCompletionConverter {
                     kind,
                     ci.getDetail(),
                     null,
-                    ci.getReplaceLength()
+                    ci.getReplaceLength(),
+                    ci.getAdditionalTextEdits(),
+                    ci.getAutoImportPath()
             ));
         }
         return result;

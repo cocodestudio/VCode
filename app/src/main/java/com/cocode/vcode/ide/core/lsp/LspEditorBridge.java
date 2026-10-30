@@ -1436,6 +1436,7 @@ public final class LspEditorBridge {
                     li.label, insert, li.detail, mapKindToLegacy(li.kind), cursorOffset);
             ci.setReplaceLength(li.replaceLength);
             ci.setAdditionalTextEdits(li.additionalTextEdits);
+            ci.setAutoImportPath(li.autoImportPath);
             out.add(ci);
         }
         return out;

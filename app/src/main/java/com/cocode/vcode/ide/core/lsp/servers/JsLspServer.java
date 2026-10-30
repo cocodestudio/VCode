@@ -986,6 +986,19 @@ public final class JsLspServer implements LspServer {
             }
         }
 
+        // Check if the current document explicitly imported this symbol from a specific module
+        if (doc.text != null && doc.text.contains(word)) {
+            java.util.regex.Pattern importPattern = java.util.regex.Pattern.compile(
+                    "(?m)^[ \\t]*import[ \\t]+(?:\\{[^}]*\\b" + java.util.regex.Pattern.quote(word)
+                            + "\\b[^}]*\\}|" + java.util.regex.Pattern.quote(word) + ")[ \\t]+from[ \\t]+['\"]([^'\"]+)['\"]");
+            java.util.regex.Matcher m = importPattern.matcher(doc.text);
+            if (m.find()) {
+                String mod = m.group(1);
+                LspLocation loc = resolveImportedSymbolDefinition(doc.uri, mod, word);
+                if (loc != null) return loc;
+            }
+        }
+
         ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
         List<LspLocation> defs = pIndex != null ? pIndex.findDefinitions(word) : Collections.emptyList();
         return (defs != null && !defs.isEmpty()) ? defs.get(0) : null;

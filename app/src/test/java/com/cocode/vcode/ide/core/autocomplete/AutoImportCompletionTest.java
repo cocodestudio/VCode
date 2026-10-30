@@ -278,4 +278,131 @@ public class AutoImportCompletionTest {
         assertEquals("../widgets/Button", buttonItem.getAutoImportPath());
         assertEquals(3, buttonItem.getReplaceLength());
     }
+
+    @Test
+    public void testAutoImportPreservedAcrossLspConversion() {
+        CompletionItem legacy = new CompletionItem("calculateTotal", "calculateTotal", "Auto-import from utils/math.js", CompletionItem.Type.FUNCTION, 0);
+        legacy.setAutoImportPath("./utils/math");
+        legacy.setReplaceLength(4);
+
+        java.util.List<com.cocode.vcode.ide.core.lsp.LspCompletionItem> converted =
+                com.cocode.vcode.ide.core.lsp.LspCompletionConverter.convert(Collections.singletonList(legacy));
+        assertEquals(1, converted.size());
+
+        com.cocode.vcode.ide.core.lsp.LspCompletionItem lspItem = converted.get(0);
+        assertEquals("calculateTotal", lspItem.label);
+        assertEquals("./utils/math", lspItem.getAutoImportPath());
+        assertEquals(4, lspItem.replaceLength);
+    }
+
+    @Test
+    public void testMultiFileSymbolDisambiguationAndAutoImport() throws IOException {
+        writeFile("src/utils/math.js", "export function calculateTotal(price, tax) { return price + tax; }");
+        writeFile("src/services/calc.js", "export function calculateTotal(items) { return items.length; }");
+
+        File mathFile = new File(projectRoot, "src/utils/math.js");
+        File calcFile = new File(projectRoot, "src/services/calc.js");
+
+        java.util.List<File> files = new java.util.ArrayList<>();
+        files.add(mathFile);
+        files.add(calcFile);
+
+        store.indexFiles(projectRoot, files, (f, rel, id) -> {
+            java.util.List<IndexSymbolEntry> list = new java.util.ArrayList<>();
+            String name = "calculateTotal";
+            list.add(new IndexSymbolEntry(
+                    SymbolKey.jsSymbolGlobalLookup(name, rel),
+                    name,
+                    IndexSymbolEntry.KIND_JS_EXPORT,
+                    IndexSymbolEntry.FLAG_EXPORTED,
+                    id, 1, "(price, tax)"
+            ));
+            return list;
+        });
+
+        File mainFile = new File(projectRoot, "src/index.js");
+        writeFile("src/index.js", "const res = calc");
+
+        JsAutoCompleteEngine engine = new JsAutoCompleteEngine(null);
+        engine.setCurrentFile(mainFile);
+        String fullText = "const res = calc";
+        int cursor = fullText.length();
+
+        List<CompletionItem> items = engine.getSuggestions(fullText, cursor);
+        assertNotNull(items);
+
+        List<CompletionItem> calcItems = new java.util.ArrayList<>();
+        for (CompletionItem item : items) {
+            if ("calculateTotal".equals(item.getLabel())) {
+                calcItems.add(item);
+            }
+        }
+
+        // Both files export calculateTotal, so two disambiguated suggestions must appear
+        assertEquals("Must suggest calculateTotal from both files", 2, calcItems.size());
+
+        Set<String> details = new HashSet<>();
+        Set<String> paths = new HashSet<>();
+        for (CompletionItem ci : calcItems) {
+            details.add(ci.getDetail());
+            paths.add(ci.getAutoImportPath());
+
+            TextEdit edit = AutoImportHelper.computeAutoImportEdit(fullText, ci.getAutoImportPath(), ci.getLabel(), mainFile);
+            assertNotNull("AutoImportHelper must generate import edit", edit);
+            assertTrue("Import statement must import calculateTotal", edit.newText.contains("import { calculateTotal }"));
+            assertTrue("Import statement must reference correct specifier", edit.newText.contains(ci.getAutoImportPath()));
+        }
+
+        assertTrue("Must include detail for utils/math.js", details.contains("Auto-import from src/utils/math.js"));
+        assertTrue("Must include detail for services/calc.js", details.contains("Auto-import from src/services/calc.js"));
+        assertTrue("Must include path ./utils/math", paths.contains("./utils/math"));
+        assertTrue("Must include path ./services/calc", paths.contains("./services/calc"));
+    }
+
+    @Test
+    public void testDuplicatePathSlashDeduplication() throws IOException {
+        File mathFile = new File(projectRoot, "src/utils/math.js");
+        writeFile("src/utils/math.js", "export function calculateTotal(price, tax) { return price + tax; }");
+
+        store.indexFiles(projectRoot, Collections.singletonList(mathFile), (f, rel, id) -> {
+            java.util.List<IndexSymbolEntry> list = new java.util.ArrayList<>();
+            String name = "calculateTotal";
+            // Duplicate entries simulated with slash vs backslash
+            list.add(new IndexSymbolEntry(
+                    SymbolKey.PREFIX_JS_SYMBOL + "calculatetotal#src/utils/math.js",
+                    name,
+                    IndexSymbolEntry.KIND_JS_EXPORT,
+                    IndexSymbolEntry.FLAG_EXPORTED,
+                    id, 1, "(price, tax)"
+            ));
+            list.add(new IndexSymbolEntry(
+                    SymbolKey.PREFIX_JS_SYMBOL + "calculatetotal#src\\utils\\math.js",
+                    name,
+                    IndexSymbolEntry.KIND_JS_EXPORT,
+                    IndexSymbolEntry.FLAG_EXPORTED,
+                    id, 1, "(price, tax)"
+            ));
+            return list;
+        });
+
+        File mainFile = new File(projectRoot, "src/index.js");
+        writeFile("src/index.js", "const res = calc");
+
+        JsAutoCompleteEngine engine = new JsAutoCompleteEngine(null);
+        engine.setCurrentFile(mainFile);
+        String fullText = "const res = calc";
+        int cursor = fullText.length();
+
+        List<CompletionItem> items = engine.getSuggestions(fullText, cursor);
+        assertNotNull(items);
+
+        int count = 0;
+        for (CompletionItem item : items) {
+            if ("calculateTotal".equals(item.getLabel())) {
+                count++;
+            }
+        }
+
+        assertEquals("Same symbol from same file must be deduplicated to exactly 1 item", 1, count);
+    }
 }

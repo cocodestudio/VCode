@@ -328,7 +328,10 @@ public class AutoCompletePopup {
             holder.binding.tvDetail.setTypeface(uiFont);
 
             holder.itemView.setOnClickListener(v -> {
-                if (listener != null) listener.onItemSelected(item);
+                if (listener != null) {
+                    dismiss();
+                    listener.onItemSelected(item);
+                }
             });
         }
 

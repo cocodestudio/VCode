@@ -668,19 +668,34 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     }
 
                     if (relPath == null || relPath.isEmpty()) continue;
-                    if (currentRelPath != null && currentRelPath.equalsIgnoreCase(relPath)) {
+                    String normRelPath = relPath.replace('\\', '/');
+                    while (normRelPath.startsWith("./")) {
+                        normRelPath = normRelPath.substring(2);
+                    }
+                    while (normRelPath.startsWith("/")) {
+                        normRelPath = normRelPath.substring(1);
+                    }
+
+                    String normCurrentRel = currentRelPath != null ? currentRelPath.replace('\\', '/') : null;
+                    if (normCurrentRel != null) {
+                        while (normCurrentRel.startsWith("./")) normCurrentRel = normCurrentRel.substring(2);
+                        while (normCurrentRel.startsWith("/")) normCurrentRel = normCurrentRel.substring(1);
+                        if (normCurrentRel.equalsIgnoreCase(normRelPath)) {
+                            continue;
+                        }
+                    }
+
+                    if (!seenAutoImport.add(symName.toLowerCase(Locale.ROOT) + "#" + normRelPath.toLowerCase(Locale.ROOT))) {
                         continue;
                     }
 
-                    if (!seenAutoImport.add(symName + "#" + relPath)) continue;
-
                     String importSpecifier = AutoImportHelper.computeRelativeImportSpecifier(
-                            currentFile, relPath, projectRootStr);
+                            currentFile, normRelPath, projectRootStr);
 
                     CompletionItem autoItem = new CompletionItem(
                             symName,
                             symName,
-                            "Auto-import from " + relPath,
+                            "Auto-import from " + normRelPath,
                             CompletionItem.Type.FUNCTION,
                             0
                     );
