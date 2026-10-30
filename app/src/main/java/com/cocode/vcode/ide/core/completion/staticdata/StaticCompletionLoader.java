@@ -430,7 +430,7 @@ public final class StaticCompletionLoader {
                     List<CompletionItem> list = new ArrayList<>(funcs.length);
                     for (String f : funcs) {
                         String label = f.replace("|", "");
-                        list.add(new CompletionItem(label, f, "Function", CompletionItem.Type.CSS_VALUE, 0));
+                        list.add(new CompletionItem(label, f, "CSS Function", CompletionItem.Type.CSS_VALUE, 0));
                     }
                     cssGlobalFunctionItemsCache = Collections.unmodifiableList(list);
                 }

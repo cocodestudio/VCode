@@ -314,12 +314,12 @@ public class TsAutoCompleteEngineTest {
         assertTrue("Expected 'charAt' on safeValue.", hasItem(safeItems, "charAt"));
 
         List<CompletionItem> uItems = engine.getSuggestions(snippet + "\nu.", (snippet + "\nu.").length());
-        assertTrue("Expected 'toString' on u.", hasItem(uItems, "toString"));
-        assertTrue("Expected 'valueOf' on u.", hasItem(uItems, "valueOf"));
+        assertFalse("Undefined must not suggest 'toString'", hasItem(uItems, "toString"));
+        assertFalse("Undefined must not suggest 'valueOf'", hasItem(uItems, "valueOf"));
 
         List<CompletionItem> nItems = engine.getSuggestions(snippet + "\nn.", (snippet + "\nn.").length());
-        assertTrue("Expected 'toString' on n.", hasItem(nItems, "toString"));
-        assertTrue("Expected 'valueOf' on n.", hasItem(nItems, "valueOf"));
+        assertFalse("Null must not suggest 'toString'", hasItem(nItems, "toString"));
+        assertFalse("Null must not suggest 'valueOf'", hasItem(nItems, "valueOf"));
 
         String inLog = snippet.replace("console.log(safeValue.toUpperCase());", "console.log(safeValue.");
         int offset = inLog.indexOf("console.log(safeValue.") + "console.log(safeValue.".length();

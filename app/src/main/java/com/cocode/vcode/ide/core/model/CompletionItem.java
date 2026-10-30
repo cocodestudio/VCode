@@ -217,26 +217,23 @@ public class CompletionItem {
         if (type == Type.SNIPPET) {
             return 40; // Tier 5: Template snippets
         }
-        if (type == Type.KEYWORD || type == Type.BUILTIN) {
-            return 70; // Tier 4: Keywords & builtins
-        }
-        if (type == Type.TAG || type == Type.ATTRIBUTE || type == Type.CSS_PROPERTY || type == Type.CSS_VALUE) {
-            return 100; // Tier 3: HTML / CSS
-        }
         if (detail != null) {
-            if (detail.contains("DOM") || detail.contains("Web API") || detail.contains("HTML") || detail.contains("CSS")) {
-                return 100; // Tier 3: HTML/CSS/DOM APIs
-            }
             if (detail.equals("Local Variable") || detail.equals("Parameter") || detail.contains("member") || detail.equals("Property")) {
                 return 140; // Tier 1: Local variables, parameters, members
             }
             if (detail.equals("Function") || detail.equals("Global Variable") || detail.equals("Class") || detail.equals("Export") || detail.equals("Interface")) {
                 return 120; // Tier 2: Top-level declarations & exports
             }
+            if (detail.contains("CSS Class") || detail.contains("CSS ID") || detail.contains("CSS Variable")
+                    || detail.contains("HTML ID") || detail.contains("HTML Class") || detail.contains("Linked Script")
+                    || detail.contains("DOM") || detail.contains("Web API")) {
+                return 100; // Tier 3: HTML linked/embedded globals, CSS classes/IDs/variables
+            }
         }
         if (type == Type.VALUE || type == Type.FUNCTION) {
             return 120; // Tier 2 default for user values and functions
         }
+        // Baseline Tier 4: Keywords, builtins, tags, attributes, CSS properties
         return 70;
     }
 

@@ -460,7 +460,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         if (vals != null) {
             for (String v : vals) {
                 if (seen.add(v)) {
-                    items.add(new CompletionItem(v, v, propertyName, CompletionItem.Type.CSS_VALUE, 0));
+                    CompletionItem item = new CompletionItem(v, v, propertyName, CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
                 }
             }
         }
@@ -469,32 +471,50 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         String p = propertyName != null ? propertyName.toLowerCase() : "";
         if (p.contains("radius")) {
             for (String r : BORDER_RADII) {
-                if (seen.add(r))
-                    items.add(new CompletionItem(r, r, "Radius", CompletionItem.Type.CSS_VALUE, 0));
+                if (seen.add(r)) {
+                    CompletionItem item = new CompletionItem(r, r, "Radius", CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
+                }
             }
         } else if (p.endsWith("-style")) {
             for (String s : BORDER_STYLES) {
-                if (seen.add(s))
-                    items.add(new CompletionItem(s, s, "Border style", CompletionItem.Type.CSS_VALUE, 0));
+                if (seen.add(s)) {
+                    CompletionItem item = new CompletionItem(s, s, "Border style", CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
+                }
             }
         } else if (p.endsWith("-width")) {
             for (String w : BORDER_WIDTHS) {
-                if (seen.add(w))
-                    items.add(new CompletionItem(w, w, "Border width", CompletionItem.Type.CSS_VALUE, 0));
+                if (seen.add(w)) {
+                    CompletionItem item = new CompletionItem(w, w, "Border width", CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
+                }
             }
         } else if (KnownElements.isBorderShorthandProperty(p) || p.startsWith("outline") || p.startsWith("column-rule")) {
             for (String s : BORDER_STYLES) {
-                if (seen.add(s))
-                    items.add(new CompletionItem(s, s, "Stroke style", CompletionItem.Type.CSS_VALUE, 0));
+                if (seen.add(s)) {
+                    CompletionItem item = new CompletionItem(s, s, "Stroke style", CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
+                }
             }
             for (String w : BORDER_WIDTHS) {
-                if (seen.add(w))
-                    items.add(new CompletionItem(w, w, "Stroke width", CompletionItem.Type.CSS_VALUE, 0));
+                if (seen.add(w)) {
+                    CompletionItem item = new CompletionItem(w, w, "Stroke width", CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
+                }
             }
         } else if (p.endsWith("shadow")) {
             for (String sp : SHADOW_PRESETS) {
-                if (seen.add(sp))
-                    items.add(new CompletionItem(sp, sp, "Shadow preset", CompletionItem.Type.CSS_VALUE, 0));
+                if (seen.add(sp)) {
+                    CompletionItem item = new CompletionItem(sp, sp, "Shadow preset", CompletionItem.Type.CSS_VALUE, 0);
+                    item.setProximityBoost(120);
+                    items.add(item);
+                }
             }
         }
 
