@@ -1946,12 +1946,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         if (chain.isEmpty()) return new ArrayList<>();
 
         boolean isChained = chain.size() > 1;
-        String objectToken = chain.get(chain.size() - 1);
-        if (objectToken.endsWith("()")) objectToken = objectToken.substring(0, objectToken.length() - 2);
+        String rawObjectToken = chain.get(chain.size() - 1);
+        boolean objectIsMethod = rawObjectToken.endsWith("()");
+        String objectToken = objectIsMethod ? rawObjectToken.substring(0, rawObjectToken.length() - 2) : rawObjectToken;
 
-        String baseToken = chain.get(0);
-        boolean baseIsMethod = baseToken.endsWith("()");
-        if (baseIsMethod) baseToken = baseToken.substring(0, baseToken.length() - 2);
+        String rawBaseToken = chain.get(0);
+        boolean baseIsMethod = rawBaseToken.endsWith("()");
+        String baseToken = baseIsMethod ? rawBaseToken.substring(0, rawBaseToken.length() - 2) : rawBaseToken;
 
         // When chain length > 1 (e.g. a.b.c.), skip single-token scope lookup to prevent
         // local variables from shadowing member properties.
@@ -2008,18 +2009,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
 
             // b. Functions that always return Promise (e.g. fetch(), axios())
-            boolean isInvokedCall = objectToken.endsWith(")");
-            if (isInvokedCall) {
-                String callee = objectToken;
-                int openParen = objectToken.indexOf('(');
-                if (openParen > 0) callee = objectToken.substring(0, openParen).trim();
-                if (JsStandardLibrary.PROMISE_FUNCTIONS.contains(callee)) {
-                    return buildMemberList("Promise", JsStandardLibrary.PROTOTYPE_METHODS.get("promise"), word, CompletionItem.Type.FUNCTION);
-                }
+            if (objectIsMethod && JsStandardLibrary.PROMISE_FUNCTIONS.contains(objectToken)) {
+                return buildMemberList("Promise", JsStandardLibrary.PROTOTYPE_METHODS.get("promise"), word, CompletionItem.Type.FUNCTION);
             }
 
             // Direct npm dependency package member completions (e.g. `lodash.` or `axios.`)
-            if (!isInvokedCall) {
+            if (!objectIsMethod) {
                 List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, objectToken);
                 if (depExports != null && !depExports.isEmpty()) {
                     int rLen = word != null ? word.length() : 0;
@@ -2044,12 +2039,14 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 }
             }
 
-            // c. Chain return type — e.g. "arr.filter(...)" → array methods
-            String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(objectToken);
-            if (chainType != null) {
-                String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(chainType);
-                if (methods != null) {
-                    return buildMemberList(chainType, methods, word, CompletionItem.Type.FUNCTION);
+            // c. Fluent chain return type — only for invoked calls (e.g. "filter()" or "text()")
+            if (objectIsMethod) {
+                String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(objectToken);
+                if (chainType != null) {
+                    String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(chainType);
+                    if (methods != null) {
+                        return buildMemberList(chainType, methods, word, CompletionItem.Type.FUNCTION);
+                    }
                 }
             }
         }
@@ -2180,7 +2177,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 if (inferredType == null) {
                     if (baseIsMethod && JsStandardLibrary.PROMISE_FUNCTIONS.contains(baseToken)) {
                         inferredType = "@PROMISE";
-                    } else if (JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(baseToken)) {
+                    } else if (baseIsMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(baseToken)) {
                         String baseChainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(baseToken);
                         if (baseChainType != null) inferredType = "@" + baseChainType.toUpperCase();
                     } else if (!baseIsMethod) {
@@ -2734,6 +2731,20 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                         } else {
                             inferredType = nextType;
                         }
+                    } else if (isMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(memberName)) {
+                        String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(memberName);
+                        if (chainType != null) {
+                            inferredType = "@" + chainType.toUpperCase();
+                        } else {
+                            inferredType = "@ANY";
+                        }
+                    } else {
+                        inferredType = "@ANY";
+                    }
+                } else if (isMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(memberName)) {
+                    String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(memberName);
+                    if (chainType != null) {
+                        inferredType = "@" + chainType.toUpperCase();
                     } else {
                         inferredType = "@ANY";
                     }
@@ -4190,6 +4201,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         stop = snippet.indexOf('\n');
         if (stop != -1) snippet = snippet.substring(0, stop);
         snippet = snippet.trim();
+
+        if (!snippet.startsWith("=")) {
+            int eqIdx = snippet.indexOf('=');
+            if (eqIdx != -1) {
+                snippet = snippet.substring(eqIdx).trim();
+            }
+        }
 
         if (snippet.startsWith("=")) {
             snippet = snippet.substring(1).trim();

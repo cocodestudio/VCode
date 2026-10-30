@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 
 public class JsDotCompletionTest extends BaseJsAstTest {
 
@@ -593,6 +594,50 @@ public class JsDotCompletionTest extends BaseJsAstTest {
             if ("toUpperCase".equals(item.getLabel())) hasToUpperCase = true;
         }
         assertTrue("Expected toUpperCase with comments in chain", hasToUpperCase);
+    }
+
+    @Test
+    public void testVariableNamedTextDoesNotSuggestPromiseMethods() {
+        String code = "const text = 'hello world';\ntext.";
+        List<CompletionItem> comps = getCompletions(code, code.length());
+
+        assertTrue("Expected 'toUpperCase' for string variable 'text'", hasCompletion(comps, "toUpperCase"));
+        assertTrue("Expected 'charAt' for string variable 'text'", hasCompletion(comps, "charAt"));
+        assertTrue("Expected 'slice' for string variable 'text'", hasCompletion(comps, "slice"));
+
+        assertFalse("Promise 'then' must not appear on string variable 'text'", hasCompletion(comps, "then"));
+        assertFalse("Promise 'catch' must not appear on string variable 'text'", hasCompletion(comps, "catch"));
+        assertFalse("Promise 'finally' must not appear on string variable 'text'", hasCompletion(comps, "finally"));
+    }
+
+    @Test
+    public void testUndeclaredTextVariableDoesNotSuggestPromiseMethods() {
+        String code = "text.";
+        List<CompletionItem> comps = getCompletions(code, code.length());
+
+        assertFalse("Undeclared 'text' must not suggest 'then'", hasCompletion(comps, "then"));
+        assertFalse("Undeclared 'text' must not suggest 'catch'", hasCompletion(comps, "catch"));
+        assertFalse("Undeclared 'text' must not suggest 'finally'", hasCompletion(comps, "finally"));
+    }
+
+    @Test
+    public void testInvokedTextFunctionSuggestsPromiseMethods() {
+        String code = "text().";
+        List<CompletionItem> comps = getCompletions(code, code.length());
+
+        assertTrue("Invoked text() must suggest 'then'", hasCompletion(comps, "then"));
+        assertTrue("Invoked text() must suggest 'catch'", hasCompletion(comps, "catch"));
+        assertTrue("Invoked text() must suggest 'finally'", hasCompletion(comps, "finally"));
+    }
+
+    @Test
+    public void testVariableNamedFilterDoesNotSuggestArrayMethods() {
+        String code = "const filter = 'active';\nfilter.";
+        List<CompletionItem> comps = getCompletions(code, code.length());
+
+        assertTrue("Expected 'toUpperCase' for string variable 'filter'", hasCompletion(comps, "toUpperCase"));
+        assertFalse("Array 'map' must not appear on string variable 'filter'", hasCompletion(comps, "map"));
+        assertFalse("Array 'reduce' must not appear on string variable 'filter'", hasCompletion(comps, "reduce"));
     }
 
     private boolean hasCompletion(List<CompletionItem> items, String label) {

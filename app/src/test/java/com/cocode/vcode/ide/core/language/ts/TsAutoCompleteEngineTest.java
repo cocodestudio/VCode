@@ -326,4 +326,24 @@ public class TsAutoCompleteEngineTest {
         List<CompletionItem> inLogItems = engine.getSuggestions(inLog, offset);
         assertTrue("Expected 'toUpperCase' inside console.log(safeValue.", hasItem(inLogItems, "toUpperCase"));
     }
+
+    @Test
+    public void testTsVariableNamedTextDoesNotSuggestPromiseMethods() {
+        String code = "const text: string = 'hello world';\ntext.";
+        List<CompletionItem> comps = engine.getSuggestions(code, code.length());
+
+        assertTrue("Expected 'toUpperCase' on string variable 'text'", hasItem(comps, "toUpperCase"));
+        assertTrue("Expected 'charAt' on string variable 'text'", hasItem(comps, "charAt"));
+        assertFalse("Promise 'then' must not appear on string variable 'text'", hasItem(comps, "then"));
+        assertFalse("Promise 'catch' must not appear on string variable 'text'", hasItem(comps, "catch"));
+    }
+
+    @Test
+    public void testTsUndeclaredTextVariableDoesNotSuggestPromiseMethods() {
+        String code = "text.";
+        List<CompletionItem> comps = engine.getSuggestions(code, code.length());
+
+        assertFalse("Undeclared 'text' must not suggest 'then'", hasItem(comps, "then"));
+        assertFalse("Undeclared 'text' must not suggest 'catch'", hasItem(comps, "catch"));
+    }
 }
