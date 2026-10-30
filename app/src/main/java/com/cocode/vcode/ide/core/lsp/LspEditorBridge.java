@@ -1282,12 +1282,8 @@ public final class LspEditorBridge {
         final String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
         final boolean isJsOrTs = "javascript".equals(langId) || "typescript".equals(langId);
 
-        // Inspect only the current line slice on the UI thread for fast early-exit guards
-        String lineSlice = content.getLineCopy(curLine);
-        String lineBefore = curCol <= lineSlice.length() ? lineSlice.substring(0, curCol) : lineSlice;
-        boolean lineHasCallArgHint = isJsOrTs && (lineBefore.lastIndexOf('(') > lineBefore.lastIndexOf(')') || lineBefore.contains(","));
-
-        if (Character.isWhitespace(lastChar) && !lineHasCallArgHint) {
+        // Semicolons, line breaks, and whitespace terminate active words and must never trigger completion
+        if (lastChar == ';' || lastChar == '\n' || lastChar == '\r' || Character.isWhitespace(lastChar)) {
             editor.dismissAutoCompletePopup();
             return;
         }
@@ -1300,7 +1296,7 @@ public final class LspEditorBridge {
         boolean isIdentifier = Character.isLetterOrDigit(lastChar)
                 || lastChar == '_' || lastChar == '$' || lastChar == '-';
 
-        if (!isIdentifier && !isTriggerChar && !lineHasCallArgHint) {
+        if (!isIdentifier && !isTriggerChar) {
             editor.dismissAutoCompletePopup();
             return;
         }
@@ -1443,6 +1439,10 @@ public final class LspEditorBridge {
             out.add(ci);
         }
         return out;
+    }
+
+    CancellationToken getActiveCompletionToken() {
+        return activeCompletionToken;
     }
 
     private void invalidateSnapshotCache() {

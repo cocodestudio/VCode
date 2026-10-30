@@ -2516,7 +2516,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         cursorVisible = true;
         scheduleBlink();
         scheduleHighlight();
-        scheduleAutoComplete();
+        cancelAutoComplete();
         mainHandler.removeCallbacks(bracketMatchRunnable);
         mainHandler.postDelayed(bracketMatchRunnable, 150);
     }
@@ -2728,7 +2728,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (wasVisible) {
             scheduleAutoComplete();
         } else {
-            cancelAutoComplete();
+            scheduleAutoComplete();
         }
     }
 
@@ -5280,7 +5280,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 editor.scheduleBlink();
                 editor.invalidate();
                 editor.scheduleHighlight();
-                editor.scheduleAutoComplete();
+                if (insertText.endsWith(";") || insertText.equals("\n") || insertText.equals("\r\n") || insertText.equals(" ") || insertText.equals("\t")) {
+                    editor.cancelAutoComplete();
+                } else {
+                    editor.scheduleAutoComplete();
+                }
             } else {
                 ContentPosition selAnchorBefore = editor.selectionAnchor;
                 ContentPosition beforeCursor = editor.cursor;
@@ -5561,7 +5565,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                         editor.scheduleBlink();
                         editor.invalidate();
                         editor.scheduleHighlight();
-                        editor.scheduleAutoComplete();
+                        editor.cancelAutoComplete();
                         editor.mainHandler.removeCallbacks(editor.bracketMatchRunnable);
                         editor.mainHandler.postDelayed(editor.bracketMatchRunnable, 150);
                         return;
@@ -5630,7 +5634,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             editor.scheduleBlink();
             editor.invalidate();
             editor.scheduleHighlight();
-            editor.scheduleAutoComplete();
+            if (typedChar == ';' || typedChar == '\n' || typedChar == ' ' || typedChar == '\t') {
+                editor.cancelAutoComplete();
+            } else {
+                editor.scheduleAutoComplete();
+            }
             editor.mainHandler.removeCallbacks(editor.bracketMatchRunnable);
             editor.mainHandler.postDelayed(editor.bracketMatchRunnable, 150);
         }
