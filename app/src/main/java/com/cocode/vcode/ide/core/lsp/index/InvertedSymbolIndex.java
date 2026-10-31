@@ -206,11 +206,11 @@ public class InvertedSymbolIndex {
     }
 
     public void indexFile(int fileId, @NonNull String path, @Nullable List<SymbolEntry> symbols) {
-        idToPath.put(fileId, path);
-        pathToId.put(path, fileId);
-
         // Remove old occurrences for this file first
         removeFile(fileId);
+
+        idToPath.put(fileId, path);
+        pathToId.put(path, fileId);
 
         if (symbols == null || symbols.isEmpty()) {
             return;
@@ -227,10 +227,10 @@ public class InvertedSymbolIndex {
     }
 
     public void indexFileEntries(int fileId, @NonNull String path, @Nullable List<IndexSymbolEntry> entries) {
+        removeFile(fileId);
+
         idToPath.put(fileId, path);
         pathToId.put(path, fileId);
-
-        removeFile(fileId);
 
         if (entries == null || entries.isEmpty()) {
             return;
@@ -249,58 +249,97 @@ public class InvertedSymbolIndex {
 
     public void removeFile(@Nullable String path) {
         if (path == null) return;
-        Integer fileId = pathToId.get(path);
-        if (fileId != null) {
-            removeFile(fileId);
+        writeLock.lock();
+        try {
+            Integer fileId = pathToId.remove(path);
+            if (fileId != null) {
+                idToPath.remove(fileId);
+                removeFileLocked(fileId);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 
     public void removeFile(int fileId) {
         writeLock.lock();
         try {
-            int[] hashes = fileToHashes.remove(fileId);
-            if (hashes == null) return;
+            String path = idToPath.remove(fileId);
+            if (path != null) {
+                pathToId.remove(path);
+            }
+            removeFileLocked(fileId);
+        } finally {
+            writeLock.unlock();
+        }
+    }
 
-            for (int hash : hashes) {
-                int slot = findSlot(hash);
-                if (slot >= 0 && tableOccupied[slot]) {
-                    int[] arr = tableValues[slot];
-                    if (arr == null) continue;
-
-                    // Count occurrences belonging to other files
-                    int retainCount = 0;
-                    for (int i = 0; i < arr.length; i += 3) {
-                        if (arr[i] != fileId) {
-                            retainCount++;
-                        }
-                    }
-
-                    int removed = (arr.length / 3) - retainCount;
-                    totalOccurrences -= removed;
-
-                    if (retainCount == 0) {
-                        // All occurrences belonged to this file; delete entry
-                        tableOccupied[slot] = false;
-                        tableValues[slot] = null;
-                        tableSize--;
-                        // Clean up probe sequence collision chain
-                        cleanupTombstone(slot);
-                    } else if (retainCount < arr.length / 3) {
-                        int[] newArr = new int[retainCount * 3];
-                        int dest = 0;
-                        for (int i = 0; i < arr.length; i += 3) {
-                            if (arr[i] != fileId) {
-                                newArr[dest++] = arr[i];
-                                newArr[dest++] = arr[i + 1];
-                                newArr[dest++] = arr[i + 2];
-                            }
-                        }
-                        tableValues[slot] = newArr;
-                    }
+    public void removeDirectory(@Nullable String dirPath) {
+        if (dirPath == null) return;
+        writeLock.lock();
+        try {
+            String normDir = dirPath.replace('\\', '/');
+            if (!normDir.endsWith("/")) normDir += "/";
+            List<String> pathsToRemove = new ArrayList<>();
+            for (String p : pathToId.keySet()) {
+                String normP = p.replace('\\', '/');
+                if (normP.startsWith(normDir) || normP.equals(normDir.substring(0, normDir.length() - 1))) {
+                    pathsToRemove.add(p);
+                }
+            }
+            for (String p : pathsToRemove) {
+                Integer fileId = pathToId.remove(p);
+                if (fileId != null) {
+                    idToPath.remove(fileId);
+                    removeFileLocked(fileId);
                 }
             }
         } finally {
             writeLock.unlock();
+        }
+    }
+
+    private void removeFileLocked(int fileId) {
+        int[] hashes = fileToHashes.remove(fileId);
+        if (hashes == null) return;
+
+        for (int hash : hashes) {
+            int slot = findSlot(hash);
+            if (slot >= 0 && tableOccupied[slot]) {
+                int[] arr = tableValues[slot];
+                if (arr == null) continue;
+
+                // Count occurrences belonging to other files
+                int retainCount = 0;
+                for (int i = 0; i < arr.length; i += 3) {
+                    if (arr[i] != fileId) {
+                        retainCount++;
+                    }
+                }
+
+                int removed = (arr.length / 3) - retainCount;
+                totalOccurrences -= removed;
+
+                if (retainCount == 0) {
+                    // All occurrences belonged to this file; delete entry
+                    tableOccupied[slot] = false;
+                    tableValues[slot] = null;
+                    tableSize--;
+                    // Clean up probe sequence collision chain
+                    cleanupTombstone(slot);
+                } else if (retainCount < arr.length / 3) {
+                    int[] newArr = new int[retainCount * 3];
+                    int dest = 0;
+                    for (int i = 0; i < arr.length; i += 3) {
+                        if (arr[i] != fileId) {
+                            newArr[dest++] = arr[i];
+                            newArr[dest++] = arr[i + 1];
+                            newArr[dest++] = arr[i + 2];
+                        }
+                    }
+                    tableValues[slot] = newArr;
+                }
+            }
         }
     }
 

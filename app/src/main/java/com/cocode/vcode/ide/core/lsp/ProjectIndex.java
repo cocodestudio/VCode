@@ -53,6 +53,18 @@ public final class ProjectIndex {
         WorkspaceIndexService.getInstance().clear();
     }
 
+    public void removeFileFromIndex(File file) {
+        WorkspaceIndexService.getInstance().removeFileFromIndex(file);
+    }
+
+    public void onFileDeleted(File file) {
+        WorkspaceIndexService.getInstance().onFileDeleted(file);
+    }
+
+    public void onDirectoryDeleted(File dir) {
+        WorkspaceIndexService.getInstance().onDirectoryDeleted(dir);
+    }
+
     public void updateParseResult(String uri, ParseResult result) {
         WorkspaceIndexService.getInstance().updateParseResult(uri, result);
     }

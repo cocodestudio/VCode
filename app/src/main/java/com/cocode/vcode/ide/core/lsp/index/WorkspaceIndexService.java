@@ -1,5 +1,8 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.autocomplete.SymbolScope;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
@@ -36,6 +39,7 @@ import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.IVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
@@ -544,16 +548,7 @@ public class WorkspaceIndexService {
             }
             File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
             if (!f.exists()) {
-                documents.remove(uri);
-                fileSymbols.remove(uri);
-                persistentRecords.remove(uri);
-                String canon = canonicalize(uri);
-                if (canon != null) {
-                    documents.remove(canon);
-                    fileSymbols.remove(canon);
-                    persistentRecords.remove(canon);
-                }
-                invalidateFile(uri);
+                removeFileFromIndex(f);
             }
         }
         for (String uri : new ArrayList<>(fileSymbols.keySet())) {
@@ -563,16 +558,7 @@ public class WorkspaceIndexService {
             }
             File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
             if (!f.exists()) {
-                documents.remove(uri);
-                fileSymbols.remove(uri);
-                persistentRecords.remove(uri);
-                String canon = canonicalize(uri);
-                if (canon != null) {
-                    documents.remove(canon);
-                    fileSymbols.remove(canon);
-                    persistentRecords.remove(canon);
-                }
-                invalidateFile(uri);
+                removeFileFromIndex(f);
             }
         }
         for (String uri : new ArrayList<>(persistentRecords.keySet())) {
@@ -582,16 +568,7 @@ public class WorkspaceIndexService {
             }
             File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
             if (!f.exists()) {
-                documents.remove(uri);
-                fileSymbols.remove(uri);
-                persistentRecords.remove(uri);
-                String canon = canonicalize(uri);
-                if (canon != null) {
-                    documents.remove(canon);
-                    fileSymbols.remove(canon);
-                    persistentRecords.remove(canon);
-                }
-                invalidateFile(uri);
+                removeFileFromIndex(f);
             }
         }
     }
@@ -824,33 +801,27 @@ public class WorkspaceIndexService {
         }
     }
 
-    public void invalidateSymbols(String uri) {
+    public synchronized void invalidateSymbols(String uri) {
         if (uri == null) return;
+        documents.remove(uri);
         fileSymbols.remove(uri);
         persistentRecords.remove(uri);
-        invertedIndex.removeFile(uri);
         String canon = canonicalize(uri);
         if (canon != null) {
+            documents.remove(canon);
             fileSymbols.remove(canon);
             persistentRecords.remove(canon);
-            invertedIndex.removeFile(canon);
         }
     }
 
     public synchronized void invalidateFile(String absolutePath) {
         if (absolutePath == null) return;
-        invertedIndex.removeFile(absolutePath);
         try {
             String canonical = new File(absolutePath).getCanonicalPath();
             jsFileExports.remove(canonical);
             fileClassMembers.remove(canonical);
-            fileCssClasses.remove(canonical);
-            fileCssIds.remove(canonical);
-            fileHtmlClasses.remove(canonical);
-            fileHtmlIds.remove(canonical);
-            fileJsSymbols.remove(canonical);
-            invertedIndex.removeFile(canonical);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            // fall back to absolute
         }
         jsFileExports.remove(absolutePath);
         fileClassMembers.remove(absolutePath);
@@ -864,6 +835,254 @@ public class WorkspaceIndexService {
             String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), new File(absolutePath));
             segmentedStore.invalidateFile(rel);
         }
+    }
+
+    public synchronized void removeFileFromIndex(@Nullable String pathOrUri) {
+        if (pathOrUri == null || pathOrUri.isEmpty()) return;
+        String clean = pathOrUri;
+        if (clean.startsWith("file://")) {
+            clean = clean.substring(7);
+        }
+        removeFileFromIndex(new File(clean));
+    }
+
+    public synchronized void onFileDeleted(@Nullable File file) {
+        removeFileFromIndex(file);
+    }
+
+    public synchronized void removeFileFromIndex(@Nullable File file) {
+        if (file == null) return;
+        if (file.isDirectory()) {
+            onDirectoryDeleted(file);
+            return;
+        }
+
+        String absPath = file.getAbsolutePath();
+        String canonPath;
+        try {
+            canonPath = file.getCanonicalPath();
+        } catch (Exception ignored) {
+            canonPath = absPath;
+        }
+        String uri = file.toURI().toString();
+        String cleanUri = "file://" + absPath;
+        String canonUri = canonicalize(absPath);
+
+        // Check if this path acted as a directory for indexed children
+        if (hasChildEntries(absPath, canonPath)) {
+            onDirectoryDeleted(file);
+            return;
+        }
+
+        // 1. Inverted index
+        invertedIndex.removeFile(uri);
+        invertedIndex.removeFile(cleanUri);
+        invertedIndex.removeFile(absPath);
+        if (canonPath != null) {
+            invertedIndex.removeFile(canonPath);
+        }
+        if (canonUri != null) {
+            invertedIndex.removeFile(canonUri);
+        }
+
+        // 2. Documents
+        documents.remove(uri);
+        documents.remove(cleanUri);
+        documents.remove(absPath);
+        if (canonPath != null) documents.remove(canonPath);
+        if (canonUri != null) documents.remove(canonUri);
+
+        // 3. File symbols & persistent records
+        fileSymbols.remove(uri);
+        fileSymbols.remove(cleanUri);
+        fileSymbols.remove(absPath);
+        if (canonPath != null) fileSymbols.remove(canonPath);
+        if (canonUri != null) fileSymbols.remove(canonUri);
+
+        persistentRecords.remove(uri);
+        persistentRecords.remove(cleanUri);
+        persistentRecords.remove(absPath);
+        if (canonPath != null) persistentRecords.remove(canonPath);
+        if (canonUri != null) persistentRecords.remove(canonUri);
+
+        // 4. AST parse results & export tables
+        if (canonUri != null) {
+            parseResults.remove(canonUri);
+            exportTables.remove(canonUri);
+        }
+        if (canonPath != null) {
+            parseResults.remove(canonPath);
+            exportTables.remove(canonPath);
+        }
+        parseResults.remove(absPath);
+        exportTables.remove(absPath);
+
+        // 5. Language selector & symbol caches
+        if (canonPath != null) {
+            jsFileExports.remove(canonPath);
+            fileClassMembers.remove(canonPath);
+            fileCssClasses.remove(canonPath);
+            fileCssIds.remove(canonPath);
+            fileHtmlClasses.remove(canonPath);
+            fileHtmlIds.remove(canonPath);
+            fileCssVariables.remove(canonPath);
+            fileJsSymbols.remove(canonPath);
+        }
+        jsFileExports.remove(absPath);
+        fileClassMembers.remove(absPath);
+        fileCssClasses.remove(absPath);
+        fileCssIds.remove(absPath);
+        fileHtmlClasses.remove(absPath);
+        fileHtmlIds.remove(absPath);
+        fileCssVariables.remove(absPath);
+        fileJsSymbols.remove(absPath);
+
+        // 6. Scoped symbols
+        for (Map<String, List<CompletionItem>> map : scopedSymbols.values()) {
+            if (map != null) {
+                map.remove(absPath);
+                if (canonPath != null) map.remove(canonPath);
+                map.remove(uri);
+                if (canonUri != null) map.remove(canonUri);
+            }
+        }
+
+        // 7. Update classMembers
+        classMembers.clear();
+        for (Map<String, List<CompletionItem>> fc : fileClassMembers.values()) {
+            if (fc != null) {
+                classMembers.putAll(fc);
+            }
+        }
+
+        // 8. Rebuild selector lists
+        rebuildInMemorySelectorLists();
+
+        // 9. Segmented store
+        if (segmentedStore != null && projectRoot != null) {
+            String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), file);
+            if (rel != null && !rel.isEmpty()) {
+                segmentedStore.invalidateFile(rel);
+            }
+        }
+
+        // 10. Language service facade & diagnostics eviction
+        try {
+            LanguageServiceFacade.getInstance().didClose(absPath);
+        } catch (Throwable ignored) {
+        }
+
+        // 11. Virtual file system
+        File parent = file.getParentFile();
+        if (parent != null) {
+            DefaultVirtualFileSystem.getInstance().invalidateDirectory(parent);
+        }
+    }
+
+    public synchronized void onDirectoryDeleted(@Nullable File dir) {
+        if (dir == null) return;
+        String dirPath = dir.getAbsolutePath();
+        String dirCanon = null;
+        try {
+            dirCanon = dir.getCanonicalPath();
+        } catch (Exception ignored) {
+            dirCanon = dirPath;
+        }
+        String dirUri = dir.toURI().toString();
+        String dirUriPrefix = dirUri.endsWith("/") ? dirUri : dirUri + "/";
+
+        invertedIndex.removeDirectory(dirPath);
+        if (dirCanon != null && !dirCanon.equals(dirPath)) {
+            invertedIndex.removeDirectory(dirCanon);
+        }
+
+        purgeMapDirectoryEntries(documents, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileSymbols, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(persistentRecords, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(parseResults, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(exportTables, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileClassMembers, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileCssClasses, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileCssIds, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileHtmlClasses, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileHtmlIds, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileCssVariables, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileJsSymbols, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(jsFileExports, dirPath, dirCanon, dirUriPrefix);
+
+        for (Map<String, List<CompletionItem>> map : scopedSymbols.values()) {
+            purgeMapDirectoryEntries(map, dirPath, dirCanon, dirUriPrefix);
+        }
+
+        classMembers.clear();
+        for (Map<String, List<CompletionItem>> fc : fileClassMembers.values()) {
+            if (fc != null) {
+                classMembers.putAll(fc);
+            }
+        }
+
+        rebuildInMemorySelectorLists();
+
+        if (segmentedStore != null && projectRoot != null) {
+            String relDir = SegmentedSymbolStore.getRelativePath(new File(projectRoot), dir);
+            if (relDir != null && !relDir.isEmpty()) {
+                segmentedStore.invalidateDirectory(relDir);
+            }
+        }
+
+        DefaultVirtualFileSystem.getInstance().invalidateDirectory(dir);
+        File parent = dir.getParentFile();
+        if (parent != null) {
+            DefaultVirtualFileSystem.getInstance().invalidateDirectory(parent);
+        }
+    }
+
+    private boolean hasChildEntries(String absPath, String canonPath) {
+        String p1 = absPath.replace('\\', '/') + "/";
+        String p2 = canonPath != null ? canonPath.replace('\\', '/') + "/" : p1;
+        for (String key : fileSymbols.keySet()) {
+            String norm = key.replace('\\', '/');
+            if (norm.startsWith(p1) || norm.startsWith(p2)) return true;
+        }
+        for (String key : documents.keySet()) {
+            String norm = key.replace('\\', '/');
+            if (norm.startsWith(p1) || norm.startsWith(p2)) return true;
+        }
+        return false;
+    }
+
+    private <V> void purgeMapDirectoryEntries(Map<String, V> map, String dirPath, String dirCanon, String dirUriPrefix) {
+        if (map == null || map.isEmpty()) return;
+        List<String> keysToRemove = new ArrayList<>();
+        for (String key : map.keySet()) {
+            if (pathBelongsToDirectory(key, dirPath, dirCanon, dirUriPrefix)) {
+                keysToRemove.add(key);
+            }
+        }
+        for (String k : keysToRemove) {
+            map.remove(k);
+        }
+    }
+
+    private static boolean pathBelongsToDirectory(String key, String dirPath, String dirCanon, String dirUriPrefix) {
+        if (key == null) return false;
+        if (dirUriPrefix != null && key.startsWith(dirUriPrefix)) return true;
+
+        String norm = key.replace('\\', '/');
+        String normDir = dirPath.replace('\\', '/');
+        if (!normDir.endsWith("/")) normDir += "/";
+        if (norm.startsWith(normDir) || norm.equals(normDir.substring(0, normDir.length() - 1))) {
+            return true;
+        }
+
+        if (dirCanon != null) {
+            String normCanon = dirCanon.replace('\\', '/');
+            if (!normCanon.endsWith("/")) normCanon += "/";
+            if (norm.startsWith(normCanon) || norm.equals(normCanon.substring(0, normCanon.length() - 1))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void updateFileSilently(File file) {
@@ -1098,6 +1317,9 @@ public class WorkspaceIndexService {
         List<InvertedSymbolIndex.Location> occs = invertedIndex.findOccurrences(name);
         if (!occs.isEmpty()) {
             for (InvertedSymbolIndex.Location loc : occs) {
+                if (loc.uri == null || loc.uri.isEmpty()) {
+                    continue;
+                }
                 List<SymbolEntry> symbols = fileSymbols.get(loc.uri);
                 if (symbols != null) {
                     for (SymbolEntry s : symbols) {
@@ -1106,7 +1328,10 @@ public class WorkspaceIndexService {
                         }
                     }
                 } else {
-                    locations.add(loc.toLspLocation());
+                    File f = new File(loc.uri.startsWith("file://") ? loc.uri.substring(7) : loc.uri);
+                    if (f.exists()) {
+                        locations.add(loc.toLspLocation());
+                    }
                 }
             }
             if (!locations.isEmpty()) {

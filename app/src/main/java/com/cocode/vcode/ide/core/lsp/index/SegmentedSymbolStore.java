@@ -409,6 +409,9 @@ public class SegmentedSymbolStore {
                 }
 
                 for (IndexSymbolEntry entry : entries) {
+                    if (catalog != null && entry.getFileId() > 0 && catalog.getPathForFileId(entry.getFileId()) == null) {
+                        continue;
+                    }
                     if (query.matchesKind(entry.getKind())) {
                         deduplicated.put(entry.getKey(), entry);
                         if (deduplicated.size() >= limit) {
@@ -441,8 +444,20 @@ public class SegmentedSymbolStore {
     }
 
     public void invalidateFile(String relativePath) {
+        if (relativePath == null) return;
         synchronized (indexLock) {
             catalog.removeFile(relativePath);
+            try {
+                catalog.save(catalogFile);
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    public void invalidateDirectory(String relativePath) {
+        if (relativePath == null) return;
+        synchronized (indexLock) {
+            catalog.removeDirectory(relativePath);
             try {
                 catalog.save(catalogFile);
             } catch (IOException ignored) {

@@ -82,8 +82,14 @@ public class FileRepository {
         }
 
         ExecutorProvider.getInstance().runOnIo(() -> {
+            boolean isDir = file.isDirectory();
             boolean deleted = FileUtils.deleteRecursive(file);
             if (deleted) {
+                if (isDir) {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(file);
+                } else {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileDeleted(file);
+                }
                 ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(true)));
             } else {
                 ExecutorProvider.getInstance()

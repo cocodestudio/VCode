@@ -8,7 +8,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -41,6 +43,7 @@ public class IndexCatalog {
 
     private final Map<String, FileFingerprint> fileToFingerprint = new HashMap<>();
     private final Map<Integer, String> idToPath = new HashMap<>();
+    private final Map<String, Integer> pathToId = new HashMap<>();
     private int nextFileId = 1;
     private int nextSegmentId = 1;
 
@@ -54,12 +57,23 @@ public class IndexCatalog {
     }
 
     public synchronized int getOrAssignFileId(String relativePath) {
+        if (relativePath == null) return 0;
         FileFingerprint fp = fileToFingerprint.get(relativePath);
         if (fp != null) {
             return fp.fileId;
         }
+        String norm = relativePath.replace('\\', '/');
+        Integer existing = pathToId.get(relativePath);
+        if (existing == null) {
+            existing = pathToId.get(norm);
+        }
+        if (existing != null) {
+            return existing;
+        }
         int id = nextFileId++;
         idToPath.put(id, relativePath);
+        pathToId.put(relativePath, id);
+        pathToId.put(norm, id);
         return id;
     }
 
@@ -70,16 +84,51 @@ public class IndexCatalog {
     public synchronized void recordFile(String relativePath, File file, int segmentId) {
         if (relativePath == null || file == null) return;
         int fileId = getOrAssignFileId(relativePath);
+        String norm = relativePath.replace('\\', '/');
         FileFingerprint fp = new FileFingerprint(fileId, file.lastModified(), file.length(), segmentId);
         fileToFingerprint.put(relativePath, fp);
         idToPath.put(fileId, relativePath);
+        pathToId.put(relativePath, fileId);
+        pathToId.put(norm, fileId);
     }
 
     public synchronized void removeFile(String relativePath) {
         if (relativePath == null) return;
+        String norm = relativePath.replace('\\', '/');
         FileFingerprint fp = fileToFingerprint.remove(relativePath);
+        if (fp == null) {
+            fp = fileToFingerprint.remove(norm);
+        }
         if (fp != null) {
             idToPath.remove(fp.fileId);
+        }
+        Integer id1 = pathToId.remove(relativePath);
+        if (id1 != null) {
+            idToPath.remove(id1);
+        }
+        Integer id2 = pathToId.remove(norm);
+        if (id2 != null) {
+            idToPath.remove(id2);
+        }
+        idToPath.entrySet().removeIf(e -> {
+            String p = e.getValue();
+            return p != null && (p.equals(relativePath) || p.replace('\\', '/').equals(norm) || p.equalsIgnoreCase(relativePath));
+        });
+    }
+
+    public synchronized void removeDirectory(String relativePrefix) {
+        if (relativePrefix == null) return;
+        String prefix = relativePrefix.replace('\\', '/');
+        if (!prefix.endsWith("/")) prefix += "/";
+        List<String> toRemove = new ArrayList<>();
+        for (String path : fileToFingerprint.keySet()) {
+            String normPath = path.replace('\\', '/');
+            if (normPath.startsWith(prefix) || normPath.equalsIgnoreCase(relativePrefix.replace('\\', '/'))) {
+                toRemove.add(path);
+            }
+        }
+        for (String path : toRemove) {
+            removeFile(path);
         }
     }
 
@@ -108,6 +157,7 @@ public class IndexCatalog {
     public synchronized void clear() {
         fileToFingerprint.clear();
         idToPath.clear();
+        pathToId.clear();
         nextFileId = 1;
         nextSegmentId = 1;
     }
@@ -187,6 +237,8 @@ public class IndexCatalog {
                 FileFingerprint fp = new FileFingerprint(fileId, mtime, length, segId);
                 catalog.fileToFingerprint.put(path, fp);
                 catalog.idToPath.put(fileId, path);
+                catalog.pathToId.put(path, fileId);
+                catalog.pathToId.put(path.replace('\\', '/'), fileId);
             }
         } catch (Exception ignored) {
             catalog.clear();

@@ -191,6 +191,18 @@ public class ProjectSymbolIndex {
         WorkspaceIndexService.getInstance().invalidateFile(absolutePath);
     }
 
+    public void removeFileFromIndex(File file) {
+        WorkspaceIndexService.getInstance().removeFileFromIndex(file);
+    }
+
+    public void onFileDeleted(File file) {
+        WorkspaceIndexService.getInstance().onFileDeleted(file);
+    }
+
+    public void onDirectoryDeleted(File dir) {
+        WorkspaceIndexService.getInstance().onDirectoryDeleted(dir);
+    }
+
     public void updateFileSilently(File file) {
         WorkspaceIndexService.getInstance().updateFileSilently(file);
     }

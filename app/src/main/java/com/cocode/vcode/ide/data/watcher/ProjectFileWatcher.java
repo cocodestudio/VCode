@@ -178,6 +178,28 @@ public class ProjectFileWatcher {
                 } catch (Exception ignored) {
                 }
             }
+            if (dirPath != null) {
+                File dirFile = new File(dirPath);
+                ExecutorProvider.getInstance().runOnIo(() -> {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(dirFile);
+                });
+            }
+        }
+
+        // Handle file or subdirectory deletion / moved from
+        if ((event & (FileObserver.DELETE | FileObserver.MOVED_FROM)) != 0 && path != null && dirPath != null) {
+            File target = new File(dirPath, path);
+            String targetPath = target.getAbsolutePath();
+            FileObserver obs = activeObservers.remove(targetPath);
+            if (obs != null) {
+                try {
+                    obs.stopWatching();
+                } catch (Exception ignored) {
+                }
+            }
+            ExecutorProvider.getInstance().runOnIo(() -> {
+                com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(target);
+            });
         }
 
         // Handle newly created subdirectory on background IO thread

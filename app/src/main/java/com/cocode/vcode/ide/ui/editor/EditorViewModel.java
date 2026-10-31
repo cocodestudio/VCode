@@ -637,6 +637,11 @@ public class EditorViewModel extends ViewModel {
             }
 
             if (!missingPaths.isEmpty() || !updatedContent.isEmpty()) {
+                if (!missingPaths.isEmpty()) {
+                    for (String missing : missingPaths) {
+                        com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(new File(missing));
+                    }
+                }
                 ExecutorProvider.getInstance().runOnMain(() -> {
                     List<EditorFile> latestDocs = new java.util.ArrayList<>(getOpenFilesList());
                     boolean actuallyAltered = false;
@@ -745,8 +750,15 @@ public class EditorViewModel extends ViewModel {
         ExecutorProvider.getInstance().runOnIo(() -> {
             String deletedPath = file.getAbsolutePath();
             String relPath = getRelativePath(file);
+            boolean isDir = file.isDirectory();
 
             FileUtils.deleteRecursive(file);
+
+            if (isDir) {
+                com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(file);
+            } else {
+                com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileDeleted(file);
+            }
 
             ExecutorProvider.getInstance().runOnMain(() -> {
                 List<EditorFile> openFiles = getOpenFilesList();
@@ -774,7 +786,14 @@ public class EditorViewModel extends ViewModel {
     public void renameNode(File file, String newName) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                boolean isDir = file.isDirectory();
                 FileUtils.renameFile(file, newName);
+
+                if (isDir) {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(file);
+                } else {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileDeleted(file);
+                }
 
                 File renamedFile = new File(file.getParentFile(), newName);
                 List<EditorFile> currentDocs = getOpenFilesList();
@@ -815,6 +834,7 @@ public class EditorViewModel extends ViewModel {
         if (source == null || destination == null) return;
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(source);
                 List<EditorFile> currentDocs = getOpenFilesList();
                 FileReferenceUpdater.RefactorResult result = FileReferenceUpdater.updateReferences(
                         projectRoot, source, destination, currentDocs
