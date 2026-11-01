@@ -181,8 +181,12 @@ public final class Content {
      */
     public void delete(int startLine, int startColumn, int endLine, int endColumn) {
         if (startLine == endLine && startColumn == endColumn) return;
+        int deletedLength;
         lock.writeLock().lock();
         try {
+            int startOffset = (int) bitQuery(startLine) + startColumn;
+            int endOffset = (int) bitQuery(endLine) + endColumn;
+            deletedLength = endOffset - startOffset;
             deleteInternal(startLine, startColumn, endLine, endColumn);
             modCount++;
             cachedFullText = null;
@@ -190,7 +194,7 @@ public final class Content {
             lock.writeLock().unlock();
         }
         version.incrementAndGet();
-        notifyDelete(startLine, startColumn, endLine, endColumn);
+        notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
     }
 
     /**
@@ -199,8 +203,12 @@ public final class Content {
      */
     public void replace(int startLine, int startColumn, int endLine, int endColumn,
                         CharSequence newText) {
+        int deletedLength;
         lock.writeLock().lock();
         try {
+            int startOffset = (int) bitQuery(startLine) + startColumn;
+            int endOffset = (int) bitQuery(endLine) + endColumn;
+            deletedLength = endOffset - startOffset;
             deleteInternal(startLine, startColumn, endLine, endColumn);
             insertInternal(startLine, startColumn, newText != null ? newText : "");
             modCount++;
@@ -210,7 +218,7 @@ public final class Content {
         }
         version.incrementAndGet();
         // Notify as a delete followed by insert (simplest contract for listeners)
-        notifyDelete(startLine, startColumn, endLine, endColumn);
+        notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
         if (newText != null && newText.length() > 0) {
             notifyInsert(startLine, startColumn, newText);
         }
@@ -702,8 +710,8 @@ public final class Content {
     }
 
 
-    private void notifyDelete(int startLine, int startCol, int endLine, int endCol) {
-        for (ContentChangeListener l : listeners) l.onDelete(startLine, startCol, endLine, endCol);
+    private void notifyDelete(int startLine, int startCol, int endLine, int endCol, int deletedLength) {
+        for (ContentChangeListener l : listeners) l.onDelete(startLine, startCol, endLine, endCol, deletedLength);
     }
 
     public static final class LoadedLines {

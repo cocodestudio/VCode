@@ -6,6 +6,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.DashPathEffect;
+import android.graphics.RectF;
+import com.cocode.vcode.ide.core.snippet.SnippetSession;
+import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
+import com.cocode.vcode.ide.core.snippet.ast.ParsedSnippet;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Shader;
@@ -158,6 +163,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private Paint searchMatchPaint;
     private Paint searchActivePaint;
     private Paint bracketHighlightPaint;
+    // Interactive snippet session state and zero-allocation canvas visual markers
+    private SnippetSession activeSnippetSession = null;
+    private Paint tabstopHighlightPaint;
+    private Paint mirrorHighlightPaint;
+    private RectF snippetHighlightRect;
+    private boolean isNavigatingSnippetTabstop = false;
     private int longestLineLength;
     private boolean longestLineDirty = false;
     // Cached theme colors
@@ -382,6 +393,19 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         bracketHighlightPaint.setStyle(Paint.Style.STROKE);
         bracketHighlightPaint.setStrokeWidth(3f);
 
+        tabstopHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tabstopHighlightPaint.setStyle(Paint.Style.STROKE);
+        tabstopHighlightPaint.setStrokeWidth(dpToPx(1.5f, context));
+        tabstopHighlightPaint.setColor(ContextCompat.getColor(context, R.color.vcode_snippet_tabstop_active));
+
+        mirrorHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        mirrorHighlightPaint.setStyle(Paint.Style.STROKE);
+        mirrorHighlightPaint.setStrokeWidth(dpToPx(1.5f, context));
+        mirrorHighlightPaint.setPathEffect(new DashPathEffect(new float[]{dpToPx(3f, context), dpToPx(3f, context)}, 0));
+        mirrorHighlightPaint.setColor(ContextCompat.getColor(context, R.color.vcode_snippet_tabstop_mirror));
+
+        snippetHighlightRect = new RectF();
+
         handleRadiusPx = dpToPx(5);
         handleThresholdPx = dpToPx(20);
         setTabSize(new AppSettings().tabSize);
@@ -514,6 +538,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             public void onInsert(int line, int col, CharSequence inserted) {
                 updateLongestLine(line);
                 dirtyTracker.addEdit(content.flatOffset(new ContentPosition(line, col)), 0, inserted.length());
+                if (activeSnippetSession != null) {
+                    int flatOffset = content.flatOffset(new ContentPosition(line, col));
+                    activeSnippetSession.handleTextChange(flatOffset, 0, inserted.length(), content);
+                }
                 scheduleHighlight();
                 dispatchContentChanged();
                 scheduleVisualLayoutRebuild();
@@ -521,8 +549,17 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
             @Override
             public void onDelete(int startLine, int startCol, int endLine, int endCol) {
+                onDelete(startLine, startCol, endLine, endCol, 1);
+            }
+
+            @Override
+            public void onDelete(int startLine, int startCol, int endLine, int endCol, int deletedLength) {
                 longestLineDirty = true;
                 dirtyTracker.addEdit(content.flatOffset(new ContentPosition(startLine, startCol)), 1, 0);
+                if (activeSnippetSession != null) {
+                    int flatOffset = content.flatOffset(new ContentPosition(startLine, startCol));
+                    activeSnippetSession.handleTextChange(flatOffset, deletedLength, 0, content);
+                }
                 scheduleHighlight();
                 boolean externalDelete = !isDeletingText && !isProgrammaticChange;
                 if (externalDelete) {
@@ -756,6 +793,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         // 5. Bracket match highlights
         drawBracketHighlights(canvas, paddingLeft, paddingTop);
+
+        // 5b. Snippet session active and mirror highlights
+        drawSnippetSessionHighlights(canvas, firstLine, lastLine, paddingLeft, paddingTop);
 
         // 6. Cursor
         if (isFocused() && cursorVisible && selectionAnchor == null) {
@@ -1355,6 +1395,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 autoCompletePopup.dismiss();
                 return true;
             }
+            if (activeSnippetSession != null && activeSnippetSession.isActive()) {
+                cancelSnippetSession();
+                return true;
+            }
             if (hasSelection()) {
                 collapseSelection();
                 return true;
@@ -1436,6 +1480,14 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             case KeyEvent.KEYCODE_TAB:
                 if (isCtrl) {
                     return false;
+                }
+                if (activeSnippetSession != null && activeSnippetSession.isActive()) {
+                    if (isShift) {
+                        retreatSnippetTabstop();
+                    } else {
+                        advanceSnippetTabstop();
+                    }
+                    return true;
                 }
                 if (isShift) {
                     outdent();
@@ -3086,6 +3138,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             listener.run();
         }
 
+        if (activeSnippetSession != null && !isNavigatingSnippetTabstop && activeSnippetSession.isActive()) {
+            int cur = content.flatOffset(cursor);
+            if (cur < activeSnippetSession.getSnippetStart() || cur > activeSnippetSession.getSnippetEnd()) {
+                cancelSnippetSession();
+            }
+        }
+
         if (lspNavigationToolbar != null && lspNavigationToolbar.isVisible()) {
             lspNavigationToolbar.hide();
         }
@@ -3967,6 +4026,23 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         requestFocus();
 
+        ParsedSnippet parsed = TextMateSnippetParser.parse(snippetTemplate);
+        if (parsed != null && parsed.hasPlaceholders()) {
+            int insertOffset = content.flatOffset(cursor);
+            if (hasSelection()) {
+                int selStart = getSelectionStart();
+                int selEnd = getSelectionEnd();
+                ContentPosition delStart = content.positionAt(selStart);
+                ContentPosition delEnd = content.positionAt(selEnd);
+                content.delete(delStart.line, delStart.column, delEnd.line, delEnd.column);
+                cursor = delStart;
+                selectionAnchor = null;
+                insertOffset = selStart;
+            }
+            startSnippetSession(parsed, insertOffset);
+            return;
+        }
+
         String currentText = content.getText();
         int flatCursor = content.flatOffset(cursor);
         String formattedSnippet = getFormattedSnippet(snippetTemplate, flatCursor, currentText);
@@ -4021,6 +4097,211 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             else break;
         }
         return snippetTemplate.replace("\n", "\n" + baseIndent);
+    }
+
+
+    // -------------------------------------------------------------------------
+    // Snippet Session Navigation and Rendering
+    // -------------------------------------------------------------------------
+
+    public boolean hasActiveSnippetSession() {
+        return activeSnippetSession != null && activeSnippetSession.isActive();
+    }
+
+    public void advanceSnippetTabstop() {
+        if (activeSnippetSession == null) return;
+        isNavigatingSnippetTabstop = true;
+        try {
+            boolean hasNext = activeSnippetSession.nextTabstop();
+            if (hasNext) {
+                SnippetSession.TabstopGroup group = activeSnippetSession.getActiveGroup();
+                if (group != null) {
+                    int start = group.getPrimaryRange().getStart();
+                    int end = group.getPrimaryRange().getEnd();
+                    if (start == end) {
+                        setSelection(start);
+                    } else {
+                        setSelection(start, end);
+                    }
+                }
+            } else {
+                int exitOffset = activeSnippetSession.getFinalCursorOffset();
+                if (exitOffset >= 0 && exitOffset <= content.totalLength()) {
+                    setSelection(exitOffset);
+                }
+                activeSnippetSession = null;
+            }
+        } finally {
+            isNavigatingSnippetTabstop = false;
+        }
+        invalidate();
+    }
+
+    public void retreatSnippetTabstop() {
+        if (activeSnippetSession == null) return;
+        isNavigatingSnippetTabstop = true;
+        try {
+            boolean hasPrev = activeSnippetSession.previousTabstop();
+            if (hasPrev) {
+                SnippetSession.TabstopGroup group = activeSnippetSession.getActiveGroup();
+                if (group != null) {
+                    int start = group.getPrimaryRange().getStart();
+                    int end = group.getPrimaryRange().getEnd();
+                    if (start == end) {
+                        setSelection(start);
+                    } else {
+                        setSelection(start, end);
+                    }
+                }
+            }
+        } finally {
+            isNavigatingSnippetTabstop = false;
+        }
+        invalidate();
+    }
+
+    public void cancelSnippetSession() {
+        if (activeSnippetSession != null) {
+            activeSnippetSession.cancel();
+            activeSnippetSession = null;
+            invalidate();
+        }
+    }
+
+    public void startSnippetSession(@NonNull ParsedSnippet snippet, int insertionOffset) {
+        if (activeSnippetSession != null) {
+            activeSnippetSession.cancel();
+            activeSnippetSession = null;
+        }
+
+        ContentPosition pos = content.positionAt(insertionOffset);
+        String lineText = content.getLineCopy(pos.line);
+        StringBuilder baseIndent = new StringBuilder();
+        for (int i = 0; i < pos.column && i < lineText.length(); i++) {
+            char c = lineText.charAt(i);
+            if (c == ' ' || c == '\t') {
+                baseIndent.append(c);
+            } else {
+                break;
+            }
+        }
+
+        SnippetSession session = SnippetSession.create(snippet, insertionOffset, baseIndent.toString());
+        session.setListener(new SnippetSession.SessionListener() {
+            @Override
+            public void onSessionTerminated(boolean cancelled) {
+                activeSnippetSession = null;
+                invalidate();
+            }
+
+            @Override
+            public void onMirrorSynchronized() {
+                invalidate();
+            }
+        });
+
+        String expanded = session.getExpandedText();
+        isApplyingHighlight = true;
+        UndoStack.EditorSnapshot before = snapshotAt(pos, selectionAnchor);
+        content.insert(pos.line, pos.column, expanded);
+        ContentPosition afterPos = UndoStack.advancePosition(pos.line, pos.column, expanded);
+        UndoStack.EditorSnapshot after = snapshotAt(afterPos, null);
+        undoStack.commitPending();
+        undoStack.recordInsert(pos.line, pos.column, expanded, before, after);
+        undoStack.commitPending();
+        isApplyingHighlight = false;
+
+        if (session.isActive()) {
+            this.activeSnippetSession = session;
+            SnippetSession.TabstopGroup activeGroup = session.getActiveGroup();
+            if (activeGroup != null) {
+                isNavigatingSnippetTabstop = true;
+                try {
+                    int start = activeGroup.getPrimaryRange().getStart();
+                    int end = activeGroup.getPrimaryRange().getEnd();
+                    if (start == end) {
+                        setSelection(start);
+                    } else {
+                        setSelection(start, end);
+                    }
+                } finally {
+                    isNavigatingSnippetTabstop = false;
+                }
+            }
+        } else {
+            int exitOffset = session.getFinalCursorOffset();
+            setSelection(exitOffset);
+        }
+        scheduleHighlight();
+        invalidate();
+    }
+
+    private void drawSnippetSessionHighlights(Canvas canvas, int firstLine, int lastLine,
+                                              float paddingLeft, float paddingTop) {
+        if (activeSnippetSession == null || !activeSnippetSession.isActive()) return;
+
+        SnippetSession.TabstopGroup group = activeSnippetSession.getActiveGroup();
+        if (group == null) return;
+
+        float cornerRadius = dpToPx(3f, getContext());
+
+        // 1. Draw mirror highlights
+        for (SnippetSession.TextRange mirror : group.getMirrorRanges()) {
+            drawTextRangeHighlight(canvas, mirror, firstLine, lastLine, paddingLeft, paddingTop,
+                    mirrorHighlightPaint, cornerRadius);
+        }
+
+        // 2. Draw active primary tabstop highlight
+        drawTextRangeHighlight(canvas, group.getPrimaryRange(), firstLine, lastLine, paddingLeft, paddingTop,
+                tabstopHighlightPaint, cornerRadius);
+    }
+
+    private void drawTextRangeHighlight(Canvas canvas, SnippetSession.TextRange range,
+                                        int firstLine, int lastLine,
+                                        float paddingLeft, float paddingTop,
+                                        Paint paint, float cornerRadius) {
+        if (range == null) return;
+        ContentPosition startPos = content.positionAt(range.getStart());
+        ContentPosition endPos = content.positionAt(range.getEnd());
+
+        if (endPos.line < firstLine || startPos.line > lastLine) return;
+
+        for (int line = Math.max(startPos.line, firstLine); line <= Math.min(endPos.line, lastLine); line++) {
+            if (isLineInsideCollapsedBlock(line)) continue;
+            int lineLen = content.lineLength(line);
+            int colStart = (line == startPos.line) ? startPos.column : 0;
+            int colEnd = (line == endPos.line) ? endPos.column : lineLen;
+
+            if (!wordWrap) {
+                float x0 = paddingLeft + getCursorX(line, colStart);
+                float x1 = paddingLeft + getCursorX(line, colEnd);
+                float y0 = paddingTop + visualRowOf(line) * lineHeightPx;
+                if (x1 > x0) {
+                    snippetHighlightRect.set(x0, y0, x1, y0 + lineHeightPx);
+                    canvas.drawRoundRect(snippetHighlightRect, cornerRadius, cornerRadius, paint);
+                } else if (range.getLength() == 0) {
+                    canvas.drawLine(x0, y0, x0, y0 + lineHeightPx, paint);
+                }
+            } else {
+                int subRows = getSubRowCount(line);
+                for (int sr = 0; sr < subRows; sr++) {
+                    int srStart = getSubRowStart(line, sr);
+                    int srEndRow = getSubRowEnd(line, sr);
+                    if (colEnd <= srStart || colStart >= srEndRow) continue;
+                    int s = Math.max(colStart, srStart);
+                    int e = Math.min(colEnd, srEndRow);
+                    float x0 = paddingLeft + getSubRowCursorX(line, sr, s);
+                    float x1 = paddingLeft + getSubRowCursorX(line, sr, e);
+                    float y0 = paddingTop + (visualRowOf(line) + sr) * lineHeightPx;
+                    if (x1 > x0) {
+                        snippetHighlightRect.set(x0, y0, x1, y0 + lineHeightPx);
+                        canvas.drawRoundRect(snippetHighlightRect, cornerRadius, cornerRadius, paint);
+                    } else if (range.getLength() == 0) {
+                        canvas.drawLine(x0, y0, x0, y0 + lineHeightPx, paint);
+                    }
+                }
+            }
+        }
     }
 
     private ContentPosition clampPosition(ContentPosition pos) {
@@ -4395,6 +4676,18 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             String rawInsertText = insertText;
             if (insertText.contains("\n")) {
                 insertText = insertText.replace("\n", "\n" + baseIndent);
+            }
+
+            // Check if this is a TextMate snippet
+            if (insertText.contains("$")) {
+                ParsedSnippet parsedSnippet = TextMateSnippetParser.parse(insertText);
+                if (parsedSnippet != null && parsedSnippet.hasPlaceholders()) {
+                    content.delete(cursor.line, col, cursor.line, cursor.column);
+                    cursor = new ContentPosition(cursor.line, col);
+                    selectionAnchor = null;
+                    startSnippetSession(parsedSnippet, wordStart);
+                    return;
+                }
             }
 
             // Check if this is a Markdown table snippet

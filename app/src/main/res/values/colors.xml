@@ -48,6 +48,8 @@
     <color name="vcode_line_number_text">#9BA3C0</color>
     <color name="vcode_active_line_highlight">#EEF0FA</color>
     <color name="vcode_selection_color">#4D2B6EE8</color>
+    <color name="vcode_snippet_tabstop_active">#802B6EE8</color>
+    <color name="vcode_snippet_tabstop_mirror">#805A6080</color>
     <color name="vcode_branch_chip_bg">#1A2B6EE8</color>
     <color name="vcode_branch_chip_active_bg">#332B6EE8</color>
 

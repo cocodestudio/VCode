@@ -322,7 +322,11 @@ public class QuickSymbolBar extends LinearLayout {
 
         switch (sym) {
             case "Tab":
-                editor.insertText("    ");
+                if (editor.hasActiveSnippetSession()) {
+                    editor.advanceSnippetTabstop();
+                } else {
+                    editor.insertText("    ");
+                }
                 break;
             case "{":
                 editor.wrapSelection("{", "}");

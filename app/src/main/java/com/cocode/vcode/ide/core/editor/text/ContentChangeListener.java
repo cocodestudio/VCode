@@ -36,4 +36,18 @@ public interface ContentChangeListener {
      * @param endColumn   Zero-indexed column just past the last deleted character on {@code endLine}.
      */
     void onDelete(int startLine, int startColumn, int endLine, int endColumn);
+
+    /**
+     * Called after a range of text has been deleted from the document, including the total
+     * deleted character count. Defaults to invoking {@link #onDelete(int, int, int, int)}.
+     *
+     * @param startLine     Zero-indexed line where the deleted range began.
+     * @param startColumn   Zero-indexed column where the deleted range began.
+     * @param endLine       Zero-indexed line where the deleted range ended.
+     * @param endColumn     Zero-indexed column just past the last deleted character on {@code endLine}.
+     * @param deletedLength Exact count of characters deleted across the entire range.
+     */
+    default void onDelete(int startLine, int startColumn, int endLine, int endColumn, int deletedLength) {
+        onDelete(startLine, startColumn, endLine, endColumn);
+    }
 }

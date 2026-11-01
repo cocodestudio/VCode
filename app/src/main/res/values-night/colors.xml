@@ -42,6 +42,8 @@
     <color name="vcode_line_number_text">#3A4060</color>
     <color name="vcode_active_line_highlight">#1A1E2E</color>
     <color name="vcode_selection_color">#4D4F8EF7</color>
+    <color name="vcode_snippet_tabstop_active">#804F8EF7</color>
+    <color name="vcode_snippet_tabstop_mirror">#807B82A0</color>
     <color name="vcode_branch_chip_bg">#1A4F8EF7</color>
     <color name="vcode_branch_chip_active_bg">#334F8EF7</color>
 
