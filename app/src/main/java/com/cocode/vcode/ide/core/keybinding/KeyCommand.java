@@ -19,7 +19,6 @@ public enum KeyCommand {
     PREV_TAB("workbench.action.previousEditor", R.string.vcode_cmd_prev_tab, KeyCategory.NAVIGATION, "Ctrl+Shift+Tab", Scope.GLOBAL),
     TOGGLE_SIDEBAR("workbench.action.toggleSidebar", R.string.vcode_cmd_toggle_sidebar, KeyCategory.VIEW, "Ctrl+B", Scope.GLOBAL),
     SHOW_PROBLEMS("workbench.action.showProblems", R.string.vcode_cmd_show_problems, KeyCategory.VIEW, "Ctrl+Shift+M", Scope.GLOBAL),
-    SHOW_SNIPPETS("workbench.action.showSnippets", R.string.vcode_cmd_show_snippets, KeyCategory.EDITOR, "Ctrl+Shift+P", Scope.GLOBAL),
     RUN_PREVIEW("workbench.action.runPreview", R.string.vcode_cmd_run_preview, KeyCategory.VIEW, "F5", Scope.GLOBAL),
     OPEN_SETTINGS("workbench.action.openSettings", R.string.vcode_cmd_open_settings, KeyCategory.VIEW, "Ctrl+,", Scope.GLOBAL),
     OPEN_GIT("workbench.action.openGit", R.string.vcode_cmd_open_git, KeyCategory.GIT, "Ctrl+Shift+G", Scope.GLOBAL),

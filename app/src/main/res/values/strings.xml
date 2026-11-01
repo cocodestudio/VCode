@@ -199,7 +199,6 @@
     <string name="vcode_delete_project">Delete \'%s\' project?</string>
     <string name="vcode_delete_file">Delete \'%s\' file?</string>
     <string name="vcode_delete_folder">Delete \'%s\' folder?</string>
-    <string name="vcode_delete_snippet">Delete \'%s\' snippet?</string>
     <string name="vcode_delete_branch">Delete \'%1$s\' branch?</string>
     <string name="vcode_action_cannot_be_undone">Are you sure you want to delete this %s? This action is permanent and cannot be undone.</string>
     <string name="vcode_action_delete">Delete</string>
@@ -226,20 +225,6 @@
     <string name="vcode_hint_extract_scripts">e.g., script.js</string>
     <string name="vcode_file_name_is_required">File name is required</string>
     <string name="vcode_extract_tags_html_only">Extraction is only available for HTML files</string>
-
-    <!--    Bottom Sheet: Snippet Manager-->
-    <string name="vcode_snippet_manager">Snippet Manager</string>
-    <string name="vcode_search_snippet_by_name">Search snippet by name</string>
-
-    <!--    Bottom Sheet: Create/Edit Snippet-->
-    <string name="vcode_create_snippet">Create Snippet</string>
-    <string name="vcode_enter_snippet_title_and_code">Enter snippet title and code</string>
-    <string name="vcode_snippet_title">Snippet Title</string>
-    <string name="vcode_snippet_title_hint">e.g., For Loop</string>
-    <string name="vcode_snippet_code">Snippet Code</string>
-    <string name="vcode_snippet_code_hint">Code (Use | for cursor placement)</string>
-    <string name="vcode_edit_snippet">Edit Snippet</string>
-    <string name="vcode_edit_snippet_title_and_code">Edit snippet title and code</string>
 
     <!--    Bottom Sheet: Git Author Info-->
     <string name="vcode_git_author_info">Author Info</string>
@@ -428,10 +413,6 @@
 
     <!--    Empty State: Editor Activity-->
     <string name="vcode_open_file_from_explorer">Open a file from the file explorer</string>
-
-    <!--    Empty State: Snippet Sheet-->
-    <string name="vcode_no_snippet_yet">No snippets yet</string>
-    <string name="vcode_save_reusable_code_block">Save reusable code blocks here.</string>
 
     <!--    Empty State: Git Remote Fragment-->
     <string name="vcode_link_github_account">Link GitHub Account</string>
@@ -669,7 +650,6 @@
     <string name="vcode_cmd_extract_css">Extract CSS</string>
     <string name="vcode_cmd_extract_js">Extract JS</string>
     <string name="vcode_cmd_show_problems">Show Problems</string>
-    <string name="vcode_cmd_show_snippets">Show Snippets / Emmet</string>
     <string name="vcode_cmd_run_preview">Run Live Preview</string>
     <string name="vcode_cmd_open_settings">Open Settings</string>
     <string name="vcode_cmd_open_git">Open Git</string>

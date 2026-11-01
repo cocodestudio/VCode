@@ -58,7 +58,6 @@ import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
 import com.cocode.vcode.ide.ui.filetree.FileTreeFragment;
 import com.cocode.vcode.ide.ui.sheets.editor.GoToLineBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.editor.ProblemsBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.editor.SnippetsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.NewFileBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.NewFolderBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
@@ -539,10 +538,6 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             }
             case SHOW_PROBLEMS: {
                 showProblemsSheet();
-                return true;
-            }
-            case SHOW_SNIPPETS: {
-                showSnippetManager();
                 return true;
             }
             case RUN_PREVIEW: {
@@ -1128,11 +1123,6 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             }
 
             @Override
-            public void onShowSnippetManager() {
-                showSnippetManager();
-            }
-
-            @Override
             public void onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type type) {
                 extractTagsFromCurrentFile(type);
             }
@@ -1228,18 +1218,6 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             if (codeEditText != null) binding.findReplaceBar.setEditor(codeEditText);
             binding.findReplaceBar.slideDown();
         }
-    }
-
-    private void showSnippetManager() {
-        SnippetsBottomSheet snippetsSheet = new SnippetsBottomSheet();
-        snippetsSheet.setListener(snippet -> {
-            CodeEditText codeEditText = getActiveCodeEditor();
-            if (codeEditText != null && snippet.getContent() != null) {
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
-                        codeEditText.insertSnippet(snippet.getContent()), 250);
-            }
-        });
-        snippetsSheet.show(getSupportFragmentManager(), "Snippets");
     }
 
     private void saveCurrentEditorState() {

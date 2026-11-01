@@ -69,8 +69,6 @@ public class EditorMenuHelper {
             consoleSheet.show(fragmentManager, "ConsoleSheet");
         }));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_star, "Snippet Manager", callbacks::onShowSnippetManager));
-
         options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_terminal, activity.getString(R.string.vcode_terminal), () -> viewModel.openTerminal()));
 
         options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_box, activity.getString(R.string.vcode_package_manager), () -> {
@@ -139,8 +137,6 @@ public class EditorMenuHelper {
         void onFormatCode();
 
         void onGoToLine();
-
-        void onShowSnippetManager();
 
         void onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type type);
 
