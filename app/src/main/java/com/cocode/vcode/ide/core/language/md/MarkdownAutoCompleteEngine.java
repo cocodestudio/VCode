@@ -123,14 +123,10 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
 
     private void initSnippets() {
         try {
-            String json = loadAssetJson("completions/markdown_snippets.json");
-            org.json.JSONArray arr = new org.json.JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                org.json.JSONObject obj = arr.getJSONObject(i);
-                String label = obj.getString("label");
-                String insertText = obj.optString("insertText", label);
-                String detail = obj.optString("detail", "");
-                addSnippet(label, insertText, detail, CompletionItem.Type.SNIPPET);
+            List<CompletionItem> tmSnippets =
+                    com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippetCompletionItems("markdown");
+            if (tmSnippets != null && !tmSnippets.isEmpty()) {
+                staticSnippets.addAll(tmSnippets);
             }
         } catch (Exception ignored) {
         }

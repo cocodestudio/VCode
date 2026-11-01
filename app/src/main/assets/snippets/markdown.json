@@ -1,0 +1,106 @@
+{
+  "Markdown Table 2-Col": {
+    "prefix": "table",
+    "body": [
+      "| ${1:Header 1} | ${2:Header 2} |",
+      "| --- | --- |",
+      "| ${3:Item 1} | ${4:Item 2} |",
+      "$0"
+    ],
+    "description": "Two-column Markdown table"
+  },
+  "Markdown Table 3-Col": {
+    "prefix": "table3",
+    "body": [
+      "| ${1:Column 1} | ${2:Column 2} | ${3:Column 3} |",
+      "| --- | --- | --- |",
+      "| ${4:Value 1} | ${5:Value 2} | ${6:Value 3} |",
+      "$0"
+    ],
+    "description": "Three-column Markdown table"
+  },
+  "Fenced Code Block": {
+    "prefix": "codeblock",
+    "body": [
+      "```${1|javascript,typescript,html,css,json,markdown,bash,python|}",
+      "$0",
+      "```"
+    ],
+    "description": "Code fence with language choice"
+  },
+  "Task List Item": {
+    "prefix": "task",
+    "body": [
+      "- [ ] ${1:Task item}"
+    ],
+    "description": "GitHub Flavored Markdown task list item"
+  },
+  "Hyperlink": {
+    "prefix": "link",
+    "body": [
+      "[${1:Link text}](${2:https://})"
+    ],
+    "description": "Markdown hyperlink"
+  },
+  "Image Link": {
+    "prefix": "img",
+    "body": [
+      "![${1:Alt text}](${2:https://})"
+    ],
+    "description": "Markdown embedded image"
+  },
+  "Shields Badge": {
+    "prefix": "badge",
+    "body": [
+      "[![${1:Label}](${2:https://img.shields.io/badge/})}](${3:https://})"
+    ],
+    "description": "Shields.io Markdown status badge"
+  },
+  "Bold Text": {
+    "prefix": "bold",
+    "body": [
+      "**${1:bold text}**$0"
+    ],
+    "description": "Bold formatted text"
+  },
+  "Italic Text": {
+    "prefix": "italic",
+    "body": [
+      "*${1:italic text}*$0"
+    ],
+    "description": "Italic formatted text"
+  },
+  "Strikethrough Text": {
+    "prefix": "strikethrough",
+    "body": [
+      "~~${1:strikethrough text}~~$0"
+    ],
+    "description": "Strikethrough formatted text"
+  },
+  "Inline Code": {
+    "prefix": "inlineCode",
+    "body": [
+      "`${1:code}`$0"
+    ],
+    "description": "Inline monospace code snippet"
+  },
+  "Blockquote": {
+    "prefix": "quote",
+    "body": [
+      "> ${1:Quoted text}"
+    ],
+    "description": "Blockquote markdown callout"
+  },
+  "Collapsible Details": {
+    "prefix": "details",
+    "body": [
+      "<details>",
+      "<summary>${1:Summary description}</summary>",
+      "",
+      "$0",
+      "</details>"
+    ],
+    "description": "Collapsible HTML details block"
+  }
+}
+

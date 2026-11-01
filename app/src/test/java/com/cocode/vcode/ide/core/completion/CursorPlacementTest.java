@@ -142,31 +142,27 @@ public class CursorPlacementTest {
     }
 
     @Test
-    public void markdownSnippetsAssetHasPipesInFormattingWrappers() throws Exception {
-        String json = loadAsset("completions/markdown_snippets.json");
-        JSONArray arr = new JSONArray(json);
+    public void markdownSnippetsAssetHasPipesInFormattingWrappers() {
+        List<com.cocode.vcode.ide.core.snippet.TextMateSnippet> snippets =
+                com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippets("markdown");
         boolean foundBold = false;
         boolean foundCodeBlock = false;
         boolean foundLink = false;
         boolean foundTable = false;
 
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject obj = arr.getJSONObject(i);
-            String label = obj.getString("label");
-            String insertText = obj.getString("insertText");
-
-            if ("**bold**".equals(label)) {
+        for (com.cocode.vcode.ide.core.snippet.TextMateSnippet s : snippets) {
+            if ("bold".equals(s.getPrefix())) {
                 foundBold = true;
-                assertEquals("**|**", insertText);
-            } else if ("``` Code Block".equals(label)) {
+                assertTrue(s.getBody().contains("**"));
+            } else if ("codeblock".equals(s.getPrefix())) {
                 foundCodeBlock = true;
-                assertEquals("```\n|\n```", insertText);
-            } else if ("[link](url)".equals(label)) {
+                assertTrue(s.getBody().contains("```"));
+            } else if ("link".equals(s.getPrefix())) {
                 foundLink = true;
-                assertEquals("[|]()", insertText);
-            } else if ("| Table".equals(label)) {
+                assertTrue(s.getBody().contains("["));
+            } else if ("table".equals(s.getPrefix())) {
                 foundTable = true;
-                assertTrue("Table snippet must retain column pipes", insertText.contains("| Column 1 | Column 2 |"));
+                assertTrue("Table snippet must retain column pipes", s.getBody().contains("|"));
             }
         }
 

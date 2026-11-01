@@ -734,19 +734,19 @@ public final class StaticCompletionLoader {
     private static void loadJsonSnippetsFromAssets() {
         synchronized (lock) {
             if (jsonSnippetsCache != null) return;
-            File cacheFile = getBinaryCacheFile("v1_json_snippets.bin");
-            StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
-            if (cached != null && cached.length > 0) {
-                jsonSnippetsCache = cached;
+            String override = StaticAssetReader.readAsset(JSON_SNIPPETS_ASSET);
+            if (override != null && !override.isEmpty()) {
+                jsonSnippetsCache = parseFlatItemArray(override, /*acceptsColor*/false);
                 return;
             }
-            String json = StaticAssetReader.readAsset(JSON_SNIPPETS_ASSET);
-            jsonSnippetsCache = parseFlatItemArray(json, /*acceptsColor*/false);
-            if (jsonSnippetsCache != null) {
-                final StaticCompletionItem[] snips = jsonSnippetsCache;
-                scheduleBinaryCacheSave("v1_json_snippets.bin", () ->
-                        saveFlatItemsToBinaryCache(getBinaryCacheFile("v1_json_snippets.bin"), snips));
+            List<com.cocode.vcode.ide.core.snippet.TextMateSnippet> tmSnippets =
+                    com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippets("json");
+            StaticCompletionItem[] arr = new StaticCompletionItem[tmSnippets.size()];
+            for (int i = 0; i < tmSnippets.size(); i++) {
+                com.cocode.vcode.ide.core.snippet.TextMateSnippet s = tmSnippets.get(i);
+                arr[i] = new StaticCompletionItem(s.getPrefix(), s.getBody(), s.getDescription(), "SNIPPET");
             }
+            jsonSnippetsCache = arr;
         }
     }
 
