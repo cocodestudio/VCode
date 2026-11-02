@@ -55,11 +55,9 @@ public class StaticCompletionProviderTest {
     }
 
     private void seedJson() {
-        String json = "[" +
-                "{\"label\": \"key: value\", \"snippet\": \"\\\"|\\\": \\\"\\\"\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"package.json\", \"snippet\": \"{}\", \"type\": \"SNIPPET\"}" +
-                "]";
-        StaticAssetReader.setAssetOverride(StaticCompletionLoader.JSON_SNIPPETS_ASSET, json);
+        // Snippets are loaded directly via TextMateSnippetRegistry; reset caches to ensure fresh load.
+        StaticCompletionLoader.resetForTest();
+        JsonStaticCompletionDispatcher.clearCachesForTest();
     }
 
     @Test

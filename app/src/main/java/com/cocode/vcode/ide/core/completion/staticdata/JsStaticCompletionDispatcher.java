@@ -91,15 +91,19 @@ public final class JsStaticCompletionDispatcher {
         StaticCompletionItem[] items = StaticCompletionLoader.getJsKeywords();
         List<CompletionItem> out = new ArrayList<>(items.length);
         for (StaticCompletionItem k : items) {
+            CompletionItem.Type type = mapType(k.type);
             String insert = k.insertText;
             int cursorOffset = 0;
-            if (insert != null && insert.indexOf('|') >= 0) {
-                int pipe = insert.indexOf('|');
-                cursorOffset = pipe;
-                insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
+            if (type == CompletionItem.Type.SNIPPET) {
+                out.add(new CompletionItem(k.label, insert, k.detail, type, 0));
+            } else {
+                if (insert != null && insert.indexOf('|') >= 0) {
+                    int pipe = insert.indexOf('|');
+                    cursorOffset = pipe;
+                    insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
+                }
+                out.add(new CompletionItem(k.label, insert, k.detail, type, cursorOffset));
             }
-            out.add(new CompletionItem(k.label, insert, k.detail,
-                    mapType(k.type), cursorOffset));
         }
         CACHED_COMPLETIONS = out;
         return out;

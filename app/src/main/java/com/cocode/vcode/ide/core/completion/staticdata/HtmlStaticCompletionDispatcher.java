@@ -262,15 +262,17 @@ public final class HtmlStaticCompletionDispatcher {
         }
         for (String a : StaticCompletionLoader.getHtmlGlobalAttributes()) {
             if (globalNames.add(a.toLowerCase())) {
-                String insert = BOOLEAN_ATTRS.contains(a.toLowerCase()) ? a : a + "=\"|\"";
-                globals.add(new CompletionItem(a, insert, "Global attribute", CompletionItem.Type.ATTRIBUTE, 0));
+                boolean isBool = BOOLEAN_ATTRS.contains(a.toLowerCase());
+                String insert = isBool ? a : a + "=\"\"";
+                int cursorOffset = isBool ? 0 : a.length() + 2;
+                globals.add(new CompletionItem(a, insert, "Global attribute", CompletionItem.Type.ATTRIBUTE, cursorOffset));
             }
         }
         CACHED_GLOBAL_ATTRS = globals;
 
         List<CompletionItem> prefixes = new ArrayList<>();
         for (String p : StaticCompletionLoader.getHtmlGlobalAttributePrefixes()) {
-            prefixes.add(new CompletionItem(p, p + "=\"|\"", "Global attribute prefix", CompletionItem.Type.ATTRIBUTE, 0));
+            prefixes.add(new CompletionItem(p, p + "=\"\"", "Global attribute prefix", CompletionItem.Type.ATTRIBUTE, p.length() + 2));
         }
         CACHED_GLOBAL_PREFIXES = prefixes;
     }

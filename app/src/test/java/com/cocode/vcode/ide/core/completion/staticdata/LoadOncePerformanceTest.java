@@ -39,8 +39,6 @@ public class LoadOncePerformanceTest {
                 StaticCompletionLoader.CSS_PROPERTIES_ASSET, "[{\"property\":\"color\",\"values\":[\"red\"]}]");
         StaticAssetReader.setAssetOverride(
                 StaticCompletionLoader.CSS_COLORS_ASSET, "{\"colors\":[\"red\"],\"color_functions\":[],\"global_functions\":[\"var(--|)\"]}");
-        StaticAssetReader.setAssetOverride(
-                StaticCompletionLoader.JSON_SNIPPETS_ASSET, "[{\"label\":\"{}\",\"snippet\":\"{\\n  |\\n}\",\"type\":\"SNIPPET\"}]");
 
         // First call — populates the cache.
         Object js1   = StaticCompletionLoader.getJsKeywords();

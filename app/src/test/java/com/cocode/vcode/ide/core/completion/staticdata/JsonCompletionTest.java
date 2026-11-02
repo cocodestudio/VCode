@@ -23,23 +23,15 @@ public class JsonCompletionTest {
     @After
     public void cleanup() {
         StaticCompletionLoader.resetForTest();
+        JsonStaticCompletionDispatcher.clearCachesForTest();
+        com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().clearCache();
         StaticAssetReader.resetForTest();
     }
 
     private void seedLoader() {
-        String json = "[" +
-                "{\"label\": \"{}\", \"snippet\": \"{\\n  |\\n}\", \"detail\": \"Empty Object\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"[]\", \"snippet\": \"[\\n  |\\n]\", \"detail\": \"Empty Array\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"key: value\", \"snippet\": \"\\\"|\\\": \\\"\\\"\", \"detail\": \"Key-Value Pair\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"key: object\", \"snippet\": \"\\\"|\\\": {\\n  \\n}\", \"detail\": \"Key-Object Pair\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"key: array\", \"snippet\": \"\\\"|\\\": [\\n  \\n]\", \"detail\": \"Key-Array Pair\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"key: number\", \"snippet\": \"\\\"|\\\": 0\", \"detail\": \"Key-Number Pair\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"key: boolean\", \"snippet\": \"\\\"|\\\": true\", \"detail\": \"Key-Boolean Pair\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"package.json\", \"snippet\": \"{\\n  \\\"name\\\": \\\"|\\\"\\n}\", \"detail\": \"Node.js Manifest\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"tsconfig.json\", \"snippet\": \"{\\n  \\\"compilerOptions\\\": {}\\n}\", \"detail\": \"TypeScript Config\", \"type\": \"SNIPPET\"}," +
-                "{\"label\": \"eslintrc.json\", \"snippet\": \"{\\n  \\\"env\\\": {}\\n}\", \"detail\": \"ESLint Config\", \"type\": \"SNIPPET\"}" +
-                "]";
-        StaticAssetReader.setAssetOverride(StaticCompletionLoader.JSON_SNIPPETS_ASSET, json);
+        StaticCompletionLoader.resetForTest();
+        JsonStaticCompletionDispatcher.clearCachesForTest();
+        com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().clearCache();
     }
 
     // --- M.16 ----------------------------------------------------------
@@ -221,5 +213,33 @@ public class JsonCompletionTest {
         if (a == null ? b == null : a.equals(b)) {
             throw new AssertionError("expected " + a + " to not equal " + b);
         }
+    }
+
+    @Test
+    public void choiceSyntaxInJsonSnippetsPreservedAndParsed() {
+        seedLoader();
+        List<CompletionItem> items = JsonStaticCompletionDispatcher.buildCompletions(
+                JsonStaticCompletionDispatcher.Position.KEY, null);
+        CompletionItem boolItem = null;
+        for (CompletionItem item : items) {
+            if ("key: boolean".equals(item.getLabel())) {
+                boolItem = item;
+                break;
+            }
+        }
+        assertNotNull("key: boolean snippet must exist", boolItem);
+        assertEquals(CompletionItem.Type.SNIPPET, boolItem.getType());
+        assertTrue("Choice syntax ${2|true,false|} must retain pipes intact",
+                boolItem.getInsertText().contains("${2|true,false|}"));
+
+        com.cocode.vcode.ide.core.snippet.ast.ParsedSnippet parsed =
+                com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.parse(boolItem.getInsertText());
+        assertNotNull("Parsed snippet must not be null", parsed);
+        com.cocode.vcode.ide.core.snippet.ast.TabstopNode tabstop2 = parsed.getPrimaryTabstop(2);
+        assertTrue("Tabstop 2 must be a ChoiceNode", tabstop2 instanceof com.cocode.vcode.ide.core.snippet.ast.ChoiceNode);
+        com.cocode.vcode.ide.core.snippet.ast.ChoiceNode choice = (com.cocode.vcode.ide.core.snippet.ast.ChoiceNode) tabstop2;
+        assertEquals(2, choice.getChoices().size());
+        assertEquals("true", choice.getChoices().get(0));
+        assertEquals("false", choice.getChoices().get(1));
     }
 }

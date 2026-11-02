@@ -82,7 +82,7 @@ public class HtmlDefinitionsTest {
         // Verify data- prefix template
         CompletionItem data = findItem(globals, "data-");
         assertNotNull(data);
-        assertEquals("data-|=\"\"", data.getEffectiveInsertText());
+        assertEquals("data-=\"\"", data.getEffectiveInsertText());
     }
 
     @Test
@@ -121,7 +121,7 @@ public class HtmlDefinitionsTest {
 
         CompletionItem comment = findItem(doctypes, "<!-- -->");
         assertNotNull(comment);
-        assertEquals("<!-- | -->", comment.getEffectiveInsertText());
+        assertEquals("<!-- -->", comment.getEffectiveInsertText());
     }
 
     @Test

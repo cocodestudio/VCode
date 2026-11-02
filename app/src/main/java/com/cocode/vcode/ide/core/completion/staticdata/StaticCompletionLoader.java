@@ -38,12 +38,11 @@ public final class StaticCompletionLoader {
     public static final String CSS_PROPERTIES_ASSET = "completions/css_properties.json";
     public static final String CSS_VALUES_ASSET = "completions/css_values.json";
     public static final String CSS_COLORS_ASSET = "completions/css_colors.json";
-    public static final String JSON_SNIPPETS_ASSET = "completions/json_snippets.json";
     public static final String JSON_SCHEMAS_ASSET = "completions/json_schemas.json";
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 1;
+    private static final int BINARY_CACHE_VERSION = 2;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -733,11 +732,6 @@ public final class StaticCompletionLoader {
     private static void loadJsonSnippetsFromAssets() {
         synchronized (lock) {
             if (jsonSnippetsCache != null) return;
-            String override = StaticAssetReader.readAsset(JSON_SNIPPETS_ASSET);
-            if (override != null && !override.isEmpty()) {
-                jsonSnippetsCache = parseFlatItemArray(override, /*acceptsColor*/false);
-                return;
-            }
             List<com.cocode.vcode.ide.core.snippet.TextMateSnippet> tmSnippets =
                     com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippets("json");
             StaticCompletionItem[] arr = new StaticCompletionItem[tmSnippets.size()];

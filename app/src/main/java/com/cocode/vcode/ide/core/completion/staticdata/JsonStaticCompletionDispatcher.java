@@ -172,15 +172,8 @@ public final class JsonStaticCompletionDispatcher {
     }
 
     private static CompletionItem buildFromStaticItem(StaticCompletionItem k) {
-        String insert = k.insertText;
-        int cursorOffset = 0;
-        if (insert != null && insert.indexOf('|') >= 0) {
-            int pipe = insert.indexOf('|');
-            cursorOffset = pipe;
-            insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
-        }
-        return new CompletionItem(k.label, insert, k.detail,
-                CompletionItem.Type.SNIPPET, cursorOffset);
+        return new CompletionItem(k.label, k.insertText, k.detail,
+                CompletionItem.Type.SNIPPET, 0);
     }
 
     public enum Position {

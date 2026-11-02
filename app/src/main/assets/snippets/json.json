@@ -57,6 +57,19 @@
     ],
     "description": "PWA web application manifest"
   },
+  "ESLint JSON": {
+    "prefix": "eslintrc.json",
+    "body": [
+      "{",
+      "\t\"env\": {",
+      "\t\t\"browser\": true,",
+      "\t\t\"es2021\": true",
+      "\t},",
+      "\t\"extends\": \"eslint:recommended\"",
+      "}"
+    ],
+    "description": "ESLint configuration template"
+  },
   "JSON Schema Ref": {
     "prefix": "schema",
     "body": [
@@ -122,4 +135,3 @@
     "description": "Empty JSON array block"
   }
 }
-
