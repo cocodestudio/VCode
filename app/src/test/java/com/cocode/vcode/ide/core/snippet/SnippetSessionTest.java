@@ -7,6 +7,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.snippet.ast.ParsedSnippet;
 import java.util.List;
 import org.junit.Test;
@@ -150,5 +152,89 @@ public class SnippetSessionTest {
         // Only final exit tabstop exists, so session should immediately be non-active
         assertFalse(session.isActive());
         assertEquals(14, session.getFinalCursorOffset());
+    }
+
+    @Test
+    public void testDocumentEditorIntegrationAndAtomicUndo() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("<${1:tag}>content</$1>$0");
+        assertNotNull(parsed);
+
+        Content content = new Content();
+        SnippetSession session = SnippetSession.create(parsed, 0, "");
+        content.loadText(session.getExpandedText());
+        assertEquals("<tag>content</tag>", content.getText());
+
+        UndoStack undoStack = new UndoStack();
+        session.setDocumentEditor((startOffset, endOffset, oldText, newText) -> {
+            ContentPosition startPos = content.positionAt(startOffset);
+            ContentPosition endPos = content.positionAt(endOffset);
+            UndoStack.EditorSnapshot before = new UndoStack.EditorSnapshot(startPos, null, 0, 0);
+            content.replace(startPos.line, startPos.column, endPos.line, endPos.column, newText);
+            ContentPosition afterPos = UndoStack.advancePosition(startPos.line, startPos.column, newText);
+            UndoStack.EditorSnapshot after = new UndoStack.EditorSnapshot(afterPos, null, 0, 0);
+            undoStack.recordReplace(startPos.line, startPos.column, endPos.line, endPos.column,
+                    oldText, newText, before, after);
+        });
+
+        // Simulate typing "header" into tabstop 1 [1, 4)
+        undoStack.beginAtomicGroup();
+        ContentPosition pStart = content.positionAt(1);
+        ContentPosition pEnd = content.positionAt(4);
+        UndoStack.EditorSnapshot snapBefore = new UndoStack.EditorSnapshot(pStart, null, 0, 0);
+        ContentPosition pAfter = UndoStack.advancePosition(1, 1, "header");
+        UndoStack.EditorSnapshot snapAfter = new UndoStack.EditorSnapshot(pAfter, null, 0, 0);
+        undoStack.recordReplace(pStart.line, pStart.column, pEnd.line, pEnd.column,
+                "tag", "header", snapBefore, snapAfter);
+
+        content.replace(0, 1, 0, 4, "header");
+        session.handleTextChange(1, 3, 6, content);
+        undoStack.endAtomicGroup();
+
+        // Verify both opening tag and closing mirror tag were synchronized
+        assertEquals("<header>content</header>", content.getText());
+
+        // Perform a single undo operation
+        assertTrue(undoStack.canUndo());
+        undoStack.undo(content);
+
+        // Verify that atomic undo reverted BOTH primary and mirror tabstops together
+        assertEquals("<tag>content</tag>", content.getText());
+
+        // Perform redo
+        assertTrue(undoStack.canRedo());
+        undoStack.redo(content);
+
+        // Verify that redo restores both primary and mirror tabstops together
+        assertEquals("<header>content</header>", content.getText());
+    }
+
+    @Test
+    public void testZeroAllocationPositionAtInContent() {
+        Content content = new Content("first line\nsecond line\nthird");
+        ContentPosition reusablePos = new ContentPosition(0, 0);
+
+        // Test offset 0
+        content.positionAt(0, reusablePos);
+        assertEquals(0, reusablePos.line);
+        assertEquals(0, reusablePos.column);
+
+        // Test offset on first line
+        content.positionAt(5, reusablePos);
+        assertEquals(0, reusablePos.line);
+        assertEquals(5, reusablePos.column);
+
+        // Test offset on second line (offset 11 is start of line 1)
+        content.positionAt(11, reusablePos);
+        assertEquals(1, reusablePos.line);
+        assertEquals(0, reusablePos.column);
+
+        content.positionAt(14, reusablePos);
+        assertEquals(1, reusablePos.line);
+        assertEquals(3, reusablePos.column);
+
+        // Test beyond end of document
+        content.positionAt(100, reusablePos);
+        assertEquals(2, reusablePos.line);
+        assertEquals(5, reusablePos.column);
     }
 }

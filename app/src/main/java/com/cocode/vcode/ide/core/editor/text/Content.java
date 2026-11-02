@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.editor.text;
 
+import androidx.annotation.NonNull;
 import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
@@ -388,15 +389,30 @@ public final class Content {
      *
      * @param offset Flat offset in {@code [0, totalLength()]}.
      */
-    public ContentPosition positionAt(int offset) {
+    /**
+     * Resolves the flat character offset into line and column coordinates, storing the result in
+     * the provided {@link ContentPosition} without heap allocations.
+     *
+     * <p>Runs in O(log n) time via binary search on the Fenwick tree.
+     *
+     * @param offset Flat character offset in {@code [0, totalLength()]}.
+     * @param outPos Target position holder to mutate in place.
+     */
+    public void positionAt(int offset, @NonNull ContentPosition outPos) {
         lock.readLock().lock();
         try {
-            if (offset <= 0) return ContentPosition.ZERO;
+            if (offset <= 0) {
+                if (outPos != ContentPosition.ZERO) {
+                    outPos.set(0, 0);
+                }
+                return;
+            }
             int lineCount = lines.size();
             long total = bitQuery(lineCount) - 1;
             if (offset >= total) {
                 int lastLine = lineCount - 1;
-                return new ContentPosition(lastLine, lines.get(lastLine).length());
+                outPos.set(lastLine, lines.get(lastLine).length());
+                return;
             }
 
             int index = 0;
@@ -419,10 +435,17 @@ public final class Content {
             } else {
                 col = Math.min(col, lines.get(line).length());
             }
-            return new ContentPosition(line, col);
+            outPos.set(line, col);
         } finally {
             lock.readLock().unlock();
         }
+    }
+
+    public ContentPosition positionAt(int offset) {
+        if (offset <= 0) return ContentPosition.ZERO;
+        ContentPosition pos = new ContentPosition(0, 0);
+        positionAt(offset, pos);
+        return pos;
     }
 
     /**

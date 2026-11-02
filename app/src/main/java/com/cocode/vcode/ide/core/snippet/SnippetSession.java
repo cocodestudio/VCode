@@ -107,6 +107,18 @@ public class SnippetSession {
             return Collections.unmodifiableList(mirrorRanges);
         }
 
+        public int getMirrorCount() {
+            return mirrorRanges.size();
+        }
+
+        public TextRange getMirrorRange(int index) {
+            return mirrorRanges.get(index);
+        }
+
+        public boolean hasMirrors() {
+            return !mirrorRanges.isEmpty();
+        }
+
         public void addMirrorRange(@NonNull TextRange range) {
             mirrorRanges.add(Objects.requireNonNull(range, "range cannot be null"));
         }
@@ -499,21 +511,61 @@ public class SnippetSession {
         }
     }
 
+    /**
+     * Interface through which SnippetSession routes buffer mutations during mirror synchronization.
+     * Allows the hosting editor to record undo/redo entries atomically.
+     */
+    public interface DocumentEditor {
+        /**
+         * Replaces the specified buffer character range with new text.
+         *
+         * @param startOffset Start offset in document buffer (inclusive).
+         * @param endOffset   End offset in document buffer (exclusive).
+         * @param oldText     The text being replaced.
+         * @param newText     The replacement text.
+         */
+        void replaceText(int startOffset, int endOffset, String oldText, String newText);
+    }
+
+    @Nullable
+    private DocumentEditor documentEditor;
+
+    public void setDocumentEditor(@Nullable DocumentEditor documentEditor) {
+        this.documentEditor = documentEditor;
+    }
+
+    @Nullable
+    public DocumentEditor getDocumentEditor() {
+        return documentEditor;
+    }
+
+    public boolean activeGroupHasMirrors() {
+        TabstopGroup group = getActiveGroup();
+        return group != null && group.hasMirrors();
+    }
+
     private void synchronizeMirrors(@NonNull TabstopGroup group, @NonNull Content content) {
         isSynchronizingMirrors = true;
         try {
             TextRange primary = group.getPrimaryRange();
             String newText = content.getSubstring(primary.getStart(), primary.getEnd());
 
-            for (TextRange mirror : group.getMirrorRanges()) {
+            int mirrorCount = group.getMirrorCount();
+            for (int i = 0; i < mirrorCount; i++) {
+                TextRange mirror = group.getMirrorRange(i);
                 int mStart = mirror.getStart();
                 int mEnd = mirror.getEnd();
                 int oldLen = mEnd - mStart;
                 int mirrorDelta = newText.length() - oldLen;
+                String oldText = content.getSubstring(mStart, mEnd);
 
-                ContentPosition startPos = content.positionAt(mStart);
-                ContentPosition endPos = content.positionAt(mEnd);
-                content.replace(startPos.line, startPos.column, endPos.line, endPos.column, newText);
+                if (documentEditor != null) {
+                    documentEditor.replaceText(mStart, mEnd, oldText, newText);
+                } else {
+                    ContentPosition startPos = content.positionAt(mStart);
+                    ContentPosition endPos = content.positionAt(mEnd);
+                    content.replace(startPos.line, startPos.column, endPos.line, endPos.column, newText);
+                }
 
                 mirror.setEnd(mStart + newText.length());
                 snippetEnd += mirrorDelta;

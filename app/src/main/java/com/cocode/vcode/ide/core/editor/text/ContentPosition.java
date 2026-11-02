@@ -12,22 +12,38 @@ package com.cocode.vcode.ide.core.editor.text;
  * {@code ContentPosition} rather than flat character offsets. Flat offsets are available on demand
  * via {@link Content#flatOffset(ContentPosition)} in O(1) amortised time.
  */
-public final class ContentPosition {
+public class ContentPosition {
 
     /**
-     * Canonical start-of-document position.
+     * Canonical immutable start-of-document position.
      */
-    public static final ContentPosition ZERO = new ContentPosition(0, 0);
+    public static final ContentPosition ZERO = new ContentPosition(0, 0) {
+        @Override
+        public void set(int line, int column) {
+            throw new UnsupportedOperationException("ContentPosition.ZERO is immutable");
+        }
+    };
     /**
      * Zero-indexed line index within the document.
      */
-    public final int line;
+    public int line;
     /**
      * Zero-indexed column index within the line (character position, not pixel position).
      */
-    public final int column;
+    public int column;
 
     public ContentPosition(int line, int column) {
+        this.line = line;
+        this.column = column;
+    }
+
+    /**
+     * Updates line and column coordinates in place.
+     *
+     * @param line   Zero-indexed line index.
+     * @param column Zero-indexed column index.
+     */
+    public void set(int line, int column) {
         this.line = line;
         this.column = column;
     }
