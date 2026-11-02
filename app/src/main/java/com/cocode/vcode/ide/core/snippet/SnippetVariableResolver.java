@@ -28,6 +28,13 @@ public class SnippetVariableResolver {
 
     public SnippetVariableResolver(
             @Nullable String filePath,
+            @Nullable FileType fileType,
+            @Nullable String selectedText) {
+        this(filePath, null, selectedText, null, fileType, null);
+    }
+
+    public SnippetVariableResolver(
+            @Nullable String filePath,
             @Nullable String workspaceRoot,
             @Nullable String selectedText,
             @Nullable String clipboardText,

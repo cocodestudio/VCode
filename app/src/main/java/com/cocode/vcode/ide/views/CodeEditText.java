@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.RectF;
 import com.cocode.vcode.ide.core.snippet.SnippetSession;
+import com.cocode.vcode.ide.core.snippet.SnippetVariableResolver;
 import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
 import com.cocode.vcode.ide.core.snippet.ast.ParsedSnippet;
 import android.graphics.Paint;
@@ -34,7 +35,6 @@ import androidx.core.view.GestureDetectorCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.completion.staticdata.SnippetCursorParser;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
@@ -4026,54 +4026,46 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         requestFocus();
 
-        ParsedSnippet parsed = TextMateSnippetParser.parse(snippetTemplate);
-        if (parsed != null && parsed.hasPlaceholders()) {
-            int insertOffset = content.flatOffset(cursor);
-            if (hasSelection()) {
-                int selStart = getSelectionStart();
-                int selEnd = getSelectionEnd();
-                ContentPosition delStart = content.positionAt(selStart);
-                ContentPosition delEnd = content.positionAt(selEnd);
-                content.delete(delStart.line, delStart.column, delEnd.line, delEnd.column);
-                cursor = delStart;
-                selectionAnchor = null;
-                insertOffset = selStart;
+        int insertOffset = content.flatOffset(cursor);
+        String selectedText = hasSelection() ? getSelectedText() : null;
+        int selStart = hasSelection() ? getSelectionStart() : -1;
+        int selEnd = hasSelection() ? getSelectionEnd() : -1;
+
+        SnippetVariableResolver resolver = new SnippetVariableResolver(
+                currentFile != null ? currentFile.getAbsolutePath() : null,
+                fileType,
+                selectedText
+        );
+        ParsedSnippet parsed = TextMateSnippetParser.parse(snippetTemplate, resolver);
+        if (parsed != null) {
+            undoStack.beginAtomicGroup();
+            try {
+                if (hasSelection()) {
+                    ContentPosition delStart = content.positionAt(selStart);
+                    ContentPosition delEnd = content.positionAt(selEnd);
+                    UndoStack.EditorSnapshot before = snapshotAt(delStart, selectionAnchor);
+                    content.delete(delStart.line, delStart.column, delEnd.line, delEnd.column);
+                    cursor = delStart;
+                    selectionAnchor = null;
+                    insertOffset = selStart;
+                    UndoStack.EditorSnapshot after = snapshotAt(cursor, null);
+                    undoStack.recordDelete(delStart.line, delStart.column, delEnd.line, delEnd.column, selectedText, before, after);
+                }
+                startSnippetSession(parsed, insertOffset);
+            } finally {
+                undoStack.endAtomicGroup();
             }
-            startSnippetSession(parsed, insertOffset);
             return;
         }
 
         String currentText = content.getText();
-        int flatCursor = content.flatOffset(cursor);
-        String formattedSnippet = getFormattedSnippet(snippetTemplate, flatCursor, currentText);
-
-        boolean isMarkdownTable = formattedSnippet.contains("| ---") || formattedSnippet.contains("|---");
-        int targetCursorOffset = -1;
-
-        if (!isMarkdownTable && (formattedSnippet.contains("$") || formattedSnippet.contains("|"))) {
-            SnippetCursorParser.Result r = SnippetCursorParser.parse(formattedSnippet);
-            if (r != null) {
-                formattedSnippet = r.insertText;
-                targetCursorOffset = r.cursorOffset;
-            }
-        }
-
+        String formattedSnippet = getFormattedSnippet(snippetTemplate, insertOffset, currentText);
         isApplyingHighlight = true;
         ContentPosition insertStart = cursor;
         UndoStack.EditorSnapshot before = snapshotAt(insertStart, selectionAnchor);
         content.insert(cursor.line, cursor.column, formattedSnippet);
-
-        if (targetCursorOffset >= 0) {
-            cursor = content.positionAt(flatCursor + targetCursorOffset);
-        } else if (isMarkdownTable) {
-            int firstCell = formattedSnippet.indexOf("| ");
-            cursor = content.positionAt(flatCursor + (firstCell != -1 ? firstCell + 2 : 0));
-        } else {
-            cursor = content.positionAt(flatCursor + formattedSnippet.length());
-        }
-
+        cursor = content.positionAt(insertOffset + formattedSnippet.length());
         UndoStack.EditorSnapshot after = snapshotAt(cursor, null);
-        // Commit any pending group first so the snippet is always its own undo step.
         undoStack.commitPending();
         undoStack.recordInsert(insertStart.line, insertStart.column, formattedSnippet, before, after);
         undoStack.commitPending();
@@ -4103,6 +4095,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     // -------------------------------------------------------------------------
     // Snippet Session Navigation and Rendering
     // -------------------------------------------------------------------------
+
+    public String getSelectedText() {
+        if (!hasSelection()) return "";
+        int start = getSelectionStart();
+        int end = getSelectionEnd();
+        return content.getSubstring(start, end);
+    }
 
     public boolean hasActiveSnippetSession() {
         return activeSnippetSession != null && activeSnippetSession.isActive();
@@ -4674,24 +4673,43 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 else break;
             }
             String rawInsertText = insertText;
-            if (insertText.contains("\n")) {
-                insertText = insertText.replace("\n", "\n" + baseIndent);
-            }
 
-            // Check if this is a TextMate snippet
-            if (insertText.contains("$")) {
-                ParsedSnippet parsedSnippet = TextMateSnippetParser.parse(insertText);
-                if (parsedSnippet != null && parsedSnippet.hasPlaceholders()) {
-                    content.delete(cursor.line, col, cursor.line, cursor.column);
-                    cursor = new ContentPosition(cursor.line, col);
-                    selectionAnchor = null;
-                    startSnippetSession(parsedSnippet, wordStart);
+            // 1. Snippet detection and interactive expansion
+            boolean isSnippet = item.isSnippet()
+                    || item.getType() == CompletionItem.Type.SNIPPET
+                    || (insertText != null && insertText.contains("$"));
+
+            if (isSnippet) {
+                SnippetVariableResolver resolver = new SnippetVariableResolver(
+                        currentFile != null ? currentFile.getAbsolutePath() : null,
+                        fileType,
+                        hasSelection() ? getSelectedText() : null
+                );
+                ParsedSnippet parsedSnippet = TextMateSnippetParser.parse(rawInsertText, resolver);
+                if (parsedSnippet != null) {
+                    undoStack.beginAtomicGroup();
+                    try {
+                        if (cursor.column > col) {
+                            int oldCol = cursor.column;
+                            String prefixDeleted = content.getSubstring(wordStart, flatCursor);
+                            UndoStack.EditorSnapshot before = snapshotAt(cursor, selectionAnchor);
+                            content.delete(cursor.line, col, cursor.line, cursor.column);
+                            cursor = new ContentPosition(cursor.line, col);
+                            selectionAnchor = null;
+                            UndoStack.EditorSnapshot after = snapshotAt(cursor, null);
+                            undoStack.recordDelete(cursor.line, col, cursor.line, oldCol, prefixDeleted, before, after);
+                        }
+                        startSnippetSession(parsedSnippet, wordStart);
+                    } finally {
+                        undoStack.endAtomicGroup();
+                    }
                     return;
                 }
             }
 
-            // Check if this is a Markdown table snippet
-            boolean isMarkdownTable = insertText.contains("| ---") || insertText.contains("|---");
+            if (insertText.contains("\n")) {
+                insertText = insertText.replace("\n", "\n" + baseIndent);
+            }
 
             boolean insideImport = isInsideImportStatement(flatCursor);
             if (insideImport) {
@@ -4699,22 +4717,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 insertText = item.getLabel();
             }
 
-            // Handle cursor marker or offset
-            int pipeIdx = isMarkdownTable ? -1 : insertText.indexOf('|');
-            String cleanInsert;
+            String cleanInsert = insertText;
             int finalCursorFlat;
-            if (pipeIdx >= 0) {
-                // Strip the cursor pipe and any subsequent marker pipes
-                cleanInsert = insertText.substring(0, pipeIdx)
-                        + insertText.substring(pipeIdx + 1).replace("|", "");
-                finalCursorFlat = wordStart + pipeIdx;
-            } else if (isMarkdownTable) {
-                cleanInsert = insertText;
-                int firstCell = insertText.indexOf("| ");
-                finalCursorFlat = wordStart + (firstCell != -1 ? firstCell + 2 : 0);
-            } else if (item.getCursorOffset() > 0) {
-                cleanInsert = insertText;
-                // Count newlines before cursorOffset in rawInsertText to adjust for baseIndent
+            if (item.getCursorOffset() > 0) {
                 int targetOffset = Math.min(rawInsertText.length(), item.getCursorOffset());
                 int newlinesBefore = 0;
                 for (int i = 0; i < targetOffset; i++) {
@@ -4723,10 +4728,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 int adjustedOffset = item.getCursorOffset() + (newlinesBefore * baseIndent.length());
                 finalCursorFlat = wordStart + Math.min(cleanInsert.length(), adjustedOffset);
             } else if (item.getCursorOffset() < 0) {
-                cleanInsert = insertText;
                 finalCursorFlat = wordStart + Math.max(0, cleanInsert.length() + item.getCursorOffset());
             } else {
-                cleanInsert = insertText;
                 finalCursorFlat = wordStart + cleanInsert.length();
             }
 

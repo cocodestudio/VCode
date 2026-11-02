@@ -25,7 +25,7 @@ public final class StaticCompletionItem {
     public final String label;
     /**
      * Raw insertion text. May contain a single {@code |} cursor marker
-     * (handled by {@link SnippetCursorParser}, M.2).
+     * (handled by TextMate snippet syntax (, , etc.)).
      */
     public final String insertText;
     public final String detail;

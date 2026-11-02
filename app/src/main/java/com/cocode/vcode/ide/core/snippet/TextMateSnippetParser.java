@@ -54,6 +54,19 @@ public class TextMateSnippetParser {
     }
 
     /**
+     * Converts a snippet template to plain text, stripping cursor markers and choice options.
+     */
+    public static String renderPlain(@Nullable String snippetTemplate) {
+        if (snippetTemplate == null || snippetTemplate.isEmpty()) {
+            return "";
+        }
+        if (snippetTemplate.contains("|") && !snippetTemplate.contains("$")) {
+            return snippetTemplate.replace("|", "");
+        }
+        return parse(snippetTemplate).toPlainText();
+    }
+
+    /**
      * Convenience method to parse, resolve variables, and convert a snippet to plain text.
      */
     @NonNull

@@ -21,7 +21,6 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
-import com.cocode.vcode.ide.core.completion.staticdata.SnippetCursorParser;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.service.Callback;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -1424,16 +1423,13 @@ public final class LspEditorBridge {
             if (li == null || li.label == null) continue;
             String insert = (li.insertText != null && !li.insertText.isEmpty())
                     ? li.insertText : li.label;
-            int cursorOffset = 0;
-            if (insert != null && (insert.contains("$") || insert.contains("|"))) {
-                SnippetCursorParser.Result r = SnippetCursorParser.parse(insert);
-                if (r != null) {
-                    insert = r.insertText;
-                    cursorOffset = r.cursorOffset;
-                }
+            CompletionItem.Type type = mapKindToLegacy(li.kind);
+            if (insert != null && (insert.contains("$1") || insert.contains("${") || insert.contains("$0")
+                    || li.kind == LspCompletionItem.KIND_SNIPPET)) {
+                type = CompletionItem.Type.SNIPPET;
             }
             CompletionItem ci = new CompletionItem(
-                    li.label, insert, li.detail, mapKindToLegacy(li.kind), cursorOffset);
+                    li.label, insert, li.detail, type, 0);
             ci.setReplaceLength(li.replaceLength);
             ci.setAdditionalTextEdits(li.additionalTextEdits);
             ci.setAutoImportPath(li.autoImportPath);

@@ -172,10 +172,14 @@ public final class JsonStaticCompletionDispatcher {
     }
 
     private static CompletionItem buildFromStaticItem(StaticCompletionItem k) {
-        SnippetCursorParser.Result r = SnippetCursorParser.parse(k.insertText);
-        String insertText = r != null ? r.insertText : k.insertText;
-        int cursorOffset = r != null ? r.cursorOffset : 0;
-        return new CompletionItem(k.label, insertText, k.detail,
+        String insert = k.insertText;
+        int cursorOffset = 0;
+        if (insert != null && insert.indexOf('|') >= 0) {
+            int pipe = insert.indexOf('|');
+            cursorOffset = pipe;
+            insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
+        }
+        return new CompletionItem(k.label, insert, k.detail,
                 CompletionItem.Type.SNIPPET, cursorOffset);
     }
 

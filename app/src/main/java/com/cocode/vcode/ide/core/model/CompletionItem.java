@@ -120,6 +120,10 @@ public class CompletionItem {
         return type;
     }
 
+    public boolean isSnippet() {
+        return type == Type.SNIPPET;
+    }
+
     public void setType(Type type) {
         this.type = type;
     }

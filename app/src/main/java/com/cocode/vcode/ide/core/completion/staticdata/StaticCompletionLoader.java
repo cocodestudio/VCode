@@ -235,12 +235,13 @@ public final class StaticCompletionLoader {
                     StaticCompletionItem[] tags = getHtmlTags();
                     List<CompletionItem> list = new ArrayList<>(tags.length);
                     for (StaticCompletionItem t : tags) {
-                        SnippetCursorParser.Result r = SnippetCursorParser.parse(t.insertText);
-                        String insert = r != null ? r.insertText : t.insertText;
-                        int offset = r != null ? r.cursorOffset : 0;
+                        String insert = t.insertText;
+                        if (insert != null && insert.contains("|") && !insert.contains("$")) {
+                            insert = insert.replace("|", "$0");
+                        }
                         list.add(new CompletionItem(t.label, insert,
                                 "HTML " + (t.detail == null ? "tag" : t.detail),
-                                CompletionItem.Type.TAG, offset));
+                                CompletionItem.Type.TAG, 0));
                     }
                     htmlTagCompletionItemsCache = Collections.unmodifiableList(list);
                 }
@@ -446,16 +447,17 @@ public final class StaticCompletionLoader {
                     StaticCompletionItem[] keywords = getJsKeywords();
                     List<CompletionItem> list = new ArrayList<>(keywords.length);
                     for (StaticCompletionItem k : keywords) {
-                        SnippetCursorParser.Result r = SnippetCursorParser.parse(k.insertText);
-                        String insertText = r != null ? r.insertText : k.insertText;
-                        int cursorOffset = r != null ? r.cursorOffset : 0;
+                        String insertText = k.insertText;
+                        if (insertText != null && insertText.contains("|") && !insertText.contains("$")) {
+                            insertText = insertText.replace("|", "$0");
+                        }
                         CompletionItem.Type type = CompletionItem.Type.KEYWORD;
                         if ("BUILTIN".equalsIgnoreCase(k.type)) {
                             type = CompletionItem.Type.BUILTIN;
                         } else if ("SNIPPET".equalsIgnoreCase(k.type)) {
                             type = CompletionItem.Type.SNIPPET;
                         }
-                        list.add(new CompletionItem(k.label, insertText, k.detail, type, cursorOffset));
+                        list.add(new CompletionItem(k.label, insertText, k.detail, type, 0));
                     }
                     jsKeywordCompletionItemsCache = Collections.unmodifiableList(list);
                 }
@@ -482,11 +484,8 @@ public final class StaticCompletionLoader {
                     StaticCompletionItem[] snippets = getJsonSnippets();
                     List<CompletionItem> list = new ArrayList<>(snippets.length);
                     for (StaticCompletionItem k : snippets) {
-                        SnippetCursorParser.Result r = SnippetCursorParser.parse(k.insertText);
-                        String insertText = r != null ? r.insertText : k.insertText;
-                        int cursorOffset = r != null ? r.cursorOffset : 0;
-                        list.add(new CompletionItem(k.label, insertText, k.detail,
-                                CompletionItem.Type.SNIPPET, cursorOffset));
+                        list.add(new CompletionItem(k.label, k.insertText, k.detail,
+                                CompletionItem.Type.SNIPPET, 0));
                     }
                     jsonSnippetCompletionItemsCache = Collections.unmodifiableList(list);
                 }

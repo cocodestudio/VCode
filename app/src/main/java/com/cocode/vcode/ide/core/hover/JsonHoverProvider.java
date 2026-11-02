@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
 import com.cocode.vcode.ide.core.language.json.JsonDocumentationProvider;
+import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
 import com.cocode.vcode.ide.core.language.json.JsonSchemaManager;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.HoverInfo;
@@ -48,7 +49,7 @@ public final class JsonHoverProvider implements LanguageServiceProviderRegistry.
             sb.append("### `\"").append(key).append("\"`\n\n");
             sb.append(description).append("\n\n");
             if (snippet != null && !snippet.isEmpty()) {
-                String cleanSnippet = snippet.replace("|", "");
+                String cleanSnippet = TextMateSnippetParser.renderPlain(snippet);
                 sb.append("**Snippet:**\n```json\n").append(cleanSnippet).append("\n```");
             }
             return sb.toString().trim();

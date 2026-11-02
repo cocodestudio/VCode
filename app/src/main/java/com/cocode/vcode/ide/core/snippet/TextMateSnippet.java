@@ -60,7 +60,8 @@ public class TextMateSnippet {
      */
     @NonNull
     public CompletionItem toCompletionItem() {
-        return new CompletionItem(prefix, body, description, CompletionItem.Type.SNIPPET, 0);
+        String label = (name != null && !name.isEmpty()) ? name : prefix;
+        return new CompletionItem(label, body, description, CompletionItem.Type.SNIPPET, 0);
     }
 
     @NonNull

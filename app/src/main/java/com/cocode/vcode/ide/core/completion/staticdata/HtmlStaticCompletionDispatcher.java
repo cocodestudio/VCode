@@ -46,7 +46,7 @@ public final class HtmlStaticCompletionDispatcher {
      * {@link CompletionItem} per tag from
      * {@link StaticCompletionLoader#getHtmlTags()}, with the
      * tag's snippet applied through
-     * {@link SnippetCursorParser}.
+     * TextMate snippet parsing.
      */
     private static volatile List<CompletionItem> CACHED_TAG_COMPLETIONS = null;
     private static volatile List<CompletionItem> CACHED_GLOBAL_ATTRS = null;
@@ -224,10 +224,16 @@ public final class HtmlStaticCompletionDispatcher {
         java.util.Map<String, List<CompletionItem>> attrs = new java.util.HashMap<>();
 
         for (StaticCompletionItem t : StaticCompletionLoader.getHtmlTags()) {
-            SnippetCursorParser.Result r = SnippetCursorParser.parse(t.insertText);
-            tags.add(new CompletionItem(t.label, r != null ? r.insertText : t.insertText,
+            String insert = t.insertText;
+            int cursorOffset = 0;
+            if (insert != null && insert.indexOf('|') >= 0) {
+                int pipe = insert.indexOf('|');
+                cursorOffset = pipe;
+                insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
+            }
+            tags.add(new CompletionItem(t.label, insert,
                     "HTML " + (t.detail == null ? "tag" : t.detail),
-                    CompletionItem.Type.TAG, r != null ? r.cursorOffset : 0));
+                    CompletionItem.Type.TAG, cursorOffset));
 
             if (t.attributes != null) {
                 List<CompletionItem> tagAttrs = new ArrayList<>();
@@ -238,7 +244,7 @@ public final class HtmlStaticCompletionDispatcher {
                     } else if (BOOLEAN_ATTRS.contains(a.toLowerCase())) {
                         tagAttrs.add(new CompletionItem(a, a, "Boolean attribute", CompletionItem.Type.ATTRIBUTE, 0));
                     } else {
-                        tagAttrs.add(new CompletionItem(a, a + "=\"|\"", "Attribute", CompletionItem.Type.ATTRIBUTE, 0));
+                        tagAttrs.add(new CompletionItem(a, a + "=\"\"", "Attribute", CompletionItem.Type.ATTRIBUTE, a.length() + 2));
                     }
                 }
                 attrs.put(t.label.toLowerCase(), tagAttrs);
@@ -277,7 +283,7 @@ public final class HtmlStaticCompletionDispatcher {
      * {@link CompletionItem} per tag from
      * {@link StaticCompletionLoader#getHtmlTags()}, with the
      * tag's snippet applied through
-     * {@link SnippetCursorParser}.
+     * TextMate snippet parsing.
      */
     public static List<CompletionItem> buildCompletions(Position position, String source, int cursor) {
         if (position == Position.NONE || position == Position.CLOSING_TAG) return new ArrayList<>();
