@@ -16,6 +16,10 @@ import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
+import com.cocode.vcode.ide.core.language.treesitter.CstNode;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.List;
@@ -61,7 +65,25 @@ public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.
             }
         }
 
-        // 2. Parse HTML syntax tree to resolve tags and attributes under caret
+        // 2. Fast-path: query cached native Tree-sitter CST
+        if (NativeTreeSitterBridge.isAvailable()) {
+            try {
+                com.cocode.vcode.ide.core.language.ParseResult pr = LanguageServiceFacade.getInstance().getCachedParseResult(snapshot.getUri());
+                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
+                    TreeSitterCursor cursor = TreeSitterCursor.from(pr);
+                    CstNode node = cursor.getNodeAt(offset);
+                    if (node != null) {
+                        HoverInfo hover = resolveCstHtmlHover(snapshot, text, offset, cursor, node);
+                        if (hover != null) {
+                            return hover;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // Fallback: Parse HTML syntax tree to resolve tags and attributes under caret
         try {
             HtmlTokenStream stream = HtmlLexer.tokenize(text);
             ParseResult result = HtmlParser.parse(text, stream);
@@ -162,6 +184,124 @@ public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.
             }
         }
 
+        return null;
+    }
+
+    private static HoverInfo resolveCstHtmlHover(TextSnapshot snapshot,
+                                                 String text,
+                                                 int offset,
+                                                 TreeSitterCursor cursor,
+                                                 CstNode node) {
+        String nodeType = node.getType();
+
+        // 1. Tag name hovered directly
+        if ("tag_name".equals(nodeType)) {
+            String tagName = cursor.getNodeText(node);
+            if (tagName == null || tagName.isEmpty()) {
+                tagName = text.substring(node.getStartByte(), node.getEndByte());
+            }
+            return createElementHover(snapshot, tagName, node.getStartByte(), node.getEndByte());
+        }
+
+        // 2. Attribute name hovered
+        if ("attribute_name".equals(nodeType)) {
+            String attrName = cursor.getNodeText(node);
+            if (attrName == null || attrName.isEmpty()) {
+                attrName = text.substring(node.getStartByte(), node.getEndByte());
+            }
+            String parentTag = findParentTagFromText(text, node.getStartByte());
+            String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
+            if (md != null) {
+                LspRange range = snapshot.toRange(node.getStartByte(), node.getEndByte());
+                return new HoverInfo(range, md);
+            }
+        }
+
+        // 3. Attribute value hovered
+        if ("attribute_value".equals(nodeType) || "quoted_attribute_value".equals(nodeType)) {
+            int s = node.getStartByte();
+            int e = node.getEndByte();
+            String rawVal = cursor.getNodeText(node);
+            if (rawVal == null || rawVal.isEmpty()) {
+                rawVal = text.substring(s, e);
+            }
+            String attrVal = rawVal;
+            if ((rawVal.startsWith("\"") && rawVal.endsWith("\"")) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
+                if (rawVal.length() >= 2) {
+                    attrVal = rawVal.substring(1, rawVal.length() - 1);
+                    s++;
+                    e--;
+                }
+            }
+            String parentTag = findParentTagFromText(text, node.getStartByte());
+            String attrName = findAttributeNameBeforeOffset(text, node.getStartByte());
+            String valMd = HtmlDocumentationProvider.getAttributeValueMarkdown(parentTag, attrName, attrVal);
+            if (valMd != null) {
+                LspRange range = snapshot.toRange(s, e);
+                return new HoverInfo(range, valMd);
+            }
+            if (attrName != null) {
+                String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
+                if (md != null) {
+                    LspRange range = snapshot.toRange(s, e);
+                    return new HoverInfo(range, md);
+                }
+            }
+        }
+
+        // 4. Cursor on start_tag or end_tag boundary containing tag name
+        if ("start_tag".equals(nodeType) || "self_closing_tag".equals(nodeType) || "end_tag".equals(nodeType)) {
+            int open = text.indexOf('<', node.getStartByte());
+            if (open >= 0 && open <= offset) {
+                int tStart = open + 1;
+                if (tStart < text.length() && text.charAt(tStart) == '/') {
+                    tStart++;
+                }
+                int tEnd = tStart;
+                while (tEnd < text.length() && (Character.isLetterOrDigit(text.charAt(tEnd)) || text.charAt(tEnd) == '-')) {
+                    tEnd++;
+                }
+                if (offset >= tStart && offset <= tEnd) {
+                    String tagName = text.substring(tStart, tEnd);
+                    return createElementHover(snapshot, tagName, tStart, tEnd);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static String findParentTagFromText(String text, int offset) {
+        int open = text.lastIndexOf('<', offset);
+        if (open >= 0) {
+            int i = open + 1;
+            if (i < text.length() && text.charAt(i) == '/') {
+                i++;
+            }
+            int start = i;
+            while (i < text.length() && (Character.isLetterOrDigit(text.charAt(i)) || text.charAt(i) == '-')) {
+                i++;
+            }
+            if (i > start) {
+                return text.substring(start, i);
+            }
+        }
+        return null;
+    }
+
+    private static String findAttributeNameBeforeOffset(String text, int offset) {
+        int eq = text.lastIndexOf('=', offset);
+        if (eq >= 0) {
+            int e = eq;
+            while (e > 0 && Character.isWhitespace(text.charAt(e - 1))) e--;
+            int s = e;
+            while (s > 0 && (Character.isLetterOrDigit(text.charAt(s - 1)) || text.charAt(s - 1) == '-' || text.charAt(s - 1) == ':')) {
+                s--;
+            }
+            if (e > s) {
+                return text.substring(s, e);
+            }
+        }
         return null;
     }
 }

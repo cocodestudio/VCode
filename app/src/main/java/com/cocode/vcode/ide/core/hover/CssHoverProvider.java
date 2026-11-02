@@ -12,6 +12,11 @@ import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.HoverInfo;
 import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstNode;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.Locale;
@@ -53,7 +58,25 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
             return new HoverInfo(range, md);
         }
 
-        // 2. Extract CSS token boundaries
+        // 2. Query cached native Tree-sitter CST for semantic precision
+        if (NativeTreeSitterBridge.isAvailable()) {
+            try {
+                ParseResult pr = LanguageServiceFacade.getInstance().getCachedParseResult(snapshot.getUri());
+                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
+                    TreeSitterCursor cursor = TreeSitterCursor.from(pr);
+                    CstNode node = cursor.getNodeAt(safeOffset);
+                    if (node != null) {
+                        HoverInfo hover = resolveCstCssHover(snapshot, text, safeOffset, cursor, node);
+                        if (hover != null) {
+                            return hover;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // Fallback: Extract CSS token boundaries
         int s = safeOffset;
         while (s > 0 && isCssNameChar(text.charAt(s - 1))) {
             s--;
@@ -109,14 +132,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
                 // Check static completion catalog
                 StaticCompletionItem item = StaticCompletionLoader.getCssProperty(word);
                 if (item != null) {
-                    String detail = item.detail != null ? item.detail : "CSS Property";
-                    StringBuilder sb = new StringBuilder("### `").append(item.label).append("`\n\n").append(detail);
-                    if (item.values != null && item.values.length > 0) {
-                        sb.append("\n\n**Common Values:** `").append(String.join("`, `", item.values)).append("`");
-                    }
-                    sb.append("\n\n[MDN Reference](https://developer.mozilla.org/en-US/docs/Web/CSS/")
-                            .append(item.label.toLowerCase(Locale.ROOT)).append(")");
-                    md = sb.toString();
+                    md = buildStaticPropertyDoc(item);
                 }
             }
             if (md == null) {
@@ -165,5 +181,99 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
             return matcher.group(1).trim();
         }
         return null;
+    }
+
+    private static HoverInfo resolveCstCssHover(TextSnapshot snapshot,
+                                                String text,
+                                                int offset,
+                                                TreeSitterCursor cursor,
+                                                CstNode node) {
+        String nodeType = node.getType();
+        int s = node.getStartByte();
+        int e = node.getEndByte();
+        if (s < 0 || e > text.length() || s >= e) return null;
+
+        String word = cursor.getNodeText(node);
+        if (word == null || word.isEmpty()) {
+            word = text.substring(s, e).trim();
+        }
+
+        // 1. Property Name (e.g. display, margin, color)
+        if ("property_name".equals(nodeType)) {
+            String md = CssDocumentationProvider.getPropertyMarkdown(word);
+            if (md == null) {
+                StaticCompletionItem item = StaticCompletionLoader.getCssProperty(word);
+                if (item != null) {
+                    md = buildStaticPropertyDoc(item);
+                }
+            }
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        // 2. At-rule or At-keyword (e.g. @media, @keyframes)
+        if ("at_keyword".equals(nodeType) || "at_rule".equals(nodeType) || "media_statement".equals(nodeType) || word.startsWith("@")) {
+            String atRule = word.startsWith("@") ? word : "@" + word;
+            String md = CssDocumentationProvider.getAtRuleMarkdown(atRule);
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        // 3. Pseudo-class (:hover, :focus, :nth-child)
+        if ("pseudo_class_selector".equals(nodeType) || "pseudo_class_name".equals(nodeType)) {
+            String pseudo = word.startsWith(":") ? word : ":" + word;
+            String md = CssDocumentationProvider.getPseudoClassMarkdown(pseudo);
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        // 4. Pseudo-element (::before, ::after, ::placeholder)
+        if ("pseudo_element_selector".equals(nodeType) || "pseudo_element_name".equals(nodeType)) {
+            String pseudo = word.startsWith("::") ? word : "::" + word;
+            String md = CssDocumentationProvider.getPseudoElementMarkdown(pseudo);
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        // 5. HTML Element Selector in CSS (e.g. div, button, a)
+        if ("tag_name".equals(nodeType)) {
+            String md = HtmlDocumentationProvider.getElementMarkdown(word);
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        // 6. Function call (e.g. calc, rgb, var)
+        if ("function_name".equals(nodeType) || "call_expression".equals(nodeType)) {
+            String md = CssDocumentationProvider.getFunctionMarkdown(word);
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        // 7. Property values and keywords (e.g. block, flex, none, inherit)
+        if ("plain_value".equals(nodeType) || "property_value".equals(nodeType)) {
+            String md = CssDocumentationProvider.getDocForToken(word);
+            if (md != null) {
+                return new HoverInfo(snapshot.toRange(s, e), md);
+            }
+        }
+
+        return null;
+    }
+
+    private static String buildStaticPropertyDoc(StaticCompletionItem item) {
+        String detail = item.detail != null ? item.detail : "CSS Property";
+        StringBuilder sb = new StringBuilder("### `").append(item.label).append("`\n\n").append(detail);
+        if (item.values != null && item.values.length > 0) {
+            sb.append("\n\n**Common Values:** `").append(String.join("`, `", item.values)).append("`");
+        }
+        sb.append("\n\n[MDN Reference](https://developer.mozilla.org/en-US/docs/Web/CSS/")
+                .append(item.label.toLowerCase(Locale.ROOT)).append(")");
+        return sb.toString();
     }
 }

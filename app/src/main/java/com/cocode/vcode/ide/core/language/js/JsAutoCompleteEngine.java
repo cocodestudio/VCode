@@ -8,6 +8,8 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
@@ -56,6 +58,10 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public class JsAutoCompleteEngine extends AutoCompleteEngine {
+
+    protected String getLanguageId() {
+        return "javascript";
+    }
 
     public static final Map<String, String> BuiltinTypeTable = new HashMap<>();
     // JSDoc type pattern
@@ -3990,12 +3996,26 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         varTypeMap.clear();
         cachedGenericSymbols.clear();
 
-        cachedTokens = JsLexer.tokenize(text);
-        cachedTree = JsParser.parseFull(text, cachedTokens);
-        if (cachedTree != null) {
-            cachedTree.buildNodesByOffset();
+        boolean parsedViaCst = false;
+        ParseResult activePr = getActiveParseResult(text, getLanguageId());
+        if (activePr != null && !activePr.isClosed() && activePr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
+            JsSyntaxTree tree = activePr.getSyntaxTree();
+            if (tree != null && tree.nodeCount > 1) {
+                cachedTree = tree;
+                cachedTokens = null;
+                cachedScopeTree = ScopeTree.build(cachedTree);
+                parsedViaCst = true;
+            }
         }
-        cachedScopeTree = ScopeTree.build(cachedTree);
+
+        if (!parsedViaCst) {
+            cachedTokens = JsLexer.tokenize(text);
+            cachedTree = JsParser.parseFull(text, cachedTokens);
+            if (cachedTree != null) {
+                cachedTree.buildNodesByOffset();
+            }
+            cachedScopeTree = ScopeTree.build(cachedTree);
+        }
 
         Set<String> builtinNames = new HashSet<>();
         for (CompletionItem item : builtinItems) builtinNames.add(item.getLabel());
@@ -4055,7 +4075,23 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        if (cachedTokens != null) {
+        if (parsedViaCst && activePr != null && activePr.getNativeTreeHandle() != 0L) {
+            try {
+                NativeTreeSitterBridge.nativeExtractSymbols(activePr.getNativeTreeHandle(), (descriptors, names) -> {
+                    if (names != null) {
+                        for (String symName : names) {
+                            if (symName != null && symName.length() >= 3
+                                    && !builtinNames.contains(symName)
+                                    && !classMembers.contains(symName)
+                                    && (cachedScopeTree == null || !cachedScopeTree.symbols.containsKey(symName))) {
+                                cachedGenericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
+                            }
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        } else if (cachedTokens != null) {
             for (int t = 0; t < cachedTokens.length; t++) {
                 if (cachedTokens.types[t] == com.cocode.vcode.ide.core.diagnostic.util.TokenStream.TK_IDENTIFIER) {
                     int start = cachedTokens.tokenStart[t];

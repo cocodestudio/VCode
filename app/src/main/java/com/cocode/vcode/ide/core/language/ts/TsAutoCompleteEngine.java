@@ -45,6 +45,11 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
     }
 
     @Override
+    protected String getLanguageId() {
+        return "typescript";
+    }
+
+    @Override
     public String getTriggerCharacters() {
         return ".'\"`/@({*:<";
     }
