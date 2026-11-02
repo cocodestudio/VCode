@@ -96,7 +96,14 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     private void loadTags() {
         tagItems.clear();
         tagItems.addAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagCompletionItems());
-        tagIndex = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagIndex();
+        try {
+            List<CompletionItem> snippets = com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippetCompletionItems("html");
+            if (snippets != null && !snippets.isEmpty()) {
+                tagItems.addAll(snippets);
+            }
+        } catch (Exception ignored) {
+        }
+        tagIndex = new TwoTierIndex(tagItems);
         attrMap.clear();
         attrMap.putAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagAttributeMap());
         htmlBoilerplate = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlBoilerplate();
@@ -425,7 +432,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             // 8b. Opening Tag Name position (typing directly after '<')
             if (ctx.isTypingTagName) {
                 String tagPrefix = word != null ? word : "";
-                List<CompletionItem> tagMatches = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagIndex().filter(tagPrefix, MAX_SUGGESTIONS);
+                List<CompletionItem> tagMatches = tagIndex != null ? tagIndex.filter(tagPrefix, MAX_SUGGESTIONS) : Collections.emptyList();
                 if (tagMatches.isEmpty()) {
                     tagMatches = fuzzyFilter(tagItems, tagPrefix);
                 }
@@ -550,7 +557,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
         // Bare HTML tag suggestions in Text Content (e.g. typing "div" or "p" on blank line or after indent)
         if (word != null && !word.isEmpty()) {
-            List<CompletionItem> tagMatches = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlTagIndex().filter(word, MAX_SUGGESTIONS);
+            List<CompletionItem> tagMatches = tagIndex != null ? tagIndex.filter(word, MAX_SUGGESTIONS) : Collections.emptyList();
             if (tagMatches.isEmpty()) {
                 tagMatches = fuzzyFilter(tagItems, word);
             }

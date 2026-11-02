@@ -407,6 +407,12 @@ public abstract class AutoCompleteEngine {
         for (CompletionItem item : all) {
             if (item.getLabel() == null) continue;
             int score = computeFuzzyScore(item.getLabel(), lowerPrefix);
+            if (item.getFilterText() != null && !item.getFilterText().isEmpty()) {
+                int filterScore = computeFuzzyScore(item.getFilterText(), lowerPrefix);
+                if (filterScore > score) {
+                    score = filterScore;
+                }
+            }
             if (score > 0) {
                 int totalScore = score + item.getProximityBoost();
                 item.setSortScore(totalScore);

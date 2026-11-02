@@ -1,6 +1,10 @@
 {
   "HTML5 Boilerplate": {
-    "prefix": ["html5", "!"],
+    "prefix": [
+      "html5",
+      "!",
+      "doctype"
+    ],
     "body": [
       "<!DOCTYPE html>",
       "<html lang=\"en\">",
@@ -63,7 +67,10 @@
     "description": "Inline CSS style tag"
   },
   "Meta Viewport": {
-    "prefix": "metaViewport",
+    "prefix": [
+      "metaViewport",
+      "viewport"
+    ],
     "body": [
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
     ],
@@ -228,4 +235,3 @@
     "description": "Vector SVG canvas container"
   }
 }
-

@@ -1,6 +1,10 @@
 {
   "Media Query": {
-    "prefix": "mq",
+    "prefix": [
+      "mq",
+      "@media",
+      "media"
+    ],
     "body": [
       "@media (${1|min-width,max-width|}: ${2:768px}) {",
       "\t$0",
@@ -9,7 +13,10 @@
     "description": "Responsive CSS media query"
   },
   "Flex Center": {
-    "prefix": "flexCenter",
+    "prefix": [
+      "flexCenter",
+      "flex-center"
+    ],
     "body": [
       "display: flex;",
       "justify-content: center;",
@@ -35,7 +42,10 @@
     "description": "Horizontal flexbox row layout"
   },
   "Grid Center": {
-    "prefix": "gridCenter",
+    "prefix": [
+      "gridCenter",
+      "grid-layout"
+    ],
     "body": [
       "display: grid;",
       "place-items: center;"
@@ -52,7 +62,11 @@
     "description": "Responsive auto-fitting CSS grid layout"
   },
   "Keyframes Animation": {
-    "prefix": "keyframes",
+    "prefix": [
+      "keyframes",
+      "@keyframes",
+      "kf"
+    ],
     "body": [
       "@keyframes ${1:animationName} {",
       "\t0% {",
@@ -139,6 +153,16 @@
       "backdrop-filter: blur(${1:10px});"
     ],
     "description": "Frosted glass backdrop blur filter"
+  },
+  "Clearfix": {
+    "prefix": "clearfix",
+    "body": [
+      "${1:&}::after {",
+      "\tcontent: '';",
+      "\tdisplay: table;",
+      "\tclear: both;",
+      "}"
+    ],
+    "description": "Clearfix hack for floated elements"
   }
 }
-

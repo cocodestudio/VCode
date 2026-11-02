@@ -129,6 +129,12 @@ public final class TwoTierIndex {
                     continue;
                 }
                 int score = AutoCompleteEngine.computeFuzzyScore(items[i].getLabel(), lowerPrefix);
+                if (items[i].getFilterText() != null && !items[i].getFilterText().isEmpty()) {
+                    int filterScore = AutoCompleteEngine.computeFuzzyScore(items[i].getFilterText(), lowerPrefix);
+                    if (filterScore > score) {
+                        score = filterScore;
+                    }
+                }
                 if (score > 0) {
                     fuzzyMatches.add(new ScoredEntry(items[i], score));
                 }

@@ -119,8 +119,10 @@ public class TextMateSnippetRegistryTest {
         assertFalse(matches.isEmpty());
 
         for (CompletionItem item : matches) {
-            assertTrue("Prefix must start with 'for': " + item.getLabel(),
-                    item.getLabel().toLowerCase().startsWith("for"));
+            boolean startsWithFor = item.getLabel().toLowerCase().startsWith("for")
+                    || (item.getFilterText() != null && item.getFilterText().toLowerCase().startsWith("for"));
+            assertTrue("Prefix must start with 'for': " + (item.getFilterText() != null ? item.getFilterText() : item.getLabel()),
+                    startsWithFor);
             assertEquals(CompletionItem.Type.SNIPPET, item.getType());
         }
     }
@@ -162,6 +164,62 @@ public class TextMateSnippetRegistryTest {
         }
 
         assertTrue("Reloading from binary cache should be fast, took " + durationMs + "ms", durationMs < 500);
+    }
+
+    @Test
+    public void testMatchingSnippetsWithFilterText() {
+        // Query snippets via their trigger prefix
+        List<CompletionItem> jsMatches = registry.getMatchingSnippets("javascript", "clg");
+        assertNotNull(jsMatches);
+        assertFalse("clg prefix must match Console Log snippet", jsMatches.isEmpty());
+        assertEquals("clg", jsMatches.get(0).getFilterText());
+
+        List<CompletionItem> htmlMatches = registry.getMatchingSnippets("html", "html5");
+        assertNotNull(htmlMatches);
+        assertFalse("html5 prefix must match HTML5 snippet", htmlMatches.isEmpty());
+
+        List<CompletionItem> cssMatches = registry.getMatchingSnippets("css", "@media");
+        assertNotNull(cssMatches);
+        assertFalse("@media prefix must match Media Query snippet", cssMatches.isEmpty());
+    }
+
+    @Test
+    public void testNewSnippetAliasesLoaded() {
+        List<TextMateSnippet> jsSnippets = registry.getSnippets("javascript");
+        boolean foundClg = false;
+        boolean foundProm = false;
+        boolean foundIm = false;
+        for (TextMateSnippet s : jsSnippets) {
+            if ("clg".equals(s.getPrefix())) foundClg = true;
+            if ("prom".equals(s.getPrefix())) foundProm = true;
+            if ("im".equals(s.getPrefix())) foundIm = true;
+        }
+        assertTrue("clg must be present in JS", foundClg);
+        assertTrue("prom must be present in JS", foundProm);
+        assertTrue("im must be present in JS", foundIm);
+
+        List<TextMateSnippet> htmlSnippets = registry.getSnippets("html");
+        boolean foundDoctype = false;
+        boolean foundViewport = false;
+        for (TextMateSnippet s : htmlSnippets) {
+            if ("doctype".equals(s.getPrefix())) foundDoctype = true;
+            if ("viewport".equals(s.getPrefix())) foundViewport = true;
+        }
+        assertTrue("doctype must be present in HTML", foundDoctype);
+        assertTrue("viewport must be present in HTML", foundViewport);
+
+        List<TextMateSnippet> cssSnippets = registry.getSnippets("css");
+        boolean foundMedia = false;
+        boolean foundFlexCenter = false;
+        boolean foundClearfix = false;
+        for (TextMateSnippet s : cssSnippets) {
+            if ("@media".equals(s.getPrefix())) foundMedia = true;
+            if ("flex-center".equals(s.getPrefix())) foundFlexCenter = true;
+            if ("clearfix".equals(s.getPrefix())) foundClearfix = true;
+        }
+        assertTrue("@media must be present in CSS", foundMedia);
+        assertTrue("flex-center must be present in CSS", foundFlexCenter);
+        assertTrue("clearfix must be present in CSS", foundClearfix);
     }
 }
 

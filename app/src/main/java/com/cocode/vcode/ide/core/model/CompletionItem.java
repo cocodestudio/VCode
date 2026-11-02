@@ -25,6 +25,11 @@ public class CompletionItem {
     private android.graphics.drawable.Drawable iconDrawable;
     private int customColor = 0;
     private java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> additionalTextEdits;
+    /**
+     * Dedicated trigger or filter prefix (e.g. for TextMate snippets where prefix differs
+     * from display label).
+     */
+    private String filterText;
 
     public CompletionItem(String label, String insertText, String detail, Type type, int cursorOffset) {
         this.label = label;
@@ -83,6 +88,7 @@ public class CompletionItem {
         this.customColor = other.customColor;
         this.additionalTextEdits = other.additionalTextEdits != null
                 ? new java.util.ArrayList<>(other.additionalTextEdits) : null;
+        this.filterText = other.filterText;
     }
 
     public java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> getAdditionalTextEdits() {
@@ -102,6 +108,14 @@ public class CompletionItem {
 
     public String getInsertText() {
         return insertText;
+    }
+
+    public String getFilterText() {
+        return filterText;
+    }
+
+    public void setFilterText(String filterText) {
+        this.filterText = filterText;
     }
 
     public String getLabel() {

@@ -120,7 +120,14 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
     private void loadProperties() {
         propertyItems.clear();
         propertyItems.addAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyCompletionItems());
-        propertyIndex = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyIndex();
+        try {
+            List<CompletionItem> snippets = com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippetCompletionItems("css");
+            if (snippets != null && !snippets.isEmpty()) {
+                propertyItems.addAll(snippets);
+            }
+        } catch (Exception ignored) {
+        }
+        propertyIndex = new TwoTierIndex(propertyItems);
         valueMap.clear();
         valueMap.putAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyValueMap());
     }
@@ -241,7 +248,13 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
 
         if (ctx.type == CssContextScanner.ContextType.AT_RULE) {
             String atWord = word.startsWith("@") ? word : ("@" + word);
-            List<CompletionItem> filtered = fuzzyFilter(CssDefinitions.AT_RULE_ITEMS, atWord);
+            List<CompletionItem> candidates = new ArrayList<>(CssDefinitions.AT_RULE_ITEMS);
+            for (CompletionItem item : propertyItems) {
+                if (item.getType() == CompletionItem.Type.SNIPPET && (item.getLabel().startsWith("@") || (item.getFilterText() != null && item.getFilterText().startsWith("@")))) {
+                    candidates.add(item);
+                }
+            }
+            List<CompletionItem> filtered = fuzzyFilter(candidates, atWord);
             List<CompletionItem> out = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {
                 CompletionItem copy = new CompletionItem(ci);
@@ -551,7 +564,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         List<CompletionItem> all = new ArrayList<>();
-        List<CompletionItem> matches = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssPropertyIndex().filter(word, MAX_SUGGESTIONS);
+        List<CompletionItem> matches = propertyIndex != null ? propertyIndex.filter(word, MAX_SUGGESTIONS) : Collections.emptyList();
         if (!matches.isEmpty()) {
             for (CompletionItem ci : matches) {
                 CompletionItem copy = new CompletionItem(ci);
@@ -753,6 +766,13 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             CompletionItem copy = new CompletionItem(ci);
             copy.setReplaceLength(word.length());
             all.add(copy);
+        }
+        for (CompletionItem item : propertyItems) {
+            if (item.getType() == CompletionItem.Type.SNIPPET) {
+                CompletionItem copy = new CompletionItem(item);
+                copy.setReplaceLength(word.length());
+                all.add(copy);
+            }
         }
         addCrossFileSelectors(all);
         List<CompletionItem> filtered = fuzzyFilter(all, word);

@@ -168,7 +168,10 @@
     "description": "Class setter mutator"
   },
   "Import Named": {
-    "prefix": "import",
+    "prefix": [
+      "import",
+      "im"
+    ],
     "body": [
       "import { ${2:named} } from '${1:module}';"
     ],
@@ -303,7 +306,10 @@
     "description": "Recurring interval timer callback"
   },
   "Promise Constructor": {
-    "prefix": "promise",
+    "prefix": [
+      "promise",
+      "prom"
+    ],
     "body": [
       "new Promise((resolve, reject) => {",
       "\t$0",
@@ -321,7 +327,10 @@
     "description": "Immediately-invoked asynchronous function expression"
   },
   "Console Log": {
-    "prefix": "log",
+    "prefix": [
+      "log",
+      "clg"
+    ],
     "body": [
       "console.log(${1:value});"
     ],
@@ -383,4 +392,3 @@
     "description": "Asynchronous fetch request with await"
   }
 }
-

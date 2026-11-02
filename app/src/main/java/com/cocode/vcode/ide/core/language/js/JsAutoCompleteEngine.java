@@ -378,46 +378,68 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             List<CompletionItem> items = JsStaticCompletionDispatcher.buildCompletions();
             if (items != null && !items.isEmpty()) {
                 builtinItems.addAll(items);
-                return;
             }
         } catch (Exception ignored) {
         }
-        try {
-            String json = loadAssetJson("completions/js_keywords.json");
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject obj = arr.getJSONObject(i);
-                String label = obj.optString("label");
-                String typeStr = obj.optString("type", "KEYWORD");
-                String snippet = obj.optString("snippet", obj.optString("insertText", label));
-                String detail = obj.optString("detail", "");
-
-                CompletionItem.Type type;
-                try {
-                    type = CompletionItem.Type.valueOf(typeStr);
-                } catch (Exception e) {
-                    type = CompletionItem.Type.KEYWORD;
-                }
-
-                int offset = 0;
-                if (snippet.contains("|")) {
-                    String after = snippet.substring(snippet.indexOf('|') + 1);
-                    offset = -after.length();
-                    snippet = snippet.replace("|", "");
-                }
-                builtinItems.add(new CompletionItem(label, snippet, detail, type, offset));
-            }
-        } catch (Exception e) {
-            // Non-critical
-        }
         if (builtinItems.isEmpty()) {
-            JsKeywords.ensureLoaded();
-            for (String kw : JsKeywords.JS_KEYWORDS) {
-                builtinItems.add(new CompletionItem(kw, kw, "Keyword", CompletionItem.Type.KEYWORD, 0));
+            try {
+                String json = loadAssetJson("completions/js_keywords.json");
+                JSONArray arr = new JSONArray(json);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject obj = arr.getJSONObject(i);
+                    String label = obj.optString("label");
+                    String typeStr = obj.optString("type", "KEYWORD");
+                    String snippet = obj.optString("snippet", obj.optString("insertText", label));
+                    String detail = obj.optString("detail", "");
+
+                    CompletionItem.Type type;
+                    try {
+                        type = CompletionItem.Type.valueOf(typeStr);
+                    } catch (Exception e) {
+                        type = CompletionItem.Type.KEYWORD;
+                    }
+
+                    int offset = 0;
+                    if (snippet.contains("|")) {
+                        String after = snippet.substring(snippet.indexOf('|') + 1);
+                        offset = -after.length();
+                        snippet = snippet.replace("|", "");
+                    }
+                    builtinItems.add(new CompletionItem(label, snippet, detail, type, offset));
+                }
+            } catch (Exception e) {
+                // Non-critical
             }
-            for (String b : JsKeywords.JS_BUILTINS) {
-                builtinItems.add(new CompletionItem(b, b, "Built-in", CompletionItem.Type.BUILTIN, 0));
+            if (builtinItems.isEmpty()) {
+                JsKeywords.ensureLoaded();
+                for (String kw : JsKeywords.JS_KEYWORDS) {
+                    builtinItems.add(new CompletionItem(kw, kw, "Keyword", CompletionItem.Type.KEYWORD, 0));
+                }
+                for (String b : JsKeywords.JS_BUILTINS) {
+                    builtinItems.add(new CompletionItem(b, b, "Built-in", CompletionItem.Type.BUILTIN, 0));
+                }
             }
+        }
+        try {
+            List<CompletionItem> snippets = com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippetCompletionItems(getLanguageId());
+            if (snippets != null && !snippets.isEmpty()) {
+                builtinItems.addAll(snippets);
+            }
+            if ("typescript".equals(getLanguageId())) {
+                List<CompletionItem> jsSnippets = com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippetCompletionItems("javascript");
+                if (jsSnippets != null && !jsSnippets.isEmpty()) {
+                    Set<String> existingLabels = new HashSet<>();
+                    for (CompletionItem item : builtinItems) {
+                        existingLabels.add(item.getLabel());
+                    }
+                    for (CompletionItem item : jsSnippets) {
+                        if (existingLabels.add(item.getLabel())) {
+                            builtinItems.add(item);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -567,7 +589,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 9. Lexical scope symbols, globals, and keyword completions
         List<CompletionItem> staticItems = JsStaticCompletionDispatcher.buildCompletions();
-        List<CompletionItem> baseKeywords = (staticItems != null && !staticItems.isEmpty()) ? staticItems : builtinItems;
+        List<CompletionItem> baseKeywords = !builtinItems.isEmpty() ? builtinItems : (staticItems != null && !staticItems.isEmpty() ? staticItems : Collections.emptyList());
         List<CompletionItem> filteredKeywords = JsStaticCompletionDispatcher.filterStructural(baseKeywords, fullText, cursorPos);
 
         List<CompletionItem> all = new ArrayList<>();

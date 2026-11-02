@@ -346,4 +346,43 @@ public class TsAutoCompleteEngineTest {
         assertFalse("Undeclared 'text' must not suggest 'then'", hasItem(comps, "then"));
         assertFalse("Undeclared 'text' must not suggest 'catch'", hasItem(comps, "catch"));
     }
+
+    @Test
+    public void testSnippetSuggestionsAndFallback() {
+        // Test TypeScript specific snippet
+        String tsCode = "inter";
+        List<CompletionItem> tsItems = engine.getSuggestions(tsCode, tsCode.length());
+        boolean hasInterface = false;
+        for (CompletionItem item : tsItems) {
+            if ("Interface".equals(item.getLabel()) || "interface".equals(item.getLabel())) {
+                hasInterface = true;
+                break;
+            }
+        }
+        assertTrue("Interface snippet must be suggested", hasInterface);
+
+        // Test JavaScript fallback snippet (clg -> Console Log)
+        String clgCode = "clg";
+        List<CompletionItem> clgItems = engine.getSuggestions(clgCode, clgCode.length());
+        boolean hasClg = false;
+        for (CompletionItem item : clgItems) {
+            if ("Console Log".equals(item.getLabel()) || "clg".equals(item.getFilterText())) {
+                hasClg = true;
+                break;
+            }
+        }
+        assertTrue("Console Log snippet must be suggested for 'clg' via fallback", hasClg);
+
+        // Test JavaScript fallback snippet (forof -> For-of Loop)
+        String forofCode = "forof";
+        List<CompletionItem> forofItems = engine.getSuggestions(forofCode, forofCode.length());
+        boolean hasForof = false;
+        for (CompletionItem item : forofItems) {
+            if ("For-of Loop".equals(item.getLabel()) || "forof".equals(item.getFilterText())) {
+                hasForof = true;
+                break;
+            }
+        }
+        assertTrue("For-of Loop snippet must be suggested for 'forof' via fallback", hasForof);
+    }
 }

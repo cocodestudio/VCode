@@ -31,7 +31,7 @@ import org.json.JSONObject;
 public class TextMateSnippetRegistry {
 
     private static final int BINARY_MAGIC = 0x544D534E; // "TMSN"
-    private static final int BINARY_VERSION = 1;
+    private static final int BINARY_VERSION = 2;
 
     private static final TextMateSnippetRegistry INSTANCE = new TextMateSnippetRegistry();
 
@@ -121,7 +121,9 @@ public class TextMateSnippetRegistry {
         String query = prefix.toLowerCase(Locale.US);
         List<CompletionItem> matched = new ArrayList<>();
         for (CompletionItem item : allItems) {
-            if (item.getLabel().toLowerCase(Locale.US).startsWith(query)) {
+            boolean labelMatch = item.getLabel() != null && item.getLabel().toLowerCase(Locale.US).startsWith(query);
+            boolean filterMatch = item.getFilterText() != null && item.getFilterText().toLowerCase(Locale.US).startsWith(query);
+            if (labelMatch || filterMatch) {
                 matched.add(item);
             }
         }
