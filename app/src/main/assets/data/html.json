@@ -1,0 +1,4409 @@
+{
+  "language": "html",
+  "tags": [
+    {
+      "name": "a",
+      "void": false,
+      "description": "If the a element has an href attribute, then it represents a hyperlink (a hypertext anchor) labeled by its contents.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/a",
+      "attributes": [
+        "href",
+        "target",
+        "download",
+        "ping",
+        "rel",
+        "hreflang",
+        "type",
+        "referrerpolicy"
+      ],
+      "snippet": "<a>|</a>"
+    },
+    {
+      "name": "abbr",
+      "void": false,
+      "description": "The abbr element represents an abbreviation or acronym, optionally with its expansion. The title attribute may be used to provide an expansion of the abbreviation. The attribute, if specified, must contain an expansion of the abbreviation, and nothing else.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/abbr",
+      "attributes": [
+        "title"
+      ],
+      "snippet": "<abbr>|</abbr>"
+    },
+    {
+      "name": "acronym",
+      "void": false,
+      "description": "The **`<acronym>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/acronym",
+      "attributes": [],
+      "snippet": "<acronym>|</acronym>"
+    },
+    {
+      "name": "address",
+      "void": false,
+      "description": "The address element represents the contact information for its nearest article or body element ancestor. If that is the body element, then the contact information applies to the document as a whole.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/address",
+      "attributes": [],
+      "snippet": "<address>|</address>"
+    },
+    {
+      "name": "applet",
+      "void": false,
+      "description": "The **`<applet>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/applet",
+      "attributes": [],
+      "snippet": "<applet>|</applet>"
+    },
+    {
+      "name": "area",
+      "void": true,
+      "description": "The area element represents either a hyperlink with some text and a corresponding area on an image map, or a dead area on an image map.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/area",
+      "attributes": [
+        "alt",
+        "coords",
+        "shape",
+        "href",
+        "target",
+        "download",
+        "ping",
+        "rel",
+        "hreflang",
+        "type",
+        "accesskey"
+      ],
+      "snippet": "<area>|"
+    },
+    {
+      "name": "article",
+      "void": false,
+      "description": "The article element represents a complete, or self-contained, composition in a document, page, application, or site and that is, in principle, independently distributable or reusable, e.g. in syndication. This could be a forum post, a magazine or newspaper article, a blog entry, a user-submitted comment, an interactive widget or gadget, or any other independent item of content. Each article should be identified, typically by including a heading (h1–h6 element) as a child of the article element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/article",
+      "attributes": [],
+      "snippet": "<article>|</article>"
+    },
+    {
+      "name": "aside",
+      "void": false,
+      "description": "The aside element represents a section of a page that consists of content that is tangentially related to the content around the aside element, and which could be considered separate from that content. Such sections are often represented as sidebars in printed typography.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/aside",
+      "attributes": [
+        "aria-label"
+      ],
+      "snippet": "<aside>|</aside>"
+    },
+    {
+      "name": "audio",
+      "void": false,
+      "description": "An audio element represents a sound or audio stream.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/audio",
+      "attributes": [
+        "src",
+        "crossorigin",
+        "preload",
+        "autoplay",
+        "mediagroup",
+        "loop",
+        "muted",
+        "controls"
+      ],
+      "snippet": "<audio>|</audio>"
+    },
+    {
+      "name": "b",
+      "void": false,
+      "description": "The b element represents a span of text to which attention is being drawn for utilitarian purposes without conveying any extra importance and with no implication of an alternate voice or mood, such as key words in a document abstract, product names in a review, actionable words in interactive text-driven software, or an article lede.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/b",
+      "attributes": [],
+      "snippet": "<b>|</b>"
+    },
+    {
+      "name": "base",
+      "void": true,
+      "description": "The base element allows authors to specify the document base URL for the purposes of resolving relative URLs, and the name of the default browsing context for the purposes of following hyperlinks. The element does not represent any content beyond this information.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/base",
+      "attributes": [
+        "href",
+        "target"
+      ],
+      "snippet": "<base>|"
+    },
+    {
+      "name": "basefont",
+      "void": false,
+      "description": "The **`<basefont>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/basefont",
+      "attributes": [],
+      "snippet": "<basefont>|</basefont>"
+    },
+    {
+      "name": "bdi",
+      "void": false,
+      "description": "The bdi element represents a span of text that is to be isolated from its surroundings for the purposes of bidirectional text formatting. [BIDI]",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/bdi",
+      "attributes": [],
+      "snippet": "<bdi>|</bdi>"
+    },
+    {
+      "name": "bdo",
+      "void": false,
+      "description": "The bdo element represents explicit text directionality formatting control for its children. It allows authors to override the Unicode bidirectional algorithm by explicitly specifying a direction override. [BIDI]",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/bdo",
+      "attributes": [
+        "dir"
+      ],
+      "snippet": "<bdo>|</bdo>"
+    },
+    {
+      "name": "bgsound",
+      "void": false,
+      "description": "The **`<bgsound>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/bgsound",
+      "attributes": [],
+      "snippet": "<bgsound>|</bgsound>"
+    },
+    {
+      "name": "big",
+      "void": false,
+      "description": "The **`<big>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/big",
+      "attributes": [],
+      "snippet": "<big>|</big>"
+    },
+    {
+      "name": "blink",
+      "void": false,
+      "description": "The **`<blink>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/blink",
+      "attributes": [],
+      "snippet": "<blink>|</blink>"
+    },
+    {
+      "name": "blockquote",
+      "void": false,
+      "description": "The blockquote element represents content that is quoted from another source, optionally with a citation which must be within a footer or cite element, and optionally with in-line changes such as annotations and abbreviations.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/blockquote",
+      "attributes": [
+        "cite"
+      ],
+      "snippet": "<blockquote>|</blockquote>"
+    },
+    {
+      "name": "body",
+      "void": false,
+      "description": "The body element represents the content of the document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/body",
+      "attributes": [
+        "onafterprint",
+        "onbeforeprint",
+        "onbeforeunload",
+        "onhashchange",
+        "onlanguagechange",
+        "onmessage",
+        "onoffline",
+        "ononline",
+        "onpagehide",
+        "onpageshow",
+        "onpopstate",
+        "onstorage",
+        "onunload",
+        "alink",
+        "background",
+        "bgcolor",
+        "bottommargin",
+        "leftmargin",
+        "link",
+        "onblur",
+        "onerror",
+        "onfocus",
+        "onload",
+        "onredo",
+        "onresize",
+        "onundo",
+        "rightmargin",
+        "text",
+        "topmargin",
+        "vlink"
+      ],
+      "snippet": "<body>|</body>"
+    },
+    {
+      "name": "br",
+      "void": true,
+      "description": "The br element represents a line break.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/br",
+      "attributes": [
+        "clear"
+      ],
+      "snippet": "<br>|"
+    },
+    {
+      "name": "button",
+      "void": false,
+      "description": "The button element represents a button labeled by its contents.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/button",
+      "attributes": [
+        "autofocus",
+        "disabled",
+        "form",
+        "formaction",
+        "formenctype",
+        "formmethod",
+        "formnovalidate",
+        "formtarget",
+        "name",
+        "popovertarget",
+        "popovertargetaction",
+        "type",
+        "value",
+        "autocomplete"
+      ],
+      "snippet": "<button>|</button>"
+    },
+    {
+      "name": "canvas",
+      "void": false,
+      "description": "The canvas element provides scripts with a resolution-dependent bitmap canvas, which can be used for rendering graphs, game graphics, art, or other visual images on the fly.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/canvas",
+      "attributes": [
+        "width",
+        "height",
+        "moz-opaque",
+        "id"
+      ],
+      "snippet": "<canvas>|</canvas>"
+    },
+    {
+      "name": "caption",
+      "void": false,
+      "description": "The caption element represents the title of the table that is its parent, if it has a parent and that is a table element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/caption",
+      "attributes": [
+        "align"
+      ],
+      "snippet": "<caption>|</caption>"
+    },
+    {
+      "name": "center",
+      "void": false,
+      "description": "The **`<center>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/center",
+      "attributes": [],
+      "snippet": "<center>|</center>"
+    },
+    {
+      "name": "circle",
+      "void": false,
+      "description": "The **`<circle>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/circle",
+      "attributes": [
+        "cx",
+        "cy",
+        "r",
+        "fill",
+        "stroke",
+        "stroke-width"
+      ],
+      "snippet": "<circle>|</circle>"
+    },
+    {
+      "name": "cite",
+      "void": false,
+      "description": "The cite element represents a reference to a creative work. It must include the title of the work or the name of the author(person, people or organization) or an URL reference, or a reference in abbreviated form as per the conventions used for the addition of citation metadata.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/cite",
+      "attributes": [],
+      "snippet": "<cite>|</cite>"
+    },
+    {
+      "name": "clippath",
+      "void": false,
+      "description": "The **`<clippath>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/clippath",
+      "attributes": [],
+      "snippet": "<clippath>|</clippath>"
+    },
+    {
+      "name": "clipPath",
+      "void": false,
+      "description": "The **`<clipPath>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/clipPath",
+      "attributes": [],
+      "snippet": "<clipPath>|</clipPath>"
+    },
+    {
+      "name": "code",
+      "void": false,
+      "description": "The code element represents a fragment of computer code. This could be an XML element name, a file name, a computer program, or any other string that a computer would recognize.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/code",
+      "attributes": [],
+      "snippet": "<code>|</code>"
+    },
+    {
+      "name": "col",
+      "void": true,
+      "description": "If a col element has a parent and that is a colgroup element that itself has a parent that is a table element, then the col element represents one or more columns in the column group represented by that colgroup.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/col",
+      "attributes": [
+        "span",
+        "align"
+      ],
+      "snippet": "<col>|"
+    },
+    {
+      "name": "colgroup",
+      "void": false,
+      "description": "The colgroup element represents a group of one or more columns in the table that is its parent, if it has a parent and that is a table element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/colgroup",
+      "attributes": [
+        "span",
+        "align"
+      ],
+      "snippet": "<colgroup>|</colgroup>"
+    },
+    {
+      "name": "content",
+      "void": false,
+      "description": "The **`<content>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/content",
+      "attributes": [],
+      "snippet": "<content>|</content>"
+    },
+    {
+      "name": "data",
+      "void": false,
+      "description": "The data element links a given piece of content with a machine-readable translation.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/data",
+      "attributes": [
+        "value"
+      ],
+      "snippet": "<data>|</data>"
+    },
+    {
+      "name": "datalist",
+      "void": false,
+      "description": "The datalist element represents a set of option elements that represent predefined options for other controls. In the rendering, the datalist element represents nothing and it, along with its children, should be hidden.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/datalist",
+      "attributes": [
+        "id"
+      ],
+      "snippet": "<datalist>|</datalist>"
+    },
+    {
+      "name": "dd",
+      "void": false,
+      "description": "The dd element represents the description, definition, or value, part of a term-description group in a description list (dl element).",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dd",
+      "attributes": [
+        "nowrap"
+      ],
+      "snippet": "<dd>|</dd>"
+    },
+    {
+      "name": "defs",
+      "void": false,
+      "description": "The **`<defs>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/defs",
+      "attributes": [],
+      "snippet": "<defs>|</defs>"
+    },
+    {
+      "name": "del",
+      "void": false,
+      "description": "The del element represents a removal from the document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/del",
+      "attributes": [
+        "cite",
+        "datetime"
+      ],
+      "snippet": "<del>|</del>"
+    },
+    {
+      "name": "details",
+      "void": false,
+      "description": "The details element represents a disclosure widget from which the user can obtain additional information or controls.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/details",
+      "attributes": [
+        "open",
+        "name"
+      ],
+      "snippet": "<details>|</details>"
+    },
+    {
+      "name": "dfn",
+      "void": false,
+      "description": "The dfn element represents the defining instance of a term. The paragraph, description list group, or section that is the nearest ancestor of the dfn element must also contain the definition(s) for the term given by the dfn element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dfn",
+      "attributes": [],
+      "snippet": "<dfn>|</dfn>"
+    },
+    {
+      "name": "dialog",
+      "void": false,
+      "description": "The dialog element represents a part of an application that a user interacts with to perform a task, for example a dialog box, inspector, or window.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dialog",
+      "attributes": [
+        "open"
+      ],
+      "snippet": "<dialog>|</dialog>"
+    },
+    {
+      "name": "dir",
+      "void": false,
+      "description": "The **`<dir>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/dir",
+      "attributes": [],
+      "snippet": "<dir>|</dir>"
+    },
+    {
+      "name": "div",
+      "void": false,
+      "description": "The div element has no special meaning at all. It represents its children. It can be used with the class, lang, and title attributes to mark up semantics common to a group of consecutive elements.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/div",
+      "attributes": [],
+      "snippet": "<div>|</div>"
+    },
+    {
+      "name": "dl",
+      "void": false,
+      "description": "The dl element represents an association list consisting of zero or more name-value groups (a description list). A name-value group consists of one or more names (dt elements) followed by one or more values (dd elements), ignoring any nodes other than dt and dd elements. Within a single dl element, there should not be more than one dt element for each name.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dl",
+      "attributes": [],
+      "snippet": "<dl>|</dl>"
+    },
+    {
+      "name": "dt",
+      "void": false,
+      "description": "The dt element represents the term, or name, part of a term-description group in a description list (dl element).",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dt",
+      "attributes": [],
+      "snippet": "<dt>|</dt>"
+    },
+    {
+      "name": "ellipse",
+      "void": false,
+      "description": "The **`<ellipse>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/ellipse",
+      "attributes": [],
+      "snippet": "<ellipse>|</ellipse>"
+    },
+    {
+      "name": "em",
+      "void": false,
+      "description": "The em element represents stress emphasis of its contents.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/em",
+      "attributes": [],
+      "snippet": "<em>|</em>"
+    },
+    {
+      "name": "embed",
+      "void": true,
+      "description": "The embed element provides an integration point for an external (typically non-HTML) application or interactive content.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/embed",
+      "attributes": [
+        "src",
+        "type",
+        "width",
+        "height"
+      ],
+      "snippet": "<embed>|"
+    },
+    {
+      "name": "fencedframe",
+      "void": false,
+      "description": "The fencedframe element represents a nested browsing context, embedding another HTML page into the current one.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/fencedframe",
+      "attributes": [
+        "allow",
+        "height",
+        "width"
+      ],
+      "snippet": "<fencedframe>|</fencedframe>"
+    },
+    {
+      "name": "fieldset",
+      "void": false,
+      "description": "The fieldset element represents a set of form controls optionally grouped under a common name.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/fieldset",
+      "attributes": [
+        "disabled",
+        "form",
+        "name"
+      ],
+      "snippet": "<fieldset>|</fieldset>"
+    },
+    {
+      "name": "figcaption",
+      "void": false,
+      "description": "The figcaption element represents a caption or legend for the rest of the contents of the figcaption element's parent figure element, if any.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/figcaption",
+      "attributes": [],
+      "snippet": "<figcaption>|</figcaption>"
+    },
+    {
+      "name": "figure",
+      "void": false,
+      "description": "The figure element represents some flow content, optionally with a caption, that is self-contained (like a complete sentence) and is typically referenced as a single unit from the main flow of the document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/figure",
+      "attributes": [],
+      "snippet": "<figure>|</figure>"
+    },
+    {
+      "name": "font",
+      "void": false,
+      "description": "The **`<font>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/font",
+      "attributes": [],
+      "snippet": "<font>|</font>"
+    },
+    {
+      "name": "footer",
+      "void": false,
+      "description": "The footer element represents a footer for its nearest ancestor sectioning content or sectioning root element. A footer typically contains information about its section such as who wrote it, links to related documents, copyright data, and the like.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/footer",
+      "attributes": [],
+      "snippet": "<footer>|</footer>"
+    },
+    {
+      "name": "foreignobject",
+      "void": false,
+      "description": "The **`<foreignobject>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/foreignobject",
+      "attributes": [],
+      "snippet": "<foreignobject>|</foreignobject>"
+    },
+    {
+      "name": "foreignObject",
+      "void": false,
+      "description": "The **`<foreignObject>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/foreignObject",
+      "attributes": [],
+      "snippet": "<foreignObject>|</foreignObject>"
+    },
+    {
+      "name": "form",
+      "void": false,
+      "description": "The form element represents a collection of form-associated elements, some of which can represent editable values that can be submitted to a server for processing.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/form",
+      "attributes": [
+        "accept-charset",
+        "action",
+        "autocomplete",
+        "enctype",
+        "method",
+        "name",
+        "novalidate",
+        "target",
+        "accept",
+        "autocapitalize",
+        "rel"
+      ],
+      "snippet": "<form>|</form>"
+    },
+    {
+      "name": "frame",
+      "void": false,
+      "description": "The **`<frame>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/frame",
+      "attributes": [],
+      "snippet": "<frame>|</frame>"
+    },
+    {
+      "name": "frameset",
+      "void": false,
+      "description": "The **`<frameset>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/frameset",
+      "attributes": [],
+      "snippet": "<frameset>|</frameset>"
+    },
+    {
+      "name": "g",
+      "void": false,
+      "description": "The **`<g>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/g",
+      "attributes": [
+        "transform",
+        "fill",
+        "stroke",
+        "opacity"
+      ],
+      "snippet": "<g>|</g>"
+    },
+    {
+      "name": "h1",
+      "void": false,
+      "description": "The h1 element represents a section heading.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
+      "attributes": [],
+      "snippet": "<h1>|</h1>"
+    },
+    {
+      "name": "h2",
+      "void": false,
+      "description": "The h2 element represents a section heading.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
+      "attributes": [],
+      "snippet": "<h2>|</h2>"
+    },
+    {
+      "name": "h3",
+      "void": false,
+      "description": "The h3 element represents a section heading.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
+      "attributes": [],
+      "snippet": "<h3>|</h3>"
+    },
+    {
+      "name": "h4",
+      "void": false,
+      "description": "The h4 element represents a section heading.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
+      "attributes": [],
+      "snippet": "<h4>|</h4>"
+    },
+    {
+      "name": "h5",
+      "void": false,
+      "description": "The h5 element represents a section heading.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
+      "attributes": [],
+      "snippet": "<h5>|</h5>"
+    },
+    {
+      "name": "h6",
+      "void": false,
+      "description": "The h6 element represents a section heading.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
+      "attributes": [],
+      "snippet": "<h6>|</h6>"
+    },
+    {
+      "name": "head",
+      "void": false,
+      "description": "The head element represents a collection of metadata for the Document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/head",
+      "attributes": [
+        "profile"
+      ],
+      "snippet": "<head>|</head>"
+    },
+    {
+      "name": "header",
+      "void": false,
+      "description": "The header element represents introductory content for its nearest ancestor sectioning content or sectioning root element. A header typically contains a group of introductory or navigational aids. When the nearest ancestor sectioning content or sectioning root element is the body element, then it applies to the whole page.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/header",
+      "attributes": [],
+      "snippet": "<header>|</header>"
+    },
+    {
+      "name": "hgroup",
+      "void": false,
+      "description": "The hgroup element represents a heading and related content. It groups a single h1–h6 element with one or more p.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/hgroup",
+      "attributes": [],
+      "snippet": "<hgroup>|</hgroup>"
+    },
+    {
+      "name": "hr",
+      "void": true,
+      "description": "The hr element represents a paragraph-level thematic break, e.g. a scene change in a story, or a transition to another topic within a section of a reference book.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/hr",
+      "attributes": [
+        "align",
+        "color",
+        "noshade",
+        "size",
+        "width"
+      ],
+      "snippet": "<hr>|"
+    },
+    {
+      "name": "html",
+      "void": false,
+      "description": "The html element represents the root of an HTML document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/html",
+      "attributes": [
+        "manifest",
+        "version",
+        "xmlns",
+        "lang",
+        "dir"
+      ],
+      "snippet": "<html>|</html>"
+    },
+    {
+      "name": "i",
+      "void": false,
+      "description": "The i element represents a span of text in an alternate voice or mood, or otherwise offset from the normal prose in a manner indicating a different quality of text, such as a taxonomic designation, a technical term, an idiomatic phrase from another language, transliteration, a thought, or a ship name in Western texts.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/i",
+      "attributes": [
+        "class"
+      ],
+      "snippet": "<i>|</i>"
+    },
+    {
+      "name": "iframe",
+      "void": false,
+      "description": "The iframe element represents a nested browsing context.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/iframe",
+      "attributes": [
+        "src",
+        "srcdoc",
+        "name",
+        "sandbox",
+        "seamless",
+        "allowfullscreen",
+        "width",
+        "height",
+        "allow",
+        "allowpaymentrequest",
+        "csp",
+        "importance",
+        "referrerpolicy",
+        "loading"
+      ],
+      "snippet": "<iframe>|</iframe>"
+    },
+    {
+      "name": "img",
+      "void": true,
+      "description": "An img element represents an image.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/img",
+      "attributes": [
+        "alt",
+        "src",
+        "srcset",
+        "crossorigin",
+        "usemap",
+        "ismap",
+        "width",
+        "height",
+        "decoding",
+        "loading",
+        "fetchpriority",
+        "referrerpolicy",
+        "sizes",
+        "importance",
+        "intrinsicsize"
+      ],
+      "snippet": "<img>|"
+    },
+    {
+      "name": "input",
+      "void": true,
+      "description": "The input element represents a typed data field, usually with a form control to allow the user to edit the data.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/input",
+      "attributes": [
+        "accept",
+        "alt",
+        "autocomplete",
+        "autofocus",
+        "checked",
+        "dirname",
+        "disabled",
+        "form",
+        "formaction",
+        "formenctype",
+        "formmethod",
+        "formnovalidate",
+        "formtarget",
+        "height",
+        "inputmode",
+        "list",
+        "max",
+        "maxlength",
+        "min",
+        "minlength",
+        "multiple",
+        "name",
+        "pattern",
+        "placeholder",
+        "popovertarget",
+        "popovertargetaction",
+        "readonly",
+        "required",
+        "size",
+        "src",
+        "step",
+        "type",
+        "value",
+        "width",
+        "id",
+        "aria-label"
+      ],
+      "snippet": "<input>|"
+    },
+    {
+      "name": "ins",
+      "void": false,
+      "description": "The ins element represents an addition to the document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ins",
+      "attributes": [
+        "cite",
+        "datetime"
+      ],
+      "snippet": "<ins>|</ins>"
+    },
+    {
+      "name": "isindex",
+      "void": false,
+      "description": "The **`<isindex>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/isindex",
+      "attributes": [],
+      "snippet": "<isindex>|</isindex>"
+    },
+    {
+      "name": "kbd",
+      "void": false,
+      "description": "The kbd element represents user input (typically keyboard input, although it may also be used to represent other input, such as voice commands).",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/kbd",
+      "attributes": [],
+      "snippet": "<kbd>|</kbd>"
+    },
+    {
+      "name": "keygen",
+      "void": false,
+      "description": "The **`<keygen>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/keygen",
+      "attributes": [],
+      "snippet": "<keygen>|</keygen>"
+    },
+    {
+      "name": "label",
+      "void": false,
+      "description": "The label element represents a caption in a user interface. The caption can be associated with a specific form control, known as the label element's labeled control, either using the for attribute, or by putting the form control inside the label element itself.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/label",
+      "attributes": [
+        "form",
+        "for"
+      ],
+      "snippet": "<label>|</label>"
+    },
+    {
+      "name": "legend",
+      "void": false,
+      "description": "The legend element represents a caption for the rest of the contents of the legend element's parent fieldset element, if any.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/legend",
+      "attributes": [],
+      "snippet": "<legend>|</legend>"
+    },
+    {
+      "name": "li",
+      "void": false,
+      "description": "The li element represents a list item. If its parent element is an ol, ul, or menu element, then the element is an item of the parent element's list, as defined for those elements. Otherwise, the list item has no defined list-related relationship to any other li element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/li",
+      "attributes": [
+        "value",
+        "type"
+      ],
+      "snippet": "<li>|</li>"
+    },
+    {
+      "name": "line",
+      "void": false,
+      "description": "The **`<line>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/line",
+      "attributes": [
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "stroke",
+        "stroke-width"
+      ],
+      "snippet": "<line>|</line>"
+    },
+    {
+      "name": "lineargradient",
+      "void": false,
+      "description": "The **`<lineargradient>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/lineargradient",
+      "attributes": [],
+      "snippet": "<lineargradient>|</lineargradient>"
+    },
+    {
+      "name": "linearGradient",
+      "void": false,
+      "description": "The **`<linearGradient>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/linearGradient",
+      "attributes": [],
+      "snippet": "<linearGradient>|</linearGradient>"
+    },
+    {
+      "name": "link",
+      "void": true,
+      "description": "The link element allows authors to link their document to other resources.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/link",
+      "attributes": [
+        "href",
+        "crossorigin",
+        "rel",
+        "media",
+        "hreflang",
+        "type",
+        "sizes",
+        "as",
+        "importance",
+        "integrity",
+        "referrerpolicy",
+        "title"
+      ],
+      "snippet": "<link>|"
+    },
+    {
+      "name": "listing",
+      "void": false,
+      "description": "The **`<listing>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/listing",
+      "attributes": [],
+      "snippet": "<listing>|</listing>"
+    },
+    {
+      "name": "main",
+      "void": false,
+      "description": "The main element represents the main content of the body of a document or application. The main content area consists of content that is directly related to or expands upon the central topic of a document or central functionality of an application.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/main",
+      "attributes": [],
+      "snippet": "<main>|</main>"
+    },
+    {
+      "name": "map",
+      "void": false,
+      "description": "The map element, in conjunction with an img element and any area element descendants, defines an image map. The element represents its children.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/map",
+      "attributes": [
+        "name"
+      ],
+      "snippet": "<map>|</map>"
+    },
+    {
+      "name": "mark",
+      "void": false,
+      "description": "The mark element represents a run of text in one document marked or highlighted for reference purposes, due to its relevance in another context. When used in a quotation or other block of text referred to from the prose, it indicates a highlight that was not originally present but which has been added to bring the reader's attention to a part of the text that might not have been considered important by the original author when the block was originally written, but which is now under previously unexpected scrutiny. When used in the main prose of a document, it indicates a part of the document that has been highlighted due to its likely relevance to the user's current activity.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/mark",
+      "attributes": [],
+      "snippet": "<mark>|</mark>"
+    },
+    {
+      "name": "marker",
+      "void": false,
+      "description": "The **`<marker>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/marker",
+      "attributes": [],
+      "snippet": "<marker>|</marker>"
+    },
+    {
+      "name": "marquee",
+      "void": false,
+      "description": "The **`<marquee>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/marquee",
+      "attributes": [],
+      "snippet": "<marquee>|</marquee>"
+    },
+    {
+      "name": "mask",
+      "void": false,
+      "description": "The **`<mask>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/mask",
+      "attributes": [],
+      "snippet": "<mask>|</mask>"
+    },
+    {
+      "name": "math",
+      "void": false,
+      "description": "The **`<math>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/math",
+      "attributes": [],
+      "snippet": "<math>|</math>"
+    },
+    {
+      "name": "menu",
+      "void": false,
+      "description": "The menu element represents an unordered list of interactive items.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/menu",
+      "attributes": [],
+      "snippet": "<menu>|</menu>"
+    },
+    {
+      "name": "meta",
+      "void": true,
+      "description": "The meta element represents various kinds of metadata that cannot be expressed using the title, base, link, style, and script elements.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/meta",
+      "attributes": [
+        "name",
+        "http-equiv",
+        "content",
+        "charset",
+        "scheme",
+        "property",
+        "media"
+      ],
+      "snippet": "<meta>|"
+    },
+    {
+      "name": "meter",
+      "void": false,
+      "description": "The meter element represents a scalar measurement within a known range, or a fractional value; for example disk usage, the relevance of a query result, or the fraction of a voting population to have selected a particular candidate.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/meter",
+      "attributes": [
+        "value",
+        "min",
+        "max",
+        "low",
+        "high",
+        "optimum",
+        "form"
+      ],
+      "snippet": "<meter>|</meter>"
+    },
+    {
+      "name": "multicol",
+      "void": false,
+      "description": "The **`<multicol>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/multicol",
+      "attributes": [],
+      "snippet": "<multicol>|</multicol>"
+    },
+    {
+      "name": "nav",
+      "void": false,
+      "description": "The nav element represents a section of a page that links to other pages or to parts within the page: a section with navigation links.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/nav",
+      "attributes": [
+        "aria-label"
+      ],
+      "snippet": "<nav>|</nav>"
+    },
+    {
+      "name": "nextid",
+      "void": false,
+      "description": "The **`<nextid>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/nextid",
+      "attributes": [],
+      "snippet": "<nextid>|</nextid>"
+    },
+    {
+      "name": "nobr",
+      "void": false,
+      "description": "The **`<nobr>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/nobr",
+      "attributes": [],
+      "snippet": "<nobr>|</nobr>"
+    },
+    {
+      "name": "noembed",
+      "void": false,
+      "description": "The **`<noembed>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/noembed",
+      "attributes": [],
+      "snippet": "<noembed>|</noembed>"
+    },
+    {
+      "name": "noframes",
+      "void": false,
+      "description": "The **`<noframes>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/noframes",
+      "attributes": [],
+      "snippet": "<noframes>|</noframes>"
+    },
+    {
+      "name": "noscript",
+      "void": false,
+      "description": "The noscript element represents nothing if scripting is enabled, and represents its children if scripting is disabled. It is used to present different markup to user agents that support scripting and those that don't support scripting, by affecting how the document is parsed.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/noscript",
+      "attributes": [],
+      "snippet": "<noscript>|</noscript>"
+    },
+    {
+      "name": "object",
+      "void": false,
+      "description": "The object element can represent an external resource, which, depending on the type of the resource, will either be treated as an image, as a nested browsing context, or as an external resource to be processed by a plugin.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/object",
+      "attributes": [
+        "data",
+        "type",
+        "typemustmatch",
+        "name",
+        "usemap",
+        "form",
+        "width",
+        "height",
+        "archive",
+        "border",
+        "classid",
+        "codebase",
+        "codetype",
+        "declare",
+        "standby",
+        "tabindex"
+      ],
+      "snippet": "<object>|</object>"
+    },
+    {
+      "name": "ol",
+      "void": false,
+      "description": "The ol element represents a list of items, where the items have been intentionally ordered, such that changing the order would change the meaning of the document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ol",
+      "attributes": [
+        "reversed",
+        "start",
+        "type",
+        "compact"
+      ],
+      "snippet": "<ol>|</ol>"
+    },
+    {
+      "name": "optgroup",
+      "void": false,
+      "description": "The optgroup element represents a group of option elements with a common label.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/optgroup",
+      "attributes": [
+        "disabled",
+        "label"
+      ],
+      "snippet": "<optgroup>|</optgroup>"
+    },
+    {
+      "name": "option",
+      "void": false,
+      "description": "The option element represents an option in a select element or as part of a list of suggestions in a datalist element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/option",
+      "attributes": [
+        "disabled",
+        "label",
+        "selected",
+        "value"
+      ],
+      "snippet": "<option>|</option>"
+    },
+    {
+      "name": "output",
+      "void": false,
+      "description": "The output element represents the result of a calculation performed by the application, or the result of a user action.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/output",
+      "attributes": [
+        "for",
+        "form",
+        "name"
+      ],
+      "snippet": "<output>|</output>"
+    },
+    {
+      "name": "p",
+      "void": false,
+      "description": "The p element represents a paragraph.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/p",
+      "attributes": [],
+      "snippet": "<p>|</p>"
+    },
+    {
+      "name": "param",
+      "void": false,
+      "description": "The param element defines parameters for plugins invoked by object elements. It does not represent anything on its own.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/param",
+      "attributes": [
+        "name",
+        "value",
+        "type",
+        "valuetype"
+      ],
+      "snippet": "<param>|</param>"
+    },
+    {
+      "name": "path",
+      "void": false,
+      "description": "The **`<path>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/path",
+      "attributes": [
+        "d",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "opacity",
+        "transform"
+      ],
+      "snippet": "<path>|</path>"
+    },
+    {
+      "name": "pattern",
+      "void": false,
+      "description": "The **`<pattern>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/pattern",
+      "attributes": [],
+      "snippet": "<pattern>|</pattern>"
+    },
+    {
+      "name": "picture",
+      "void": false,
+      "description": "The picture element is a container which provides multiple sources to its contained img element to allow authors to declaratively control or give hints to the user agent about which image resource to use, based on the screen pixel density, viewport size, image format, and other factors. It represents its children.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/picture",
+      "attributes": [],
+      "snippet": "<picture>|</picture>"
+    },
+    {
+      "name": "plaintext",
+      "void": false,
+      "description": "The **`<plaintext>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/plaintext",
+      "attributes": [],
+      "snippet": "<plaintext>|</plaintext>"
+    },
+    {
+      "name": "polygon",
+      "void": false,
+      "description": "The **`<polygon>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/polygon",
+      "attributes": [
+        "points",
+        "fill",
+        "stroke"
+      ],
+      "snippet": "<polygon>|</polygon>"
+    },
+    {
+      "name": "polyline",
+      "void": false,
+      "description": "The **`<polyline>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/polyline",
+      "attributes": [],
+      "snippet": "<polyline>|</polyline>"
+    },
+    {
+      "name": "portal",
+      "void": false,
+      "description": "The **`<portal>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/portal",
+      "attributes": [],
+      "snippet": "<portal>|</portal>"
+    },
+    {
+      "name": "pre",
+      "void": false,
+      "description": "The pre element represents a block of preformatted text, in which structure is represented by typographic conventions rather than by elements.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/pre",
+      "attributes": [
+        "cols",
+        "width",
+        "wrap"
+      ],
+      "snippet": "<pre>|</pre>"
+    },
+    {
+      "name": "progress",
+      "void": false,
+      "description": "The progress element represents the completion progress of a task. The progress is either indeterminate, indicating that progress is being made but that it is not clear how much more work remains to be done before the task is complete (e.g. because the task is waiting for a remote host to respond), or the progress is a number in the range zero to a maximum, giving the fraction of work that has so far been completed.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/progress",
+      "attributes": [
+        "value",
+        "max"
+      ],
+      "snippet": "<progress>|</progress>"
+    },
+    {
+      "name": "q",
+      "void": false,
+      "description": "The q element represents some phrasing content quoted from another source.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/q",
+      "attributes": [
+        "cite"
+      ],
+      "snippet": "<q>|</q>"
+    },
+    {
+      "name": "radialgradient",
+      "void": false,
+      "description": "The **`<radialgradient>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/radialgradient",
+      "attributes": [],
+      "snippet": "<radialgradient>|</radialgradient>"
+    },
+    {
+      "name": "radialGradient",
+      "void": false,
+      "description": "The **`<radialGradient>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/radialGradient",
+      "attributes": [],
+      "snippet": "<radialGradient>|</radialGradient>"
+    },
+    {
+      "name": "rb",
+      "void": false,
+      "description": "The rb element marks the base text component of a ruby annotation. When it is the child of a ruby element, it doesn't represent anything itself, but its parent ruby element uses it as part of determining what it represents.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rb",
+      "attributes": [],
+      "snippet": "<rb>|</rb>"
+    },
+    {
+      "name": "rect",
+      "void": false,
+      "description": "The **`<rect>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/rect",
+      "attributes": [
+        "x",
+        "y",
+        "width",
+        "height",
+        "rx",
+        "ry",
+        "fill",
+        "stroke"
+      ],
+      "snippet": "<rect>|</rect>"
+    },
+    {
+      "name": "rp",
+      "void": false,
+      "description": "The rp element is used to provide fallback text to be shown by user agents that don't support ruby annotations. One widespread convention is to provide parentheses around the ruby text component of a ruby annotation.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rp",
+      "attributes": [],
+      "snippet": "<rp>|</rp>"
+    },
+    {
+      "name": "rt",
+      "void": false,
+      "description": "The rt element marks the ruby text component of a ruby annotation. When it is the child of a ruby element or of an rtc element that is itself the child of a ruby element, it doesn't represent anything itself, but its ancestor ruby element uses it as part of determining what it represents.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rt",
+      "attributes": [],
+      "snippet": "<rt>|</rt>"
+    },
+    {
+      "name": "rtc",
+      "void": false,
+      "description": "The **`<rtc>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/rtc",
+      "attributes": [],
+      "snippet": "<rtc>|</rtc>"
+    },
+    {
+      "name": "ruby",
+      "void": false,
+      "description": "The ruby element allows one or more spans of phrasing content to be marked with ruby annotations. Ruby annotations are short runs of text presented alongside base text, primarily used in East Asian typography as a guide for pronunciation or to include other annotations. In Japanese, this form of typography is also known as furigana. Ruby text can appear on either side, and sometimes both sides, of the base text, and it is possible to control its position using CSS. A more complete introduction to ruby can be found in the Use Cases & Exploratory Approaches for Ruby Markup document as well as in CSS Ruby Module Level 1. [RUBY-UC] [CSSRUBY]",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ruby",
+      "attributes": [],
+      "snippet": "<ruby>|</ruby>"
+    },
+    {
+      "name": "s",
+      "void": false,
+      "description": "The s element represents contents that are no longer accurate or no longer relevant.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/s",
+      "attributes": [],
+      "snippet": "<s>|</s>"
+    },
+    {
+      "name": "samp",
+      "void": false,
+      "description": "The samp element represents sample or quoted output from another program or computing system.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/samp",
+      "attributes": [],
+      "snippet": "<samp>|</samp>"
+    },
+    {
+      "name": "script",
+      "void": false,
+      "description": "The script element allows authors to include dynamic script and data blocks in their documents. The element does not represent content for the user.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/script",
+      "attributes": [
+        "src",
+        "type",
+        "charset",
+        "async",
+        "defer",
+        "crossorigin",
+        "nonce",
+        "integrity",
+        "nomodule",
+        "referrerpolicy",
+        "text"
+      ],
+      "snippet": "<script>|</script>"
+    },
+    {
+      "name": "search",
+      "void": false,
+      "description": "The search element represents the parts of the document or application with form controls or other content related to performing a search or filtering operation.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/search",
+      "attributes": [],
+      "snippet": "<search>|</search>"
+    },
+    {
+      "name": "section",
+      "void": false,
+      "description": "The section element represents a generic section of a document or application. A section, in this context, is a thematic grouping of content. Each section should be identified, typically by including a heading ( h1- h6 element) as a child of the section element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/section",
+      "attributes": [
+        "aria-labelledby"
+      ],
+      "snippet": "<section>|</section>"
+    },
+    {
+      "name": "select",
+      "void": false,
+      "description": "The select element represents a control for selecting amongst a set of options.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/select",
+      "attributes": [
+        "autocomplete",
+        "autofocus",
+        "disabled",
+        "form",
+        "multiple",
+        "name",
+        "required",
+        "size",
+        "id"
+      ],
+      "snippet": "<select>|</select>"
+    },
+    {
+      "name": "selectedcontent",
+      "void": false,
+      "description": "The selectedcontent element can be used to display the content of the currently selected option element inside of a closed select element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/selectedcontent",
+      "attributes": [],
+      "snippet": "<selectedcontent>|</selectedcontent>"
+    },
+    {
+      "name": "slot",
+      "void": false,
+      "description": "The slot element is a placeholder inside a web component that you can fill with your own markup, which lets you create separate DOM trees and present them together.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/slot",
+      "attributes": [
+        "name"
+      ],
+      "snippet": "<slot>|</slot>"
+    },
+    {
+      "name": "small",
+      "void": false,
+      "description": "The small element represents side comments such as small print.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/small",
+      "attributes": [],
+      "snippet": "<small>|</small>"
+    },
+    {
+      "name": "source",
+      "void": true,
+      "description": "The source element allows authors to specify multiple alternative media resources for media elements. It does not represent anything on its own.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/source",
+      "attributes": [
+        "src",
+        "type",
+        "sizes",
+        "srcset",
+        "media",
+        "width",
+        "height"
+      ],
+      "snippet": "<source>|"
+    },
+    {
+      "name": "spacer",
+      "void": false,
+      "description": "The **`<spacer>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/spacer",
+      "attributes": [],
+      "snippet": "<spacer>|</spacer>"
+    },
+    {
+      "name": "span",
+      "void": false,
+      "description": "The span element doesn't mean anything on its own, but can be useful when used together with the global attributes, e.g. class, lang, or dir. It represents its children.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/span",
+      "attributes": [],
+      "snippet": "<span>|</span>"
+    },
+    {
+      "name": "stop",
+      "void": false,
+      "description": "The **`<stop>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/stop",
+      "attributes": [],
+      "snippet": "<stop>|</stop>"
+    },
+    {
+      "name": "strike",
+      "void": false,
+      "description": "The **`<strike>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/strike",
+      "attributes": [],
+      "snippet": "<strike>|</strike>"
+    },
+    {
+      "name": "strong",
+      "void": false,
+      "description": "The strong element represents strong importance, seriousness, or urgency for its contents.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/strong",
+      "attributes": [],
+      "snippet": "<strong>|</strong>"
+    },
+    {
+      "name": "style",
+      "void": false,
+      "description": "The style element allows authors to embed style information in their documents. The style element is one of several inputs to the styling processing model. The element does not represent content for the user.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/style",
+      "attributes": [
+        "media",
+        "nonce",
+        "type",
+        "scoped",
+        "title"
+      ],
+      "snippet": "<style>|</style>"
+    },
+    {
+      "name": "sub",
+      "void": false,
+      "description": "The sub element represents a subscript.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/sub",
+      "attributes": [],
+      "snippet": "<sub>|</sub>"
+    },
+    {
+      "name": "summary",
+      "void": false,
+      "description": "The summary element represents a summary, caption, or legend for the rest of the contents of the summary element's parent details element, if any.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/summary",
+      "attributes": [],
+      "snippet": "<summary>|</summary>"
+    },
+    {
+      "name": "sup",
+      "void": false,
+      "description": "The sup element represents a superscript.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/sup",
+      "attributes": [],
+      "snippet": "<sup>|</sup>"
+    },
+    {
+      "name": "svg",
+      "void": false,
+      "description": "The **`<svg>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/svg",
+      "attributes": [
+        "viewBox",
+        "width",
+        "height",
+        "xmlns",
+        "fill",
+        "stroke",
+        "stroke-width"
+      ],
+      "snippet": "<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">|\n</svg>"
+    },
+    {
+      "name": "symbol",
+      "void": false,
+      "description": "The **`<symbol>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/symbol",
+      "attributes": [],
+      "snippet": "<symbol>|</symbol>"
+    },
+    {
+      "name": "table",
+      "void": false,
+      "description": "The table element represents data with more than one dimension, in the form of a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/table",
+      "attributes": [
+        "border",
+        "align"
+      ],
+      "snippet": "<table>|</table>"
+    },
+    {
+      "name": "tbody",
+      "void": false,
+      "description": "The tbody element represents a block of rows that consist of a body of data for the parent table element, if the tbody element has a parent and it is a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/tbody",
+      "attributes": [
+        "align"
+      ],
+      "snippet": "<tbody>|</tbody>"
+    },
+    {
+      "name": "td",
+      "void": false,
+      "description": "The td element represents a data cell in a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/td",
+      "attributes": [
+        "colspan",
+        "rowspan",
+        "headers",
+        "abbr",
+        "align",
+        "axis",
+        "bgcolor"
+      ],
+      "snippet": "<td>|</td>"
+    },
+    {
+      "name": "template",
+      "void": false,
+      "description": "The template element is used to declare fragments of HTML that can be cloned and inserted in the document by script.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/template",
+      "attributes": [
+        "id",
+        "shadowrootmode"
+      ],
+      "snippet": "<template>|</template>"
+    },
+    {
+      "name": "text",
+      "void": false,
+      "description": "The **`<text>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/text",
+      "attributes": [],
+      "snippet": "<text>|</text>"
+    },
+    {
+      "name": "textarea",
+      "void": false,
+      "description": "The textarea element represents a multiline plain text edit control for the element's raw value. The contents of the control represent the control's default value.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/textarea",
+      "attributes": [
+        "autocomplete",
+        "autofocus",
+        "cols",
+        "dirname",
+        "disabled",
+        "form",
+        "inputmode",
+        "maxlength",
+        "minlength",
+        "name",
+        "placeholder",
+        "readonly",
+        "required",
+        "rows",
+        "wrap",
+        "autocapitalize",
+        "spellcheck",
+        "id"
+      ],
+      "snippet": "<textarea>|</textarea>"
+    },
+    {
+      "name": "tfoot",
+      "void": false,
+      "description": "The tfoot element represents the block of rows that consist of the column summaries (footers) for the parent table element, if the tfoot element has a parent and it is a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/tfoot",
+      "attributes": [
+        "align"
+      ],
+      "snippet": "<tfoot>|</tfoot>"
+    },
+    {
+      "name": "th",
+      "void": false,
+      "description": "The th element represents a header cell in a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/th",
+      "attributes": [
+        "colspan",
+        "rowspan",
+        "headers",
+        "scope",
+        "sorted",
+        "abbr",
+        "align",
+        "axis",
+        "bgcolor"
+      ],
+      "snippet": "<th>|</th>"
+    },
+    {
+      "name": "thead",
+      "void": false,
+      "description": "The thead element represents the block of rows that consist of the column labels (headers) for the parent table element, if the thead element has a parent and it is a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/thead",
+      "attributes": [
+        "align"
+      ],
+      "snippet": "<thead>|</thead>"
+    },
+    {
+      "name": "time",
+      "void": false,
+      "description": "The time element represents its contents, along with a machine-readable form of those contents in the datetime attribute. The kind of content is limited to various kinds of dates, times, time-zone offsets, and durations, as described below.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/time",
+      "attributes": [
+        "datetime"
+      ],
+      "snippet": "<time>|</time>"
+    },
+    {
+      "name": "title",
+      "void": false,
+      "description": "The title element represents the document's title or name. Authors should use titles that identify their documents even when they are used out of context, for example in a user's history or bookmarks, or in search results. The document's title is often different from its first heading, since the first heading does not have to stand alone when taken out of context.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/title",
+      "attributes": [],
+      "snippet": "<title>|</title>"
+    },
+    {
+      "name": "tr",
+      "void": false,
+      "description": "The tr element represents a row of cells in a table.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/tr",
+      "attributes": [
+        "align"
+      ],
+      "snippet": "<tr>|</tr>"
+    },
+    {
+      "name": "track",
+      "void": true,
+      "description": "The track element allows authors to specify explicit external timed text tracks for media elements. It does not represent anything on its own.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/track",
+      "attributes": [
+        "default",
+        "kind",
+        "label",
+        "src",
+        "srclang"
+      ],
+      "snippet": "<track>|"
+    },
+    {
+      "name": "tspan",
+      "void": false,
+      "description": "The **`<tspan>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/tspan",
+      "attributes": [],
+      "snippet": "<tspan>|</tspan>"
+    },
+    {
+      "name": "tt",
+      "void": false,
+      "description": "The **`<tt>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/tt",
+      "attributes": [],
+      "snippet": "<tt>|</tt>"
+    },
+    {
+      "name": "u",
+      "void": false,
+      "description": "The u element represents a span of text with an unarticulated, though explicitly rendered, non-textual annotation, such as labeling the text as being a proper name in Chinese text (a Chinese proper name mark), or labeling the text as being misspelt.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/u",
+      "attributes": [],
+      "snippet": "<u>|</u>"
+    },
+    {
+      "name": "ul",
+      "void": false,
+      "description": "The ul element represents a list of items, where the order of the items is not important — that is, where changing the order would not materially change the meaning of the document.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ul",
+      "attributes": [
+        "compact"
+      ],
+      "snippet": "<ul>|</ul>"
+    },
+    {
+      "name": "use",
+      "void": false,
+      "description": "The **`<use>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/use",
+      "attributes": [],
+      "snippet": "<use>|</use>"
+    },
+    {
+      "name": "var",
+      "void": false,
+      "description": "The var element represents a variable. This could be an actual variable in a mathematical expression or programming context, an identifier representing a constant, a symbol identifying a physical quantity, a function parameter, or just be a term used as a placeholder in prose.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/var",
+      "attributes": [],
+      "snippet": "<var>|</var>"
+    },
+    {
+      "name": "video",
+      "void": false,
+      "description": "A video element is used for playing videos or movies, and audio files with captions.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/video",
+      "attributes": [
+        "src",
+        "crossorigin",
+        "poster",
+        "preload",
+        "autoplay",
+        "mediagroup",
+        "loop",
+        "muted",
+        "controls",
+        "width",
+        "height",
+        "playsinline"
+      ],
+      "snippet": "<video>|</video>"
+    },
+    {
+      "name": "wbr",
+      "void": true,
+      "description": "The wbr element represents a line break opportunity.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/wbr",
+      "attributes": [],
+      "snippet": "<wbr>|"
+    },
+    {
+      "name": "xmp",
+      "void": false,
+      "description": "The **`<xmp>`** element.",
+      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/xmp",
+      "attributes": [],
+      "snippet": "<xmp>|</xmp>"
+    }
+  ],
+  "globalAttributes": [
+    {
+      "name": "class",
+      "description": "CSS class names",
+      "insertText": "class=\"\""
+    },
+    {
+      "name": "id",
+      "description": "Unique element ID",
+      "insertText": "id=\"\""
+    },
+    {
+      "name": "style",
+      "description": "Inline CSS styles",
+      "insertText": "style=\"\""
+    },
+    {
+      "name": "title",
+      "description": "Tooltip text",
+      "insertText": "title=\"\""
+    },
+    {
+      "name": "lang",
+      "description": "Language code",
+      "insertText": "lang=\"\""
+    },
+    {
+      "name": "dir",
+      "description": "Text direction",
+      "insertText": "dir=\"\""
+    },
+    {
+      "name": "tabindex",
+      "description": "Tab order",
+      "insertText": "tabindex=\"\""
+    },
+    {
+      "name": "hidden",
+      "description": "Hide element",
+      "insertText": "hidden"
+    },
+    {
+      "name": "aria-label",
+      "description": "Accessible label",
+      "insertText": "aria-label=\"\""
+    },
+    {
+      "name": "aria-hidden",
+      "description": "Hide from assistive tech",
+      "insertText": "aria-hidden=\"true\""
+    },
+    {
+      "name": "aria-describedby",
+      "description": "Accessible description",
+      "insertText": "aria-describedby=\"\""
+    },
+    {
+      "name": "aria-labelledby",
+      "description": "Accessible label (element)",
+      "insertText": "aria-labelledby=\"\""
+    },
+    {
+      "name": "aria-live",
+      "description": "Live region",
+      "insertText": "aria-live=\"\""
+    },
+    {
+      "name": "aria-expanded",
+      "description": "Expanded state",
+      "insertText": "aria-expanded=\"\""
+    },
+    {
+      "name": "aria-controls",
+      "description": "Controls element",
+      "insertText": "aria-controls=\"\""
+    },
+    {
+      "name": "aria-current",
+      "description": "Current item indicator",
+      "insertText": "aria-current=\"\""
+    },
+    {
+      "name": "aria-disabled",
+      "description": "Disabled state",
+      "insertText": "aria-disabled=\"\""
+    },
+    {
+      "name": "aria-required",
+      "description": "Required field",
+      "insertText": "aria-required=\"\""
+    },
+    {
+      "name": "aria-invalid",
+      "description": "Validation state",
+      "insertText": "aria-invalid=\"\""
+    },
+    {
+      "name": "aria-haspopup",
+      "description": "Has popup",
+      "insertText": "aria-haspopup=\"\""
+    },
+    {
+      "name": "aria-selected",
+      "description": "Selected state",
+      "insertText": "aria-selected=\"\""
+    },
+    {
+      "name": "aria-checked",
+      "description": "Checked state",
+      "insertText": "aria-checked=\"\""
+    },
+    {
+      "name": "aria-valuemin",
+      "description": "Minimum value",
+      "insertText": "aria-valuemin=\"\""
+    },
+    {
+      "name": "aria-valuemax",
+      "description": "Maximum value",
+      "insertText": "aria-valuemax=\"\""
+    },
+    {
+      "name": "aria-valuenow",
+      "description": "Current value",
+      "insertText": "aria-valuenow=\"\""
+    },
+    {
+      "name": "role",
+      "description": "ARIA role",
+      "insertText": "role=\"\""
+    },
+    {
+      "name": "data-",
+      "description": "Custom data attribute",
+      "insertText": "data-=\"\""
+    },
+    {
+      "name": "draggable",
+      "description": "Enable dragging",
+      "insertText": "draggable=\"\""
+    },
+    {
+      "name": "contenteditable",
+      "description": "Editable content",
+      "insertText": "contenteditable=\"\""
+    },
+    {
+      "name": "spellcheck",
+      "description": "Spell check",
+      "insertText": "spellcheck=\"\""
+    },
+    {
+      "name": "translate",
+      "description": "Translation hint",
+      "insertText": "translate=\"\""
+    },
+    {
+      "name": "accesskey",
+      "description": "Keyboard shortcut",
+      "insertText": "accesskey=\"\""
+    },
+    {
+      "name": "autocapitalize",
+      "description": "Auto-capitalise",
+      "insertText": "autocapitalize=\"\""
+    },
+    {
+      "name": "enterkeyhint",
+      "description": "Enter key label",
+      "insertText": "enterkeyhint=\"\""
+    },
+    {
+      "name": "inputmode",
+      "description": "Virtual keyboard type",
+      "insertText": "inputmode=\"\""
+    },
+    {
+      "name": "is",
+      "description": "Custom element name",
+      "insertText": "is=\"\""
+    },
+    {
+      "name": "part",
+      "description": "CSS shadow part",
+      "insertText": "part=\"\""
+    },
+    {
+      "name": "slot",
+      "description": "Named slot target",
+      "insertText": "slot=\"\""
+    },
+    {
+      "name": "popover",
+      "description": "Popover element",
+      "insertText": "popover"
+    },
+    {
+      "name": "autofocus",
+      "description": "Auto focus on load",
+      "insertText": "autofocus"
+    },
+    {
+      "name": "inert",
+      "description": "Non-interactive subtree",
+      "insertText": "inert"
+    },
+    {
+      "name": "nonce",
+      "description": "CSP nonce",
+      "insertText": "nonce=\"\""
+    },
+    {
+      "name": "autocorrect",
+      "description": "Controls whether autocorrection of editable text is enabled for spelling and/or punctuation errors.",
+      "insertText": "autocorrect=\"\""
+    },
+    {
+      "name": "contextmenu",
+      "description": "The `[**id**](#attr-id)` of a [`<menu>`](https://developer.mozilla.org/docs/Web/HTML/Element/menu \"The HTML <menu> element represents a group of commands that a user can perform or activate. This includes both list menus, which might appear across the top of a screen, as well as context menus, such as those that might appear underneath a button after it has been clicked.\") to use as the contextual menu for this element.",
+      "insertText": "contextmenu=\"\""
+    },
+    {
+      "name": "dropzone",
+      "description": "An enumerated attribute indicating what types of content can be dropped on an element, using the [Drag and Drop API](https://developer.mozilla.org/docs/DragDrop/Drag_and_Drop). It can have the following values:\n\n*   `copy`, which indicates that dropping will create a copy of the element that was dragged\n*   `move`, which indicates that the element that was dragged will be moved to this new location.\n*   `link`, will create a link to the dragged data.",
+      "insertText": "dropzone=\"\""
+    },
+    {
+      "name": "exportparts",
+      "description": "Used to transitively export shadow parts from a nested shadow tree into a containing light tree.",
+      "insertText": "exportparts=\"\""
+    },
+    {
+      "name": "itemid",
+      "description": "The unique, global identifier of an item.",
+      "insertText": "itemid=\"\""
+    },
+    {
+      "name": "itemprop",
+      "description": "Used to add properties to an item. Every HTML element may have an `itemprop` attribute specified, where an `itemprop` consists of a name and value pair.",
+      "insertText": "itemprop=\"\""
+    },
+    {
+      "name": "itemref",
+      "description": "Properties that are not descendants of an element with the `itemscope` attribute can be associated with the item using an `itemref`. It provides a list of element ids (not `itemid`s) with additional properties elsewhere in the document.",
+      "insertText": "itemref=\"\""
+    },
+    {
+      "name": "itemscope",
+      "description": "`itemscope` (usually) works along with `[itemtype](https://developer.mozilla.org/docs/Web/HTML/Global_attributes#attr-itemtype)` to specify that the HTML contained in a block is about a particular item. `itemscope` creates the Item and defines the scope of the `itemtype` associated with it. `itemtype` is a valid URL of a vocabulary (such as [schema.org](https://schema.org/)) that describes the item and its properties context.",
+      "insertText": "itemscope=\"\""
+    },
+    {
+      "name": "itemtype",
+      "description": "Specifies the URL of the vocabulary that will be used to define `itemprop`s (item properties) in the data structure. `[itemscope](https://developer.mozilla.org/docs/Web/HTML/Global_attributes#attr-itemscope)` is used to set the scope of where in the data structure the vocabulary set by `itemtype` will be active.",
+      "insertText": "itemtype=\"\""
+    },
+    {
+      "name": "virtualkeyboardpolicy",
+      "description": "When specified on an element that the element's content is editable (for example, it is an `<input>` or `<textarea>` element, or an element with the `contenteditable` attribute set), it controls the on-screen virtual keyboard behavior on devices such as tablets, mobile phones, or other devices where a hardware keyboard may not be available.",
+      "insertText": "virtualkeyboardpolicy=\"\""
+    },
+    {
+      "name": "onabort",
+      "description": "The loading of a resource has been aborted.",
+      "insertText": "onabort=\"\""
+    },
+    {
+      "name": "onblur",
+      "description": "An element has lost focus (does not bubble).",
+      "insertText": "onblur=\"\""
+    },
+    {
+      "name": "oncanplay",
+      "description": "The user agent can play the media, but estimates that not enough data has been loaded to play the media up to its end without having to stop for further buffering of content.",
+      "insertText": "oncanplay=\"\""
+    },
+    {
+      "name": "oncanplaythrough",
+      "description": "The user agent can play the media up to its end without having to stop for further buffering of content.",
+      "insertText": "oncanplaythrough=\"\""
+    },
+    {
+      "name": "onchange",
+      "description": "The change event is fired for <input>, <select>, and <textarea> elements when a change to the element's value is committed by the user.",
+      "insertText": "onchange=\"\""
+    },
+    {
+      "name": "onclick",
+      "description": "A pointing device button has been pressed and released on an element.",
+      "insertText": "onclick=\"\""
+    },
+    {
+      "name": "oncontextmenu",
+      "description": "The right button of the mouse is clicked (before the context menu is displayed).",
+      "insertText": "oncontextmenu=\"\""
+    },
+    {
+      "name": "ondblclick",
+      "description": "A pointing device button is clicked twice on an element.",
+      "insertText": "ondblclick=\"\""
+    },
+    {
+      "name": "ondrag",
+      "description": "An element or text selection is being dragged (every 350ms).",
+      "insertText": "ondrag=\"\""
+    },
+    {
+      "name": "ondragend",
+      "description": "A drag operation is being ended (by releasing a mouse button or hitting the escape key).",
+      "insertText": "ondragend=\"\""
+    },
+    {
+      "name": "ondragenter",
+      "description": "A dragged element or text selection enters a valid drop target.",
+      "insertText": "ondragenter=\"\""
+    },
+    {
+      "name": "ondragleave",
+      "description": "A dragged element or text selection leaves a valid drop target.",
+      "insertText": "ondragleave=\"\""
+    },
+    {
+      "name": "ondragover",
+      "description": "An element or text selection is being dragged over a valid drop target (every 350ms).",
+      "insertText": "ondragover=\"\""
+    },
+    {
+      "name": "ondragstart",
+      "description": "The user starts dragging an element or text selection.",
+      "insertText": "ondragstart=\"\""
+    },
+    {
+      "name": "ondrop",
+      "description": "An element is dropped on a valid drop target.",
+      "insertText": "ondrop=\"\""
+    },
+    {
+      "name": "ondurationchange",
+      "description": "The duration attribute has been updated.",
+      "insertText": "ondurationchange=\"\""
+    },
+    {
+      "name": "onemptied",
+      "description": "The media has become empty; for example, this event is sent if the media has already been loaded (or partially loaded), and the load() method is called to reload it.",
+      "insertText": "onemptied=\"\""
+    },
+    {
+      "name": "onended",
+      "description": "Playback has stopped because the end of the media was reached.",
+      "insertText": "onended=\"\""
+    },
+    {
+      "name": "onerror",
+      "description": "A resource failed to load.",
+      "insertText": "onerror=\"\""
+    },
+    {
+      "name": "onfocus",
+      "description": "An element has received focus (does not bubble).",
+      "insertText": "onfocus=\"\""
+    },
+    {
+      "name": "onformchange",
+      "description": "",
+      "insertText": "onformchange=\"\""
+    },
+    {
+      "name": "onforminput",
+      "description": "",
+      "insertText": "onforminput=\"\""
+    },
+    {
+      "name": "oninput",
+      "description": "The value of an element changes or the content of an element with the attribute contenteditable is modified.",
+      "insertText": "oninput=\"\""
+    },
+    {
+      "name": "oninvalid",
+      "description": "A submittable element has been checked and doesn't satisfy its constraints.",
+      "insertText": "oninvalid=\"\""
+    },
+    {
+      "name": "onkeydown",
+      "description": "A key is pressed down.",
+      "insertText": "onkeydown=\"\""
+    },
+    {
+      "name": "onkeypress",
+      "description": "A key is pressed down and that key normally produces a character value (use input instead).",
+      "insertText": "onkeypress=\"\""
+    },
+    {
+      "name": "onkeyup",
+      "description": "A key is released.",
+      "insertText": "onkeyup=\"\""
+    },
+    {
+      "name": "onload",
+      "description": "A resource and its dependent resources have finished loading.",
+      "insertText": "onload=\"\""
+    },
+    {
+      "name": "onloadeddata",
+      "description": "The first frame of the media has finished loading.",
+      "insertText": "onloadeddata=\"\""
+    },
+    {
+      "name": "onloadedmetadata",
+      "description": "The metadata has been loaded.",
+      "insertText": "onloadedmetadata=\"\""
+    },
+    {
+      "name": "onloadstart",
+      "description": "Progress has begun.",
+      "insertText": "onloadstart=\"\""
+    },
+    {
+      "name": "onmousedown",
+      "description": "A pointing device button (usually a mouse) is pressed on an element.",
+      "insertText": "onmousedown=\"\""
+    },
+    {
+      "name": "onmousemove",
+      "description": "A pointing device is moved over an element.",
+      "insertText": "onmousemove=\"\""
+    },
+    {
+      "name": "onmouseout",
+      "description": "A pointing device is moved off the element that has the listener attached or off one of its children.",
+      "insertText": "onmouseout=\"\""
+    },
+    {
+      "name": "onmouseover",
+      "description": "A pointing device is moved onto the element that has the listener attached or onto one of its children.",
+      "insertText": "onmouseover=\"\""
+    },
+    {
+      "name": "onmouseup",
+      "description": "A pointing device button is released over an element.",
+      "insertText": "onmouseup=\"\""
+    },
+    {
+      "name": "onmousewheel",
+      "description": "",
+      "insertText": "onmousewheel=\"\""
+    },
+    {
+      "name": "onmouseenter",
+      "description": "A pointing device is moved onto the element that has the listener attached.",
+      "insertText": "onmouseenter=\"\""
+    },
+    {
+      "name": "onmouseleave",
+      "description": "A pointing device is moved off the element that has the listener attached.",
+      "insertText": "onmouseleave=\"\""
+    },
+    {
+      "name": "onpause",
+      "description": "Playback has been paused.",
+      "insertText": "onpause=\"\""
+    },
+    {
+      "name": "onplay",
+      "description": "Playback has begun.",
+      "insertText": "onplay=\"\""
+    },
+    {
+      "name": "onplaying",
+      "description": "Playback is ready to start after having been paused or delayed due to lack of data.",
+      "insertText": "onplaying=\"\""
+    },
+    {
+      "name": "onprogress",
+      "description": "In progress.",
+      "insertText": "onprogress=\"\""
+    },
+    {
+      "name": "onratechange",
+      "description": "The playback rate has changed.",
+      "insertText": "onratechange=\"\""
+    },
+    {
+      "name": "onreset",
+      "description": "A form is reset.",
+      "insertText": "onreset=\"\""
+    },
+    {
+      "name": "onresize",
+      "description": "The document view has been resized.",
+      "insertText": "onresize=\"\""
+    },
+    {
+      "name": "onreadystatechange",
+      "description": "The readyState attribute of a document has changed.",
+      "insertText": "onreadystatechange=\"\""
+    },
+    {
+      "name": "onscroll",
+      "description": "The document view or an element has been scrolled.",
+      "insertText": "onscroll=\"\""
+    },
+    {
+      "name": "onseeked",
+      "description": "A seek operation completed.",
+      "insertText": "onseeked=\"\""
+    },
+    {
+      "name": "onseeking",
+      "description": "A seek operation began.",
+      "insertText": "onseeking=\"\""
+    },
+    {
+      "name": "onselect",
+      "description": "Some text is being selected.",
+      "insertText": "onselect=\"\""
+    },
+    {
+      "name": "onshow",
+      "description": "A contextmenu event was fired on/bubbled to an element that has a contextmenu attribute",
+      "insertText": "onshow=\"\""
+    },
+    {
+      "name": "onstalled",
+      "description": "The user agent is trying to fetch media data, but data is unexpectedly not forthcoming.",
+      "insertText": "onstalled=\"\""
+    },
+    {
+      "name": "onsubmit",
+      "description": "A form is submitted.",
+      "insertText": "onsubmit=\"\""
+    },
+    {
+      "name": "onsuspend",
+      "description": "Media data loading has been suspended.",
+      "insertText": "onsuspend=\"\""
+    },
+    {
+      "name": "ontimeupdate",
+      "description": "The time indicated by the currentTime attribute has been updated.",
+      "insertText": "ontimeupdate=\"\""
+    },
+    {
+      "name": "onvolumechange",
+      "description": "The volume has changed.",
+      "insertText": "onvolumechange=\"\""
+    },
+    {
+      "name": "onwaiting",
+      "description": "Playback has stopped because of a temporary lack of data.",
+      "insertText": "onwaiting=\"\""
+    },
+    {
+      "name": "onpointercancel",
+      "description": "The pointer is unlikely to produce any more events.",
+      "insertText": "onpointercancel=\"\""
+    },
+    {
+      "name": "onpointerdown",
+      "description": "The pointer enters the active buttons state.",
+      "insertText": "onpointerdown=\"\""
+    },
+    {
+      "name": "onpointerenter",
+      "description": "Pointing device is moved inside the hit-testing boundary.",
+      "insertText": "onpointerenter=\"\""
+    },
+    {
+      "name": "onpointerleave",
+      "description": "Pointing device is moved out of the hit-testing boundary.",
+      "insertText": "onpointerleave=\"\""
+    },
+    {
+      "name": "onpointerlockchange",
+      "description": "The pointer was locked or released.",
+      "insertText": "onpointerlockchange=\"\""
+    },
+    {
+      "name": "onpointerlockerror",
+      "description": "It was impossible to lock the pointer for technical reasons or because the permission was denied.",
+      "insertText": "onpointerlockerror=\"\""
+    },
+    {
+      "name": "onpointermove",
+      "description": "The pointer changed coordinates.",
+      "insertText": "onpointermove=\"\""
+    },
+    {
+      "name": "onpointerout",
+      "description": "The pointing device moved out of hit-testing boundary or leaves detectable hover range.",
+      "insertText": "onpointerout=\"\""
+    },
+    {
+      "name": "onpointerover",
+      "description": "The pointing device is moved into the hit-testing boundary.",
+      "insertText": "onpointerover=\"\""
+    },
+    {
+      "name": "onpointerup",
+      "description": "The pointer leaves the active buttons state.",
+      "insertText": "onpointerup=\"\""
+    },
+    {
+      "name": "aria-activedescendant",
+      "description": "Identifies the currently active element when DOM focus is on a [`composite`](https://www.w3.org/TR/wai-aria-1.1/#composite) widget, [`textbox`](https://www.w3.org/TR/wai-aria-1.1/#textbox), [`group`](https://www.w3.org/TR/wai-aria-1.1/#group), or [`application`](https://www.w3.org/TR/wai-aria-1.1/#application).",
+      "insertText": "aria-activedescendant=\"\""
+    },
+    {
+      "name": "aria-atomic",
+      "description": "Indicates whether [assistive technologies](https://www.w3.org/TR/wai-aria-1.1/#dfn-assistive-technology) will present all, or only parts of, the changed region based on the change notifications defined by the [`aria-relevant`](https://www.w3.org/TR/wai-aria-1.1/#aria-relevant) attribute.",
+      "insertText": "aria-atomic=\"\""
+    },
+    {
+      "name": "aria-autocomplete",
+      "description": "Indicates whether inputting text could trigger display of one or more predictions of the user's intended value for an input and specifies how predictions would be presented if they are made.",
+      "insertText": "aria-autocomplete=\"\""
+    },
+    {
+      "name": "aria-busy",
+      "description": "Indicates an element is being modified and that assistive technologies _MAY_ want to wait until the modifications are complete before exposing them to the user.",
+      "insertText": "aria-busy=\"\""
+    },
+    {
+      "name": "aria-colcount",
+      "description": "Defines the total number of columns in a [`table`](https://www.w3.org/TR/wai-aria-1.1/#table), [`grid`](https://www.w3.org/TR/wai-aria-1.1/#grid), or [`treegrid`](https://www.w3.org/TR/wai-aria-1.1/#treegrid). See related [`aria-colindex`](https://www.w3.org/TR/wai-aria-1.1/#aria-colindex).",
+      "insertText": "aria-colcount=\"\""
+    },
+    {
+      "name": "aria-colindex",
+      "description": "Defines an [element's](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) column index or position with respect to the total number of columns within a [`table`](https://www.w3.org/TR/wai-aria-1.1/#table), [`grid`](https://www.w3.org/TR/wai-aria-1.1/#grid), or [`treegrid`](https://www.w3.org/TR/wai-aria-1.1/#treegrid). See related [`aria-colcount`](https://www.w3.org/TR/wai-aria-1.1/#aria-colcount) and [`aria-colspan`](https://www.w3.org/TR/wai-aria-1.1/#aria-colspan).",
+      "insertText": "aria-colindex=\"\""
+    },
+    {
+      "name": "aria-colspan",
+      "description": "Defines the number of columns spanned by a cell or gridcell within a [`table`](https://www.w3.org/TR/wai-aria-1.1/#table), [`grid`](https://www.w3.org/TR/wai-aria-1.1/#grid), or [`treegrid`](https://www.w3.org/TR/wai-aria-1.1/#treegrid). See related [`aria-colindex`](https://www.w3.org/TR/wai-aria-1.1/#aria-colindex) and [`aria-rowspan`](https://www.w3.org/TR/wai-aria-1.1/#aria-rowspan).",
+      "insertText": "aria-colspan=\"\""
+    },
+    {
+      "name": "aria-dropeffect",
+      "description": "\\[Deprecated in ARIA 1.1\\] Indicates what functions can be performed when a dragged object is released on the drop target.",
+      "insertText": "aria-dropeffect=\"\""
+    },
+    {
+      "name": "aria-errormessage",
+      "description": "Identifies the [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) that provides an error message for the [object](https://www.w3.org/TR/wai-aria-1.1/#dfn-object). See related [`aria-invalid`](https://www.w3.org/TR/wai-aria-1.1/#aria-invalid) and [`aria-describedby`](https://www.w3.org/TR/wai-aria-1.1/#aria-describedby).",
+      "insertText": "aria-errormessage=\"\""
+    },
+    {
+      "name": "aria-flowto",
+      "description": "Identifies the next [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) (or elements) in an alternate reading order of content which, at the user's discretion, allows assistive technology to override the general default of reading in document source order.",
+      "insertText": "aria-flowto=\"\""
+    },
+    {
+      "name": "aria-grabbed",
+      "description": "\\[Deprecated in ARIA 1.1\\] Indicates an element's \"grabbed\" [state](https://www.w3.org/TR/wai-aria-1.1/#dfn-state) in a drag-and-drop operation.",
+      "insertText": "aria-grabbed=\"\""
+    },
+    {
+      "name": "aria-level",
+      "description": "Defines the hierarchical level of an [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) within a structure.",
+      "insertText": "aria-level=\"\""
+    },
+    {
+      "name": "aria-modal",
+      "description": "Indicates whether an [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) is modal when displayed.",
+      "insertText": "aria-modal=\"\""
+    },
+    {
+      "name": "aria-multiline",
+      "description": "Indicates whether a text box accepts multiple lines of input or only a single line.",
+      "insertText": "aria-multiline=\"\""
+    },
+    {
+      "name": "aria-multiselectable",
+      "description": "Indicates that the user may select more than one item from the current selectable descendants.",
+      "insertText": "aria-multiselectable=\"\""
+    },
+    {
+      "name": "aria-orientation",
+      "description": "Indicates whether the element's orientation is horizontal, vertical, or unknown/ambiguous.",
+      "insertText": "aria-orientation=\"\""
+    },
+    {
+      "name": "aria-owns",
+      "description": "Identifies an [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) (or elements) in order to define a visual, functional, or contextual parent/child [relationship](https://www.w3.org/TR/wai-aria-1.1/#dfn-relationship) between DOM elements where the DOM hierarchy cannot be used to represent the relationship. See related [`aria-controls`](https://www.w3.org/TR/wai-aria-1.1/#aria-controls).",
+      "insertText": "aria-owns=\"\""
+    },
+    {
+      "name": "aria-placeholder",
+      "description": "Defines a short hint (a word or short phrase) intended to aid the user with data entry when the control has no value. A hint could be a sample value or a brief description of the expected format.",
+      "insertText": "aria-placeholder=\"\""
+    },
+    {
+      "name": "aria-posinset",
+      "description": "Defines an [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element)'s number or position in the current set of listitems or treeitems. Not required if all elements in the set are present in the DOM. See related [`aria-setsize`](https://www.w3.org/TR/wai-aria-1.1/#aria-setsize).",
+      "insertText": "aria-posinset=\"\""
+    },
+    {
+      "name": "aria-pressed",
+      "description": "Indicates the current \"pressed\" [state](https://www.w3.org/TR/wai-aria-1.1/#dfn-state) of toggle buttons. See related [`aria-checked`](https://www.w3.org/TR/wai-aria-1.1/#aria-checked) and [`aria-selected`](https://www.w3.org/TR/wai-aria-1.1/#aria-selected).",
+      "insertText": "aria-pressed=\"\""
+    },
+    {
+      "name": "aria-readonly",
+      "description": "Indicates that the [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) is not editable, but is otherwise [operable](https://www.w3.org/TR/wai-aria-1.1/#dfn-operable). See related [`aria-disabled`](https://www.w3.org/TR/wai-aria-1.1/#aria-disabled).",
+      "insertText": "aria-readonly=\"\""
+    },
+    {
+      "name": "aria-relevant",
+      "description": "Indicates what notifications the user agent will trigger when the accessibility tree within a live region is modified. See related [`aria-atomic`](https://www.w3.org/TR/wai-aria-1.1/#aria-atomic).",
+      "insertText": "aria-relevant=\"\""
+    },
+    {
+      "name": "aria-roledescription",
+      "description": "Defines a human-readable, author-localized description for the [role](https://www.w3.org/TR/wai-aria-1.1/#dfn-role) of an [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element).",
+      "insertText": "aria-roledescription=\"\""
+    },
+    {
+      "name": "aria-rowcount",
+      "description": "Defines the total number of rows in a [`table`](https://www.w3.org/TR/wai-aria-1.1/#table), [`grid`](https://www.w3.org/TR/wai-aria-1.1/#grid), or [`treegrid`](https://www.w3.org/TR/wai-aria-1.1/#treegrid). See related [`aria-rowindex`](https://www.w3.org/TR/wai-aria-1.1/#aria-rowindex).",
+      "insertText": "aria-rowcount=\"\""
+    },
+    {
+      "name": "aria-rowindex",
+      "description": "Defines an [element's](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) row index or position with respect to the total number of rows within a [`table`](https://www.w3.org/TR/wai-aria-1.1/#table), [`grid`](https://www.w3.org/TR/wai-aria-1.1/#grid), or [`treegrid`](https://www.w3.org/TR/wai-aria-1.1/#treegrid). See related [`aria-rowcount`](https://www.w3.org/TR/wai-aria-1.1/#aria-rowcount) and [`aria-rowspan`](https://www.w3.org/TR/wai-aria-1.1/#aria-rowspan).",
+      "insertText": "aria-rowindex=\"\""
+    },
+    {
+      "name": "aria-rowspan",
+      "description": "Defines the number of rows spanned by a cell or gridcell within a [`table`](https://www.w3.org/TR/wai-aria-1.1/#table), [`grid`](https://www.w3.org/TR/wai-aria-1.1/#grid), or [`treegrid`](https://www.w3.org/TR/wai-aria-1.1/#treegrid). See related [`aria-rowindex`](https://www.w3.org/TR/wai-aria-1.1/#aria-rowindex) and [`aria-colspan`](https://www.w3.org/TR/wai-aria-1.1/#aria-colspan).",
+      "insertText": "aria-rowspan=\"\""
+    },
+    {
+      "name": "aria-setsize",
+      "description": "Defines the number of items in the current set of listitems or treeitems. Not required if all elements in the set are present in the DOM. See related [`aria-posinset`](https://www.w3.org/TR/wai-aria-1.1/#aria-posinset).",
+      "insertText": "aria-setsize=\"\""
+    },
+    {
+      "name": "aria-sort",
+      "description": "Indicates if items in a table or grid are sorted in ascending or descending order.",
+      "insertText": "aria-sort=\"\""
+    },
+    {
+      "name": "aria-valuetext",
+      "description": "Defines the human readable text alternative of [`aria-valuenow`](https://www.w3.org/TR/wai-aria-1.1/#aria-valuenow) for a range [widget](https://www.w3.org/TR/wai-aria-1.1/#dfn-widget).",
+      "insertText": "aria-valuetext=\"\""
+    },
+    {
+      "name": "aria-details",
+      "description": "Identifies the [element](https://www.w3.org/TR/wai-aria-1.1/#dfn-element) that provides a detailed, extended description for the [object](https://www.w3.org/TR/wai-aria-1.1/#dfn-object). See related [`aria-describedby`](https://www.w3.org/TR/wai-aria-1.1/#aria-describedby).",
+      "insertText": "aria-details=\"\""
+    },
+    {
+      "name": "aria-keyshortcuts",
+      "description": "Indicates keyboard shortcuts that an author has implemented to activate or give focus to an element.",
+      "insertText": "aria-keyshortcuts=\"\""
+    }
+  ],
+  "eventAttributes": [
+    {
+      "name": "onclick",
+      "description": "Mouse click",
+      "insertText": "onclick=\"\""
+    },
+    {
+      "name": "ondblclick",
+      "description": "Double click",
+      "insertText": "ondblclick=\"\""
+    },
+    {
+      "name": "onmousedown",
+      "description": "Mouse button pressed",
+      "insertText": "onmousedown=\"\""
+    },
+    {
+      "name": "onmouseup",
+      "description": "Mouse button released",
+      "insertText": "onmouseup=\"\""
+    },
+    {
+      "name": "onmouseover",
+      "description": "Mouse enters element",
+      "insertText": "onmouseover=\"\""
+    },
+    {
+      "name": "onmouseout",
+      "description": "Mouse leaves element",
+      "insertText": "onmouseout=\"\""
+    },
+    {
+      "name": "onmousemove",
+      "description": "Mouse moves over element",
+      "insertText": "onmousemove=\"\""
+    },
+    {
+      "name": "onmouseenter",
+      "description": "Mouse enters (no bubble)",
+      "insertText": "onmouseenter=\"\""
+    },
+    {
+      "name": "onmouseleave",
+      "description": "Mouse leaves (no bubble)",
+      "insertText": "onmouseleave=\"\""
+    },
+    {
+      "name": "onkeydown",
+      "description": "Key pressed",
+      "insertText": "onkeydown=\"\""
+    },
+    {
+      "name": "onkeyup",
+      "description": "Key released",
+      "insertText": "onkeyup=\"\""
+    },
+    {
+      "name": "onkeypress",
+      "description": "Key press (deprecated)",
+      "insertText": "onkeypress=\"\""
+    },
+    {
+      "name": "onfocus",
+      "description": "Element gains focus",
+      "insertText": "onfocus=\"\""
+    },
+    {
+      "name": "onblur",
+      "description": "Element loses focus",
+      "insertText": "onblur=\"\""
+    },
+    {
+      "name": "onfocusin",
+      "description": "Focus (bubbles)",
+      "insertText": "onfocusin=\"\""
+    },
+    {
+      "name": "onfocusout",
+      "description": "Blur (bubbles)",
+      "insertText": "onfocusout=\"\""
+    },
+    {
+      "name": "onchange",
+      "description": "Value changed",
+      "insertText": "onchange=\"\""
+    },
+    {
+      "name": "oninput",
+      "description": "Input value changes",
+      "insertText": "oninput=\"\""
+    },
+    {
+      "name": "onsubmit",
+      "description": "Form submitted",
+      "insertText": "onsubmit=\"\""
+    },
+    {
+      "name": "onreset",
+      "description": "Form reset",
+      "insertText": "onreset=\"\""
+    },
+    {
+      "name": "oninvalid",
+      "description": "Input validation fails",
+      "insertText": "oninvalid=\"\""
+    },
+    {
+      "name": "onselect",
+      "description": "Text selected",
+      "insertText": "onselect=\"\""
+    },
+    {
+      "name": "onload",
+      "description": "Resource loaded",
+      "insertText": "onload=\"\""
+    },
+    {
+      "name": "onerror",
+      "description": "Error occurred",
+      "insertText": "onerror=\"\""
+    },
+    {
+      "name": "onresize",
+      "description": "Element resized",
+      "insertText": "onresize=\"\""
+    },
+    {
+      "name": "onscroll",
+      "description": "Element scrolled",
+      "insertText": "onscroll=\"\""
+    },
+    {
+      "name": "onwheel",
+      "description": "Wheel rotated",
+      "insertText": "onwheel=\"\""
+    },
+    {
+      "name": "oncontextmenu",
+      "description": "Context menu opened",
+      "insertText": "oncontextmenu=\"\""
+    },
+    {
+      "name": "ondrag",
+      "description": "Dragging",
+      "insertText": "ondrag=\"\""
+    },
+    {
+      "name": "ondragstart",
+      "description": "Drag started",
+      "insertText": "ondragstart=\"\""
+    },
+    {
+      "name": "ondragend",
+      "description": "Drag ended",
+      "insertText": "ondragend=\"\""
+    },
+    {
+      "name": "ondragover",
+      "description": "Dragged over target",
+      "insertText": "ondragover=\"\""
+    },
+    {
+      "name": "ondragenter",
+      "description": "Enters drop target",
+      "insertText": "ondragenter=\"\""
+    },
+    {
+      "name": "ondragleave",
+      "description": "Leaves drop target",
+      "insertText": "ondragleave=\"\""
+    },
+    {
+      "name": "ondrop",
+      "description": "Dropped on target",
+      "insertText": "ondrop=\"\""
+    },
+    {
+      "name": "ontouchstart",
+      "description": "Touch started",
+      "insertText": "ontouchstart=\"\""
+    },
+    {
+      "name": "ontouchmove",
+      "description": "Touch moved",
+      "insertText": "ontouchmove=\"\""
+    },
+    {
+      "name": "ontouchend",
+      "description": "Touch ended",
+      "insertText": "ontouchend=\"\""
+    },
+    {
+      "name": "ontouchcancel",
+      "description": "Touch cancelled",
+      "insertText": "ontouchcancel=\"\""
+    },
+    {
+      "name": "onpointerdown",
+      "description": "Pointer pressed",
+      "insertText": "onpointerdown=\"\""
+    },
+    {
+      "name": "onpointerup",
+      "description": "Pointer released",
+      "insertText": "onpointerup=\"\""
+    },
+    {
+      "name": "onpointermove",
+      "description": "Pointer moved",
+      "insertText": "onpointermove=\"\""
+    },
+    {
+      "name": "onpointerenter",
+      "description": "Pointer enters",
+      "insertText": "onpointerenter=\"\""
+    },
+    {
+      "name": "onpointerleave",
+      "description": "Pointer leaves",
+      "insertText": "onpointerleave=\"\""
+    },
+    {
+      "name": "onpointerover",
+      "description": "Pointer over",
+      "insertText": "onpointerover=\"\""
+    },
+    {
+      "name": "onpointerout",
+      "description": "Pointer out",
+      "insertText": "onpointerout=\"\""
+    },
+    {
+      "name": "onpointercancel",
+      "description": "Pointer cancelled",
+      "insertText": "onpointercancel=\"\""
+    },
+    {
+      "name": "onanimationstart",
+      "description": "CSS animation starts",
+      "insertText": "onanimationstart=\"\""
+    },
+    {
+      "name": "onanimationend",
+      "description": "CSS animation ends",
+      "insertText": "onanimationend=\"\""
+    },
+    {
+      "name": "onanimationiteration",
+      "description": "CSS animation repeats",
+      "insertText": "onanimationiteration=\"\""
+    },
+    {
+      "name": "ontransitionend",
+      "description": "CSS transition ends",
+      "insertText": "ontransitionend=\"\""
+    },
+    {
+      "name": "oncopy",
+      "description": "Content copied",
+      "insertText": "oncopy=\"\""
+    },
+    {
+      "name": "oncut",
+      "description": "Content cut",
+      "insertText": "oncut=\"\""
+    },
+    {
+      "name": "onpaste",
+      "description": "Content pasted",
+      "insertText": "onpaste=\"\""
+    },
+    {
+      "name": "onplay",
+      "description": "Media playback starts",
+      "insertText": "onplay=\"\""
+    },
+    {
+      "name": "onpause",
+      "description": "Media playback paused",
+      "insertText": "onpause=\"\""
+    },
+    {
+      "name": "onended",
+      "description": "Media playback ended",
+      "insertText": "onended=\"\""
+    },
+    {
+      "name": "ontimeupdate",
+      "description": "Media time changed",
+      "insertText": "ontimeupdate=\"\""
+    },
+    {
+      "name": "onvolumechange",
+      "description": "Media volume changed",
+      "insertText": "onvolumechange=\"\""
+    },
+    {
+      "name": "oncanplay",
+      "description": "Media can start",
+      "insertText": "oncanplay=\"\""
+    },
+    {
+      "name": "ontoggle",
+      "description": "Details toggled",
+      "insertText": "ontoggle=\"\""
+    }
+  ],
+  "attributeValues": {
+    "type": [
+      "text",
+      "password",
+      "email",
+      "number",
+      "tel",
+      "url",
+      "search",
+      "date",
+      "time",
+      "datetime-local",
+      "month",
+      "week",
+      "color",
+      "range",
+      "checkbox",
+      "radio",
+      "file",
+      "hidden",
+      "submit",
+      "reset",
+      "button",
+      "image"
+    ],
+    "method": [
+      "get",
+      "post",
+      "dialog"
+    ],
+    "enctype": [
+      "application/x-www-form-urlencoded",
+      "multipart/form-data",
+      "text/plain"
+    ],
+    "target": [
+      "_blank",
+      "_self",
+      "_parent",
+      "_top"
+    ],
+    "rel": [
+      "noopener",
+      "noreferrer",
+      "nofollow",
+      "stylesheet",
+      "icon",
+      "preload",
+      "prefetch",
+      "canonical",
+      "alternate",
+      "author",
+      "license",
+      "manifest",
+      "dns-prefetch",
+      "preconnect",
+      "modulepreload",
+      "prev",
+      "next",
+      "help",
+      "search"
+    ],
+    "loading": [
+      "lazy",
+      "eager"
+    ],
+    "decoding": [
+      "async",
+      "sync",
+      "auto"
+    ],
+    "fetchpriority": [
+      "high",
+      "low",
+      "auto"
+    ],
+    "crossorigin": [
+      "anonymous",
+      "use-credentials"
+    ],
+    "referrerpolicy": [
+      "no-referrer",
+      "no-referrer-when-downgrade",
+      "origin",
+      "origin-when-cross-origin",
+      "same-origin",
+      "strict-origin",
+      "strict-origin-when-cross-origin",
+      "unsafe-url"
+    ],
+    "autocomplete": [
+      "on",
+      "off",
+      "name",
+      "email",
+      "username",
+      "current-password",
+      "new-password",
+      "one-time-code",
+      "postal-code",
+      "country",
+      "tel",
+      "address-line1",
+      "address-line2",
+      "city",
+      "state",
+      "zip"
+    ],
+    "dir": [
+      "ltr",
+      "rtl",
+      "auto"
+    ],
+    "draggable": [
+      "true",
+      "false"
+    ],
+    "contenteditable": [
+      "true",
+      "false",
+      "plaintext-only"
+    ],
+    "spellcheck": [
+      "true",
+      "false"
+    ],
+    "translate": [
+      "yes",
+      "no"
+    ],
+    "scope": [
+      "col",
+      "row",
+      "colgroup",
+      "rowgroup"
+    ],
+    "wrap": [
+      "soft",
+      "hard"
+    ],
+    "preload": [
+      "none",
+      "metadata",
+      "auto"
+    ],
+    "kind": [
+      "subtitles",
+      "captions",
+      "descriptions",
+      "chapters",
+      "metadata"
+    ],
+    "inputmode": [
+      "none",
+      "text",
+      "decimal",
+      "numeric",
+      "tel",
+      "search",
+      "email",
+      "url"
+    ],
+    "enterkeyhint": [
+      "enter",
+      "done",
+      "go",
+      "next",
+      "previous",
+      "search",
+      "send"
+    ],
+    "autocapitalize": [
+      "off",
+      "none",
+      "on",
+      "sentences",
+      "words",
+      "characters"
+    ],
+    "sandbox": [
+      "allow-forms",
+      "allow-modals",
+      "allow-popups",
+      "allow-same-origin",
+      "allow-scripts",
+      "allow-top-navigation"
+    ],
+    "aria-live": [
+      "off",
+      "polite",
+      "assertive"
+    ],
+    "aria-expanded": [
+      "true",
+      "false"
+    ],
+    "aria-haspopup": [
+      "true",
+      "false",
+      "menu",
+      "listbox",
+      "tree",
+      "grid",
+      "dialog"
+    ],
+    "aria-current": [
+      "page",
+      "step",
+      "location",
+      "date",
+      "time",
+      "true",
+      "false"
+    ],
+    "aria-invalid": [
+      "false",
+      "true",
+      "grammar",
+      "spelling"
+    ],
+    "popover": [
+      "auto",
+      "manual"
+    ],
+    "shape": [
+      "rect",
+      "circle",
+      "poly",
+      "default"
+    ],
+    "http-equiv": [
+      "content-type",
+      "default-style",
+      "refresh",
+      "x-ua-compatible",
+      "content-security-policy"
+    ],
+    "name": [
+      "viewport",
+      "description",
+      "keywords",
+      "author",
+      "robots",
+      "theme-color",
+      "color-scheme",
+      "generator",
+      "application-name"
+    ],
+    "property": [
+      "og:title",
+      "og:description",
+      "og:image",
+      "og:url",
+      "og:type",
+      "og:site_name",
+      "og:locale"
+    ],
+    "role": [
+      "alert",
+      "alertdialog",
+      "application",
+      "article",
+      "banner",
+      "button",
+      "cell",
+      "checkbox",
+      "columnheader",
+      "combobox",
+      "complementary",
+      "contentinfo",
+      "definition",
+      "dialog",
+      "directory",
+      "document",
+      "feed",
+      "figure",
+      "form",
+      "grid",
+      "gridcell",
+      "group",
+      "heading",
+      "img",
+      "link",
+      "list",
+      "listbox",
+      "listitem",
+      "log",
+      "main",
+      "marquee",
+      "math",
+      "menu",
+      "menubar",
+      "menuitem",
+      "menuitemcheckbox",
+      "menuitemradio",
+      "navigation",
+      "none",
+      "note",
+      "option",
+      "presentation",
+      "progressbar",
+      "radio",
+      "radiogroup",
+      "region",
+      "row",
+      "rowgroup",
+      "rowheader",
+      "scrollbar",
+      "search",
+      "searchbox",
+      "separator",
+      "slider",
+      "spinbutton",
+      "status",
+      "switch",
+      "tab",
+      "table",
+      "tablist",
+      "tabpanel",
+      "term",
+      "textbox",
+      "timer",
+      "toolbar",
+      "tooltip",
+      "tree",
+      "treegrid",
+      "treeitem"
+    ],
+    "b": [
+      "true",
+      "false"
+    ],
+    "u": [
+      "true",
+      "false",
+      "undefined"
+    ],
+    "o": [
+      "on",
+      "off"
+    ],
+    "y": [
+      "yes",
+      "no"
+    ],
+    "w": [
+      "soft",
+      "hard"
+    ],
+    "d": [
+      "ltr",
+      "rtl",
+      "auto"
+    ],
+    "m": [
+      "get",
+      "post",
+      "dialog"
+    ],
+    "fm": [
+      "get",
+      "post"
+    ],
+    "s": [
+      "row",
+      "col",
+      "rowgroup",
+      "colgroup"
+    ],
+    "t": [
+      "hidden",
+      "text",
+      "search",
+      "tel",
+      "url",
+      "email",
+      "password",
+      "datetime",
+      "date",
+      "month",
+      "week",
+      "time",
+      "datetime-local",
+      "number",
+      "range",
+      "color",
+      "checkbox",
+      "radio",
+      "file",
+      "submit",
+      "image",
+      "reset",
+      "button"
+    ],
+    "im": [
+      "verbatim",
+      "latin",
+      "latin-name",
+      "latin-prose",
+      "full-width-latin",
+      "kana",
+      "kana-name",
+      "katakana",
+      "numeric",
+      "tel",
+      "email",
+      "url"
+    ],
+    "bt": [
+      "button",
+      "submit",
+      "reset"
+    ],
+    "lt": [
+      "1",
+      "a",
+      "A",
+      "i",
+      "I"
+    ],
+    "mt": [
+      "context",
+      "toolbar"
+    ],
+    "mit": [
+      "command",
+      "checkbox",
+      "radio"
+    ],
+    "et": [
+      "application/x-www-form-urlencoded",
+      "multipart/form-data",
+      "text/plain"
+    ],
+    "tk": [
+      "subtitles",
+      "captions",
+      "descriptions",
+      "chapters",
+      "metadata"
+    ],
+    "pl": [
+      "none",
+      "metadata",
+      "auto"
+    ],
+    "sh": [
+      "circle",
+      "default",
+      "poly",
+      "rect"
+    ],
+    "xo": [
+      "anonymous",
+      "use-credentials"
+    ],
+    "sb": [
+      "allow-forms",
+      "allow-modals",
+      "allow-pointer-lock",
+      "allow-popups",
+      "allow-popups-to-escape-sandbox",
+      "allow-same-origin",
+      "allow-scripts",
+      "allow-top-navigation"
+    ],
+    "tristate": [
+      "true",
+      "false",
+      "mixed",
+      "undefined"
+    ],
+    "inputautocomplete": [
+      "additional-name",
+      "address-level1",
+      "address-level2",
+      "address-level3",
+      "address-level4",
+      "address-line1",
+      "address-line2",
+      "address-line3",
+      "bday",
+      "bday-year",
+      "bday-day",
+      "bday-month",
+      "billing",
+      "cc-additional-name",
+      "cc-csc",
+      "cc-exp",
+      "cc-exp-month",
+      "cc-exp-year",
+      "cc-family-name",
+      "cc-given-name",
+      "cc-name",
+      "cc-number",
+      "cc-type",
+      "country",
+      "country-name",
+      "current-password",
+      "email",
+      "family-name",
+      "fax",
+      "given-name",
+      "home",
+      "honorific-prefix",
+      "honorific-suffix",
+      "impp",
+      "language",
+      "mobile",
+      "name",
+      "new-password",
+      "nickname",
+      "off",
+      "on",
+      "organization",
+      "organization-title",
+      "pager",
+      "photo",
+      "postal-code",
+      "sex",
+      "shipping",
+      "street-address",
+      "tel-area-code",
+      "tel",
+      "tel-country-code",
+      "tel-extension",
+      "tel-local",
+      "tel-local-prefix",
+      "tel-local-suffix",
+      "tel-national",
+      "transaction-amount",
+      "transaction-currency",
+      "url",
+      "username",
+      "work"
+    ],
+    "current": [
+      "page",
+      "step",
+      "location",
+      "date",
+      "time",
+      "true",
+      "false"
+    ],
+    "dropeffect": [
+      "copy",
+      "move",
+      "link",
+      "execute",
+      "popup",
+      "none"
+    ],
+    "invalid": [
+      "grammar",
+      "false",
+      "spelling",
+      "true"
+    ],
+    "live": [
+      "off",
+      "polite",
+      "assertive"
+    ],
+    "orientation": [
+      "vertical",
+      "horizontal",
+      "undefined"
+    ],
+    "relevant": [
+      "additions",
+      "removals",
+      "text",
+      "all",
+      "additions text"
+    ],
+    "sort": [
+      "ascending",
+      "descending",
+      "none",
+      "other"
+    ],
+    "roles": [
+      "alert",
+      "alertdialog",
+      "button",
+      "checkbox",
+      "dialog",
+      "gridcell",
+      "link",
+      "log",
+      "marquee",
+      "menuitem",
+      "menuitemcheckbox",
+      "menuitemradio",
+      "option",
+      "progressbar",
+      "radio",
+      "scrollbar",
+      "searchbox",
+      "slider",
+      "spinbutton",
+      "status",
+      "switch",
+      "tab",
+      "tabpanel",
+      "textbox",
+      "timer",
+      "tooltip",
+      "treeitem",
+      "combobox",
+      "grid",
+      "listbox",
+      "menu",
+      "menubar",
+      "radiogroup",
+      "tablist",
+      "tree",
+      "treegrid",
+      "application",
+      "article",
+      "cell",
+      "columnheader",
+      "definition",
+      "directory",
+      "document",
+      "feed",
+      "figure",
+      "group",
+      "heading",
+      "img",
+      "list",
+      "listitem",
+      "math",
+      "none",
+      "note",
+      "presentation",
+      "region",
+      "row",
+      "rowgroup",
+      "rowheader",
+      "separator",
+      "table",
+      "term",
+      "text",
+      "toolbar",
+      "banner",
+      "complementary",
+      "contentinfo",
+      "form",
+      "main",
+      "navigation",
+      "region",
+      "search",
+      "doc-abstract",
+      "doc-acknowledgments",
+      "doc-afterword",
+      "doc-appendix",
+      "doc-backlink",
+      "doc-biblioentry",
+      "doc-bibliography",
+      "doc-biblioref",
+      "doc-chapter",
+      "doc-colophon",
+      "doc-conclusion",
+      "doc-cover",
+      "doc-credit",
+      "doc-credits",
+      "doc-dedication",
+      "doc-endnote",
+      "doc-endnotes",
+      "doc-epigraph",
+      "doc-epilogue",
+      "doc-errata",
+      "doc-example",
+      "doc-footnote",
+      "doc-foreword",
+      "doc-glossary",
+      "doc-glossref",
+      "doc-index",
+      "doc-introduction",
+      "doc-noteref",
+      "doc-notice",
+      "doc-pagebreak",
+      "doc-pagelist",
+      "doc-part",
+      "doc-preface",
+      "doc-prologue",
+      "doc-pullquote",
+      "doc-qna",
+      "doc-subtitle",
+      "doc-tip",
+      "doc-toc"
+    ],
+    "metanames": [
+      "application-name",
+      "author",
+      "description",
+      "format-detection",
+      "generator",
+      "keywords",
+      "publisher",
+      "referrer",
+      "robots",
+      "theme-color",
+      "viewport"
+    ],
+    "haspopup": [
+      "false",
+      "true",
+      "menu",
+      "listbox",
+      "tree",
+      "grid",
+      "dialog"
+    ]
+  },
+  "entities": [
+    {
+      "name": "&amp;",
+      "description": "& ampersand"
+    },
+    {
+      "name": "&lt;",
+      "description": "< less-than"
+    },
+    {
+      "name": "&gt;",
+      "description": "> greater-than"
+    },
+    {
+      "name": "&quot;",
+      "description": "\" quotation mark"
+    },
+    {
+      "name": "&apos;",
+      "description": "' apostrophe"
+    },
+    {
+      "name": "&nbsp;",
+      "description": "Non-breaking space"
+    },
+    {
+      "name": "&copy;",
+      "description": "© copyright"
+    },
+    {
+      "name": "&reg;",
+      "description": "® registered"
+    },
+    {
+      "name": "&trade;",
+      "description": "™ trademark"
+    },
+    {
+      "name": "&mdash;",
+      "description": "— em dash"
+    },
+    {
+      "name": "&ndash;",
+      "description": "– en dash"
+    },
+    {
+      "name": "&laquo;",
+      "description": "« left guillemet"
+    },
+    {
+      "name": "&raquo;",
+      "description": "» right guillemet"
+    },
+    {
+      "name": "&bull;",
+      "description": "• bullet"
+    },
+    {
+      "name": "&hellip;",
+      "description": "… horizontal ellipsis"
+    },
+    {
+      "name": "&larr;",
+      "description": "← left arrow"
+    },
+    {
+      "name": "&rarr;",
+      "description": "→ right arrow"
+    },
+    {
+      "name": "&uarr;",
+      "description": "↑ up arrow"
+    },
+    {
+      "name": "&darr;",
+      "description": "↓ down arrow"
+    },
+    {
+      "name": "&times;",
+      "description": "× multiplication"
+    },
+    {
+      "name": "&divide;",
+      "description": "÷ division"
+    },
+    {
+      "name": "&plusmn;",
+      "description": "± plus-minus"
+    },
+    {
+      "name": "&deg;",
+      "description": "° degree"
+    },
+    {
+      "name": "&infin;",
+      "description": "∞ infinity"
+    },
+    {
+      "name": "&lsquo;",
+      "description": "‘ left single quote"
+    },
+    {
+      "name": "&rsquo;",
+      "description": "’ right single quote"
+    },
+    {
+      "name": "&ldquo;",
+      "description": "“ left double quote"
+    },
+    {
+      "name": "&rdquo;",
+      "description": "” right double quote"
+    },
+    {
+      "name": "&euro;",
+      "description": "€ euro sign"
+    },
+    {
+      "name": "&pound;",
+      "description": "£ pound sign"
+    },
+    {
+      "name": "&yen;",
+      "description": "¥ yen sign"
+    },
+    {
+      "name": "&cent;",
+      "description": "¢ cent sign"
+    },
+    {
+      "name": "&check;",
+      "description": "✓ check mark"
+    },
+    {
+      "name": "&hearts;",
+      "description": "♥ heart"
+    },
+    {
+      "name": "&star;",
+      "description": "☆ star"
+    }
+  ],
+  "doctypes": [
+    {
+      "name": "<!DOCTYPE html>",
+      "description": "HTML5 DOCTYPE",
+      "insertText": "<!DOCTYPE html>\n"
+    },
+    {
+      "name": "<!-- -->",
+      "description": "Comment",
+      "insertText": "<!-- -->"
+    }
+  ],
+  "globalAttributePrefixes": [
+    "data-",
+    "aria-"
+  ],
+  "attributes": [
+    {
+      "attribute": "type",
+      "detail": "Input or element type",
+      "documentation": "Defines the type of the element, such as input control behavior, button behavior, or resource MIME type.",
+      "elements": [
+        "input",
+        "button",
+        "link",
+        "script",
+        "style",
+        "source",
+        "embed",
+        "object"
+      ],
+      "values": [
+        "text",
+        "password",
+        "email",
+        "number",
+        "tel",
+        "url",
+        "search",
+        "date",
+        "time",
+        "datetime-local",
+        "month",
+        "week",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "reset",
+        "button",
+        "hidden",
+        "color",
+        "range",
+        "image"
+      ]
+    },
+    {
+      "attribute": "rel",
+      "detail": "Relationship to linked resource",
+      "documentation": "Specifies the relationship between the current document and the linked resource.",
+      "elements": [
+        "link",
+        "a",
+        "form",
+        "area"
+      ],
+      "values": [
+        "stylesheet",
+        "icon",
+        "apple-touch-icon",
+        "manifest",
+        "preload",
+        "prefetch",
+        "preconnect",
+        "dns-prefetch",
+        "modulepreload",
+        "noopener",
+        "noreferrer",
+        "author",
+        "license",
+        "canonical",
+        "alternate",
+        "next",
+        "prev",
+        "help",
+        "search"
+      ]
+    },
+    {
+      "attribute": "target",
+      "detail": "Browsing context",
+      "documentation": "Specifies where to display the linked resource.",
+      "elements": [
+        "a",
+        "form",
+        "base",
+        "area"
+      ],
+      "values": [
+        "_blank",
+        "_self",
+        "_parent",
+        "_top"
+      ]
+    },
+    {
+      "attribute": "as",
+      "detail": "Preload content type",
+      "documentation": "Specifies the type of content being loaded by a link preload, matching the request destination.",
+      "elements": [
+        "link"
+      ],
+      "values": [
+        "style",
+        "script",
+        "image",
+        "font",
+        "fetch",
+        "audio",
+        "video",
+        "track",
+        "document"
+      ]
+    },
+    {
+      "attribute": "loading",
+      "detail": "Resource loading strategy",
+      "documentation": "Indicates how the browser should load the resource (e.g. eagerly or lazily when near viewport).",
+      "elements": [
+        "img",
+        "iframe"
+      ],
+      "values": [
+        "lazy",
+        "eager"
+      ]
+    },
+    {
+      "attribute": "decoding",
+      "detail": "Image decoding mode",
+      "documentation": "Provides an image decoding hint to the browser.",
+      "elements": [
+        "img"
+      ],
+      "values": [
+        "async",
+        "sync",
+        "auto"
+      ]
+    },
+    {
+      "attribute": "fetchpriority",
+      "detail": "Fetch priority hint",
+      "documentation": "Provides a hint of the relative priority when fetching the resource.",
+      "elements": [
+        "img",
+        "link",
+        "script"
+      ],
+      "values": [
+        "high",
+        "low",
+        "auto"
+      ]
+    },
+    {
+      "attribute": "method",
+      "detail": "HTTP request method",
+      "documentation": "The HTTP method that the browser uses to submit the form data.",
+      "elements": [
+        "form"
+      ],
+      "values": [
+        "get",
+        "post",
+        "dialog"
+      ]
+    },
+    {
+      "attribute": "enctype",
+      "detail": "Form encoding type",
+      "documentation": "Specifies the MIME type of the form submission payload.",
+      "elements": [
+        "form"
+      ],
+      "values": [
+        "application/x-www-form-urlencoded",
+        "multipart/form-data",
+        "text/plain"
+      ]
+    },
+    {
+      "attribute": "crossorigin",
+      "detail": "CORS configuration",
+      "documentation": "Configures Cross-Origin Resource Sharing (CORS) credentials mode.",
+      "elements": [
+        "script",
+        "link",
+        "img",
+        "video",
+        "audio"
+      ],
+      "values": [
+        "anonymous",
+        "use-credentials"
+      ]
+    },
+    {
+      "attribute": "autocomplete",
+      "detail": "Autofill hint",
+      "documentation": "Indicates whether input values can be automatically completed by the browser.",
+      "elements": [
+        "input",
+        "form",
+        "select",
+        "textarea"
+      ],
+      "values": [
+        "on",
+        "off",
+        "name",
+        "email",
+        "username",
+        "current-password",
+        "new-password",
+        "one-time-code",
+        "organization",
+        "street-address",
+        "address-line1",
+        "address-line2",
+        "address-level1",
+        "address-level2",
+        "postal-code",
+        "country",
+        "cc-name",
+        "cc-number",
+        "cc-exp",
+        "cc-csc",
+        "tel"
+      ]
+    },
+    {
+      "attribute": "inputmode",
+      "detail": "Virtual keyboard layout",
+      "documentation": "Provides a hint to browsers about what type of virtual keyboard to display.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": [
+        "none",
+        "text",
+        "decimal",
+        "numeric",
+        "tel",
+        "search",
+        "email",
+        "url"
+      ]
+    },
+    {
+      "attribute": "dir",
+      "detail": "Text directionality",
+      "documentation": "Specifies the text directionality of the element's text content.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "ltr",
+        "rtl",
+        "auto"
+      ]
+    },
+    {
+      "attribute": "kind",
+      "detail": "Text track kind",
+      "documentation": "Specifies the kind of text track.",
+      "elements": [
+        "track"
+      ],
+      "values": [
+        "subtitles",
+        "captions",
+        "descriptions",
+        "chapters",
+        "metadata"
+      ]
+    },
+    {
+      "attribute": "wrap",
+      "detail": "Text wrapping mode",
+      "documentation": "Indicates how textarea text should be wrapped upon form submission.",
+      "elements": [
+        "textarea"
+      ],
+      "values": [
+        "soft",
+        "hard"
+      ]
+    },
+    {
+      "attribute": "preload",
+      "detail": "Audio/video preloading hint",
+      "documentation": "Provides a hint to the browser about how much media to buffer before playback.",
+      "elements": [
+        "video",
+        "audio"
+      ],
+      "values": [
+        "none",
+        "metadata",
+        "auto"
+      ]
+    },
+    {
+      "attribute": "popover",
+      "detail": "Popover state",
+      "documentation": "Designates the element as a popover surface.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "auto",
+        "manual"
+      ]
+    },
+    {
+      "attribute": "contenteditable",
+      "detail": "Inline editing capability",
+      "documentation": "Indicates whether the element content is editable by the user.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "true",
+        "false",
+        "plaintext-only"
+      ]
+    },
+    {
+      "attribute": "spellcheck",
+      "detail": "Spellcheck toggle",
+      "documentation": "Specifies whether spelling and grammar checking is enabled for this element.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    {
+      "attribute": "draggable",
+      "detail": "Drag-and-drop capability",
+      "documentation": "Specifies whether the element is draggable using the HTML Drag and Drop API.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    {
+      "attribute": "translate",
+      "detail": "Translation toggle",
+      "documentation": "Specifies whether the element's text content should be translated when the page is localized.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "yes",
+        "no"
+      ]
+    },
+    {
+      "attribute": "enterkeyhint",
+      "detail": "Virtual keyboard enter action label",
+      "documentation": "Customizes the label or icon of the enter key on mobile virtual keyboards.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": [
+        "enter",
+        "done",
+        "go",
+        "next",
+        "previous",
+        "search",
+        "send"
+      ]
+    },
+    {
+      "attribute": "autocapitalize",
+      "detail": "Auto-capitalization mode",
+      "documentation": "Controls automatic capitalization behavior on mobile keyboards during typing.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": [
+        "off",
+        "none",
+        "on",
+        "sentences",
+        "words",
+        "characters"
+      ]
+    },
+    {
+      "attribute": "sandbox",
+      "detail": "Iframe security restrictions",
+      "documentation": "Applies extra security restrictions to content embedded in the iframe.",
+      "elements": [
+        "iframe"
+      ],
+      "values": [
+        "allow-downloads",
+        "allow-forms",
+        "allow-modals",
+        "allow-orientation-lock",
+        "allow-pointer-lock",
+        "allow-popups",
+        "allow-popups-to-escape-sandbox",
+        "allow-presentation",
+        "allow-same-origin",
+        "allow-scripts",
+        "allow-top-navigation",
+        "allow-top-navigation-by-user-activation"
+      ]
+    },
+    {
+      "attribute": "referrerpolicy",
+      "detail": "Referrer transmission policy",
+      "documentation": "Specifies which referrer information to send when fetching resources.",
+      "elements": [
+        "a",
+        "area",
+        "iframe",
+        "img",
+        "link",
+        "script"
+      ],
+      "values": [
+        "no-referrer",
+        "no-referrer-when-downgrade",
+        "origin",
+        "origin-when-cross-origin",
+        "same-origin",
+        "strict-origin",
+        "strict-origin-when-cross-origin",
+        "unsafe-url"
+      ]
+    },
+    {
+      "attribute": "id",
+      "detail": "Unique element identifier",
+      "documentation": "Defines a unique identifier (ID) which must be unique in the whole document.",
+      "elements": [
+        "*"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "class",
+      "detail": "Element CSS class name",
+      "documentation": "A space-separated list of the case-sensitive classes of the element.",
+      "elements": [
+        "*"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "style",
+      "detail": "Inline CSS styling declaration",
+      "documentation": "Contains CSS styling declarations to be applied to the element.",
+      "elements": [
+        "*"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "title",
+      "detail": "Advisory tooltip information",
+      "documentation": "Contains text representing advisory information related to the element it belongs to.",
+      "elements": [
+        "*"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "role",
+      "detail": "ARIA landmark or widget role",
+      "documentation": "Defines the purpose and semantic role of an element in the accessibility tree.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "button",
+        "dialog",
+        "navigation",
+        "main",
+        "banner",
+        "complementary",
+        "contentinfo",
+        "alert",
+        "region",
+        "search",
+        "tab",
+        "tabpanel"
+      ]
+    },
+    {
+      "attribute": "href",
+      "detail": "Hyperlink URL target",
+      "documentation": "The URL that the hyperlink points to.",
+      "elements": [
+        "a",
+        "area",
+        "link",
+        "base"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "src",
+      "detail": "Embedded resource URL",
+      "documentation": "The URL of the embeddable content or resource.",
+      "elements": [
+        "img",
+        "iframe",
+        "script",
+        "audio",
+        "video",
+        "source",
+        "track",
+        "embed"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "alt",
+      "detail": "Alternative text description",
+      "documentation": "Defines an alternative text description for non-text content (e.g. images).",
+      "elements": [
+        "img",
+        "area",
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "width",
+      "detail": "Display width in CSS pixels",
+      "documentation": "The intrinsic or display width of the element in CSS pixels.",
+      "elements": [
+        "img",
+        "iframe",
+        "video",
+        "canvas",
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "height",
+      "detail": "Display height in CSS pixels",
+      "documentation": "The intrinsic or display height of the element in CSS pixels.",
+      "elements": [
+        "img",
+        "iframe",
+        "video",
+        "canvas",
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "placeholder",
+      "detail": "Input placeholder hint",
+      "documentation": "Provides a brief hint to the user as to what kind of information is expected in the field.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "value",
+      "detail": "Input or element form value",
+      "documentation": "Defines the initial or submitted value associated with the element.",
+      "elements": [
+        "input",
+        "button",
+        "option",
+        "param",
+        "li"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "tabindex",
+      "detail": "Focus navigation order",
+      "documentation": "Controls if the element is keyboard-focusable, and its sequential navigation order.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "0",
+        "-1"
+      ]
+    },
+    {
+      "attribute": "aria-hidden",
+      "detail": "Hide from accessibility tree",
+      "documentation": "Indicates whether the element is exposed to an accessibility API.",
+      "elements": [
+        "*"
+      ],
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    {
+      "attribute": "aria-label",
+      "detail": "Accessible text label",
+      "documentation": "Defines a string value that labels the current element for assistive technologies.",
+      "elements": [
+        "*"
+      ],
+      "values": []
+    }
+  ]
+}

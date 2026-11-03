@@ -1,10 +1,10 @@
 package com.cocode.vcode.ide.core.language.js;
 
+import com.cocode.vcode.ide.core.completion.staticdata.JsSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.TreeSet;
@@ -12,8 +12,7 @@ import java.util.TreeSet;
 /**
  * Centralized, shared repository for JavaScript and TypeScript keywords,
  * built-in identifiers, and booleans.
- * Replaces duplicated hardcoded sets in JsLexer, JsSemanticLinter,
- * JsSyntaxHighlighter, and TsSyntaxHighlighter.
+ * Populated dynamically from unified JavaScript specifications.
  */
 public final class JsKeywords {
 
@@ -53,28 +52,35 @@ public final class JsKeywords {
         }
     }
 
+    public static void resetForTest() {
+        synchronized (lock) {
+            loaded = false;
+            JS_KEYWORDS.clear();
+            ALL_JS_TS_KEYWORDS.clear();
+        }
+    }
+
     private static void loadKeywords() {
-        Collections.addAll(JS_KEYWORDS,
-                "await", "break", "case", "catch", "class", "const", "continue", "debugger",
-                "default", "delete", "do", "else", "enum", "export", "extends", "false",
-                "finally", "for", "function", "if", "import", "in", "instanceof", "new",
-                "null", "return", "super", "switch", "this", "throw", "true", "try",
-                "typeof", "var", "void", "while", "with", "yield", "let", "static", "async",
-                "of", "from"
-        );
+        JS_KEYWORDS.clear();
 
         try {
-            StaticCompletionItem[] items = StaticCompletionLoader.getJsKeywords();
-            if (items != null) {
-                for (StaticCompletionItem item : items) {
-                    if (item.label != null && !item.label.contains(" ") && !item.label.contains(".")) {
-                        JS_KEYWORDS.add(item.label);
+            JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+            if (spec != null && !spec.keywordSet.isEmpty()) {
+                JS_KEYWORDS.addAll(spec.keywordSet);
+            } else {
+                StaticCompletionItem[] items = StaticCompletionLoader.getJsKeywords();
+                if (items != null) {
+                    for (StaticCompletionItem item : items) {
+                        if (item.label != null && !item.label.contains(" ") && !item.label.contains(".")) {
+                            JS_KEYWORDS.add(item.label);
+                        }
                     }
                 }
             }
         } catch (Exception ignored) {
         }
 
+        ALL_JS_TS_KEYWORDS.clear();
         ALL_JS_TS_KEYWORDS.addAll(JS_KEYWORDS);
         ALL_JS_TS_KEYWORDS.addAll(TS_KEYWORDS);
     }

@@ -124,27 +124,33 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     public static synchronized void loadBuiltinTypeTable() {
         BuiltinTypeTable.clear();
         String json = com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.readAsset("types/builtin_types.json");
-        if (json == null || json.isEmpty()) {
+        if (json != null && !json.isEmpty()) {
+            try {
+                JSONObject root = new JSONObject(json);
+                Iterator<String> keys = root.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    Object val = root.get(key);
+                    if (val instanceof JSONObject) {
+                        JSONObject methods = (JSONObject) val;
+                        Iterator<String> methodKeys = methods.keys();
+                        while (methodKeys.hasNext()) {
+                            String method = methodKeys.next();
+                            BuiltinTypeTable.put(key + "." + method, methods.getString(method));
+                        }
+                    } else if (val instanceof String) {
+                        BuiltinTypeTable.put(key, (String) val);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
             return;
         }
-        try {
-            JSONObject root = new JSONObject(json);
-            Iterator<String> keys = root.keys();
-            while (keys.hasNext()) {
-                String key = keys.next();
-                Object val = root.get(key);
-                if (val instanceof JSONObject) {
-                    JSONObject methods = (JSONObject) val;
-                    Iterator<String> methodKeys = methods.keys();
-                    while (methodKeys.hasNext()) {
-                        String method = methodKeys.next();
-                        BuiltinTypeTable.put(key + "." + method, methods.getString(method));
-                    }
-                } else if (val instanceof String) {
-                    BuiltinTypeTable.put(key, (String) val);
-                }
-            }
-        } catch (Exception ignored) {
+
+        com.cocode.vcode.ide.core.completion.staticdata.JsSpecification spec =
+                com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getJsSpecification();
+        if (spec != null && !spec.builtinTypes.isEmpty()) {
+            BuiltinTypeTable.putAll(spec.builtinTypes);
         }
     }
 

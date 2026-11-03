@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.language.css;
 
+import com.cocode.vcode.ide.core.completion.staticdata.CssSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.json.JSONArray;
@@ -11,7 +13,7 @@ import java.util.List;
 
 /**
  * Static definitions of CSS properties, at-rules, pseudo-classes, pseudo-elements, and units.
- * Loaded dynamically from completions/css_definitions.json.
+ * Delegates to unified {@link CssSpecification} loaded via {@link StaticCompletionLoader}.
  */
 public class CssDefinitions {
     public static final List<CompletionItem> PSEUDO_ITEMS = new ArrayList<>();
@@ -29,10 +31,23 @@ public class CssDefinitions {
         MEDIA_KEYWORDS.clear();
         MEDIA_FEATURES.clear();
 
+        // Check if legacy asset path is overridden in test environment
         String json = StaticAssetReader.readAsset("completions/css_definitions.json");
-        if (json == null || json.isEmpty()) {
+        if (json != null && !json.isEmpty()) {
+            parseLegacyDefinitions(json);
             return;
         }
+
+        CssSpecification spec = StaticCompletionLoader.getCssSpecification();
+        if (spec != null) {
+            PSEUDO_ITEMS.addAll(spec.pseudoItems);
+            AT_RULE_ITEMS.addAll(spec.atRuleItems);
+            MEDIA_KEYWORDS.addAll(spec.mediaKeywords);
+            MEDIA_FEATURES.addAll(spec.mediaFeatures);
+        }
+    }
+
+    private static void parseLegacyDefinitions(String json) {
         try {
             JSONObject root = new JSONObject(json);
             if (root.has("pseudos")) {

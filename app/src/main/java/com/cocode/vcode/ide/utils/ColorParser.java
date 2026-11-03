@@ -39,37 +39,46 @@ public class ColorParser {
     }
 
     private static void loadNamedColors() {
+        NAMED_COLORS.clear();
+
         String jsonStr = StaticAssetReader.readAsset("completions/css_colors.json");
-        if (jsonStr == null || jsonStr.trim().isEmpty()) {
-            loadFallback();
-            return;
-        }
-        try {
-            JSONObject root = new JSONObject(jsonStr);
-            if (root.has("named_hex")) {
-                JSONObject obj = root.getJSONObject("named_hex");
-                Iterator<String> keys = obj.keys();
-                while (keys.hasNext()) {
-                    String name = keys.next();
-                    String hex = obj.getString(name);
-                    Integer val = parseHex(hex);
-                    if (val != null) {
-                        NAMED_COLORS.put(name, val);
+        if (jsonStr != null && !jsonStr.trim().isEmpty()) {
+            try {
+                JSONObject root = new JSONObject(jsonStr);
+                if (root.has("named_hex")) {
+                    JSONObject obj = root.getJSONObject("named_hex");
+                    Iterator<String> keys = obj.keys();
+                    while (keys.hasNext()) {
+                        String name = keys.next();
+                        String hex = obj.getString(name);
+                        Integer val = parseHex(hex);
+                        if (val != null) {
+                            NAMED_COLORS.put(name, val);
+                        }
                     }
                 }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
-            loadFallback();
+            return;
         }
-    }
 
-    private static void loadFallback() {
-        NAMED_COLORS.put("black", 0xFF000000);
-        NAMED_COLORS.put("white", 0xFFFFFFFF);
-        NAMED_COLORS.put("red", 0xFFFF0000);
-        NAMED_COLORS.put("green", 0xFF008000);
-        NAMED_COLORS.put("blue", 0xFF0000FF);
-        NAMED_COLORS.put("transparent", 0x00000000);
+        com.cocode.vcode.ide.core.completion.staticdata.CssSpecification spec =
+                com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssSpecification();
+        if (spec != null && !spec.colorHexMap.isEmpty()) {
+            for (Map.Entry<String, String> entry : spec.colorHexMap.entrySet()) {
+                String key = entry.getKey();
+                String hex = entry.getValue();
+                if ("transparent".equalsIgnoreCase(key) || "transparent".equalsIgnoreCase(hex)) {
+                    NAMED_COLORS.put(key.toLowerCase(), 0);
+                    continue;
+                }
+                Integer val = parseHex(hex);
+                if (val != null) {
+                    NAMED_COLORS.put(key.toLowerCase(), val);
+                }
+            }
+        }
+        NAMED_COLORS.putIfAbsent("transparent", 0);
     }
 
     public static Integer parse(String colorStr) {

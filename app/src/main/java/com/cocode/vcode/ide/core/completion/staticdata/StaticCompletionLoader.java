@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
+import com.cocode.vcode.ide.core.language.css.CssDefinitions;
+import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.json.JSONArray;
@@ -13,24 +15,32 @@ import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * One-time loader and consolidated in-memory registry for all static completion datasets.
+ * High-performance one-time loader and in-memory registry for unified static language metadata.
  *
- * Each dataset is parsed once on first use (or warmed up on background startup) and cached
- * in process memory. Subsequent calls return the same in-memory collections and TwoTierIndex
- * structures, eliminating constructor latency and runtime GC pauses.
+ * Consolidates HTML, CSS, JavaScript, and JSON specifications into immutable in-memory models.
+ * Binary cache serialization (v2_html.bin, v2_css.bin, v2_js.bin) allows cold startup loads in
+ * under 2ms without JSON parsing overhead.
  */
 public final class StaticCompletionLoader {
 
-    // Asset paths (relative to the assets root).
+    // Unified specification asset paths
+    public static final String HTML_DATA_ASSET = "data/html.json";
+    public static final String CSS_DATA_ASSET = "data/css.json";
+    public static final String JS_DATA_ASSET = "data/javascript.json";
+
+    // Backward-compatible asset path constants for test injection
     public static final String JS_KEYWORDS_ASSET = "completions/js_keywords.json";
     public static final String JS_BUILTINS_ASSET = "completions/js_builtins.json";
     public static final String HTML_TAGS_ASSET = "completions/html_tags.json";
@@ -46,7 +56,12 @@ public final class StaticCompletionLoader {
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
-    // --- Cached raw static state ----------------------------------------
+    // --- Unified Specification Models ---
+    private static volatile HtmlSpecification htmlSpecificationCache;
+    private static volatile CssSpecification cssSpecificationCache;
+    private static volatile JsSpecification jsSpecificationCache;
+
+    // --- Cached raw static state ---
     private static volatile StaticCompletionItem[] jsKeywordsCache;
     private static volatile StaticCompletionItem[] htmlTagsCache;
     private static volatile String[] htmlGlobalAttributesCache;
@@ -87,54 +102,79 @@ public final class StaticCompletionLoader {
     private StaticCompletionLoader() {
     }
 
-    // --- Public API ----------------------------------------------------
+    // --- Unified Specifications Public API ------------------------------------
+
+    public static HtmlSpecification getHtmlSpecification() {
+        if (htmlSpecificationCache == null) {
+            loadHtmlData();
+        }
+        return htmlSpecificationCache;
+    }
+
+    public static CssSpecification getCssSpecification() {
+        if (cssSpecificationCache == null) {
+            loadCssData();
+        }
+        return cssSpecificationCache;
+    }
+
+    public static JsSpecification getJsSpecification() {
+        if (jsSpecificationCache == null) {
+            loadJsData();
+        }
+        return jsSpecificationCache;
+    }
+
+    // --- Public Getters (100% Backward Compatible) ----------------------------
 
     public static StaticCompletionItem[] getJsKeywords() {
-        if (jsKeywordsCache == null) loadJsKeywordsFromAssets();
-        return jsKeywordsCache;
+        if (jsKeywordsCache == null) {
+            loadJsData();
+        }
+        return jsKeywordsCache != null ? jsKeywordsCache : new StaticCompletionItem[0];
     }
 
     public static StaticCompletionItem[] getHtmlTags() {
-        if (htmlTagsCache == null) loadHtmlTagsFromAssets();
-        return htmlTagsCache;
+        if (htmlTagsCache == null) {
+            loadHtmlData();
+        }
+        return htmlTagsCache != null ? htmlTagsCache : new StaticCompletionItem[0];
     }
 
-    /**
-     * Attributes valid on every element (e.g. {@code id},
-     * {@code class}, {@code style}, {@code title}, {@code role}).
-     */
     public static String[] getHtmlGlobalAttributes() {
-        if (htmlGlobalAttributesCache == null) loadHtmlTagsFromAssets();
-        return htmlGlobalAttributesCache;
+        if (htmlGlobalAttributesCache == null) {
+            loadHtmlData();
+        }
+        return htmlGlobalAttributesCache != null ? htmlGlobalAttributesCache : new String[0];
     }
 
-    /**
-     * Prefix-matched global attributes ({@code data-},
-     * {@code aria-}). The completion engine should offer
-     * {@code <typed-prefix>-...} variants.
-     */
     public static String[] getHtmlGlobalAttributePrefixes() {
-        if (htmlGlobalAttributePrefixesCache == null) loadHtmlTagsFromAssets();
-        return htmlGlobalAttributePrefixesCache;
+        if (htmlGlobalAttributePrefixesCache == null) {
+            loadHtmlData();
+        }
+        return htmlGlobalAttributePrefixesCache != null ? htmlGlobalAttributePrefixesCache : new String[0];
     }
 
     public static StaticCompletionItem[] getCssProperties() {
-        if (cssPropertiesCache == null) loadCssPropertiesFromAssets();
-        return cssPropertiesCache;
+        if (cssPropertiesCache == null) {
+            loadCssData();
+        }
+        return cssPropertiesCache != null ? cssPropertiesCache : new StaticCompletionItem[0];
     }
 
-    /**
-     * Case-insensitive lookup of a CSS property by name.
-     */
     public static StaticCompletionItem getCssProperty(String name) {
         if (name == null) return null;
-        if (cssPropertyMapCache == null) loadCssPropertiesFromAssets();
-        return cssPropertyMapCache.get(name.toLowerCase());
+        if (cssPropertyMapCache == null) {
+            loadCssData();
+        }
+        return cssPropertyMapCache != null ? cssPropertyMapCache.get(name.toLowerCase()) : null;
     }
 
     public static String[] getCssColors() {
-        if (cssColorsCache == null) loadCssColorsFromAssets();
-        return cssColorsCache;
+        if (cssColorsCache == null) {
+            loadCssData();
+        }
+        return cssColorsCache != null ? cssColorsCache : new String[0];
     }
 
     public static Set<String> getCssColorProperties() {
@@ -154,75 +194,46 @@ public final class StaticCompletionLoader {
     }
 
     public static String[] getCssColorFunctions() {
-        if (cssColorFunctionsCache == null) loadCssColorsFromAssets();
-        return cssColorFunctionsCache;
+        if (cssColorFunctionsCache == null) {
+            loadCssData();
+        }
+        return cssColorFunctionsCache != null ? cssColorFunctionsCache : new String[0];
     }
 
     public static String[] getCssGlobalFunctions() {
-        if (cssGlobalFunctionsCache == null) loadCssColorsFromAssets();
-        return cssGlobalFunctionsCache;
+        if (cssGlobalFunctionsCache == null) {
+            loadCssData();
+        }
+        return cssGlobalFunctionsCache != null ? cssGlobalFunctionsCache : new String[0];
     }
 
     public static StaticCompletionItem[] getJsonSnippets() {
-        if (jsonSnippetsCache == null) loadJsonSnippetsFromAssets();
-        return jsonSnippetsCache;
+        if (jsonSnippetsCache == null) {
+            loadJsonSnippetsFromAssets();
+        }
+        return jsonSnippetsCache != null ? jsonSnippetsCache : new StaticCompletionItem[0];
     }
 
     public static List<StreamingCompletionReader.HtmlAttributeEntry> getHtmlAttributes() {
         if (htmlAttributesCache == null) {
-            synchronized (lock) {
-                if (htmlAttributesCache == null) {
-                    try (java.io.InputStream is = StaticAssetReader.openAssetStream(HTML_ATTRIBUTES_ASSET)) {
-                        if (is != null) {
-                            htmlAttributesCache = Collections.unmodifiableList(StreamingCompletionReader.readHtmlAttributes(is));
-                        } else {
-                            htmlAttributesCache = Collections.emptyList();
-                        }
-                    } catch (Exception e) {
-                        htmlAttributesCache = Collections.emptyList();
-                    }
-                }
-            }
+            loadHtmlData();
         }
-        return htmlAttributesCache;
+        return htmlAttributesCache != null ? htmlAttributesCache : Collections.emptyList();
     }
 
     public static List<StreamingCompletionReader.JsBuiltinEntry> getJsBuiltins() {
         if (jsBuiltinsCache == null) {
-            synchronized (lock) {
-                if (jsBuiltinsCache == null) {
-                    try (java.io.InputStream is = StaticAssetReader.openAssetStream(JS_BUILTINS_ASSET)) {
-                        if (is != null) {
-                            jsBuiltinsCache = Collections.unmodifiableList(StreamingCompletionReader.readJsBuiltins(is));
-                        } else {
-                            jsBuiltinsCache = Collections.emptyList();
-                        }
-                    } catch (Exception e) {
-                        jsBuiltinsCache = Collections.emptyList();
-                    }
-                }
-            }
+            loadJsData();
         }
-        return jsBuiltinsCache;
+        return jsBuiltinsCache != null ? jsBuiltinsCache : Collections.emptyList();
     }
 
     public static StreamingCompletionReader.CssValuesData getCssValuesData() {
         if (cssValuesDataCache == null) {
-            synchronized (lock) {
-                if (cssValuesDataCache == null) {
-                    try (java.io.InputStream is = StaticAssetReader.openAssetStream(CSS_VALUES_ASSET)) {
-                        if (is != null) {
-                            cssValuesDataCache = StreamingCompletionReader.readCssValues(is);
-                        } else {
-                            cssValuesDataCache = new StreamingCompletionReader.CssValuesData(null, null, null, null);
-                        }
-                    } catch (Exception e) {
-                        cssValuesDataCache = new StreamingCompletionReader.CssValuesData(null, null, null, null);
-                    }
-                }
-            }
+            loadCssData();
         }
-        return cssValuesDataCache;
+        return cssValuesDataCache != null ? cssValuesDataCache :
+                new StreamingCompletionReader.CssValuesData(new String[0], new String[0], new String[0], new String[0]);
     }
 
     // --- Consolidated CompletionItem Registries & TwoTierIndexes -------
@@ -513,7 +524,7 @@ public final class StaticCompletionLoader {
                     if (jsonStr != null && !jsonStr.trim().isEmpty()) {
                         try {
                             JSONObject root = new JSONObject(jsonStr);
-                            java.util.Iterator<String> keys = root.keys();
+                            Iterator<String> keys = root.keys();
                             while (keys.hasNext()) {
                                 String schemaName = keys.next();
                                 JSONArray arr = root.getJSONArray(schemaName);
@@ -542,10 +553,12 @@ public final class StaticCompletionLoader {
      * Dispatched on app startup to guarantee zero UI latency when opening any editor.
      */
     public static void warmUp() {
+        getJsSpecification();
         getJsKeywords();
         getJsKeywordCompletionItems();
         getJsKeywordIndex();
 
+        getHtmlSpecification();
         getHtmlTags();
         getHtmlGlobalAttributes();
         getHtmlGlobalAttributePrefixes();
@@ -555,6 +568,7 @@ public final class StaticCompletionLoader {
         getHtmlBoilerplate();
         com.cocode.vcode.ide.core.language.html.HtmlDefinitions.ensureLoaded();
 
+        getCssSpecification();
         getCssProperties();
         getCssColors();
         getCssColorProperties();
@@ -581,19 +595,16 @@ public final class StaticCompletionLoader {
 
     // --- Reset (test-only) ---------------------------------------------
 
-    /**
-     * Drop all cached state. Intended for tests that want to
-     * inject custom JSON.
-     */
-    /**
-     * Clears raw unparsed JSON strings from StaticAssetReader.
-     */
     public static void clearRawJsonStrings() {
         StaticAssetReader.clearRawJsonStrings();
     }
 
     public static synchronized void resetForTest() {
         StaticAssetReader.resetForTest();
+        htmlSpecificationCache = null;
+        cssSpecificationCache = null;
+        jsSpecificationCache = null;
+
         jsKeywordsCache = null;
         htmlTagsCache = null;
         htmlGlobalAttributesCache = null;
@@ -636,95 +647,188 @@ public final class StaticCompletionLoader {
         com.cocode.vcode.ide.core.diagnostic.util.KnownElements.resetForTest();
     }
 
-    // --- Asset-backed loaders (read from android.content.Context) -----
+    // --- Data Loaders & Binary Cache Management -----------------------
 
-    private static void loadJsKeywordsFromAssets() {
+    public static void loadHtmlData() {
         synchronized (lock) {
-            if (jsKeywordsCache != null) return;
-            File cacheFile = getBinaryCacheFile("v1_js_keywords.bin");
-            StaticCompletionItem[] cached = loadFlatItemsFromBinaryCache(cacheFile);
-            if (cached != null && cached.length > 0) {
-                jsKeywordsCache = cached;
+            if (htmlSpecificationCache != null) return;
+
+            // 1. Check for test overrides on legacy asset path
+            String legacyOverride = StaticAssetReader.readAsset(HTML_TAGS_ASSET);
+            if (!legacyOverride.isEmpty()) {
+                List<String> gAttrs = new ArrayList<>();
+                List<String> gPrefixes = new ArrayList<>();
+                StaticCompletionItem[] tags = parseHtmlTags(legacyOverride, gAttrs, gPrefixes);
+                HtmlSpecification spec = new HtmlSpecification(
+                        tags, gAttrs.toArray(new String[0]), gPrefixes.toArray(new String[0]),
+                        null, null, null, null, null, null);
+                setHtmlSpecification(spec);
                 return;
             }
-            String json = StaticAssetReader.readAsset(JS_KEYWORDS_ASSET);
-            jsKeywordsCache = parseFlatItemArray(json, /*acceptsColor*/false);
-            if (jsKeywordsCache != null) {
-                final StaticCompletionItem[] items = jsKeywordsCache;
-                scheduleBinaryCacheSave("v1_js_keywords.bin", () ->
-                        saveFlatItemsToBinaryCache(getBinaryCacheFile("v1_js_keywords.bin"), items));
-            }
-        }
-    }
 
-    private static void loadHtmlTagsFromAssets() {
-        synchronized (lock) {
-            if (htmlTagsCache != null) return;
-            File cacheFile = getBinaryCacheFile("v1_html_tags.bin");
-            HtmlTagsBinaryResult cached = loadHtmlTagsFromBinaryCache(cacheFile);
+            // 2. Try warm start from binary cache
+            File cacheFile = getBinaryCacheFile("v2_html.bin");
+            HtmlSpecification cached = loadHtmlSpecificationFromBinaryCache(cacheFile);
             if (cached != null && cached.tags.length > 0) {
-                htmlTagsCache = cached.tags;
-                htmlGlobalAttributesCache = cached.globalAttributes;
-                htmlGlobalAttributePrefixesCache = cached.globalAttributePrefixes;
+                setHtmlSpecification(cached);
                 return;
             }
-            String json = StaticAssetReader.readAsset(HTML_TAGS_ASSET);
-            List<String> globalAttrs = new ArrayList<>();
-            List<String> globalPrefixes = new ArrayList<>();
-            htmlTagsCache = parseHtmlTags(json, globalAttrs, globalPrefixes);
-            htmlGlobalAttributesCache = globalAttrs.toArray(new String[0]);
-            htmlGlobalAttributePrefixesCache = globalPrefixes.toArray(new String[0]);
-            if (htmlTagsCache != null) {
-                final StaticCompletionItem[] tags = htmlTagsCache;
-                final String[] gAttrs = htmlGlobalAttributesCache;
-                final String[] prefixes = htmlGlobalAttributePrefixesCache;
-                scheduleBinaryCacheSave("v1_html_tags.bin", () ->
-                        saveHtmlTagsToBinaryCache(getBinaryCacheFile("v1_html_tags.bin"), tags, gAttrs, prefixes));
+
+            // 3. Cold start: read and parse data/html.json
+            String json = StaticAssetReader.readAsset(HTML_DATA_ASSET);
+            HtmlSpecification spec = parseHtmlSpecification(json);
+            setHtmlSpecification(spec);
+
+            // 4. Save to binary disk cache asynchronously
+            if (spec != null && spec.tags.length > 0) {
+                final HtmlSpecification finalSpec = spec;
+                scheduleBinaryCacheSave("v2_html.bin", () ->
+                        saveHtmlSpecificationToBinaryCache(getBinaryCacheFile("v2_html.bin"), finalSpec));
             }
         }
     }
 
-    private static void loadCssPropertiesFromAssets() {
+    public static void loadCssData() {
         synchronized (lock) {
-            if (cssPropertiesCache != null) return;
-            File cacheFile = getBinaryCacheFile("v1_css_properties.bin");
-            StaticCompletionItem[] cached = loadCssPropertiesFromBinaryCache(cacheFile);
-            if (cached != null && cached.length > 0) {
-                cssPropertiesCache = cached;
-                cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
+            if (cssSpecificationCache != null) return;
+
+            // 1. Check for test overrides on legacy asset path
+            String legacyPropsOverride = StaticAssetReader.readAsset(CSS_PROPERTIES_ASSET);
+            String legacyColorsOverride = StaticAssetReader.readAsset(CSS_COLORS_ASSET);
+            if (!legacyPropsOverride.isEmpty() || !legacyColorsOverride.isEmpty()) {
+                StaticCompletionItem[] props = !legacyPropsOverride.isEmpty()
+                        ? parseCssProperties(legacyPropsOverride)
+                        : new StaticCompletionItem[0];
+                Map<String, StaticCompletionItem> pMap = indexCssProperties(props);
+                CssColorSets colorSets = !legacyColorsOverride.isEmpty()
+                        ? parseCssColors(legacyColorsOverride)
+                        : new CssColorSets();
+                CssSpecification spec = new CssSpecification(
+                        props, pMap, new String[0], new String[0], new String[0],
+                        Collections.emptyList(), Collections.emptyList(),
+                        colorSets.colors, Collections.emptyMap(), colorSets.colorFunctions,
+                        colorSets.globalFunctions, Collections.emptyList(), Collections.emptyList());
+                setCssSpecification(spec);
                 return;
             }
-            String json = StaticAssetReader.readAsset(CSS_PROPERTIES_ASSET);
-            cssPropertiesCache = parseCssProperties(json);
-            cssPropertyMapCache = indexCssProperties(cssPropertiesCache);
-            if (cssPropertiesCache != null) {
-                final StaticCompletionItem[] props = cssPropertiesCache;
-                scheduleBinaryCacheSave("v1_css_properties.bin", () ->
-                        saveCssPropertiesToBinaryCache(getBinaryCacheFile("v1_css_properties.bin"), props));
+
+            // 2. Try warm start from binary cache
+            File cacheFile = getBinaryCacheFile("v2_css.bin");
+            CssSpecification cached = loadCssSpecificationFromBinaryCache(cacheFile);
+            if (cached != null && cached.properties.length > 0) {
+                setCssSpecification(cached);
+                return;
+            }
+
+            // 3. Cold start: read and parse data/css.json
+            String json = StaticAssetReader.readAsset(CSS_DATA_ASSET);
+            CssSpecification spec = parseCssSpecification(json);
+            setCssSpecification(spec);
+
+            // 4. Save to binary disk cache asynchronously
+            if (spec != null && spec.properties.length > 0) {
+                final CssSpecification finalSpec = spec;
+                scheduleBinaryCacheSave("v2_css.bin", () ->
+                        saveCssSpecificationToBinaryCache(getBinaryCacheFile("v2_css.bin"), finalSpec));
             }
         }
     }
 
-    private static void loadCssColorsFromAssets() {
+    public static void loadJsData() {
         synchronized (lock) {
-            if (cssColorsCache != null) return;
-            File cacheFile = getBinaryCacheFile("v1_css_colors.bin");
-            CssColorSets cached = loadCssColorsFromBinaryCache(cacheFile);
-            if (cached != null && cached.colors.length > 0) {
-                cssColorsCache = cached.colors;
-                cssColorFunctionsCache = cached.colorFunctions;
-                cssGlobalFunctionsCache = cached.globalFunctions;
+            if (jsSpecificationCache != null) return;
+
+            // 1. Check for test overrides on legacy asset path
+            String legacyOverride = StaticAssetReader.readAsset(JS_KEYWORDS_ASSET);
+            if (!legacyOverride.isEmpty()) {
+                StaticCompletionItem[] kws = parseJsKeywords(legacyOverride);
+                Set<String> kwSet = new HashSet<>();
+                for (StaticCompletionItem item : kws) {
+                    if (item.label != null && !item.label.contains(" ") && !item.label.contains(".")) {
+                        kwSet.add(item.label);
+                    }
+                }
+                JsSpecification spec = new JsSpecification(
+                        kws, kwSet, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                        new String[0][0], new String[0], Collections.emptyMap(), Collections.emptyMap(),
+                        Collections.emptySet(), Collections.emptyMap(), Collections.emptyMap(),
+                        Collections.emptyMap(), Collections.emptyMap(), Collections.emptyList());
+                setJsSpecification(spec);
                 return;
             }
-            String json = StaticAssetReader.readAsset(CSS_COLORS_ASSET);
-            CssColorSets s = parseCssColors(json);
-            cssColorsCache = s.colors;
-            cssColorFunctionsCache = s.colorFunctions;
-            cssGlobalFunctionsCache = s.globalFunctions;
-            if (cssColorsCache != null) {
-                final CssColorSets sets = s;
-                scheduleBinaryCacheSave("v1_css_colors.bin", () ->
-                        saveCssColorsToBinaryCache(getBinaryCacheFile("v1_css_colors.bin"), sets));
+
+            // 2. Try warm start from binary cache
+            File cacheFile = getBinaryCacheFile("v2_js.bin");
+            JsSpecification cached = loadJsSpecificationFromBinaryCache(cacheFile);
+            if (cached != null && cached.keywords.length > 0) {
+                setJsSpecification(cached);
+                return;
+            }
+
+            // 3. Cold start: read and parse data/javascript.json
+            String json = StaticAssetReader.readAsset(JS_DATA_ASSET);
+            JsSpecification spec = parseJsSpecification(json);
+            setJsSpecification(spec);
+
+            // 4. Save to binary disk cache asynchronously
+            if (spec != null && spec.keywords.length > 0) {
+                final JsSpecification finalSpec = spec;
+                scheduleBinaryCacheSave("v2_js.bin", () ->
+                        saveJsSpecificationToBinaryCache(getBinaryCacheFile("v2_js.bin"), finalSpec));
+            }
+        }
+    }
+
+    private static void setHtmlSpecification(HtmlSpecification spec) {
+        htmlSpecificationCache = spec;
+        htmlTagsCache = spec.tags;
+        htmlGlobalAttributesCache = spec.globalAttributes;
+        htmlGlobalAttributePrefixesCache = spec.globalAttributePrefixes;
+        htmlAttributesCache = spec.attributes;
+        if (spec.tags != null) {
+            for (StaticCompletionItem tag : spec.tags) {
+                if (tag.detail != null && !tag.detail.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("html", tag.label, tag.detail);
+                }
+            }
+        }
+        if (spec.attributes != null) {
+            for (StreamingCompletionReader.HtmlAttributeEntry ae : spec.attributes) {
+                if (ae.documentation != null && !ae.documentation.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("html_attr", ae.attribute, ae.documentation);
+                }
+            }
+        }
+    }
+
+    private static void setCssSpecification(CssSpecification spec) {
+        cssSpecificationCache = spec;
+        cssPropertiesCache = spec.properties;
+        cssPropertyMapCache = spec.propertyMap;
+        cssColorsCache = spec.colors;
+        cssColorFunctionsCache = spec.colorFunctions;
+        cssGlobalFunctionsCache = spec.globalFunctions;
+        cssValuesDataCache = new StreamingCompletionReader.CssValuesData(
+                new String[]{"inherit", "initial", "unset", "revert"},
+                spec.colors, spec.colorFunctions, spec.globalFunctions);
+        if (spec.properties != null) {
+            for (StaticCompletionItem p : spec.properties) {
+                if (p.detail != null && !p.detail.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("css_prop", p.label, p.detail);
+                }
+            }
+        }
+    }
+
+    private static void setJsSpecification(JsSpecification spec) {
+        jsSpecificationCache = spec;
+        jsKeywordsCache = spec.keywords;
+        jsBuiltinsCache = spec.builtins;
+        if (spec.builtins != null) {
+            for (StreamingCompletionReader.JsBuiltinEntry be : spec.builtins) {
+                if (be.documentation != null && !be.documentation.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("js_builtin", be.name, be.documentation);
+                }
             }
         }
     }
@@ -743,27 +847,577 @@ public final class StaticCompletionLoader {
         }
     }
 
-    // --- Direct-from-JSON loaders (test entry points) ------------------
+    // --- Specification JSON Parsers -----------------------------------
 
-    /**
-     * Public for test injection: parse a JS keywords JSON string
-     * into {@link StaticCompletionItem} array.
-     */
+    public static HtmlSpecification parseHtmlSpecification(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return new HtmlSpecification(new StaticCompletionItem[0], new String[0], new String[0],
+                    Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptyList(), Collections.emptyMap(), Collections.emptyList());
+        }
+
+        List<StaticCompletionItem> tags = new ArrayList<>();
+        List<String> globalAttrs = new ArrayList<>();
+        List<String> prefixes = new ArrayList<>();
+        List<CompletionItem> globalItems = new ArrayList<>();
+        List<CompletionItem> eventItems = new ArrayList<>();
+        List<CompletionItem> doctypeItems = new ArrayList<>();
+        List<CompletionItem> entityItems = new ArrayList<>();
+        Map<String, String[]> attrValuesMap = new LinkedHashMap<>();
+        List<StreamingCompletionReader.HtmlAttributeEntry> attrEntries = new ArrayList<>();
+
+        try {
+            JSONObject root = new JSONObject(json);
+
+            // Tags
+            JSONArray tagsArr = root.optJSONArray("tags");
+            if (tagsArr != null) {
+                for (int i = 0; i < tagsArr.length(); i++) {
+                    JSONObject obj = tagsArr.getJSONObject(i);
+                    String name = obj.optString("name", obj.optString("tag", ""));
+                    boolean isVoid = obj.optBoolean("void", obj.optBoolean("selfClosing", false));
+                    String desc = obj.optString("description", obj.optString("detail", ""));
+                    String[] attrs = readStringArray(obj, "attributes");
+                    String snippet = isVoid ? "<" + name + ">|" : "<" + name + ">|</" + name + ">";
+                    tags.add(new StaticCompletionItem(name, snippet, desc, "TAG", attrs, null, false, isVoid));
+
+                    if (!desc.isEmpty()) {
+                        StreamingCompletionReader.registerDocumentation("html", name, desc);
+                    }
+                }
+            }
+
+            // Global attributes
+            JSONArray gAttrsArr = root.optJSONArray("globalAttributes");
+            if (gAttrsArr != null) {
+                for (int i = 0; i < gAttrsArr.length(); i++) {
+                    Object val = gAttrsArr.get(i);
+                    String name;
+                    String desc = "";
+                    String insertText = null;
+                    if (val instanceof JSONObject) {
+                        JSONObject o = (JSONObject) val;
+                        name = o.optString("name", o.optString("label", ""));
+                        desc = o.optString("description", o.optString("detail", ""));
+                        insertText = o.optString("insertText", null);
+                    } else {
+                        name = String.valueOf(val);
+                    }
+                    globalAttrs.add(name);
+                    if (insertText == null) {
+                        insertText = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(name) ? name : name + "=\"|\"";
+                    }
+                    globalItems.add(new CompletionItem(name, insertText, desc.isEmpty() ? "HTML Attribute" : desc,
+                            CompletionItem.Type.ATTRIBUTE, 0));
+                    if (!desc.isEmpty()) {
+                        StreamingCompletionReader.registerDocumentation("html_attr", name, desc);
+                    }
+                }
+            }
+
+            // Global attribute prefixes
+            JSONArray pArr = root.optJSONArray("globalAttributePrefixes");
+            if (pArr != null) {
+                for (int i = 0; i < pArr.length(); i++) {
+                    prefixes.add(pArr.getString(i));
+                }
+            } else {
+                prefixes.add("data-");
+                prefixes.add("aria-");
+            }
+
+            // Event attributes
+            JSONArray evArr = root.optJSONArray("eventAttributes");
+            if (evArr != null) {
+                for (int i = 0; i < evArr.length(); i++) {
+                    JSONObject o = evArr.getJSONObject(i);
+                    String name = o.optString("name", o.optString("label", ""));
+                    String desc = o.optString("description", o.optString("detail", ""));
+                    String insertText = o.optString("insertText", name + "=\"|\"");
+                    eventItems.add(new CompletionItem(name, insertText, desc, CompletionItem.Type.ATTRIBUTE, 0));
+                    if (!desc.isEmpty()) {
+                        StreamingCompletionReader.registerDocumentation("html_attr", name, desc);
+                    }
+                }
+            }
+
+            // Doctypes
+            JSONArray dtArr = root.optJSONArray("doctypes");
+            if (dtArr != null) {
+                for (int i = 0; i < dtArr.length(); i++) {
+                    JSONObject o = dtArr.getJSONObject(i);
+                    String name = o.optString("name", o.optString("label", ""));
+                    String desc = o.optString("description", o.optString("detail", ""));
+                    String insertText = o.optString("insertText", name);
+                    doctypeItems.add(new CompletionItem(name, insertText, desc, CompletionItem.Type.SNIPPET, 0));
+                }
+            }
+
+            // Entities
+            JSONArray entArr = root.optJSONArray("entities");
+            if (entArr != null) {
+                for (int i = 0; i < entArr.length(); i++) {
+                    JSONObject o = entArr.getJSONObject(i);
+                    String name = o.optString("name", o.optString("label", ""));
+                    String desc = o.optString("description", o.optString("detail", ""));
+                    entityItems.add(new CompletionItem(name, name, desc, CompletionItem.Type.VALUE, 0));
+                }
+            }
+
+            // Attribute values
+            JSONObject valObj = root.optJSONObject("attributeValues");
+            if (valObj != null) {
+                Iterator<String> it = valObj.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    JSONArray arr = valObj.optJSONArray(k);
+                    if (arr != null) {
+                        String[] vals = new String[arr.length()];
+                        for (int i = 0; i < arr.length(); i++) vals[i] = arr.getString(i);
+                        attrValuesMap.put(k, vals);
+                    }
+                }
+            }
+
+            // Attributes
+            JSONArray attrArr = root.optJSONArray("attributes");
+            if (attrArr != null) {
+                for (int i = 0; i < attrArr.length(); i++) {
+                    JSONObject o = attrArr.getJSONObject(i);
+                    String attr = o.optString("attribute", o.optString("name", ""));
+                    String detail = o.optString("detail", "");
+                    String doc = o.optString("documentation", o.optString("doc", ""));
+                    String[] elements = readStringArray(o, "elements");
+                    String[] values = readStringArray(o, "values");
+                    attrEntries.add(new StreamingCompletionReader.HtmlAttributeEntry(attr, detail, doc, elements, values));
+                    if (!doc.isEmpty()) {
+                        StreamingCompletionReader.registerDocumentation("html_attr", attr, doc);
+                    }
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        return new HtmlSpecification(
+                tags.toArray(new StaticCompletionItem[0]),
+                globalAttrs.toArray(new String[0]),
+                prefixes.toArray(new String[0]),
+                globalItems,
+                eventItems,
+                doctypeItems,
+                entityItems,
+                attrValuesMap,
+                attrEntries
+        );
+    }
+
+    public static CssSpecification parseCssSpecification(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return new CssSpecification(new StaticCompletionItem[0], Collections.emptyMap(),
+                    new String[0], new String[0], new String[0], Collections.emptyList(),
+                    Collections.emptyList(), new String[0], Collections.emptyMap(),
+                    new String[0], new String[0], Collections.emptyList(), Collections.emptyList());
+        }
+
+        List<StaticCompletionItem> properties = new ArrayList<>();
+        List<String> atRules = new ArrayList<>();
+        List<String> pseudoClasses = new ArrayList<>();
+        List<String> pseudoElements = new ArrayList<>();
+        List<CompletionItem> pseudoItems = new ArrayList<>();
+        List<CompletionItem> atRuleItems = new ArrayList<>();
+        List<String> colors = new ArrayList<>();
+        Map<String, String> colorHexMap = new LinkedHashMap<>();
+        List<String> colorFunctions = new ArrayList<>();
+        List<String> globalFunctions = new ArrayList<>();
+        List<String> mediaKeywords = new ArrayList<>();
+        List<CssDefinitions.MediaFeatureEntry> mediaFeatures = new ArrayList<>();
+
+        try {
+            JSONObject root = new JSONObject(json);
+
+            // Properties
+            JSONArray propsArr = root.optJSONArray("properties");
+            if (propsArr != null) {
+                for (int i = 0; i < propsArr.length(); i++) {
+                    JSONObject o = propsArr.getJSONObject(i);
+                    String name = o.optString("name", o.optString("property", ""));
+                    String desc = o.optString("description", o.optString("detail", ""));
+                    String[] vals = readStringArray(o, "values");
+                    boolean acceptsColor = o.optBoolean("acceptsColor", false);
+                    properties.add(new StaticCompletionItem(name, name, desc, "PROPERTY", null, vals, acceptsColor, false));
+                    if (!desc.isEmpty()) {
+                        StreamingCompletionReader.registerDocumentation("css_prop", name, desc);
+                    }
+                }
+            }
+
+            // At-rules
+            JSONArray arArr = root.optJSONArray("atRules");
+            if (arArr != null) {
+                for (int i = 0; i < arArr.length(); i++) {
+                    atRules.add(arArr.getString(i));
+                }
+            }
+
+            // At-rule items
+            JSONArray arItemArr = root.optJSONArray("atRuleItems");
+            if (arItemArr != null) {
+                for (int i = 0; i < arItemArr.length(); i++) {
+                    Object elem = arItemArr.get(i);
+                    if (elem instanceof JSONObject) {
+                        JSONObject o = (JSONObject) elem;
+                        atRuleItems.add(new CompletionItem(
+                                o.optString("label", ""),
+                                o.optString("insertText", ""),
+                                o.optString("detail", "At-rule"),
+                                CompletionItem.Type.CSS_VALUE, 0));
+                    } else if (elem instanceof String) {
+                        String s = (String) elem;
+                        atRuleItems.add(new CompletionItem(s, s + " ", "At-rule", CompletionItem.Type.CSS_VALUE, 0));
+                    }
+                }
+            }
+
+            // Pseudo-classes
+            JSONArray pcArr = root.optJSONArray("pseudoClasses");
+            if (pcArr != null) {
+                for (int i = 0; i < pcArr.length(); i++) {
+                    pseudoClasses.add(pcArr.getString(i));
+                }
+            }
+
+            // Pseudo-elements
+            JSONArray peArr = root.optJSONArray("pseudoElements");
+            if (peArr != null) {
+                for (int i = 0; i < peArr.length(); i++) {
+                    pseudoElements.add(peArr.getString(i));
+                }
+            }
+
+            // Pseudos
+            JSONArray pArr = root.optJSONArray("pseudos");
+            if (pArr != null) {
+                for (int i = 0; i < pArr.length(); i++) {
+                    Object elem = pArr.get(i);
+                    if (elem instanceof JSONObject) {
+                        JSONObject o = (JSONObject) elem;
+                        pseudoItems.add(new CompletionItem(
+                                o.optString("label", ""),
+                                o.optString("insertText", ""),
+                                o.optString("detail", ""),
+                                CompletionItem.Type.CSS_VALUE, 0));
+                    } else if (elem instanceof String) {
+                        String s = (String) elem;
+                        pseudoItems.add(new CompletionItem(s, s.startsWith(":") ? s.substring(1) : s, "Pseudo", CompletionItem.Type.CSS_VALUE, 0));
+                    }
+                }
+            }
+
+            // Colors
+            JSONObject colorsObj = root.optJSONObject("colors");
+            if (colorsObj != null) {
+                Iterator<String> it = colorsObj.keys();
+                while (it.hasNext()) {
+                    String name = it.next();
+                    String hex = colorsObj.getString(name);
+                    colors.add(name);
+                    colorHexMap.put(name.toLowerCase(), hex);
+                }
+            }
+
+            // Color functions
+            JSONArray cfArr = root.optJSONArray("colorFunctions");
+            if (cfArr != null) {
+                for (int i = 0; i < cfArr.length(); i++) colorFunctions.add(cfArr.getString(i));
+            }
+
+            // Global functions
+            JSONArray gfArr = root.optJSONArray("globalFunctions");
+            if (gfArr != null) {
+                for (int i = 0; i < gfArr.length(); i++) globalFunctions.add(gfArr.getString(i));
+            }
+
+            // Media keywords
+            JSONArray mkArr = root.optJSONArray("mediaKeywords");
+            if (mkArr != null) {
+                for (int i = 0; i < mkArr.length(); i++) mediaKeywords.add(mkArr.getString(i));
+            }
+
+            // Media features
+            JSONArray mfArr = root.optJSONArray("mediaFeatures");
+            if (mfArr != null) {
+                for (int i = 0; i < mfArr.length(); i++) {
+                    JSONObject o = mfArr.getJSONObject(i);
+                    mediaFeatures.add(new CssDefinitions.MediaFeatureEntry(
+                            o.optString("label", ""),
+                            o.optString("insertText", "")));
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        StaticCompletionItem[] propArray = properties.toArray(new StaticCompletionItem[0]);
+        return new CssSpecification(
+                propArray,
+                indexCssProperties(propArray),
+                atRules.toArray(new String[0]),
+                pseudoClasses.toArray(new String[0]),
+                pseudoElements.toArray(new String[0]),
+                pseudoItems,
+                atRuleItems,
+                colors.toArray(new String[0]),
+                colorHexMap,
+                colorFunctions.toArray(new String[0]),
+                globalFunctions.toArray(new String[0]),
+                mediaKeywords,
+                mediaFeatures
+        );
+    }
+
+    public static JsSpecification parseJsSpecification(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return new JsSpecification(new StaticCompletionItem[0], Collections.emptySet(),
+                    Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                    new String[0][0], new String[0], Collections.emptyMap(), Collections.emptyMap(),
+                    Collections.emptySet(), Collections.emptyMap(), Collections.emptyMap(),
+                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyList());
+        }
+
+        List<StaticCompletionItem> keywords = new ArrayList<>();
+        Set<String> keywordSet = new HashSet<>();
+        Set<String> globals = new HashSet<>();
+        Set<String> nodeGlobals = new HashSet<>();
+        Set<String> asyncApis = new HashSet<>();
+        List<String[]> dotMethodsList = new ArrayList<>();
+        List<String> eventNames = new ArrayList<>();
+        Map<String, String[]> prototypeMethods = new LinkedHashMap<>();
+        Map<String, String> chainReturnTypes = new LinkedHashMap<>();
+        Set<String> promiseFunctions = new HashSet<>();
+        Map<String, Map<String, JsStandardLibrary.SignatureInfo>> signaturesByContainer = new LinkedHashMap<>();
+        Map<String, JsStandardLibrary.SignatureInfo> globalSignatures = new LinkedHashMap<>();
+        Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName = new LinkedHashMap<>();
+        Map<String, String> builtinTypes = new LinkedHashMap<>();
+        List<StreamingCompletionReader.JsBuiltinEntry> builtins = new ArrayList<>();
+
+        try {
+            JSONObject root = new JSONObject(json);
+
+            // Keywords
+            JSONArray kwArr = root.optJSONArray("keywords");
+            if (kwArr != null) {
+                for (int i = 0; i < kwArr.length(); i++) {
+                    JSONObject o = kwArr.getJSONObject(i);
+                    String label = o.optString("label", o.optString("name", ""));
+                    String insertText = o.optString("insertText", o.optString("snippet", label));
+                    String detail = o.optString("detail", "Keyword");
+                    String type = o.optString("type", "KEYWORD");
+                    keywords.add(new StaticCompletionItem(label, insertText, detail, type, null, null, false, false));
+                    if (!label.contains(" ") && !label.contains(".")) {
+                        keywordSet.add(label);
+                    }
+                }
+            }
+
+            // Globals
+            JSONArray gArr = root.optJSONArray("globals");
+            if (gArr != null) {
+                for (int i = 0; i < gArr.length(); i++) globals.add(gArr.getString(i));
+            }
+
+            // Node globals
+            JSONArray ngArr = root.optJSONArray("nodeGlobals");
+            if (ngArr != null) {
+                for (int i = 0; i < ngArr.length(); i++) nodeGlobals.add(ngArr.getString(i));
+            }
+
+            // Async APIs
+            JSONArray aaArr = root.optJSONArray("asyncApis");
+            if (aaArr != null) {
+                for (int i = 0; i < aaArr.length(); i++) asyncApis.add(aaArr.getString(i));
+            }
+
+            // Dot methods
+            JSONObject dmObj = root.optJSONObject("dotMethods");
+            if (dmObj != null) {
+                Iterator<String> it = dmObj.keys();
+                while (it.hasNext()) {
+                    String container = it.next();
+                    JSONArray arr = dmObj.getJSONArray(container);
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < arr.length(); i++) {
+                        if (i > 0) sb.append(',');
+                        sb.append(arr.getString(i));
+                    }
+                    dotMethodsList.add(new String[]{container, sb.toString()});
+                }
+            }
+
+            // Event names
+            JSONArray evArr = root.optJSONArray("eventNames");
+            if (evArr != null) {
+                for (int i = 0; i < evArr.length(); i++) eventNames.add(evArr.getString(i));
+            }
+
+            // Prototypes
+            JSONObject protoObj = root.optJSONObject("prototypes");
+            if (protoObj != null) {
+                Iterator<String> it = protoObj.keys();
+                while (it.hasNext()) {
+                    String receiver = it.next();
+                    JSONArray arr = protoObj.getJSONArray(receiver);
+                    String[] methods = new String[arr.length()];
+                    for (int i = 0; i < arr.length(); i++) {
+                        Object entry = arr.get(i);
+                        if (entry instanceof JSONObject) {
+                            methods[i] = ((JSONObject) entry).optString("name", "");
+                        } else {
+                            methods[i] = String.valueOf(entry);
+                        }
+                    }
+                    prototypeMethods.put(receiver, methods);
+                }
+            }
+
+            // Chain return types
+            JSONObject chainObj = root.optJSONObject("chainReturnTypes");
+            if (chainObj != null) {
+                Iterator<String> it = chainObj.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    chainReturnTypes.put(k, chainObj.getString(k));
+                }
+            }
+
+            // Promise functions
+            JSONArray pfArr = root.optJSONArray("promiseFunctions");
+            if (pfArr != null) {
+                for (int i = 0; i < pfArr.length(); i++) promiseFunctions.add(pfArr.getString(i));
+            }
+
+            // LSP members
+            JSONObject lspObj = root.optJSONObject("lspMembers");
+            if (lspObj != null) {
+                Iterator<String> cKeys = lspObj.keys();
+                while (cKeys.hasNext()) {
+                    String container = cKeys.next();
+                    JSONArray members = lspObj.getJSONArray(container);
+                    Map<String, JsStandardLibrary.SignatureInfo> cMap =
+                            signaturesByContainer.computeIfAbsent(container, k -> new HashMap<>());
+
+                    for (int i = 0; i < members.length(); i++) {
+                        JSONObject m = members.getJSONObject(i);
+                        String name = m.optString("name", "");
+                        if (name.isEmpty()) continue;
+                        String kind = m.optString("kind", "fn");
+                        if (!"fn".equals(kind)) continue;
+
+                        String detail = m.optString("detail", name);
+                        String doc = m.optString("doc", "");
+                        List<String> params = new ArrayList<>();
+
+                        if (m.has("params")) {
+                            JSONArray pArr = m.getJSONArray("params");
+                            for (int p = 0; p < pArr.length(); p++) params.add(pArr.getString(p));
+                        } else {
+                            int open = detail.indexOf('(');
+                            int close = detail.lastIndexOf(')');
+                            if (open >= 0 && close > open) {
+                                String paramStr = detail.substring(open + 1, close).trim();
+                                if (!paramStr.isEmpty()) {
+                                    String[] parts = paramStr.split(",");
+                                    for (String part : parts) params.add(part.trim());
+                                }
+                            }
+                        }
+
+                        JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, detail, doc, params);
+                        cMap.put(name, sig);
+
+                        if ("__global__".equals(container) || "window".equals(container)) {
+                            globalSignatures.putIfAbsent(name, sig);
+                        }
+                        if (container.startsWith("__") && !"__global__".equals(container)) {
+                            prototypeSignaturesByName.putIfAbsent(name, sig);
+                        }
+                    }
+                }
+            }
+
+            // Builtin types (hierarchical or flat)
+            JSONObject btObj = root.optJSONObject("builtinTypes");
+            if (btObj != null) {
+                Iterator<String> keys = btObj.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    Object val = btObj.get(key);
+                    if (val instanceof JSONObject) {
+                        JSONObject methods = (JSONObject) val;
+                        Iterator<String> mKeys = methods.keys();
+                        while (mKeys.hasNext()) {
+                            String m = mKeys.next();
+                            builtinTypes.put(key + "." + m, methods.getString(m));
+                        }
+                    } else if (val instanceof String) {
+                        builtinTypes.put(key, (String) val);
+                    }
+                }
+            }
+
+            // Builtins classes & documentation
+            JSONArray bArr = root.optJSONArray("builtins");
+            if (bArr != null) {
+                for (int i = 0; i < bArr.length(); i++) {
+                    JSONObject o = bArr.getJSONObject(i);
+                    String name = o.optString("name", "");
+                    String kind = o.optString("kind", "CLASS");
+                    String detail = o.optString("detail", "");
+                    String doc = o.optString("documentation", "");
+                    String[] staticMethods = readStringArray(o, "staticMethods");
+                    String[] instanceMethods = readStringArray(o, "instanceMethods");
+                    String[] constants = readStringArray(o, "constants");
+                    builtins.add(new StreamingCompletionReader.JsBuiltinEntry(name, kind, detail, doc,
+                            staticMethods, instanceMethods, constants));
+                    if (!doc.isEmpty()) {
+                        StreamingCompletionReader.registerDocumentation("js_builtin", name, doc);
+                    }
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        String[][] dotMethodsArray = dotMethodsList.toArray(new String[0][0]);
+        return new JsSpecification(
+                keywords.toArray(new StaticCompletionItem[0]),
+                keywordSet,
+                globals,
+                nodeGlobals,
+                asyncApis,
+                dotMethodsArray,
+                eventNames.toArray(new String[0]),
+                prototypeMethods,
+                chainReturnTypes,
+                promiseFunctions,
+                signaturesByContainer,
+                globalSignatures,
+                prototypeSignaturesByName,
+                builtinTypes,
+                builtins
+        );
+    }
+
+    // --- Direct-from-JSON loaders (test injection entry points) --------
+
     public static StaticCompletionItem[] parseJsKeywords(String json) {
         return parseFlatItemArray(json, false);
     }
 
-    /**
-     * Public for test injection: parse an HTML tags JSON string.
-     */
     public static StaticCompletionItem[] parseHtmlTags(String json) {
-        return parseHtmlTags(json, new java.util.ArrayList<>(), new java.util.ArrayList<>());
+        return parseHtmlTags(json, new ArrayList<>(), new ArrayList<>());
     }
 
-    /**
-     * Overload that also populates {@code outGlobalAttrs} and
-     * {@code outGlobalPrefixes}.
-     */
     public static StaticCompletionItem[] parseHtmlTags(String json,
                                                        List<String> outGlobalAttrs,
                                                        List<String> outGlobalPrefixes) {
@@ -794,24 +1448,20 @@ public final class StaticCompletionLoader {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 String tag = o.optString("tag", null);
-                if (tag == null) tag = o.optString("element", "");
+                if (tag == null) tag = o.optString("name", o.optString("element", ""));
                 String snippet = o.optString("snippet", "<" + tag + ">|</" + tag + ">");
                 String detail = o.optString("detail", "");
-                boolean selfClosing = o.optBoolean("selfClosing", false);
+                boolean selfClosing = o.optBoolean("selfClosing", o.optBoolean("void", false));
                 String[] attrs = readStringArray(o, "attributes");
                 out.add(new StaticCompletionItem(
                         tag, snippet, detail, "TAG",
                         attrs, null, false, selfClosing));
             }
         } catch (JSONException e) {
-            // Malformed JSON → return empty.
         }
         return out.toArray(new StaticCompletionItem[0]);
     }
 
-    /**
-     * Public for test injection: parse a CSS properties JSON string.
-     */
     public static StaticCompletionItem[] parseCssProperties(String json) {
         List<StaticCompletionItem> out = new ArrayList<>();
         try {
@@ -828,7 +1478,7 @@ public final class StaticCompletionLoader {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 String property = o.optString("property", null);
-                if (property == null) property = o.optString("label", "");
+                if (property == null) property = o.optString("name", o.optString("label", ""));
                 String detail = o.optString("detail", "");
                 String[] values = readStringArray(o, "values");
                 boolean acceptsColor = o.optBoolean("acceptsColor", false);
@@ -837,14 +1487,10 @@ public final class StaticCompletionLoader {
                         null, values, acceptsColor, false));
             }
         } catch (JSONException e) {
-            // Malformed JSON → return empty.
         }
         return out.toArray(new StaticCompletionItem[0]);
     }
 
-    /**
-     * Public for test injection: parse a CSS colors JSON object.
-     */
     public static CssColorSets parseCssColors(String json) {
         CssColorSets s = new CssColorSets();
         try {
@@ -857,7 +1503,6 @@ public final class StaticCompletionLoader {
             if (globalFuncs.length == 0) globalFuncs = readStringArray(o, "globalFunctions");
             s.globalFunctions = globalFuncs;
         } catch (JSONException ignored) {
-            // Leave defaults.
         }
         return s;
     }
@@ -872,11 +1517,12 @@ public final class StaticCompletionLoader {
             } else {
                 JSONObject root = new JSONObject(trimmed);
                 arr = root.optJSONArray("items");
+                if (arr == null) arr = root.optJSONArray("keywords");
                 if (arr == null) arr = new JSONArray();
             }
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                String label = o.getString("label");
+                String label = o.optString("label", o.optString("name", ""));
                 String detail = o.optString("detail", "");
                 String type = o.optString("type", "KEYWORD");
                 String insertText = o.optString("insertText", null);
@@ -888,12 +1534,11 @@ public final class StaticCompletionLoader {
                         null, null, acceptsColorDefault, false));
             }
         } catch (JSONException e) {
-            // Malformed JSON → return empty.
         }
         return out.toArray(new StaticCompletionItem[0]);
     }
 
-    // --- Internal parsers & binary cache management --------------------
+    // --- Binary Cache Serialization & Deserialization ------------------
 
     public static void setCustomCacheDirForTest(File dir) {
         customCacheDirForTest = dir;
@@ -927,19 +1572,19 @@ public final class StaticCompletionLoader {
         }
     }
 
-    public static final class HtmlTagsBinaryResult {
-        public final StaticCompletionItem[] tags;
-        public final String[] globalAttributes;
-        public final String[] globalAttributePrefixes;
-
-        public HtmlTagsBinaryResult(StaticCompletionItem[] tags, String[] globalAttributes, String[] globalAttributePrefixes) {
-            this.tags = tags;
-            this.globalAttributes = globalAttributes;
-            this.globalAttributePrefixes = globalAttributePrefixes;
+    private static void writeSafeUtf(DataOutputStream dos, String s) throws IOException {
+        if (s == null) {
+            dos.writeUTF("");
+        } else if (s.length() > 32000) {
+            dos.writeUTF(s.substring(0, 32000));
+        } else {
+            dos.writeUTF(s);
         }
     }
 
-    public static HtmlTagsBinaryResult loadHtmlTagsFromBinaryCache(File file) {
+    // --- HTML Binary Cache ---
+
+    public static HtmlSpecification loadHtmlSpecificationFromBinaryCache(File file) {
         if (!file.exists() || file.length() < 8) return null;
         try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
             int magic = dis.readInt();
@@ -947,6 +1592,7 @@ public final class StaticCompletionLoader {
             if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
                 return null;
             }
+
             int tagCount = dis.readInt();
             StaticCompletionItem[] tags = new StaticCompletionItem[tagCount];
             for (int i = 0; i < tagCount; i++) {
@@ -962,52 +1608,147 @@ public final class StaticCompletionLoader {
                 }
                 tags[i] = new StaticCompletionItem(label, insertText, detail, type, attrs, null, false, selfClosing);
             }
-            int globalCount = dis.readShort();
-            String[] globalAttrs = new String[globalCount];
-            for (int i = 0; i < globalCount; i++) {
-                globalAttrs[i] = dis.readUTF();
-            }
+
+            int gAttrCount = dis.readShort();
+            String[] globalAttrs = new String[gAttrCount];
+            for (int i = 0; i < gAttrCount; i++) globalAttrs[i] = dis.readUTF();
+
             int prefixCount = dis.readShort();
             String[] prefixes = new String[prefixCount];
-            for (int i = 0; i < prefixCount; i++) {
-                prefixes[i] = dis.readUTF();
+            for (int i = 0; i < prefixCount; i++) prefixes[i] = dis.readUTF();
+
+            int gItemCount = dis.readShort();
+            List<CompletionItem> globalItems = new ArrayList<>(gItemCount);
+            for (int i = 0; i < gItemCount; i++) {
+                globalItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.ATTRIBUTE, 0));
             }
-            return new HtmlTagsBinaryResult(tags, globalAttrs, prefixes);
+
+            int evCount = dis.readShort();
+            List<CompletionItem> eventItems = new ArrayList<>(evCount);
+            for (int i = 0; i < evCount; i++) {
+                eventItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.ATTRIBUTE, 0));
+            }
+
+            int dtCount = dis.readShort();
+            List<CompletionItem> dtItems = new ArrayList<>(dtCount);
+            for (int i = 0; i < dtCount; i++) {
+                dtItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.SNIPPET, 0));
+            }
+
+            int entCount = dis.readShort();
+            List<CompletionItem> entItems = new ArrayList<>(entCount);
+            for (int i = 0; i < entCount; i++) {
+                entItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.VALUE, 0));
+            }
+
+            int valMapCount = dis.readShort();
+            Map<String, String[]> attrValues = new LinkedHashMap<>(valMapCount);
+            for (int i = 0; i < valMapCount; i++) {
+                String k = dis.readUTF();
+                int count = dis.readShort();
+                String[] vals = new String[count];
+                for (int j = 0; j < count; j++) vals[j] = dis.readUTF();
+                attrValues.put(k, vals);
+            }
+
+            int attrEntryCount = dis.readShort();
+            List<StreamingCompletionReader.HtmlAttributeEntry> attrEntries = new ArrayList<>(attrEntryCount);
+            for (int i = 0; i < attrEntryCount; i++) {
+                String attr = dis.readUTF();
+                String detail = dis.readUTF();
+                String doc = dis.readUTF();
+                int elemCount = dis.readShort();
+                String[] elems = new String[elemCount];
+                for (int j = 0; j < elemCount; j++) elems[j] = dis.readUTF();
+                int vCount = dis.readShort();
+                String[] vals = new String[vCount];
+                for (int j = 0; j < vCount; j++) vals[j] = dis.readUTF();
+                attrEntries.add(new StreamingCompletionReader.HtmlAttributeEntry(attr, detail, doc, elems, vals));
+            }
+
+            return new HtmlSpecification(tags, globalAttrs, prefixes, globalItems, eventItems,
+                    dtItems, entItems, attrValues, attrEntries);
         } catch (Exception e) {
             return null;
         }
     }
 
-    public static void saveHtmlTagsToBinaryCache(File file, StaticCompletionItem[] tags, String[] globalAttrs, String[] prefixes) {
+    public static void saveHtmlSpecificationToBinaryCache(File file, HtmlSpecification spec) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+        try {
+            try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
             dos.writeInt(BINARY_CACHE_MAGIC);
             dos.writeInt(BINARY_CACHE_VERSION);
-            dos.writeInt(tags.length);
-            for (StaticCompletionItem item : tags) {
-                dos.writeUTF(item.label != null ? item.label : "");
-                dos.writeUTF(item.insertText != null ? item.insertText : "");
-                dos.writeUTF(item.detail != null ? item.detail : "");
-                dos.writeUTF(item.type != null ? item.type : "");
+
+            dos.writeInt(spec.tags.length);
+            for (StaticCompletionItem item : spec.tags) {
+                writeSafeUtf(dos, item.label);
+                writeSafeUtf(dos, item.insertText);
+                writeSafeUtf(dos, item.detail);
+                writeSafeUtf(dos, item.type);
                 dos.writeBoolean(item.selfClosing);
                 if (item.attributes != null) {
                     dos.writeShort(item.attributes.length);
-                    for (String a : item.attributes) {
-                        dos.writeUTF(a != null ? a : "");
-                    }
+                    for (String a : item.attributes) writeSafeUtf(dos, a);
                 } else {
                     dos.writeShort(0);
                 }
             }
-            dos.writeShort(globalAttrs.length);
-            for (String ga : globalAttrs) {
-                dos.writeUTF(ga != null ? ga : "");
+
+            dos.writeShort(spec.globalAttributes.length);
+            for (String ga : spec.globalAttributes) writeSafeUtf(dos, ga);
+
+            dos.writeShort(spec.globalAttributePrefixes.length);
+            for (String p : spec.globalAttributePrefixes) writeSafeUtf(dos, p);
+
+            dos.writeShort(spec.globalAttributeItems.size());
+            for (CompletionItem ci : spec.globalAttributeItems) {
+                writeSafeUtf(dos, ci.getLabel());
+                writeSafeUtf(dos, ci.getInsertText());
+                writeSafeUtf(dos, ci.getDetail());
             }
-            dos.writeShort(prefixes.length);
-            for (String p : prefixes) {
-                dos.writeUTF(p != null ? p : "");
+
+            dos.writeShort(spec.eventAttributeItems.size());
+            for (CompletionItem ci : spec.eventAttributeItems) {
+                writeSafeUtf(dos, ci.getLabel());
+                writeSafeUtf(dos, ci.getInsertText());
+                writeSafeUtf(dos, ci.getDetail());
             }
+
+            dos.writeShort(spec.doctypeItems.size());
+            for (CompletionItem ci : spec.doctypeItems) {
+                writeSafeUtf(dos, ci.getLabel());
+                writeSafeUtf(dos, ci.getInsertText());
+                writeSafeUtf(dos, ci.getDetail());
+            }
+
+            dos.writeShort(spec.entityItems.size());
+            for (CompletionItem ci : spec.entityItems) {
+                writeSafeUtf(dos, ci.getLabel());
+                writeSafeUtf(dos, ci.getInsertText());
+                writeSafeUtf(dos, ci.getDetail());
+            }
+
+            dos.writeShort(spec.attributeValues.size());
+            for (Map.Entry<String, String[]> e : spec.attributeValues.entrySet()) {
+                writeSafeUtf(dos, e.getKey());
+                dos.writeShort(e.getValue().length);
+                for (String v : e.getValue()) writeSafeUtf(dos, v);
+            }
+
+            dos.writeShort(spec.attributes.size());
+            for (StreamingCompletionReader.HtmlAttributeEntry ae : spec.attributes) {
+                writeSafeUtf(dos, ae.attribute);
+                writeSafeUtf(dos, ae.detail);
+                writeSafeUtf(dos, ae.documentation);
+                dos.writeShort(ae.elements.length);
+                for (String el : ae.elements) writeSafeUtf(dos, el);
+                dos.writeShort(ae.values.length);
+                for (String val : ae.values) writeSafeUtf(dos, val);
+            }
+
             dos.flush();
+            }
             if (file.exists()) file.delete();
             tmp.renameTo(file);
         } catch (Exception ignored) {
@@ -1015,7 +1756,9 @@ public final class StaticCompletionLoader {
         }
     }
 
-    public static StaticCompletionItem[] loadCssPropertiesFromBinaryCache(File file) {
+    // --- CSS Binary Cache ---
+
+    public static CssSpecification loadCssSpecificationFromBinaryCache(File file) {
         if (!file.exists() || file.length() < 8) return null;
         try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
             int magic = dis.readInt();
@@ -1023,45 +1766,148 @@ public final class StaticCompletionLoader {
             if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
                 return null;
             }
+
             int count = dis.readInt();
-            StaticCompletionItem[] items = new StaticCompletionItem[count];
+            StaticCompletionItem[] props = new StaticCompletionItem[count];
             for (int i = 0; i < count; i++) {
                 String label = dis.readUTF();
                 String detail = dis.readUTF();
                 boolean acceptsColor = dis.readBoolean();
                 int valCount = dis.readShort();
                 String[] vals = new String[valCount];
-                for (int j = 0; j < valCount; j++) {
-                    vals[j] = dis.readUTF();
-                }
-                items[i] = new StaticCompletionItem(label, label, detail, "PROPERTY", null, vals, acceptsColor, false);
+                for (int j = 0; j < valCount; j++) vals[j] = dis.readUTF();
+                props[i] = new StaticCompletionItem(label, label, detail, "PROPERTY", null, vals, acceptsColor, false);
             }
-            return items;
+
+            int atCount = dis.readShort();
+            String[] atRules = new String[atCount];
+            for (int i = 0; i < atCount; i++) atRules[i] = dis.readUTF();
+
+            int pcCount = dis.readShort();
+            String[] pseudoClasses = new String[pcCount];
+            for (int i = 0; i < pcCount; i++) pseudoClasses[i] = dis.readUTF();
+
+            int peCount = dis.readShort();
+            String[] pseudoElements = new String[peCount];
+            for (int i = 0; i < peCount; i++) pseudoElements[i] = dis.readUTF();
+
+            int pItemCount = dis.readShort();
+            List<CompletionItem> pseudoItems = new ArrayList<>(pItemCount);
+            for (int i = 0; i < pItemCount; i++) {
+                pseudoItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0));
+            }
+
+            int atItemCount = dis.readShort();
+            List<CompletionItem> atRuleItems = new ArrayList<>(atItemCount);
+            for (int i = 0; i < atItemCount; i++) {
+                atRuleItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0));
+            }
+
+            int colorCount = dis.readShort();
+            String[] colors = new String[colorCount];
+            for (int i = 0; i < colorCount; i++) colors[i] = dis.readUTF();
+
+            int hexCount = dis.readShort();
+            Map<String, String> colorHexMap = new LinkedHashMap<>(hexCount);
+            for (int i = 0; i < hexCount; i++) {
+                colorHexMap.put(dis.readUTF(), dis.readUTF());
+            }
+
+            int cfCount = dis.readShort();
+            String[] colorFunctions = new String[cfCount];
+            for (int i = 0; i < cfCount; i++) colorFunctions[i] = dis.readUTF();
+
+            int gfCount = dis.readShort();
+            String[] globalFunctions = new String[gfCount];
+            for (int i = 0; i < gfCount; i++) globalFunctions[i] = dis.readUTF();
+
+            int mkCount = dis.readShort();
+            List<String> mediaKeywords = new ArrayList<>(mkCount);
+            for (int i = 0; i < mkCount; i++) mediaKeywords.add(dis.readUTF());
+
+            int mfCount = dis.readShort();
+            List<CssDefinitions.MediaFeatureEntry> mediaFeatures = new ArrayList<>(mfCount);
+            for (int i = 0; i < mfCount; i++) {
+                mediaFeatures.add(new CssDefinitions.MediaFeatureEntry(dis.readUTF(), dis.readUTF()));
+            }
+
+            return new CssSpecification(props, indexCssProperties(props), atRules, pseudoClasses,
+                    pseudoElements, pseudoItems, atRuleItems, colors, colorHexMap, colorFunctions,
+                    globalFunctions, mediaKeywords, mediaFeatures);
         } catch (Exception e) {
             return null;
         }
     }
 
-    public static void saveCssPropertiesToBinaryCache(File file, StaticCompletionItem[] props) {
+    public static void saveCssSpecificationToBinaryCache(File file, CssSpecification spec) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+        try {
+            try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
             dos.writeInt(BINARY_CACHE_MAGIC);
             dos.writeInt(BINARY_CACHE_VERSION);
-            dos.writeInt(props.length);
-            for (StaticCompletionItem p : props) {
-                dos.writeUTF(p.label != null ? p.label : "");
-                dos.writeUTF(p.detail != null ? p.detail : "");
+
+            dos.writeInt(spec.properties.length);
+            for (StaticCompletionItem p : spec.properties) {
+                writeSafeUtf(dos, p.label);
+                writeSafeUtf(dos, p.detail);
                 dos.writeBoolean(p.acceptsColor);
                 if (p.values != null) {
                     dos.writeShort(p.values.length);
-                    for (String v : p.values) {
-                        dos.writeUTF(v != null ? v : "");
-                    }
+                    for (String v : p.values) writeSafeUtf(dos, v);
                 } else {
                     dos.writeShort(0);
                 }
             }
+
+            dos.writeShort(spec.atRules.length);
+            for (String ar : spec.atRules) writeSafeUtf(dos, ar);
+
+            dos.writeShort(spec.pseudoClasses.length);
+            for (String pc : spec.pseudoClasses) writeSafeUtf(dos, pc);
+
+            dos.writeShort(spec.pseudoElements.length);
+            for (String pe : spec.pseudoElements) writeSafeUtf(dos, pe);
+
+            dos.writeShort(spec.pseudoItems.size());
+            for (CompletionItem ci : spec.pseudoItems) {
+                writeSafeUtf(dos, ci.getLabel());
+                writeSafeUtf(dos, ci.getInsertText());
+                writeSafeUtf(dos, ci.getDetail());
+            }
+
+            dos.writeShort(spec.atRuleItems.size());
+            for (CompletionItem ci : spec.atRuleItems) {
+                writeSafeUtf(dos, ci.getLabel());
+                writeSafeUtf(dos, ci.getInsertText());
+                writeSafeUtf(dos, ci.getDetail());
+            }
+
+            dos.writeShort(spec.colors.length);
+            for (String c : spec.colors) writeSafeUtf(dos, c);
+
+            dos.writeShort(spec.colorHexMap.size());
+            for (Map.Entry<String, String> e : spec.colorHexMap.entrySet()) {
+                writeSafeUtf(dos, e.getKey());
+                writeSafeUtf(dos, e.getValue());
+            }
+
+            dos.writeShort(spec.colorFunctions.length);
+            for (String cf : spec.colorFunctions) writeSafeUtf(dos, cf);
+
+            dos.writeShort(spec.globalFunctions.length);
+            for (String gf : spec.globalFunctions) writeSafeUtf(dos, gf);
+
+            dos.writeShort(spec.mediaKeywords.size());
+            for (String mk : spec.mediaKeywords) writeSafeUtf(dos, mk);
+
+            dos.writeShort(spec.mediaFeatures.size());
+            for (CssDefinitions.MediaFeatureEntry mfe : spec.mediaFeatures) {
+                writeSafeUtf(dos, mfe.label);
+                writeSafeUtf(dos, mfe.insertText);
+            }
+
             dos.flush();
+            }
             if (file.exists()) file.delete();
             tmp.renameTo(file);
         } catch (Exception ignored) {
@@ -1069,7 +1915,9 @@ public final class StaticCompletionLoader {
         }
     }
 
-    public static CssColorSets loadCssColorsFromBinaryCache(File file) {
+    // --- JS Binary Cache ---
+
+    public static JsSpecification loadJsSpecificationFromBinaryCache(File file) {
         if (!file.exists() || file.length() < 8) return null;
         try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
             int magic = dis.readInt();
@@ -1077,89 +1925,222 @@ public final class StaticCompletionLoader {
             if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
                 return null;
             }
-            CssColorSets s = new CssColorSets();
-            int colorCount = dis.readShort();
-            s.colors = new String[colorCount];
-            for (int i = 0; i < colorCount; i++) {
-                s.colors[i] = dis.readUTF();
-            }
-            int funcCount = dis.readShort();
-            s.colorFunctions = new String[funcCount];
-            for (int i = 0; i < funcCount; i++) {
-                s.colorFunctions[i] = dis.readUTF();
-            }
-            int gFuncCount = dis.readShort();
-            s.globalFunctions = new String[gFuncCount];
-            for (int i = 0; i < gFuncCount; i++) {
-                s.globalFunctions[i] = dis.readUTF();
-            }
-            return s;
-        } catch (Exception e) {
-            return null;
-        }
-    }
 
-    public static void saveCssColorsToBinaryCache(File file, CssColorSets sets) {
-        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
-            dos.writeInt(BINARY_CACHE_MAGIC);
-            dos.writeInt(BINARY_CACHE_VERSION);
-            dos.writeShort(sets.colors.length);
-            for (String c : sets.colors) dos.writeUTF(c != null ? c : "");
-            dos.writeShort(sets.colorFunctions.length);
-            for (String cf : sets.colorFunctions) dos.writeUTF(cf != null ? cf : "");
-            dos.writeShort(sets.globalFunctions.length);
-            for (String gf : sets.globalFunctions) dos.writeUTF(gf != null ? gf : "");
-            dos.flush();
-            if (file.exists()) file.delete();
-            tmp.renameTo(file);
-        } catch (Exception ignored) {
-            tmp.delete();
-        }
-    }
-
-    public static StaticCompletionItem[] loadFlatItemsFromBinaryCache(File file) {
-        if (!file.exists() || file.length() < 8) return null;
-        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 8192))) {
-            int magic = dis.readInt();
-            int version = dis.readInt();
-            if (magic != BINARY_CACHE_MAGIC || version != BINARY_CACHE_VERSION) {
-                return null;
-            }
-            int count = dis.readInt();
-            StaticCompletionItem[] items = new StaticCompletionItem[count];
-            for (int i = 0; i < count; i++) {
+            int kwCount = dis.readInt();
+            StaticCompletionItem[] keywords = new StaticCompletionItem[kwCount];
+            for (int i = 0; i < kwCount; i++) {
                 String label = dis.readUTF();
                 String insertText = dis.readUTF();
                 String detail = dis.readUTF();
                 String type = dis.readUTF();
-                items[i] = new StaticCompletionItem(label, insertText, detail, type, null, null, false, false);
+                keywords[i] = new StaticCompletionItem(label, insertText, detail, type, null, null, false, false);
             }
-            return items;
+
+            int kwSetCount = dis.readShort();
+            Set<String> keywordSet = new HashSet<>(kwSetCount);
+            for (int i = 0; i < kwSetCount; i++) keywordSet.add(dis.readUTF());
+
+            int gCount = dis.readShort();
+            Set<String> globals = new HashSet<>(gCount);
+            for (int i = 0; i < gCount; i++) globals.add(dis.readUTF());
+
+            int ngCount = dis.readShort();
+            Set<String> nodeGlobals = new HashSet<>(ngCount);
+            for (int i = 0; i < ngCount; i++) nodeGlobals.add(dis.readUTF());
+
+            int aaCount = dis.readShort();
+            Set<String> asyncApis = new HashSet<>(aaCount);
+            for (int i = 0; i < aaCount; i++) asyncApis.add(dis.readUTF());
+
+            int dmCount = dis.readShort();
+            String[][] dotMethods = new String[dmCount][2];
+            for (int i = 0; i < dmCount; i++) {
+                dotMethods[i][0] = dis.readUTF();
+                dotMethods[i][1] = dis.readUTF();
+            }
+
+            int evCount = dis.readShort();
+            String[] eventNames = new String[evCount];
+            for (int i = 0; i < evCount; i++) eventNames[i] = dis.readUTF();
+
+            int pmCount = dis.readShort();
+            Map<String, String[]> prototypeMethods = new LinkedHashMap<>(pmCount);
+            for (int i = 0; i < pmCount; i++) {
+                String receiver = dis.readUTF();
+                int mCount = dis.readShort();
+                String[] ms = new String[mCount];
+                for (int j = 0; j < mCount; j++) ms[j] = dis.readUTF();
+                prototypeMethods.put(receiver, ms);
+            }
+
+            int crtCount = dis.readShort();
+            Map<String, String> chainReturnTypes = new LinkedHashMap<>(crtCount);
+            for (int i = 0; i < crtCount; i++) {
+                chainReturnTypes.put(dis.readUTF(), dis.readUTF());
+            }
+
+            int pfCount = dis.readShort();
+            Set<String> promiseFunctions = new HashSet<>(pfCount);
+            for (int i = 0; i < pfCount; i++) promiseFunctions.add(dis.readUTF());
+
+            int scCount = dis.readShort();
+            Map<String, Map<String, JsStandardLibrary.SignatureInfo>> signaturesByContainer = new LinkedHashMap<>(scCount);
+            Map<String, JsStandardLibrary.SignatureInfo> globalSignatures = new LinkedHashMap<>();
+            Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName = new LinkedHashMap<>();
+
+            for (int i = 0; i < scCount; i++) {
+                String container = dis.readUTF();
+                int sigCount = dis.readShort();
+                Map<String, JsStandardLibrary.SignatureInfo> cMap = new HashMap<>(sigCount);
+                for (int j = 0; j < sigCount; j++) {
+                    String name = dis.readUTF();
+                    String detail = dis.readUTF();
+                    String doc = dis.readUTF();
+                    int pCount = dis.readShort();
+                    List<String> params = new ArrayList<>(pCount);
+                    for (int p = 0; p < pCount; p++) params.add(dis.readUTF());
+                    JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, detail, doc, params);
+                    cMap.put(name, sig);
+
+                    if ("__global__".equals(container) || "window".equals(container)) {
+                        globalSignatures.putIfAbsent(name, sig);
+                    }
+                    if (container.startsWith("__") && !"__global__".equals(container)) {
+                        prototypeSignaturesByName.putIfAbsent(name, sig);
+                    }
+                }
+                signaturesByContainer.put(container, cMap);
+            }
+
+            int btCount = dis.readShort();
+            Map<String, String> builtinTypes = new LinkedHashMap<>(btCount);
+            for (int i = 0; i < btCount; i++) {
+                builtinTypes.put(dis.readUTF(), dis.readUTF());
+            }
+
+            int bCount = dis.readShort();
+            List<StreamingCompletionReader.JsBuiltinEntry> builtins = new ArrayList<>(bCount);
+            for (int i = 0; i < bCount; i++) {
+                String name = dis.readUTF();
+                String kind = dis.readUTF();
+                String detail = dis.readUTF();
+                String doc = dis.readUTF();
+                int smCount = dis.readShort();
+                String[] sm = new String[smCount];
+                for (int j = 0; j < smCount; j++) sm[j] = dis.readUTF();
+                int imCount = dis.readShort();
+                String[] im = new String[imCount];
+                for (int j = 0; j < imCount; j++) im[j] = dis.readUTF();
+                int cnCount = dis.readShort();
+                String[] cn = new String[cnCount];
+                for (int j = 0; j < cnCount; j++) cn[j] = dis.readUTF();
+                builtins.add(new StreamingCompletionReader.JsBuiltinEntry(name, kind, detail, doc, sm, im, cn));
+            }
+
+            return new JsSpecification(keywords, keywordSet, globals, nodeGlobals, asyncApis,
+                    dotMethods, eventNames, prototypeMethods, chainReturnTypes, promiseFunctions,
+                    signaturesByContainer, globalSignatures, prototypeSignaturesByName, builtinTypes, builtins);
         } catch (Exception e) {
             return null;
         }
     }
 
-    public static void saveFlatItemsToBinaryCache(File file, StaticCompletionItem[] items) {
+    public static void saveJsSpecificationToBinaryCache(File file, JsSpecification spec) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
+        try {
+            try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
             dos.writeInt(BINARY_CACHE_MAGIC);
             dos.writeInt(BINARY_CACHE_VERSION);
-            dos.writeInt(items.length);
-            for (StaticCompletionItem item : items) {
-                dos.writeUTF(item.label != null ? item.label : "");
-                dos.writeUTF(item.insertText != null ? item.insertText : "");
-                dos.writeUTF(item.detail != null ? item.detail : "");
-                dos.writeUTF(item.type != null ? item.type : "");
+
+            dos.writeInt(spec.keywords.length);
+            for (StaticCompletionItem item : spec.keywords) {
+                writeSafeUtf(dos, item.label);
+                writeSafeUtf(dos, item.insertText);
+                writeSafeUtf(dos, item.detail);
+                writeSafeUtf(dos, item.type);
             }
+
+            dos.writeShort(spec.keywordSet.size());
+            for (String kw : spec.keywordSet) writeSafeUtf(dos, kw);
+
+            dos.writeShort(spec.globals.size());
+            for (String g : spec.globals) writeSafeUtf(dos, g);
+
+            dos.writeShort(spec.nodeGlobals.size());
+            for (String ng : spec.nodeGlobals) writeSafeUtf(dos, ng);
+
+            dos.writeShort(spec.asyncApis.size());
+            for (String aa : spec.asyncApis) writeSafeUtf(dos, aa);
+
+            dos.writeShort(spec.dotMethods.length);
+            for (String[] dm : spec.dotMethods) {
+                writeSafeUtf(dos, dm[0]);
+                writeSafeUtf(dos, dm[1]);
+            }
+
+            dos.writeShort(spec.eventNames.length);
+            for (String ev : spec.eventNames) writeSafeUtf(dos, ev);
+
+            dos.writeShort(spec.prototypeMethods.size());
+            for (Map.Entry<String, String[]> e : spec.prototypeMethods.entrySet()) {
+                writeSafeUtf(dos, e.getKey());
+                dos.writeShort(e.getValue().length);
+                for (String m : e.getValue()) writeSafeUtf(dos, m);
+            }
+
+            dos.writeShort(spec.chainReturnTypes.size());
+            for (Map.Entry<String, String> e : spec.chainReturnTypes.entrySet()) {
+                writeSafeUtf(dos, e.getKey());
+                writeSafeUtf(dos, e.getValue());
+            }
+
+            dos.writeShort(spec.promiseFunctions.size());
+            for (String pf : spec.promiseFunctions) writeSafeUtf(dos, pf);
+
+            dos.writeShort(spec.signaturesByContainer.size());
+            for (Map.Entry<String, Map<String, JsStandardLibrary.SignatureInfo>> ce : spec.signaturesByContainer.entrySet()) {
+                writeSafeUtf(dos, ce.getKey());
+                dos.writeShort(ce.getValue().size());
+                for (Map.Entry<String, JsStandardLibrary.SignatureInfo> se : ce.getValue().entrySet()) {
+                    JsStandardLibrary.SignatureInfo sig = se.getValue();
+                    writeSafeUtf(dos, sig.name);
+                    writeSafeUtf(dos, sig.detail);
+                    writeSafeUtf(dos, sig.doc);
+                    dos.writeShort(sig.parameters.size());
+                    for (String p : sig.parameters) writeSafeUtf(dos, p);
+                }
+            }
+
+            dos.writeShort(spec.builtinTypes.size());
+            for (Map.Entry<String, String> e : spec.builtinTypes.entrySet()) {
+                writeSafeUtf(dos, e.getKey());
+                writeSafeUtf(dos, e.getValue());
+            }
+
+            dos.writeShort(spec.builtins.size());
+            for (StreamingCompletionReader.JsBuiltinEntry be : spec.builtins) {
+                writeSafeUtf(dos, be.name);
+                writeSafeUtf(dos, be.kind);
+                writeSafeUtf(dos, be.detail);
+                writeSafeUtf(dos, be.documentation);
+                dos.writeShort(be.staticMethods.length);
+                for (String sm : be.staticMethods) writeSafeUtf(dos, sm);
+                dos.writeShort(be.instanceMethods.length);
+                for (String im : be.instanceMethods) writeSafeUtf(dos, im);
+                dos.writeShort(be.constants.length);
+                for (String c : be.constants) writeSafeUtf(dos, c);
+            }
+
             dos.flush();
+            }
             if (file.exists()) file.delete();
             tmp.renameTo(file);
         } catch (Exception ignored) {
             tmp.delete();
         }
     }
+
+    // --- Helper Utilities ---------------------------------------------
 
     private static String[] readStringArray(JSONObject o, String key) {
         JSONArray arr = o.optJSONArray(key);

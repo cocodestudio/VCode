@@ -174,14 +174,20 @@ public class CursorPlacementTest {
 
     @Test
     public void htmlSvgSnippetHasSinglePipe() throws Exception {
-        String json = loadAsset("completions/html_tags.json");
+        String json;
+        try {
+            json = loadAsset("data/html.json");
+        } catch (Exception e) {
+            json = loadAsset("completions/html_tags.json");
+        }
         JSONObject root = new JSONObject(json);
         JSONArray tags = root.getJSONArray("tags");
 
         JSONObject svgTag = null;
         for (int i = 0; i < tags.length(); i++) {
             JSONObject tag = tags.getJSONObject(i);
-            if ("svg".equals(tag.getString("tag"))) {
+            String name = tag.optString("name", tag.optString("tag", ""));
+            if ("svg".equalsIgnoreCase(name)) {
                 svgTag = tag;
                 break;
             }

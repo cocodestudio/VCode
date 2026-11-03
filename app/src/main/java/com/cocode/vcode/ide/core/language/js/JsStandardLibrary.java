@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.language.js;
 
+import com.cocode.vcode.ide.core.completion.staticdata.JsSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,7 +16,7 @@ import java.util.Set;
 
 /**
  * Standard library definitions and built-in objects for JavaScript autocompletion and linting.
- * Loaded lazily from assets/types/js_standard_library.json on first access.
+ * Delegates to unified {@link JsSpecification} loaded via {@link StaticCompletionLoader}.
  */
 public class JsStandardLibrary {
 
@@ -50,12 +52,6 @@ public class JsStandardLibrary {
     }
 
     private static void loadFromAssets() {
-        String jsonStr = StaticAssetReader.readAsset("types/js_standard_library.json");
-        if (jsonStr == null || jsonStr.trim().isEmpty()) {
-            loadFallback();
-            return;
-        }
-
         PROTOTYPE_METHODS.clear();
         CHAIN_RETURN_TYPES.clear();
         PROMISE_FUNCTIONS.clear();
@@ -63,6 +59,30 @@ public class JsStandardLibrary {
         GLOBAL_SIGNATURES.clear();
         PROTOTYPE_SIGNATURES_BY_NAME.clear();
 
+        // Check if legacy asset path is overridden in test environment
+        String jsonStr = StaticAssetReader.readAsset("types/js_standard_library.json");
+        if (jsonStr != null && !jsonStr.trim().isEmpty()) {
+            parseLegacyJson(jsonStr);
+            return;
+        }
+
+        JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+        if (spec != null) {
+            DOT_METHODS = spec.dotMethods;
+            EVENT_NAMES = spec.eventNames;
+            PROTOTYPE_METHODS.putAll(spec.prototypeMethods);
+            CHAIN_RETURN_TYPES.putAll(spec.chainReturnTypes);
+            PROMISE_FUNCTIONS.addAll(spec.promiseFunctions);
+            SIGNATURES_BY_CONTAINER.putAll(spec.signaturesByContainer);
+            GLOBAL_SIGNATURES.putAll(spec.globalSignatures);
+            PROTOTYPE_SIGNATURES_BY_NAME.putAll(spec.prototypeSignaturesByName);
+        } else {
+            DOT_METHODS = new String[0][0];
+            EVENT_NAMES = new String[0];
+        }
+    }
+
+    private static void parseLegacyJson(String jsonStr) {
         try {
             JSONObject root = new JSONObject(jsonStr);
 
@@ -103,7 +123,6 @@ public class JsStandardLibrary {
             }
 
             // Load prototype methods by receiver type
-            PROTOTYPE_METHODS.clear();
             if (root.has("prototypeMethods")) {
                 JSONObject protoObj = root.getJSONObject("prototypeMethods");
                 Iterator<String> keys = protoObj.keys();
@@ -119,7 +138,6 @@ public class JsStandardLibrary {
             }
 
             // Load fluent chain return types
-            CHAIN_RETURN_TYPES.clear();
             if (root.has("chainReturnTypes")) {
                 JSONObject chainObj = root.getJSONObject("chainReturnTypes");
                 Iterator<String> keys = chainObj.keys();
@@ -130,7 +148,6 @@ public class JsStandardLibrary {
             }
 
             // Load asynchronous and Promise-returning functions
-            PROMISE_FUNCTIONS.clear();
             if (root.has("promiseFunctions")) {
                 JSONArray pfArr = root.getJSONArray("promiseFunctions");
                 for (int i = 0; i < pfArr.length(); i++) {
@@ -139,9 +156,6 @@ public class JsStandardLibrary {
             }
 
             // Load LSP signatures and member metadata
-            SIGNATURES_BY_CONTAINER.clear();
-            GLOBAL_SIGNATURES.clear();
-            PROTOTYPE_SIGNATURES_BY_NAME.clear();
             if (root.has("lspMembers")) {
                 JSONObject lspObj = root.getJSONObject("lspMembers");
                 Iterator<String> containerKeys = lspObj.keys();
@@ -193,8 +207,9 @@ public class JsStandardLibrary {
                 }
             }
 
-        } catch (Exception e) {
-            loadFallback();
+        } catch (Exception ignored) {
+            DOT_METHODS = new String[0][0];
+            EVENT_NAMES = new String[0];
         }
     }
 
@@ -351,14 +366,6 @@ public class JsStandardLibrary {
                 return "__regexp__";
             default:
                 return null;
-        }
-    }
-
-    private static void loadFallback() {
-        if (DOT_METHODS == null) DOT_METHODS = new String[0][0];
-        if (EVENT_NAMES == null) EVENT_NAMES = new String[0];
-        if (PROMISE_FUNCTIONS.isEmpty()) {
-            Collections.addAll(PROMISE_FUNCTIONS, "fetch", "axios", "axios.get", "axios.post", "axios.put", "axios.delete");
         }
     }
 

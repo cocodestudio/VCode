@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.language.html;
 
+import com.cocode.vcode.ide.core.completion.staticdata.HtmlSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.json.JSONArray;
@@ -14,7 +16,7 @@ import java.util.Map;
 
 /**
  * Static definitions of HTML tags, attributes, event handlers, and entities.
- * Loaded dynamically from completions/html_definitions.json.
+ * Delegates to unified {@link HtmlSpecification} loaded via {@link StaticCompletionLoader}.
  */
 public class HtmlDefinitions {
     public static final List<CompletionItem> GLOBAL_ATTRS = new ArrayList<>();
@@ -99,10 +101,25 @@ public class HtmlDefinitions {
         ENTITY_ITEMS.clear();
         ATTR_VALUES.clear();
 
+        // Check if legacy asset path is overridden in test environment
         String json = StaticAssetReader.readAsset("completions/html_definitions.json");
-        if (json == null || json.isEmpty()) {
+        if (json != null && !json.isEmpty()) {
+            parseLegacyDefinitions(json);
             return;
         }
+
+        HtmlSpecification spec = StaticCompletionLoader.getHtmlSpecification();
+        if (spec != null) {
+            GLOBAL_ATTRS.addAll(spec.globalAttributeItems);
+            GLOBAL_ATTRS.addAll(spec.eventAttributeItems);
+            EVENT_ATTRS.addAll(spec.eventAttributeItems);
+            DOCTYPE_ITEMS.addAll(spec.doctypeItems);
+            ENTITY_ITEMS.addAll(spec.entityItems);
+            ATTR_VALUES.putAll(spec.attributeValues);
+        }
+    }
+
+    private static void parseLegacyDefinitions(String json) {
         try {
             JSONObject root = new JSONObject(json);
             if (root.has("globalAttributes")) {

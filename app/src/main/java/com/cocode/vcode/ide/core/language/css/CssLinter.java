@@ -463,23 +463,21 @@ public class CssLinter {
         // Unknown property check
         if (!prop.startsWith("--") && !prop.startsWith("-webkit-") && !prop.startsWith("-moz-")
                 && !prop.startsWith("-ms-") && !prop.startsWith("-o-")) {
-            if (!KnownElements.VALID_CSS_PROPERTIES.contains(pLo) && StaticCompletionLoader.getCssProperty(prop) == null) {
-                if ("clip".equals(pLo)) {
-                    problems.add(new Problem(file, propLine, propCol, propLen,
-                            "'clip' is deprecated — use 'clip-path' instead",
-                            Problem.Severity.WARNING,
-                            ProblemCode.CSS_DEPRECATED_PROPERTY));
-                } else if ("zoom".equals(pLo)) {
-                    problems.add(new Problem(file, propLine, propCol, propLen,
-                            "'zoom' is deprecated — use 'transform: scale()' instead",
-                            Problem.Severity.WARNING,
-                            ProblemCode.CSS_DEPRECATED_PROPERTY));
-                } else {
-                    problems.add(new Problem(file, propLine, propCol, propLen,
-                            "Unknown CSS property '" + prop + "': not a standard CSS property",
-                            Problem.Severity.WARNING,
-                            com.cocode.vcode.ide.core.diagnostic.ProblemCode.CSS_UNKNOWN_PROPERTY));
-                }
+            if ("clip".equals(pLo)) {
+                problems.add(new Problem(file, propLine, propCol, propLen,
+                        "'clip' is deprecated — use 'clip-path' instead",
+                        Problem.Severity.WARNING,
+                        ProblemCode.CSS_DEPRECATED_PROPERTY));
+            } else if ("zoom".equals(pLo)) {
+                problems.add(new Problem(file, propLine, propCol, propLen,
+                        "'zoom' is deprecated — use 'transform: scale()' instead",
+                        Problem.Severity.WARNING,
+                        ProblemCode.CSS_DEPRECATED_PROPERTY));
+            } else if (!KnownElements.VALID_CSS_PROPERTIES.contains(pLo) && StaticCompletionLoader.getCssProperty(prop) == null) {
+                problems.add(new Problem(file, propLine, propCol, propLen,
+                        "Unknown CSS property '" + prop + "': not a standard CSS property",
+                        Problem.Severity.WARNING,
+                        com.cocode.vcode.ide.core.diagnostic.ProblemCode.CSS_UNKNOWN_PROPERTY));
             }
         } else if (prop.startsWith("-")) {
             vendorPropsInBlock.add(prop);

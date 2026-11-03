@@ -185,6 +185,24 @@ public class FileUtils {
                 }
             }
         }
+        if (file.delete()) {
+            return true;
+        }
+        // Retry deletion after releasing lingering file handles on Windows
+        System.gc();
+        try {
+            Thread.sleep(20);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursive(child);
+                }
+            }
+        }
         return file.delete();
     }
 

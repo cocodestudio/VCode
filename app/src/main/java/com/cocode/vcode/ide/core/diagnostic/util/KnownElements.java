@@ -339,26 +339,37 @@ public final class KnownElements {
     }
 
     private static void loadJsGlobals() {
+        JS_GLOBALS.clear();
+        NODE_GLOBALS.clear();
+        ASYNC_APIS.clear();
+
         String json = StaticAssetReader.readAsset("types/js_globals.json");
-        if (json == null || json.isEmpty()) return;
-        try {
-            JSONObject root = new JSONObject(json);
-            if (root.has("globals")) {
-                JSONArray arr = root.getJSONArray("globals");
-                JS_GLOBALS.clear();
-                for (int i = 0; i < arr.length(); i++) JS_GLOBALS.add(arr.getString(i));
+        if (json != null && !json.isEmpty()) {
+            try {
+                JSONObject root = new JSONObject(json);
+                if (root.has("globals")) {
+                    JSONArray arr = root.getJSONArray("globals");
+                    for (int i = 0; i < arr.length(); i++) JS_GLOBALS.add(arr.getString(i));
+                }
+                if (root.has("nodeGlobals")) {
+                    JSONArray arr = root.getJSONArray("nodeGlobals");
+                    for (int i = 0; i < arr.length(); i++) NODE_GLOBALS.add(arr.getString(i));
+                }
+                if (root.has("asyncApis")) {
+                    JSONArray arr = root.getJSONArray("asyncApis");
+                    for (int i = 0; i < arr.length(); i++) ASYNC_APIS.add(arr.getString(i));
+                }
+            } catch (Exception ignored) {
             }
-            if (root.has("nodeGlobals")) {
-                JSONArray arr = root.getJSONArray("nodeGlobals");
-                NODE_GLOBALS.clear();
-                for (int i = 0; i < arr.length(); i++) NODE_GLOBALS.add(arr.getString(i));
-            }
-            if (root.has("asyncApis")) {
-                JSONArray arr = root.getJSONArray("asyncApis");
-                ASYNC_APIS.clear();
-                for (int i = 0; i < arr.length(); i++) ASYNC_APIS.add(arr.getString(i));
-            }
-        } catch (Exception ignored) {
+            return;
+        }
+
+        com.cocode.vcode.ide.core.completion.staticdata.JsSpecification spec =
+                StaticCompletionLoader.getJsSpecification();
+        if (spec != null) {
+            JS_GLOBALS.addAll(spec.globals);
+            NODE_GLOBALS.addAll(spec.nodeGlobals);
+            ASYNC_APIS.addAll(spec.asyncApis);
         }
     }
 
