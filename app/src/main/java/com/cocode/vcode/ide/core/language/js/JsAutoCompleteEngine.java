@@ -3063,9 +3063,38 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             boolean isProp = KNOWN_PROPERTY_NAMES.contains(m);
             boolean isConstant = isProp || m.equals(m.toUpperCase()) || m.equals("length") || m.equals("size")
                     || Character.isUpperCase(m.charAt(0));
-            String insert = isConstant ? m : m + "(|)";
-            CompletionItem.Type type = isProp ? CompletionItem.Type.VALUE : defaultType;
-            CompletionItem ci = new CompletionItem(m, insert, ns + (isProp ? " property" : " member"), type, 0);
+
+            JsStandardLibrary.SignatureInfo sig = JsStandardLibrary.getBuiltinSignature(ns != null ? ns + "." + m : m, ns);
+            if (sig == null) {
+                sig = JsStandardLibrary.getBuiltinSignature(m, ns);
+            }
+
+            String insert;
+            CompletionItem.Type type;
+            String detail;
+            String doc = "";
+
+            if (isConstant) {
+                insert = m;
+                type = CompletionItem.Type.VALUE;
+                detail = ns + (isProp ? " property" : " member");
+            } else if (sig != null && sig.getSnippetTemplate() != null && !sig.getSnippetTemplate().isEmpty()) {
+                insert = sig.getSnippetTemplate();
+                type = CompletionItem.Type.SNIPPET;
+                detail = sig.detail != null ? sig.detail : (ns + " member");
+                doc = sig.doc;
+            } else {
+                insert = m + "()";
+                type = CompletionItem.Type.SNIPPET;
+                detail = (sig != null && sig.detail != null) ? sig.detail : (ns + " member");
+                if (sig != null) doc = sig.doc;
+            }
+
+            CompletionItem ci = new CompletionItem(m, insert, detail, type, 0);
+            if (doc != null && !doc.isEmpty()) {
+                ci.setDoc(doc);
+                com.cocode.vcode.ide.core.completion.staticdata.StreamingCompletionReader.registerDocumentation("js_member", m, doc);
+            }
             if ("length".equals(m) || "size".equals(m)) {
                 ci.setProximityBoost(160);
             } else {

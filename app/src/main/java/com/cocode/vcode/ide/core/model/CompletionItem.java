@@ -30,6 +30,7 @@ public class CompletionItem {
      * from display label).
      */
     private String filterText;
+    private String doc;
 
     public CompletionItem(String label, String insertText, String detail, Type type, int cursorOffset) {
         this.label = label;
@@ -89,6 +90,7 @@ public class CompletionItem {
         this.additionalTextEdits = other.additionalTextEdits != null
                 ? new java.util.ArrayList<>(other.additionalTextEdits) : null;
         this.filterText = other.filterText;
+        this.doc = other.doc;
     }
 
     public java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> getAdditionalTextEdits() {
@@ -128,6 +130,14 @@ public class CompletionItem {
 
     public void setDetail(String detail) {
         this.detail = detail;
+    }
+
+    public String getDoc() {
+        return doc;
+    }
+
+    public void setDoc(String doc) {
+        this.doc = doc;
     }
 
     public Type getType() {

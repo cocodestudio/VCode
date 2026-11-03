@@ -52,7 +52,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 2;
+    private static final int BINARY_CACHE_VERSION = 3;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -1271,7 +1271,29 @@ public final class StaticCompletionLoader {
                     for (int i = 0; i < arr.length(); i++) {
                         Object entry = arr.get(i);
                         if (entry instanceof JSONObject) {
-                            methods[i] = ((JSONObject) entry).optString("name", "");
+                            JSONObject obj = (JSONObject) entry;
+                            String name = obj.optString("name", "");
+                            methods[i] = name;
+                            String snippetTemplate = obj.optString("snippetTemplate", obj.optString("snippet", null));
+                            String signature = obj.optString("signature", name);
+                            String doc = obj.optString("doc", "");
+                            String protoContainer = "__" + receiver.toLowerCase(java.util.Locale.US) + "__";
+                            Map<String, JsStandardLibrary.SignatureInfo> cMap =
+                                    signaturesByContainer.computeIfAbsent(protoContainer, k -> new HashMap<>());
+                            if (!cMap.containsKey(name) || (snippetTemplate != null && !snippetTemplate.isEmpty())) {
+                                List<String> params = new ArrayList<>();
+                                int open = signature.indexOf('(');
+                                int close = signature.lastIndexOf(')');
+                                if (open >= 0 && close > open) {
+                                    String paramStr = signature.substring(open + 1, close).trim();
+                                    if (!paramStr.isEmpty()) {
+                                        for (String p : paramStr.split(",")) params.add(p.trim());
+                                    }
+                                }
+                                JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, signature, doc, params, snippetTemplate);
+                                cMap.put(name, sig);
+                                prototypeSignaturesByName.putIfAbsent(name, sig);
+                            }
                         } else {
                             methods[i] = String.valueOf(entry);
                         }
@@ -1315,6 +1337,7 @@ public final class StaticCompletionLoader {
 
                         String detail = m.optString("detail", name);
                         String doc = m.optString("doc", "");
+                        String snippetTemplate = m.optString("snippetTemplate", m.optString("snippet", null));
                         List<String> params = new ArrayList<>();
 
                         if (m.has("params")) {
@@ -1332,7 +1355,7 @@ public final class StaticCompletionLoader {
                             }
                         }
 
-                        JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, detail, doc, params);
+                        JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, detail, doc, params, snippetTemplate);
                         cMap.put(name, sig);
 
                         if ("__global__".equals(container) || "window".equals(container)) {
@@ -1999,7 +2022,9 @@ public final class StaticCompletionLoader {
                     int pCount = dis.readShort();
                     List<String> params = new ArrayList<>(pCount);
                     for (int p = 0; p < pCount; p++) params.add(dis.readUTF());
-                    JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, detail, doc, params);
+                    String snippetTemplate = dis.readUTF();
+                    if (snippetTemplate.isEmpty()) snippetTemplate = null;
+                    JsStandardLibrary.SignatureInfo sig = new JsStandardLibrary.SignatureInfo(name, detail, doc, params, snippetTemplate);
                     cMap.put(name, sig);
 
                     if ("__global__".equals(container) || "window".equals(container)) {
@@ -2108,6 +2133,7 @@ public final class StaticCompletionLoader {
                     writeSafeUtf(dos, sig.doc);
                     dos.writeShort(sig.parameters.size());
                     for (String p : sig.parameters) writeSafeUtf(dos, p);
+                    writeSafeUtf(dos, sig.snippetTemplate != null ? sig.snippetTemplate : "");
                 }
             }
 

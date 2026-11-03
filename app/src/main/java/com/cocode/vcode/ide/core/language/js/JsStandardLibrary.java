@@ -194,7 +194,8 @@ public class JsStandardLibrary {
                             }
                         }
 
-                        SignatureInfo sig = new SignatureInfo(name, detail, doc, params);
+                        String snippet = m.optString("snippetTemplate", m.optString("snippet", null));
+                        SignatureInfo sig = new SignatureInfo(name, detail, doc, params, snippet);
                         containerMap.put(name, sig);
 
                         if ("__global__".equals(container) || "window".equals(container)) {
@@ -374,12 +375,56 @@ public class JsStandardLibrary {
         public final String detail;
         public final String doc;
         public final java.util.List<String> parameters;
+        public final String snippetTemplate;
 
         public SignatureInfo(String name, String detail, String doc, java.util.List<String> parameters) {
+            this(name, detail, doc, parameters, null);
+        }
+
+        public SignatureInfo(String name, String detail, String doc, java.util.List<String> parameters, String snippetTemplate) {
             this.name = name;
             this.detail = detail != null ? detail : name;
             this.doc = doc != null ? doc : "";
             this.parameters = parameters != null ? Collections.unmodifiableList(parameters) : Collections.emptyList();
+            this.snippetTemplate = (snippetTemplate != null && !snippetTemplate.isEmpty())
+                    ? snippetTemplate
+                    : generateSnippetTemplate(name, this.parameters);
+        }
+
+        public String getSnippetTemplate() {
+            return snippetTemplate;
+        }
+
+        private static String generateSnippetTemplate(String name, java.util.List<String> parameters) {
+            if (name == null || name.isEmpty()) return "";
+            if (parameters == null || parameters.isEmpty()) {
+                return name + "()";
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append(name).append('(');
+            int tabstop = 1;
+            for (int i = 0; i < parameters.size(); i++) {
+                String p = parameters.get(i);
+                if (tabstop > 1) {
+                    sb.append(", ");
+                }
+                String clean = cleanParam(p);
+                sb.append("${").append(tabstop++).append(':').append(clean).append('}');
+            }
+            sb.append(')');
+            return sb.toString();
+        }
+
+        private static String cleanParam(String p) {
+            if (p == null) return "arg";
+            String s = p.trim();
+            if (s.startsWith("...")) s = s.substring(3).trim();
+            int colon = s.indexOf(':');
+            if (colon >= 0) s = s.substring(0, colon).trim();
+            int eq = s.indexOf('=');
+            if (eq >= 0) s = s.substring(0, eq).trim();
+            s = s.replace("?", "").replace("[", "").replace("]", "").trim();
+            return s.isEmpty() ? "arg" : s;
         }
     }
 }
