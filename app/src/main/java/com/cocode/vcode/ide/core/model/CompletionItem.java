@@ -31,6 +31,8 @@ public class CompletionItem {
      */
     private String filterText;
     private String doc;
+    @androidx.annotation.Nullable
+    private String documentation;
 
     public CompletionItem(String label, String insertText, String detail, Type type, int cursorOffset) {
         this.label = label;
@@ -90,7 +92,8 @@ public class CompletionItem {
         this.additionalTextEdits = other.additionalTextEdits != null
                 ? new java.util.ArrayList<>(other.additionalTextEdits) : null;
         this.filterText = other.filterText;
-        this.doc = other.doc;
+        this.documentation = other.documentation != null ? other.documentation : other.doc;
+        this.doc = this.documentation;
     }
 
     public java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> getAdditionalTextEdits() {
@@ -132,12 +135,24 @@ public class CompletionItem {
         this.detail = detail;
     }
 
+    @androidx.annotation.Nullable
+    public String getDocumentation() {
+        return documentation != null ? documentation : doc;
+    }
+
+    public CompletionItem setDocumentation(@androidx.annotation.Nullable String documentation) {
+        this.documentation = documentation;
+        this.doc = documentation;
+        return this;
+    }
+
     public String getDoc() {
-        return doc;
+        return documentation != null ? documentation : doc;
     }
 
     public void setDoc(String doc) {
         this.doc = doc;
+        this.documentation = doc;
     }
 
     public Type getType() {

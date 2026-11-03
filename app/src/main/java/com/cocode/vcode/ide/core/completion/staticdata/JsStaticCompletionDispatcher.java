@@ -94,16 +94,28 @@ public final class JsStaticCompletionDispatcher {
             CompletionItem.Type type = mapType(k.type);
             String insert = k.insertText;
             int cursorOffset = 0;
+            CompletionItem ci;
             if (type == CompletionItem.Type.SNIPPET) {
-                out.add(new CompletionItem(k.label, insert, k.detail, type, 0));
+                ci = new CompletionItem(k.label, insert, k.detail, type, 0);
             } else {
                 if (insert != null && insert.indexOf('|') >= 0) {
                     int pipe = insert.indexOf('|');
                     cursorOffset = pipe;
                     insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
                 }
-                out.add(new CompletionItem(k.label, insert, k.detail, type, cursorOffset));
+                ci = new CompletionItem(k.label, insert, k.detail, type, cursorOffset);
             }
+            String doc = com.cocode.vcode.ide.core.language.js.JsDocumentationProvider.resolveIdentifierDoc(k.label, "javascript");
+            if (doc == null || doc.isEmpty()) {
+                doc = StreamingCompletionReader.getLazyDocumentation(type == CompletionItem.Type.BUILTIN ? "js_builtin" : "keyword", k.label);
+            }
+            if (doc == null || doc.isEmpty()) {
+                doc = k.detail;
+            }
+            if (doc != null && !doc.isEmpty()) {
+                ci.setDocumentation(doc);
+            }
+            out.add(ci);
         }
         CACHED_COMPLETIONS = out;
         return out;

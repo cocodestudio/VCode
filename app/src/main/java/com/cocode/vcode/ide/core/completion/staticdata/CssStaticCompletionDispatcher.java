@@ -121,11 +121,24 @@ public final class CssStaticCompletionDispatcher {
         List<CompletionItem> names = new ArrayList<>();
         java.util.Map<String, List<CompletionItem>> vals = new java.util.HashMap<>();
         for (StaticCompletionItem p : StaticCompletionLoader.getCssProperties()) {
-            names.add(new CompletionItem(p.label, p.label, "CSS property", CompletionItem.Type.CSS_PROPERTY, 0));
+            CompletionItem pItem = new CompletionItem(p.label, p.label, "CSS property", CompletionItem.Type.CSS_PROPERTY, 0);
+            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(p.label);
+            if (doc == null || doc.isEmpty()) {
+                doc = StreamingCompletionReader.getLazyDocumentation("css_prop", p.label);
+            }
+            if (doc == null || doc.isEmpty()) {
+                doc = p.detail;
+            }
+            if (doc != null && !doc.isEmpty()) {
+                pItem.setDocumentation(doc);
+            }
+            names.add(pItem);
             if (p.values != null) {
                 List<CompletionItem> pVals = new ArrayList<>();
                 for (String v : p.values) {
-                    pVals.add(new CompletionItem(v, v, "CSS value", CompletionItem.Type.CSS_VALUE, 0));
+                    CompletionItem vItem = new CompletionItem(v, v, "CSS value", CompletionItem.Type.CSS_VALUE, 0);
+                    vItem.setDocumentation("Value \"" + v + "\" for CSS property \"" + p.label + "\"");
+                    pVals.add(vItem);
                 }
                 vals.put(p.label, pVals);
             }
@@ -135,19 +148,31 @@ public final class CssStaticCompletionDispatcher {
 
         List<CompletionItem> gFuncs = new ArrayList<>();
         for (String f : StaticCompletionLoader.getCssGlobalFunctions()) {
-            gFuncs.add(new CompletionItem(f, f, "CSS function", CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem fItem = new CompletionItem(f, f, "CSS function", CompletionItem.Type.CSS_VALUE, 0);
+            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(f);
+            if (doc != null && !doc.isEmpty()) {
+                fItem.setDocumentation(doc);
+            }
+            gFuncs.add(fItem);
         }
         CACHED_GLOBAL_FUNCS = gFuncs;
 
         List<CompletionItem> colors = new ArrayList<>();
         for (String c : StaticCompletionLoader.getCssColors()) {
-            colors.add(new CompletionItem(c, c, "CSS color", CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem cItem = new CompletionItem(c, c, "CSS color", CompletionItem.Type.CSS_VALUE, 0);
+            cItem.setDocumentation("Standard CSS color \"" + c + "\"");
+            colors.add(cItem);
         }
         CACHED_COLORS = colors;
 
         List<CompletionItem> cFuncs = new ArrayList<>();
         for (String cf : StaticCompletionLoader.getCssColorFunctions()) {
-            cFuncs.add(new CompletionItem(cf, cf, "CSS color function", CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem cfItem = new CompletionItem(cf, cf, "CSS color function", CompletionItem.Type.CSS_VALUE, 0);
+            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(cf);
+            if (doc != null && !doc.isEmpty()) {
+                cfItem.setDocumentation(doc);
+            }
+            cFuncs.add(cfItem);
         }
         CACHED_COLOR_FUNCS = cFuncs;
     }

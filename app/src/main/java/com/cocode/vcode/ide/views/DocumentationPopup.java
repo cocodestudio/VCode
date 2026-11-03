@@ -1053,39 +1053,7 @@ public class DocumentationPopup {
      * being stripped as HTML tags.
      */
     private Spanned parseMarkdownToSpanned(String markdown) {
-        if (markdown == null || markdown.isEmpty()) {
-            return Html.fromHtml("", Html.FROM_HTML_MODE_LEGACY);
-        }
-        String accentHex = String.format("#%06X", (0xFFFFFF & ContextCompat.getColor(context, R.color.vcode_accent_primary)));
-        String secondaryHex = String.format("#%06X", (0xFFFFFF & ContextCompat.getColor(context, R.color.vcode_accent_secondary)));
-        String typeHex = String.format("#%06X", (0xFFFFFF & ContextCompat.getColor(context, R.color.vcode_lang_md)));
-        String errorHex = String.format("#%06X", (0xFFFFFF & ContextCompat.getColor(context, R.color.vcode_accent_error)));
-
-        String escaped = markdown
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;");
-
-        String html = escaped
-                .replaceAll("### `([^`]+)`", "<b><font color=\"" + accentHex + "\">$1</font></b><br/>")
-                .replaceAll("### ([^\n]+)", "<b><font color=\"" + accentHex + "\">$1</font></b><br/>")
-                .replaceAll("```[a-z]*\n([\\s\\S]*?)\n```", "<tt><font color=\"" + accentHex + "\">$1</font></tt><br/>")
-                .replaceAll("\\[([^\\]]+)\\]\\(([^)]+)\\)", "<a href=\"$2\"><font color=\"" + accentHex + "\">$1</font></a>")
-                .replaceAll("@param `([a-zA-Z0-9_$.]+):\\s*([^`]+)`", "<font color=\"" + secondaryHex + "\"><b>@param</b></font> <b><font color=\"" + accentHex + "\">$1</font></b><font color=\"" + typeHex + "\">: $2</font>")
-                .replaceAll("@param `([a-zA-Z0-9_$.]+)`", "<font color=\"" + secondaryHex + "\"><b>@param</b></font> <b><font color=\"" + accentHex + "\">$1</font></b>")
-                .replaceAll("@param\\s*\\{([^}]+)\\}\\s*(\\[?[a-zA-Z0-9_$.=]+\\]?)", "<font color=\"" + secondaryHex + "\"><b>@param</b></font> <b><font color=\"" + accentHex + "\">$2</font></b> <font color=\"" + typeHex + "\">{$1}</font>")
-                .replaceAll("@returns `([^`]+)`", "<font color=\"" + secondaryHex + "\"><b>@returns</b></font> <font color=\"" + typeHex + "\"><b>$1</b></font>")
-                .replaceAll("@returns\\s*\\{([^}]+)\\}", "<font color=\"" + secondaryHex + "\"><b>@returns</b></font> <font color=\"" + typeHex + "\">{$1}</font>")
-                .replaceAll("@throws `([^`]+)`", "<font color=\"" + secondaryHex + "\"><b>@throws</b></font> <font color=\"" + errorHex + "\"><b>$1</b></font>")
-                .replaceAll("@throws\\s*\\{([^}]+)\\}", "<font color=\"" + secondaryHex + "\"><b>@throws</b></font> <font color=\"" + errorHex + "\">{$1}</font>")
-                .replaceAll("(@(?:param|returns?|throws?|exception|typedef|property|see|example|deprecated|template|type|default))\\b", "<font color=\"" + secondaryHex + "\"><b>$1</b></font>")
-                .replaceAll("(?<![\\w`])\\{([a-zA-Z0-9_$|\\[\\].?]+)\\}", "<font color=\"" + typeHex + "\">{$1}</font>")
-                .replaceAll("\\*\\*([^*]+)\\*\\*", "<b>$1</b>")
-                .replaceAll("`([^`]+)`", "<tt><font color=\"" + secondaryHex + "\">$1</font></tt>")
-                .replace("\n\n", "<br/><br/>")
-                .replace("\n", "<br/>");
-
-        return Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY);
+        return UiUtils.parseMarkdownToSpanned(context, markdown);
     }
 
     public void dismiss() {

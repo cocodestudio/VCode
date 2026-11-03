@@ -1219,13 +1219,17 @@ public final class LspEditorBridge {
                         CompletionItem.Type type = (ci.kind == com.cocode.vcode.ide.core.lsp.model.CompletionItemKind.FOLDER)
                                 ? CompletionItem.Type.FOLDER
                                 : CompletionItem.Type.FILE;
-                        items.add(new CompletionItem(
+                        CompletionItem item = new CompletionItem(
                                 ci.label,
                                 ci.insertText != null ? ci.insertText : ci.label,
                                 ci.detail,
                                 type,
                                 0
-                        ));
+                        );
+                        if (ci.documentation != null && ci.documentation.value != null) {
+                            item.setDocumentation(ci.documentation.value);
+                        }
+                        items.add(item);
                     }
                     editor.showLspCompletions(items);
                 } else {
@@ -1433,6 +1437,9 @@ public final class LspEditorBridge {
             ci.setReplaceLength(li.replaceLength);
             ci.setAdditionalTextEdits(li.additionalTextEdits);
             ci.setAutoImportPath(li.autoImportPath);
+            if (li.documentation != null && !li.documentation.isEmpty()) {
+                ci.setDocumentation(li.documentation);
+            }
             out.add(ci);
         }
         return out;

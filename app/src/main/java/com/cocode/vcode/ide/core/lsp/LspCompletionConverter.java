@@ -40,7 +40,7 @@ public final class LspCompletionConverter {
                     insert,
                     kind,
                     ci.getDetail(),
-                    null,
+                    ci.getDocumentation(),
                     ci.getReplaceLength(),
                     ci.getAdditionalTextEdits(),
                     ci.getAutoImportPath()

@@ -618,9 +618,41 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 if (resolved != null) {
                     added.add(name);
                     int scopeId = resolved[0];
+                    int nodeId = resolved[1];
                     int kind = resolved[2];
                     CompletionItem.Type type = mapKindToCompletionType(kind);
                     CompletionItem item = new CompletionItem(name, name, getDetailForKind(kind), type, 0);
+
+                    if (nodeId > 0 && nodeId < cachedTree.nodeCount && fullText != null) {
+                        int declOffset = cachedTree.nodeStart[nodeId];
+                        if (cachedTree.nodeParent[nodeId] > 0 && cachedTree.nodeType[cachedTree.nodeParent[nodeId]] == JsSyntaxTree.N_EXPORT) {
+                            declOffset = cachedTree.nodeStart[cachedTree.nodeParent[nodeId]];
+                        }
+                        DocCommentParser.DocCommentInfo docInfo = null;
+                        if (currentFile != null && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+                            try {
+                                com.cocode.vcode.ide.core.language.ParseResult pr =
+                                        com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance().getCachedParseResult(currentFile.getAbsolutePath());
+                                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
+                                    com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor cursor =
+                                            com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor.from(pr);
+                                    if (cursor.isValid()) {
+                                        String comment = cursor.getPrecedingComment(declOffset);
+                                        if (comment != null && !comment.isEmpty()) {
+                                            docInfo = DocCommentParser.parse(comment);
+                                        }
+                                    }
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (docInfo == null || docInfo.isEmpty()) {
+                            docInfo = DocCommentParser.extractDoc(fullText, declOffset);
+                        }
+                        if (docInfo != null && !docInfo.isEmpty()) {
+                            item.setDocumentation(docInfo.toMarkdown(item.getLabel(), "javascript"));
+                        }
+                    }
                     if (scopeId == currentScope && currentScope > 0) {
                         item.setProximityBoost(140); // Tier 1: Innermost local scope variables & parameters
                     } else if (scopeId > 0) {
@@ -735,6 +767,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     );
                     autoItem.setAutoImportPath(importSpecifier);
                     autoItem.setProximityBoost(40); // Tier 5: Cross-file auto-imports
+                    if (entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
+                        autoItem.setDocumentation(entry.getDocSummary());
+                    }
                     all.add(autoItem);
                 }
             }
@@ -1334,7 +1369,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             for (IndexSymbolEntry entry : jsExports) {
                                 String name = entry.getName();
                                 if (name != null && !name.isEmpty() && seen.add(name)) {
-                                    items.add(new CompletionItem(name, name, "Export", CompletionItem.Type.FUNCTION, 0, loc.uri));
+                                    CompletionItem expItem = new CompletionItem(name, name, "Export", CompletionItem.Type.FUNCTION, 0, loc.uri);
+                                    if (entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
+                                        expItem.setDocumentation(entry.getDocSummary());
+                                    }
+                                    items.add(expItem);
                                 }
                             }
                         }
@@ -1342,7 +1381,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             for (IndexSymbolEntry entry : tsTypes) {
                                 String name = entry.getName();
                                 if (name != null && !name.isEmpty() && seen.add(name)) {
-                                    items.add(new CompletionItem(name, name, "Type", CompletionItem.Type.KEYWORD, 0, loc.uri));
+                                    CompletionItem typItem = new CompletionItem(name, name, "Type", CompletionItem.Type.KEYWORD, 0, loc.uri);
+                                    if (entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
+                                        typItem.setDocumentation(entry.getDocSummary());
+                                    }
+                                    items.add(typItem);
                                 }
                             }
                         }
@@ -1906,6 +1949,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                                 String insert = isFn ? mem.getName() + "(|)" : mem.getName();
                                 CompletionItem.Type type = isFn ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
                                 CompletionItem ci = new CompletionItem(mem.getName(), insert, mem.getDetail(), type, 0);
+                                if (mem.getDocSummary() != null && !mem.getDocSummary().isEmpty()) {
+                                    ci.setDocumentation(mem.getDocSummary());
+                                }
                                 ci.setProximityBoost(140);
                                 ci.setReplaceLength(rLen);
                                 items.add(ci);
@@ -1925,6 +1971,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     String insert = isFn ? mem.getName() + "(|)" : mem.getName();
                     CompletionItem.Type type = isFn ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
                     CompletionItem ci = new CompletionItem(mem.getName(), insert, mem.getDetail(), type, 0);
+                    if (mem.getDocSummary() != null && !mem.getDocSummary().isEmpty()) {
+                        ci.setDocumentation(mem.getDocSummary());
+                    }
                     ci.setProximityBoost(140);
                     ci.setReplaceLength(rLen);
                     items.add(ci);
@@ -1943,6 +1992,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                         String insert = isFn ? mem.getName() + "(|)" : mem.getName();
                         CompletionItem.Type type = isFn ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
                         CompletionItem ci = new CompletionItem(mem.getName(), insert, mem.getDetail(), type, 0);
+                        if (mem.getDocSummary() != null && !mem.getDocSummary().isEmpty()) {
+                            ci.setDocumentation(mem.getDocSummary());
+                        }
                         ci.setProximityBoost(140);
                         ci.setReplaceLength(rLen);
                         items.add(ci);
@@ -3091,8 +3143,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
 
             CompletionItem ci = new CompletionItem(m, insert, detail, type, 0);
+            String richDoc = com.cocode.vcode.ide.core.language.js.JsDocumentationProvider.resolveMemberDoc(ns, m, "javascript");
+            if (richDoc != null && !richDoc.isEmpty()) {
+                doc = richDoc;
+            }
             if (doc != null && !doc.isEmpty()) {
-                ci.setDoc(doc);
+                ci.setDocumentation(doc);
                 com.cocode.vcode.ide.core.completion.staticdata.StreamingCompletionReader.registerDocumentation("js_member", m, doc);
             }
             if ("length".equals(m) || "size".equals(m)) {

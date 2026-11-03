@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.PopupWindow;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -20,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.databinding.ItemAutocompleteSuggestionBinding;
+import com.cocode.vcode.ide.databinding.PopupAutocompleteBinding;
 import com.cocode.vcode.ide.utils.FileIconHelper;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.UiUtils;
@@ -29,8 +31,9 @@ import java.util.List;
 
 /**
  * Custom completion suggestion overlay for the editor view.
- * Uses a lightweight, non-focusable PopupWindow wrapping a RecyclerView to display
- * context-aware code completions without stealing key events from the soft keyboard.
+ * Uses a lightweight, non-focusable PopupWindow wrapping a RecyclerView and a live
+ * documentation preview card to display context-aware code completions and symbol
+ * JSDoc/MDN references without stealing soft keyboard focus.
  *
  * <p>Supports keyboard navigation via moveSelection() and getSelectedItem().
  */
@@ -43,20 +46,24 @@ public class AutoCompletePopup {
     private final Context context;
     private final PopupWindow popupWindow;
     private final AutoCompleteAdapter adapter;
-    private final RecyclerView recyclerView;
+    private final PopupAutocompleteBinding binding;
     private int selectedIndex = 0;
+    private View activeEditorView;
+    private int activeCursorOffset;
 
     public AutoCompletePopup(Context context) {
         this.context = context;
         this.adapter = new AutoCompleteAdapter();
+        this.binding = PopupAutocompleteBinding.inflate(android.view.LayoutInflater.from(context));
 
-        recyclerView = new RecyclerView(context);
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
-        recyclerView.setAdapter(adapter);
-        recyclerView.setBackground(ContextCompat.getDrawable(context, R.drawable.vcode_bg_autocomplete_popup));
-        recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        binding.rvSuggestions.setLayoutManager(new LinearLayoutManager(context));
+        binding.rvSuggestions.setAdapter(adapter);
+        binding.rvSuggestions.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-        popupWindow = new PopupWindow(recyclerView,
+        Typeface uiFont = FontManager.getInstance().getUiFont(context);
+        binding.tvDocContent.setTypeface(uiFont);
+
+        popupWindow = new PopupWindow(binding.getRoot(),
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 false);
@@ -67,20 +74,119 @@ public class AutoCompletePopup {
         popupWindow.setAnimationStyle(R.style.VCodePopupMenuAnimation);
     }
 
+    public PopupAutocompleteBinding getBinding() {
+        return binding;
+    }
+
     /**
      * Shows or updates the popup adjacent to the cursor. If already showing, smoothly
      * updates position and content without re-creating the window (prevents flicker).
      */
     public void show(List<CompletionItem> items, View editorView, int cursorOffset) {
+        this.activeEditorView = editorView;
+        this.activeCursorOffset = cursorOffset;
+
         if (items == null || items.isEmpty()) {
             dismiss();
             return;
         }
 
-        // Reset selection to top when new items arrive
+        // Reset selection to top when new suggestions arrive
         selectedIndex = 0;
         adapter.setItems(items);
         adapter.setSelectedIndex(selectedIndex);
+
+        updateDocPreview(adapter.getItemAt(selectedIndex));
+        repositionPopup(editorView, cursorOffset);
+    }
+
+    /**
+     * Appends deferred (Tier 2) project completion items to the active popup
+     * without resetting the user's scroll position or selected index.
+     *
+     * @param newItems completion items to append
+     */
+    public void appendItems(List<CompletionItem> newItems) {
+        if (newItems == null || newItems.isEmpty() || !popupWindow.isShowing()) {
+            return;
+        }
+        adapter.appendUniqueItems(newItems);
+        if (activeEditorView != null) {
+            repositionPopup(activeEditorView, activeCursorOffset);
+        }
+    }
+
+    public void dismiss() {
+        if (popupWindow.isShowing()) {
+            popupWindow.dismiss();
+        }
+        selectedIndex = 0;
+        activeEditorView = null;
+    }
+
+    public boolean isShowing() {
+        return popupWindow.isShowing();
+    }
+
+    /**
+     * Moves the keyboard selection highlight up or down and updates the live doc preview.
+     *
+     * @param direction +1 for down, -1 for up
+     */
+    public void moveSelection(int direction) {
+        int count = adapter.getItemCount();
+        if (count == 0) return;
+        int newIndex = selectedIndex + direction;
+        if (newIndex < 0) newIndex = 0;
+        if (newIndex >= count) newIndex = count - 1;
+        if (newIndex != selectedIndex) {
+            selectedIndex = newIndex;
+            adapter.setSelectedIndex(selectedIndex);
+            binding.rvSuggestions.scrollToPosition(selectedIndex);
+            updateDocPreview(adapter.getItemAt(selectedIndex));
+            if (popupWindow.isShowing() && activeEditorView != null) {
+                repositionPopup(activeEditorView, activeCursorOffset);
+            }
+        }
+    }
+
+    /**
+     * Returns the currently keyboard-selected item, or the first item if none selected.
+     */
+    public CompletionItem getSelectedItem() {
+        return adapter.getItemAt(selectedIndex);
+    }
+
+    public void setOnItemSelectedListener(OnItemSelectedListener listener) {
+        adapter.setListener(listener);
+    }
+
+    /**
+     * Updates the preview strip with the selected item's documentation, or hides it
+     * if no documentation is attached. Reuses the pre-allocated TextView for zero allocation.
+     */
+    private void updateDocPreview(@Nullable CompletionItem item) {
+        if (item == null) {
+            binding.layoutDocPreview.setVisibility(View.GONE);
+            return;
+        }
+        String doc = item.getDocumentation();
+        if (doc != null && !doc.trim().isEmpty()) {
+            binding.tvDocContent.setText(UiUtils.parseMarkdownToSpanned(context, doc.trim()));
+            binding.layoutDocPreview.setVisibility(View.VISIBLE);
+        } else {
+            binding.layoutDocPreview.setVisibility(View.GONE);
+        }
+    }
+
+    /**
+     * Calculates optimal popup width, item list height, doc preview card height,
+     * and screen position, clamping to the visible display frame (soft keyboard awareness).
+     */
+    private void repositionPopup(View editorView, int cursorOffset) {
+        if (adapter.getItemCount() == 0 || editorView == null) {
+            return;
+        }
 
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int maxWidth = context.getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
@@ -88,12 +194,24 @@ public class AutoCompletePopup {
         int popupWidth = Math.min(UiUtils.dpToPx(context, WIDTH_DP), targetMaxWidth);
         popupWindow.setWidth(popupWidth);
 
-        int itemCount = Math.min(items.size(), MAX_VISIBLE_ITEMS);
-        int estimatedHeight = itemCount * UiUtils.dpToPx(context, ITEM_HEIGHT_DP);
+        int itemCount = Math.min(adapter.getItemCount(), MAX_VISIBLE_ITEMS);
+        int listHeight = itemCount * UiUtils.dpToPx(context, ITEM_HEIGHT_DP);
+        ViewGroup.LayoutParams rvLp = binding.rvSuggestions.getLayoutParams();
+        if (rvLp != null) {
+            rvLp.height = listHeight;
+            binding.rvSuggestions.setLayoutParams(rvLp);
+        }
 
-        popupWindow.setHeight(estimatedHeight);
+        int docPreviewHeight = 0;
+        if (binding.layoutDocPreview.getVisibility() == View.VISIBLE) {
+            binding.layoutDocPreview.measure(
+                    View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            docPreviewHeight = binding.layoutDocPreview.getMeasuredHeight();
+        }
 
-        // getCursorScreenCoords() returns window-absolute coordinates including scroll and padding.
+        int estimatedHeight = listHeight + docPreviewHeight;
+
         int windowX = 0;
         int windowYTop = 0;
         int windowYBottom = 0;
@@ -107,7 +225,6 @@ public class AutoCompletePopup {
         }
 
         int x = windowX;
-
         android.graphics.Rect visibleFrame = new android.graphics.Rect();
         editorView.getWindowVisibleDisplayFrame(visibleFrame);
 
@@ -117,8 +234,15 @@ public class AutoCompletePopup {
         int y;
         if (yBelow + estimatedHeight > visibleFrame.bottom) {
             y = Math.max(visibleFrame.top, yAbove);
+            if (y < visibleFrame.top) {
+                y = visibleFrame.top;
+                estimatedHeight = Math.max(UiUtils.dpToPx(context, 80), windowYTop - visibleFrame.top - UiUtils.dpToPx(context, 8));
+            }
         } else {
             y = yBelow;
+            if (y + estimatedHeight > visibleFrame.bottom) {
+                estimatedHeight = Math.max(UiUtils.dpToPx(context, 80), visibleFrame.bottom - y - UiUtils.dpToPx(context, 8));
+            }
         }
 
         if (x + popupWidth > screenWidth) {
@@ -126,70 +250,13 @@ public class AutoCompletePopup {
         }
         x = Math.max(0, x);
 
+        popupWindow.setHeight(estimatedHeight);
+
         if (popupWindow.isShowing()) {
             popupWindow.update(x, y, popupWidth, estimatedHeight);
         } else {
             popupWindow.showAtLocation(editorView, Gravity.NO_GRAVITY, x, y);
         }
-    }
-
-    /**
-     * Appends deferred (Tier 2) project completion items to the active popup
-     * without resetting the user's scroll position or selected index.
-     *
-     * @param newItems completion items to append
-     */
-    public void appendItems(List<CompletionItem> newItems) {
-        if (newItems == null || newItems.isEmpty() || !popupWindow.isShowing()) {
-            return;
-        }
-        int oldCount = adapter.getItemCount();
-        adapter.appendUniqueItems(newItems);
-        int newCount = adapter.getItemCount();
-        if (newCount > oldCount && newCount <= MAX_VISIBLE_ITEMS) {
-            int estimatedHeight = newCount * UiUtils.dpToPx(context, ITEM_HEIGHT_DP);
-            popupWindow.setHeight(estimatedHeight);
-        }
-    }
-
-    public void dismiss() {
-        if (popupWindow.isShowing()) {
-            popupWindow.dismiss();
-        }
-        selectedIndex = 0;
-    }
-
-    public boolean isShowing() {
-        return popupWindow.isShowing();
-    }
-
-    /**
-     * Moves the keyboard selection highlight up or down.
-     *
-     * @param direction +1 for down, -1 for up
-     */
-    public void moveSelection(int direction) {
-        int count = adapter.getItemCount();
-        if (count == 0) return;
-        int newIndex = selectedIndex + direction;
-        if (newIndex < 0) newIndex = 0;
-        if (newIndex >= count) newIndex = count - 1;
-        if (newIndex != selectedIndex) {
-            selectedIndex = newIndex;
-            adapter.setSelectedIndex(selectedIndex);
-            recyclerView.scrollToPosition(selectedIndex);
-        }
-    }
-
-    /**
-     * Returns the currently keyboard-selected item, or the first item if none selected.
-     */
-    public CompletionItem getSelectedItem() {
-        return adapter.getItemAt(selectedIndex);
-    }
-
-    public void setOnItemSelectedListener(OnItemSelectedListener listener) {
-        adapter.setListener(listener);
     }
 
     public interface OnItemSelectedListener {
@@ -219,7 +286,6 @@ public class AutoCompletePopup {
             colorWarning = ContextCompat.getColor(context, R.color.vcode_accent_warning);
             colorJson = ContextCompat.getColor(context, R.color.vcode_accent_json);
             colorTextSecondary = ContextCompat.getColor(context, R.color.vcode_text_secondary);
-            int colorTextPrimary = ContextCompat.getColor(context, R.color.vcode_text_primary);
             uiFont = FontManager.getInstance().getUiFont(context);
             uiFontBold = Typeface.create(uiFont, Typeface.BOLD);
             codeFont = FontManager.getInstance().getCodeFont(context);
@@ -271,9 +337,9 @@ public class AutoCompletePopup {
         @NonNull
         @Override
         public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            ItemAutocompleteSuggestionBinding binding = ItemAutocompleteSuggestionBinding.inflate(
+            ItemAutocompleteSuggestionBinding itemBinding = ItemAutocompleteSuggestionBinding.inflate(
                     android.view.LayoutInflater.from(context), parent, false);
-            return new ViewHolder(binding);
+            return new ViewHolder(itemBinding);
         }
 
         @SuppressLint("SetTextI18n")
