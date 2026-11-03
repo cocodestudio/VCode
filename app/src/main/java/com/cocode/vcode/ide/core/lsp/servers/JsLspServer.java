@@ -18,7 +18,11 @@ import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
 import com.cocode.vcode.ide.core.lsp.HoverInfo;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
 import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
@@ -1182,6 +1186,9 @@ public final class JsLspServer implements LspServer {
         if (tree == null) {
             TokenStream tokens = JsLexer.tokenize(doc.text);
             tree = JsParser.parseFull(doc.text, tokens);
+            if (tree == null || tree.nodeCount <= 1) {
+                tree = JsParser.parseTopLevel(doc.text, tokens);
+            }
         }
         if (tree != null) {
             tree.buildNodesByOffset();
@@ -1290,7 +1297,37 @@ public final class JsLspServer implements LspServer {
                 return new HoverInfo(new LspRange(doc.toPosition(s), doc.toPosition(e)), "### `" + word + "`\n\nJavaScript Keyword");
             }
 
+            // 1. Fast-path: native Tree-sitter CST query for declaration node under caret
+            if (NativeTreeSitterBridge.isAvailable() && doc.uri != null) {
+                try {
+                    com.cocode.vcode.ide.core.language.ParseResult pr =
+                            LanguageServiceFacade.getInstance().getCachedParseResult(doc.uri);
+                    if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
+                        TreeSitterCursor cursor = TreeSitterCursor.from(pr);
+                        if (cursor.isValid()) {
+                            String sig = cursor.getDeclarationSignature(offset);
+                            if (sig != null && !sig.isEmpty()) {
+                                String comment = cursor.getPrecedingComment(offset);
+                                DocCommentParser.DocCommentInfo docInfo = DocCommentParser.parse(comment);
+                                String lang = doc.languageId != null ? doc.languageId : "javascript";
+                                String md = (docInfo != null && !docInfo.isEmpty())
+                                        ? docInfo.toMarkdown(sig, lang)
+                                        : "```" + lang + "\n" + sig + "\n```";
+                                return new HoverInfo(new LspRange(doc.toPosition(s), doc.toPosition(e)), md);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+
             JsSyntaxTree tree = getOrComputeSyntaxTree(doc, null);
+            if (tree == null || tree.nodeCount <= 1) {
+                tree = JsParser.parseTopLevel(doc.text, tokens);
+                if (tree != null) {
+                    tree.buildNodesByOffset();
+                }
+            }
             if (tree != null) {
                 ParseResult localPr = new ParseResult(null, doc.text, tokens, tree, null, ParseResult.MODE_FULL);
 
@@ -1482,6 +1519,27 @@ public final class JsLspServer implements LspServer {
         if (targetLoc == null || targetLoc.uri == null) return null;
 
         ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        if (pIndex != null) {
+            String lookupPrefix = SymbolKey.PREFIX_JS_SYMBOL + expName.trim().toLowerCase(java.util.Locale.ROOT) + "#";
+            List<IndexSymbolEntry> indexed = pIndex.queryPrefix(lookupPrefix, 10);
+            if (indexed != null && !indexed.isEmpty()) {
+                File targetFile = FileUtils.fileFromUri(targetLoc.uri);
+                String targetPath = (targetFile != null ? targetFile.getAbsolutePath() : targetLoc.uri).replace('\\', '/');
+                for (IndexSymbolEntry entry : indexed) {
+                    if (entry.getName().equals(expName) && entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
+                        String key = entry.getKey();
+                        int hashIdx = key.indexOf('#');
+                        if (hashIdx >= 0) {
+                            String rel = key.substring(hashIdx + 1);
+                            if (targetPath.endsWith(rel) || (targetFile != null && targetFile.getName().equals(rel))) {
+                                return new HoverInfo(new LspRange(doc.toPosition(s), doc.toPosition(e)), entry.getDocSummary());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         ParseResult targetPr = getTargetParseResult(pIndex, targetLoc.uri);
         if (targetPr == null || targetPr.tree == null || targetPr.source == null) return null;
 
@@ -1672,7 +1730,26 @@ public final class JsLspServer implements LspServer {
         int docOffset = (tree.nodeParent[node] > 0 && tree.nodeType[tree.nodeParent[node]] == JsSyntaxTree.N_EXPORT)
                 ? tree.nodeStart[tree.nodeParent[node]]
                 : tree.nodeStart[node];
-        DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(source, docOffset);
+        DocCommentParser.DocCommentInfo docInfo = null;
+        if (targetPr != null && targetPr.file != null && NativeTreeSitterBridge.isAvailable()) {
+            try {
+                com.cocode.vcode.ide.core.language.ParseResult unifiedPr =
+                        LanguageServiceFacade.getInstance().getCachedParseResult(targetPr.file.getAbsolutePath());
+                if (unifiedPr != null && !unifiedPr.isClosed() && unifiedPr.getNativeTreeHandle() != 0L) {
+                    TreeSitterCursor cursor = TreeSitterCursor.from(unifiedPr);
+                    if (cursor.isValid()) {
+                        String commentText = cursor.getPrecedingComment(docOffset);
+                        if (commentText != null && !commentText.isEmpty()) {
+                            docInfo = DocCommentParser.parse(commentText);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (docInfo == null || docInfo.isEmpty()) {
+            docInfo = DocCommentParser.extractDoc(source, docOffset);
+        }
         if ((docInfo == null || docInfo.isEmpty()) && fnOrClassNode != node) {
             docInfo = DocCommentParser.extractDoc(source, tree.nodeStart[fnOrClassNode]);
         }

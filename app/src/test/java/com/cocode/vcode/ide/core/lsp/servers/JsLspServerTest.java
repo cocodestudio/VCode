@@ -92,4 +92,26 @@ public class JsLspServerTest {
         assertTrue("Hover should render 'let result: number', but got: " + hover.getMarkdownContent(),
                 hover.getMarkdownContent().contains("let result: number"));
     }
+
+    @Test
+    public void testModernSyntaxHoverWithJsDoc() {
+        String code = "/**\n"
+                + " * Fetches profile avatar safely.\n"
+                + " * @param {Object} user - The user object\n"
+                + " * @returns {string} Avatar URL or fallback\n"
+                + " */\n"
+                + "function getAvatar(user) {\n"
+                + "    return user?.profile?.avatar ?? 'default.png';\n"
+                + "}";
+        LspDocument doc = new LspDocument("/user.js", code, "javascript", 1);
+        int offset = code.indexOf("getAvatar");
+        com.cocode.vcode.ide.core.lsp.HoverInfo hover = server.hover(doc, doc.toPosition(offset + 2));
+        assertNotNull(hover);
+        String md = hover.getMarkdownContent();
+        assertNotNull(md);
+        assertTrue("Hover must contain function signature, got: " + md, md.contains("function getAvatar(user)"));
+        assertTrue("Hover must contain JSDoc description, got: " + md, md.contains("Fetches profile avatar safely."));
+        assertTrue("Hover must contain param documentation, got: " + md, md.contains("@param `user: Object` — The user object"));
+        assertTrue("Hover must contain return documentation, got: " + md, md.contains("@returns `string` — Avatar URL or fallback"));
+    }
 }

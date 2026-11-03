@@ -150,6 +150,37 @@ public class IndexSymbolSchemaTest {
     }
 
     @Test
+    public void testDocSummaryAttachmentAndPersistence() throws IOException {
+        String doc = "### calculateTotal\n\nCalculates order total.";
+        String packedDetail = IndexSymbolEntry.formatDetail("(price, tax): number", null, doc);
+        IndexSymbolEntry entry = new IndexSymbolEntry(
+                SymbolKey.jsExport("calc.js", "calculateTotal"), "calculateTotal",
+                IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, 1, 10, packedDetail, doc);
+
+        assertEquals(doc, entry.getDocSummary());
+        assertEquals("(price, tax): number", IndexSymbolEntry.extractSignature(entry.getDetail()));
+        assertEquals(doc, IndexSymbolEntry.extractDocSummary(entry.getDetail()));
+
+        CompletionItem item = entry.toCompletionItem("calc.js");
+        assertEquals(doc, item.getDoc());
+
+        // Test serialization to segment and deserialization
+        File tempDir = File.createTempFile("vseg_test_doc", "");
+        tempDir.delete();
+        tempDir.mkdirs();
+        File segFile = new File(tempDir, "seg_0.bin");
+
+        SegmentWriter.writeSegment(segFile, 0, java.util.Collections.singletonList(entry));
+        try (SegmentReader reader = new SegmentReader(segFile, blockCache)) {
+            List<IndexSymbolEntry> results = reader.queryPrefix(SymbolKey.PREFIX_JS_EXPORT, 5);
+            assertEquals(1, results.size());
+            IndexSymbolEntry readEntry = results.get(0);
+            assertEquals("calculateTotal", readEntry.getName());
+            assertEquals(doc, readEntry.getDocSummary());
+        }
+    }
+
+    @Test
     public void testCatalogVersionBump() {
         assertEquals(5, IndexCatalog.VERSION);
     }

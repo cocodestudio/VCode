@@ -125,6 +125,31 @@ public class DocCommentParserTest {
     }
 
     @Test
+    public void testParseDirectComment() {
+        String comment = "/**\n"
+                + " * Fetches profile avatar safely.\n"
+                + " * @param {Object} user The user object\n"
+                + " * @returns {string} Avatar URL or fallback\n"
+                + " */";
+        DocCommentParser.DocCommentInfo info = DocCommentParser.parse(comment);
+        assertNotNull(info);
+        assertEquals("Fetches profile avatar safely.", info.description);
+        assertEquals("The user object", info.paramDocs.get("user"));
+        assertEquals("Object", info.paramTypes.get("user"));
+        assertEquals("Avatar URL or fallback", info.returnDoc);
+        assertEquals("string", info.returnType);
+
+        String lineComments = "// Single line description\n// Second line notes";
+        DocCommentParser.DocCommentInfo lineInfo = DocCommentParser.parse(lineComments);
+        assertNotNull(lineInfo);
+        assertTrue(lineInfo.description.contains("Single line description"));
+        assertTrue(lineInfo.description.contains("Second line notes"));
+
+        assertNull(DocCommentParser.parse(null));
+        assertNull(DocCommentParser.parse("   "));
+    }
+
+    @Test
     public void testSingleLineCommentSeparatedByBlankLinesNotExtracted() {
         String code = "// Old comment\n\n\nfunction calculate() {}";
         int funcOffset = code.indexOf("function");
@@ -132,3 +157,4 @@ public class DocCommentParserTest {
         assertNull(info);
     }
 }
+

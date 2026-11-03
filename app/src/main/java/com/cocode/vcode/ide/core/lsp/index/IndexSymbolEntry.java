@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
+import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import java.util.Objects;
@@ -37,8 +38,14 @@ public final class IndexSymbolEntry {
     private final int fileId;
     private final int line;
     private final String detail;
+    @Nullable
+    private final String docSummary;
 
     public IndexSymbolEntry(String key, String name, byte kind, byte flags, int fileId, int line, String detail) {
+        this(key, name, kind, flags, fileId, line, detail, null);
+    }
+
+    public IndexSymbolEntry(String key, String name, byte kind, byte flags, int fileId, int line, String detail, @Nullable String docSummary) {
         this.key = key != null ? key : "";
         this.name = name != null ? name : "";
         this.kind = kind;
@@ -46,15 +53,24 @@ public final class IndexSymbolEntry {
         this.fileId = fileId;
         this.line = line;
         this.detail = detail != null ? detail : "";
+        this.docSummary = (docSummary != null && !docSummary.isEmpty()) ? docSummary : extractDocSummary(this.detail);
     }
 
     public static String formatDetail(String signatureOrOrigin, String inferredTypeOrReturnShape) {
+        return formatDetail(signatureOrOrigin, inferredTypeOrReturnShape, null);
+    }
+
+    public static String formatDetail(String signatureOrOrigin, String inferredTypeOrReturnShape, @Nullable String docSummary) {
         String sig = signatureOrOrigin != null ? signatureOrOrigin : "";
         String shape = inferredTypeOrReturnShape != null ? inferredTypeOrReturnShape : "";
-        if (shape.isEmpty()) {
+        String doc = docSummary != null ? docSummary.trim() : "";
+        if (shape.isEmpty() && doc.isEmpty()) {
             return sig;
         }
-        return sig + DETAIL_SEPARATOR + shape;
+        if (doc.isEmpty()) {
+            return sig + DETAIL_SEPARATOR + shape;
+        }
+        return sig + DETAIL_SEPARATOR + shape + DETAIL_SEPARATOR + doc;
     }
 
     public static String extractSignature(String detail) {
@@ -65,8 +81,31 @@ public final class IndexSymbolEntry {
 
     public static String extractReturnShape(String detail) {
         if (detail == null || detail.isEmpty()) return "";
-        int idx = detail.indexOf(DETAIL_SEPARATOR);
-        return idx >= 0 ? detail.substring(idx + DETAIL_SEPARATOR.length()) : "";
+        int first = detail.indexOf(DETAIL_SEPARATOR);
+        if (first < 0) return "";
+        int second = detail.indexOf(DETAIL_SEPARATOR, first + DETAIL_SEPARATOR.length());
+        if (second >= 0) {
+            return detail.substring(first + DETAIL_SEPARATOR.length(), second);
+        }
+        return detail.substring(first + DETAIL_SEPARATOR.length());
+    }
+
+    @Nullable
+    public static String extractDocSummary(String detail) {
+        if (detail == null || detail.isEmpty()) return null;
+        int first = detail.indexOf(DETAIL_SEPARATOR);
+        if (first < 0) return null;
+        int second = detail.indexOf(DETAIL_SEPARATOR, first + DETAIL_SEPARATOR.length());
+        if (second >= 0) {
+            String doc = detail.substring(second + DETAIL_SEPARATOR.length()).trim();
+            return doc.isEmpty() ? null : doc;
+        }
+        return null;
+    }
+
+    @Nullable
+    public String getDocSummary() {
+        return docSummary;
     }
 
     public String getKey() {
@@ -146,11 +185,16 @@ public final class IndexSymbolEntry {
             displayDetail = extractReturnShape(detail);
         }
 
+        CompletionItem item;
         if (sourceUri != null && !sourceUri.isEmpty()) {
-            return new CompletionItem(name, name, displayDetail, type, 0, sourceUri);
+            item = new CompletionItem(name, name, displayDetail, type, 0, sourceUri);
         } else {
-            return new CompletionItem(name, name, displayDetail, type, 0);
+            item = new CompletionItem(name, name, displayDetail, type, 0);
         }
+        if (docSummary != null && !docSummary.isEmpty()) {
+            item.setDoc(docSummary);
+        }
+        return item;
     }
 
     @Override

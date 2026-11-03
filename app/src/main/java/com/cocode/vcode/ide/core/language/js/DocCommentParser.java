@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.language.js;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -145,6 +147,39 @@ public final class DocCommentParser {
      * @param declOffset Character offset where the function, method, class, or variable begins
      * @return Extracted documentation info, or null if no preceding documentation comment exists
      */
+    /**
+     * Parses a raw comment string (JSDoc block or single-line comments) directly into structured documentation.
+     *
+     * @param commentText Raw comment text (e.g. block comment or line comments)
+     * @return Extracted documentation info, or null if comment is empty or unparseable
+     */
+    @Nullable
+    public static DocCommentInfo parse(@Nullable String commentText) {
+        if (commentText == null) return null;
+        String trimmed = commentText.trim();
+        if (trimmed.isEmpty()) return null;
+
+        if (trimmed.startsWith("/*")) {
+            boolean isJsDoc = trimmed.length() >= 3 && trimmed.charAt(2) == '*';
+            return parseBlockComment(trimmed, isJsDoc);
+        } else if (trimmed.startsWith("//")) {
+            String[] rawLines = trimmed.split("\n", -1);
+            List<String> commentLines = new ArrayList<>(rawLines.length);
+            for (String line : rawLines) {
+                String l = line.trim();
+                if (l.startsWith("//")) {
+                    commentLines.add(l.substring(2).trim());
+                } else if (!l.isEmpty()) {
+                    commentLines.add(l);
+                }
+            }
+            if (commentLines.isEmpty()) return null;
+            String desc = String.join("\n", commentLines).trim();
+            return new DocCommentInfo(desc, null, null, null, null, trimmed);
+        }
+        return null;
+    }
+
     public static DocCommentInfo extractDoc(String text, int declOffset) {
         if (text == null || declOffset <= 0 || declOffset > text.length()) {
             return null;

@@ -74,6 +74,10 @@ public final class NativeTreeSitterBridge {
 
     public static native String nativeGetJsReceiver(long treePtr, int byteOffset);
 
+    public static native String nativeGetPrecedingComment(long treePtr, int byteOffset);
+
+    public static native String nativeGetDeclarationSignature(long treePtr, int byteOffset);
+
     public static native String[] nativeGetJsonContext(long treePtr, int byteOffset);
 
     public static native String[] nativeGetHtmlContext(long treePtr, int byteOffset);

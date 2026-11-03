@@ -21,6 +21,7 @@ import com.cocode.vcode.ide.core.language.json.JsonLexer;
 import com.cocode.vcode.ide.core.language.json.JsonParser;
 import com.cocode.vcode.ide.core.language.json.JsonSyntaxTree;
 import com.cocode.vcode.ide.core.language.json.JsonTokenStream;
+import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
@@ -2381,6 +2382,7 @@ public class WorkspaceIndexService {
         if (tree == null) return;
 
         Map<String, String> signatures = new HashMap<>();
+        Map<String, String> docSummaries = new HashMap<>();
         for (int i = 1; i < tree.nodeCount; i++) {
             int type = tree.nodeType[i];
             if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC) {
@@ -2399,6 +2401,47 @@ public class WorkspaceIndexService {
                     }
                     sig.append(")");
                     signatures.put(name, sig.toString());
+
+                    int docOffset = (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_EXPORT)
+                            ? tree.nodeStart[tree.nodeParent[i]]
+                            : tree.nodeStart[i];
+                    DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(content, docOffset);
+                    if (docInfo != null && !docInfo.isEmpty()) {
+                        String fullSig = "function " + name + sig;
+                        String docMd = docInfo.toMarkdown(fullSig, "javascript");
+                        if (!docMd.isEmpty()) {
+                            docSummaries.put(name, docMd);
+                        }
+                    }
+                }
+            } else if (type == JsSyntaxTree.N_CLASS_DECL) {
+                String name = tree.nodeName[i];
+                if (name != null && !name.isEmpty() && isValidJsIdentifier(name)) {
+                    int docOffset = (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_EXPORT)
+                            ? tree.nodeStart[tree.nodeParent[i]]
+                            : tree.nodeStart[i];
+                    DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(content, docOffset);
+                    if (docInfo != null && !docInfo.isEmpty()) {
+                        String docMd = docInfo.toMarkdown("class " + name, "javascript");
+                        if (!docMd.isEmpty()) {
+                            docSummaries.put(name, docMd);
+                        }
+                    }
+                }
+            } else if (type == JsSyntaxTree.N_INTERFACE || type == JsSyntaxTree.N_TYPE_ALIAS) {
+                String name = tree.nodeName[i];
+                if (name != null && !name.isEmpty() && isValidJsIdentifier(name)) {
+                    int docOffset = (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_EXPORT)
+                            ? tree.nodeStart[tree.nodeParent[i]]
+                            : tree.nodeStart[i];
+                    DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(content, docOffset);
+                    if (docInfo != null && !docInfo.isEmpty()) {
+                        String keyword = (type == JsSyntaxTree.N_INTERFACE) ? "interface " : "type ";
+                        String docMd = docInfo.toMarkdown(keyword + name, "typescript");
+                        if (!docMd.isEmpty()) {
+                            docSummaries.put(name, docMd);
+                        }
+                    }
                 }
             }
         }
@@ -2421,13 +2464,18 @@ public class WorkspaceIndexService {
                     }
                 }
 
+                String docSummary = docSummaries.get(name);
+                String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                        ? IndexSymbolEntry.formatDetail(IndexSymbolEntry.extractSignature(detail), IndexSymbolEntry.extractReturnShape(detail), docSummary)
+                        : detail;
+
                 // Entry 1: js:exp:<relPath>#<name>
                 String key1 = SymbolKey.jsExport(relPath, name);
-                entries.add(new IndexSymbolEntry(key1, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, detail));
+                entries.add(new IndexSymbolEntry(key1, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, packedDetail, docSummary));
 
                 // Entry 2: js:sym:<lowerName>#<relPath>
                 String key2 = SymbolKey.jsSymbolGlobalLookup(name, relPath);
-                entries.add(new IndexSymbolEntry(key2, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, detail));
+                entries.add(new IndexSymbolEntry(key2, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, packedDetail, docSummary));
             }
         }
 
@@ -2444,8 +2492,12 @@ public class WorkspaceIndexService {
             if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC || type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_CLASS_DECL) {
                 int line = computeLineNumber(content, tree.nodeStart[i]);
                 String detail = signatures.getOrDefault(name, "global");
+                String docSummary = docSummaries.get(name);
+                String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                        ? IndexSymbolEntry.formatDetail(detail, null, docSummary)
+                        : detail;
                 String key = SymbolKey.jsGlobal(relPath, name);
-                entries.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_GLOBAL, IndexSymbolEntry.FLAG_NONE, fileId, line, detail));
+                entries.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_GLOBAL, IndexSymbolEntry.FLAG_NONE, fileId, line, packedDetail, docSummary));
             }
         }
 
@@ -2523,8 +2575,9 @@ public class WorkspaceIndexService {
                                 if (entry.getName().equals(fnName) && (entry.getKind() == IndexSymbolEntry.KIND_JS_EXPORT || entry.getKind() == IndexSymbolEntry.KIND_JS_GLOBAL)) {
                                     String sig = IndexSymbolEntry.extractSignature(entry.getDetail());
                                     if (sig.isEmpty()) sig = signatures.getOrDefault(fnName, "()");
-                                    String updatedDetail = IndexSymbolEntry.formatDetail(sig, shapeTag);
-                                    entries.set(e, new IndexSymbolEntry(entry.getKey(), entry.getName(), entry.getKind(), entry.getFlags(), entry.getFileId(), entry.getLine(), updatedDetail));
+                                    String docSummary = entry.getDocSummary();
+                                    String updatedDetail = IndexSymbolEntry.formatDetail(sig, shapeTag, docSummary);
+                                    entries.set(e, new IndexSymbolEntry(entry.getKey(), entry.getName(), entry.getKind(), entry.getFlags(), entry.getFileId(), entry.getLine(), updatedDetail, docSummary));
                                 }
                             }
                         }
@@ -2546,7 +2599,11 @@ public class WorkspaceIndexService {
                         isTsType = true;
                         String tsKey = SymbolKey.tsType(relPath, className);
                         byte flags = exportedNames.contains(className) ? IndexSymbolEntry.FLAG_EXPORTED : IndexSymbolEntry.FLAG_NONE;
-                        entries.add(new IndexSymbolEntry(tsKey, className, IndexSymbolEntry.KIND_TS_TYPE, flags, fileId, computeLineNumber(content, tree.nodeStart[i]), "interface"));
+                        String docSummary = docSummaries.get(className);
+                        String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                                ? IndexSymbolEntry.formatDetail("interface", null, docSummary)
+                                : "interface";
+                        entries.add(new IndexSymbolEntry(tsKey, className, IndexSymbolEntry.KIND_TS_TYPE, flags, fileId, computeLineNumber(content, tree.nodeStart[i]), packedDetail, docSummary));
                         break;
                     }
                 }

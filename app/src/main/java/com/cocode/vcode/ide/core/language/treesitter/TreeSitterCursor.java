@@ -137,5 +137,41 @@ public final class TreeSitterCursor {
             return Collections.emptyList();
         }
     }
+
+    /**
+     * Extracts preceding comment sibling text immediately before the declaration at the byte offset.
+     *
+     * @param byteOffset Zero-based UTF-8 byte offset in source
+     * @return Extracted comment text, or null if no preceding comment exists
+     */
+    @Nullable
+    public String getPrecedingComment(int byteOffset) {
+        if (!isValid() || byteOffset < 0) {
+            return null;
+        }
+        try {
+            return NativeTreeSitterBridge.nativeGetPrecedingComment(treePtr, byteOffset);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Extracts declaration signature line directly from the CST node at the byte offset.
+     *
+     * @param byteOffset Zero-based UTF-8 byte offset in source
+     * @return Formatted declaration signature, or null if not a recognized declaration
+     */
+    @Nullable
+    public String getDeclarationSignature(int byteOffset) {
+        if (!isValid() || byteOffset < 0) {
+            return null;
+        }
+        try {
+            return NativeTreeSitterBridge.nativeGetDeclarationSignature(treePtr, byteOffset);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
 }
 
