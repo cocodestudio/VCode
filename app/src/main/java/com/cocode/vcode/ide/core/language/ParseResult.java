@@ -47,8 +47,8 @@ public final class ParseResult implements AutoCloseable {
         return syntaxTree;
     }
 
-    public long getNativeTreeHandle() {
-        return nativeTreeHandle;
+    public synchronized long getNativeTreeHandle() {
+        return closed ? 0L : nativeTreeHandle;
     }
 
     public boolean isIncremental() {
