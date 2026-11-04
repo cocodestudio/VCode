@@ -39,6 +39,7 @@ import com.cocode.vcode.ide.databinding.ItemCustomPopupBinding;
 import com.cocode.vcode.ide.databinding.LayoutCustomPopupBinding;
 import com.cocode.vcode.ide.ui.dialogs.ImportDestinationDialog;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
+import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.ui.filetree.helper.FileClipboardHelper;
 import com.cocode.vcode.ide.ui.filetree.helper.FileImportHelper;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
@@ -242,7 +243,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
      */
     private void copyUrisToProject(List<Uri> uris) {
         File root = selectedImportDestination != null ? selectedImportDestination : viewModel.getProjectRoot();
-        FileImportHelper.copyUrisToProject(requireContext(), uris, root, () -> viewModel.refreshFileTree());
+        FileImportHelper.copyUrisToProject(requireContext(), uris, root, () -> {
+            viewModel.refreshFileTree();
+            if (viewModel.getProjectRoot() != null) {
+                ProjectIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+            }
+        });
     }
 
     /**
@@ -250,7 +256,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
      */
     private void copyFolderToProject(Uri treeUri) {
         File root = selectedImportDestination != null ? selectedImportDestination : viewModel.getProjectRoot();
-        FileImportHelper.copyFolderToProject(requireContext(), treeUri, root, () -> viewModel.refreshFileTree());
+        FileImportHelper.copyFolderToProject(requireContext(), treeUri, root, () -> {
+            viewModel.refreshFileTree();
+            if (viewModel.getProjectRoot() != null) {
+                ProjectIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+            }
+        });
     }
 
     private void showImportDestinationDialog(Runnable onConfirmed) {
@@ -506,9 +517,16 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         File source = adapter.getClipboardFile();
         boolean isCut = adapter.isCutAction();
         FileClipboardHelper.performPaste(requireContext(), source, isCut, destinationDir, (success, src, tgt) -> {
-            if (success && isCut) {
-                adapter.setClipboardState(null, false);
-                viewModel.handleNodeMoved(src, tgt);
+            if (success) {
+                if (isCut) {
+                    adapter.setClipboardState(null, false);
+                    viewModel.handleNodeMoved(src, tgt);
+                } else {
+                    viewModel.refreshFileTree();
+                    if (viewModel.getProjectRoot() != null) {
+                        ProjectIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+                    }
+                }
             } else {
                 viewModel.refreshFileTree();
             }

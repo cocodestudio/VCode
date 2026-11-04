@@ -23,6 +23,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.refactor.FileReferenceUpdater;
@@ -567,6 +568,9 @@ public class EditorViewModel extends ViewModel {
     public void onFileSystemChanged() {
         refreshFileTree();
         validateOpenFilesWithDisk();
+        if (projectRoot != null) {
+            ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+        }
     }
 
     public void startFileWatcher() {
@@ -720,6 +724,15 @@ public class EditorViewModel extends ViewModel {
                     if (currentMain.isEmpty()) {
                         updateMainFileInMeta(relPath);
                     }
+                }
+
+                String langId = FileType.fromFileName(name).getLspLanguageId();
+                WorkspaceIndexService.getInstance().updateDocument(
+                        new LspDocument(newFile.getAbsolutePath(), content, langId, 1)
+                );
+                ProjectSymbolIndex.getInstance().updateFileSilently(newFile);
+                if (projectRoot != null) {
+                    ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
                 }
 
                 refreshFileTree();
