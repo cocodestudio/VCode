@@ -148,8 +148,13 @@ public final class CssStaticCompletionDispatcher {
 
         List<CompletionItem> gFuncs = new ArrayList<>();
         for (String f : StaticCompletionLoader.getCssGlobalFunctions()) {
-            CompletionItem fItem = new CompletionItem(f, f, "CSS function", CompletionItem.Type.CSS_VALUE, 0);
-            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(f);
+            String label = f;
+            if (f != null && f.contains("$")) {
+                int p = f.indexOf('(');
+                label = p > 0 ? f.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(f);
+            }
+            CompletionItem fItem = new CompletionItem(label, f, "CSS function", CompletionItem.Type.CSS_VALUE, 0);
+            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
             if (doc != null && !doc.isEmpty()) {
                 fItem.setDocumentation(doc);
             }
@@ -167,8 +172,13 @@ public final class CssStaticCompletionDispatcher {
 
         List<CompletionItem> cFuncs = new ArrayList<>();
         for (String cf : StaticCompletionLoader.getCssColorFunctions()) {
-            CompletionItem cfItem = new CompletionItem(cf, cf, "CSS color function", CompletionItem.Type.CSS_VALUE, 0);
-            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(cf);
+            String label = cf;
+            if (cf != null && cf.contains("$")) {
+                int p = cf.indexOf('(');
+                label = p > 0 ? cf.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(cf);
+            }
+            CompletionItem cfItem = new CompletionItem(label, cf, "CSS color function", CompletionItem.Type.CSS_VALUE, 0);
+            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
             if (doc != null && !doc.isEmpty()) {
                 cfItem.setDocumentation(doc);
             }

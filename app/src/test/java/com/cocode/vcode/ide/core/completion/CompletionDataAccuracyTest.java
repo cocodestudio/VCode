@@ -156,13 +156,19 @@ public class CompletionDataAccuracyTest {
         // Color functions
         assertTrue("CSS values must contain modern color functions", valuesData.colorFunctions.length > 0);
         Set<String> funcs = new HashSet<>();
-        for (String f : valuesData.colorFunctions) funcs.add(f.toLowerCase().replace("|", ""));
+        for (String f : valuesData.colorFunctions) {
+            int p = f.indexOf('(');
+            funcs.add((p > 0 ? f.substring(0, p) + "()" : f).toLowerCase().replace("|", ""));
+        }
         assertTrue(funcs.contains("rgb()") || funcs.contains("rgba()"));
         assertTrue(funcs.contains("hsl()") || funcs.contains("hsla()"));
 
         // Global functions
         Set<String> globals = new HashSet<>();
-        for (String g : valuesData.globalFunctions) globals.add(g.toLowerCase().replace("|", ""));
+        for (String g : valuesData.globalFunctions) {
+            int p = g.indexOf('(');
+            globals.add((p > 0 ? g.substring(0, p) + "()" : g).toLowerCase().replace("|", ""));
+        }
         assertTrue(globals.contains("calc()"));
         assertTrue(globals.contains("var()"));
     }

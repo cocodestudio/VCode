@@ -9427,42 +9427,42 @@
     },
     {
       "label": ":nth-child()",
-      "insertText": "nth-child(|)",
+      "insertText": "nth-child(${1:n})",
       "detail": "Pseudo-class — nth child"
     },
     {
       "label": ":nth-last-child()",
-      "insertText": "nth-last-child(|)",
+      "insertText": "nth-last-child(${1:n})",
       "detail": "Pseudo-class — nth last child"
     },
     {
       "label": ":nth-of-type()",
-      "insertText": "nth-of-type(|)",
+      "insertText": "nth-of-type(${1:n})",
       "detail": "Pseudo-class — nth of type"
     },
     {
       "label": ":nth-last-of-type()",
-      "insertText": "nth-last-of-type(|)",
+      "insertText": "nth-last-of-type(${1:n})",
       "detail": "Pseudo-class — nth last of type"
     },
     {
       "label": ":not()",
-      "insertText": "not(|)",
+      "insertText": "not(${1:selector})",
       "detail": "Pseudo-class — negation selector"
     },
     {
       "label": ":is()",
-      "insertText": "is(|)",
+      "insertText": "is(${1:selector})",
       "detail": "Pseudo-class — matches any selector"
     },
     {
       "label": ":where()",
-      "insertText": "where(|)",
+      "insertText": "where(${1:selector})",
       "detail": "Pseudo-class — zero-specificity match"
     },
     {
       "label": ":has()",
-      "insertText": "has(|)",
+      "insertText": "has(${1:selector})",
       "detail": "Pseudo-class — relational (parent) selector"
     },
     {
@@ -10484,42 +10484,42 @@
     "yellowgreen": "#9ACD32"
   },
   "colorFunctions": [
-    "rgb(|)",
-    "rgba(|)",
-    "hsl(|)",
-    "hsla(|)",
-    "oklch(|)",
-    "oklab(|)",
-    "lch(|)",
-    "lab(|)",
-    "color(srgb |)",
-    "color-mix(in srgb, |, )",
-    "light-dark(|, )",
-    "hwb(|)"
+    "rgb(${1:r}, ${2:g}, ${3:b})",
+    "rgba(${1:r}, ${2:g}, ${3:b}, ${4:a})",
+    "hsl(${1:h}, ${2:s}%, ${3:l}%)",
+    "hsla(${1:h}, ${2:s}%, ${3:l}%, ${4:a})",
+    "oklch(${1:l} ${2:c} ${3:h})",
+    "oklab(${1:l} ${2:a} ${3:b})",
+    "lch(${1:l} ${2:c} ${3:h})",
+    "lab(${1:l} ${2:a} ${3:b})",
+    "color(srgb $0)",
+    "color-mix(in srgb, ${1:color1}, ${2:color2})",
+    "light-dark(${1:light}, ${2:dark})",
+    "hwb(${1:h} ${2:w}% ${3:b}%)"
   ],
   "globalFunctions": [
-    "var(|)",
-    "calc(|)",
-    "min(|, )",
-    "max(|, )",
-    "clamp(|, , )",
-    "round(|, )",
-    "mod(|, )",
-    "rem(|, )",
-    "abs(|)",
-    "sign(|)",
-    "env(|)",
-    "attr(|)",
-    "url('|')",
-    "linear-gradient(|)",
-    "radial-gradient(|)",
-    "conic-gradient(|)",
-    "image-set(|)",
-    "counter(|)",
-    "counters(|, '.')",
-    "fit-content(|)",
-    "minmax(|, )",
-    "repeat(|, )"
+    "var(--${1:custom-property})",
+    "calc(${1:expression})",
+    "min(${1:val1}, ${2:val2})",
+    "max(${1:val1}, ${2:val2})",
+    "clamp(${1:min}, ${2:val}, ${3:max})",
+    "round(${1:val}, ${2:to})",
+    "mod(${1:val1}, ${2:val2})",
+    "rem(${1:val1}, ${2:val2})",
+    "abs(${1:val})",
+    "sign(${1:val})",
+    "env(${1:variable})",
+    "attr(${1:attribute})",
+    "url('${1:path}')",
+    "linear-gradient(${1:direction}, ${2:from}, ${3:to})",
+    "radial-gradient(${1:shape}, ${2:from}, ${3:to})",
+    "conic-gradient(${1:from-angle}, ${2:color-stops})",
+    "image-set(${1:images})",
+    "counter(${1:name})",
+    "counters(${1:name}, '${2:separator}')",
+    "fit-content(${1:val})",
+    "minmax(${1:min}, ${2:max})",
+    "repeat(${1:count}, ${2:val})"
   ],
   "mediaKeywords": [
     "screen",

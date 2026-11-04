@@ -52,7 +52,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 3;
+    private static final int BINARY_CACHE_VERSION = 4;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -434,7 +434,13 @@ public final class StaticCompletionLoader {
                         list.add(new CompletionItem(c, c, "Named color", CompletionItem.Type.CSS_VALUE, 0));
                     }
                     for (String cf : colorFuncs) {
-                        String label = cf.replace("|", "");
+                        String label;
+                        if (cf.contains("$")) {
+                            int p = cf.indexOf('(');
+                            label = p > 0 ? cf.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(cf);
+                        } else {
+                            label = cf.replace("|", "");
+                        }
                         list.add(new CompletionItem(label, cf, "Color function", CompletionItem.Type.CSS_VALUE, 0));
                     }
                     cssColorCompletionItemsCache = Collections.unmodifiableList(list);
@@ -462,7 +468,13 @@ public final class StaticCompletionLoader {
                     String[] funcs = getCssGlobalFunctions();
                     List<CompletionItem> list = new ArrayList<>(funcs.length);
                     for (String f : funcs) {
-                        String label = f.replace("|", "");
+                        String label;
+                        if (f.contains("$")) {
+                            int p = f.indexOf('(');
+                            label = p > 0 ? f.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(f);
+                        } else {
+                            label = f.replace("|", "");
+                        }
                         CompletionItem funcItem = new CompletionItem(label, f, "CSS Function", CompletionItem.Type.CSS_VALUE, 0);
                         String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
                         if (doc != null && !doc.isEmpty()) {
@@ -916,7 +928,10 @@ public final class StaticCompletionLoader {
                     boolean isVoid = obj.optBoolean("void", obj.optBoolean("selfClosing", false));
                     String desc = obj.optString("description", obj.optString("detail", ""));
                     String[] attrs = readStringArray(obj, "attributes");
-                    String snippet = isVoid ? "<" + name + ">|" : "<" + name + ">|</" + name + ">";
+                    String snippet = obj.optString("snippet", isVoid ? "<" + name + ">" : "<" + name + ">$0</" + name + ">");
+                    if (snippet == null || snippet.isEmpty()) {
+                        snippet = isVoid ? "<" + name + ">" : "<" + name + ">$0</" + name + ">";
+                    }
                     tags.add(new StaticCompletionItem(name, snippet, desc, "TAG", attrs, null, false, isVoid));
 
                     if (!desc.isEmpty()) {

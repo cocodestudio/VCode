@@ -241,7 +241,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             List<CompletionItem> items = new ArrayList<>();
             String[] methods = {"setProperty", "getPropertyValue", "removeProperty", "item"};
             for (String m : methods) {
-                CompletionItem ci = new CompletionItem(m, m + "(|)", "CSSStyleDeclaration method", CompletionItem.Type.FUNCTION, 0);
+                CompletionItem ci = new CompletionItem(m, m + "()", "CSSStyleDeclaration method", CompletionItem.Type.FUNCTION, m.length() + 1);
                 ci.setProximityBoost(140);
                 items.add(ci);
             }
@@ -303,7 +303,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
         String[] eventMethods = {"preventDefault", "stopPropagation", "stopImmediatePropagation"};
         for (String m : eventMethods) {
-            CompletionItem ci = new CompletionItem(m, m + "(|)", "Event method", CompletionItem.Type.FUNCTION, 0);
+            CompletionItem ci = new CompletionItem(m, m + "()", "Event method", CompletionItem.Type.FUNCTION, m.length() + 1);
             ci.setProximityBoost(140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
@@ -4052,7 +4052,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     if (type == JsSyntaxTree.N_METHOD) {
                         seen.add(name);
                         String detail = targetClassName + (memberIsStatic ? " static method" : " method");
-                        CompletionItem ci = new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0);
+                        CompletionItem ci = new CompletionItem(name, name + "()", detail, CompletionItem.Type.FUNCTION, name.length() + 1);
                         ci.setProximityBoost(140);
                         items.add(ci);
                     } else if (type == JsSyntaxTree.N_PROPERTY || type == JsSyntaxTree.N_GETTER || type == JsSyntaxTree.N_SETTER) {

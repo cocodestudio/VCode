@@ -45,9 +45,9 @@
     },
     {
       "label": "else if",
-      "insertText": "else if (|) {\n  \n}",
+      "insertText": "else if (${1:condition}) {\n\t$0\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "for",
@@ -57,15 +57,15 @@
     },
     {
       "label": "for...of",
-      "insertText": "for (const | of ) {\n  \n}",
+      "insertText": "for (const ${1:item} of ${2:iterable}) {\n\t$0\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "for...in",
-      "insertText": "for (const | in ) {\n  \n}",
+      "insertText": "for (const ${1:key} in ${2:object}) {\n\t$0\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "while",
@@ -75,21 +75,21 @@
     },
     {
       "label": "do",
-      "insertText": "do {\n  |\n} while ();",
+      "insertText": "do {\n\t$0\n} while (${1:condition});",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "switch",
-      "insertText": "switch (|) {\n  case :\n    break;\n  default:\n    break;\n}",
+      "insertText": "switch (${1:key}) {\n\tcase ${2:value}:\n\t\t$0\n\t\tbreak;\n\tdefault:\n\t\tbreak;\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "case",
-      "insertText": "case |:\n  break;",
+      "insertText": "case ${1:value}:\n\t$0\n\tbreak;",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "break",
@@ -129,13 +129,13 @@
     },
     {
       "label": "import default",
-      "insertText": "import | from '';",
+      "insertText": "import ${1:module} from '${2:path}';",
       "detail": "Keyword",
       "type": "SNIPPET"
     },
     {
       "label": "import *",
-      "insertText": "import * as | from '';",
+      "insertText": "import * as ${1:name} from '${2:path}';",
       "detail": "Keyword",
       "type": "SNIPPET"
     },
@@ -147,9 +147,9 @@
     },
     {
       "label": "export default",
-      "insertText": "export default |",
+      "insertText": "export default ${1:expression};",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "default",
@@ -171,27 +171,27 @@
     },
     {
       "label": "try",
-      "insertText": "try {\n  |\n} catch (error) {\n  console.error(error);\n}",
+      "insertText": "try {\n\t$0\n} catch (${1:error}) {\n\tconsole.error(${1:error});\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "catch",
-      "insertText": "catch (error) {\n  |\n}",
+      "insertText": "catch (${1:error}) {\n\t$0\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "finally",
-      "insertText": "finally {\n  |\n}",
+      "insertText": "finally {\n\t$0\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "throw",
-      "insertText": "throw new Error('|');",
+      "insertText": "throw new Error('${1:message}');",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "new",
@@ -885,25 +885,25 @@
     },
     {
       "label": "=>",
-      "insertText": "() => {\n  |\n}",
+      "insertText": "() => {\n\t$0\n}",
       "detail": "Arrow Function",
       "type": "SNIPPET"
     },
     {
       "label": "=> (inline)",
-      "insertText": "() => |",
+      "insertText": "(${1:params}) => $0",
       "detail": "Arrow expression",
       "type": "SNIPPET"
     },
     {
       "label": "async function",
-      "insertText": "async function |(|) {\n  \n}",
+      "insertText": "async function ${1:name}(${2:params}) {\n\t$0\n}",
       "detail": "Async Function",
       "type": "SNIPPET"
     },
     {
       "label": "async arrow",
-      "insertText": "async () => {\n  |\n}",
+      "insertText": "async () => {\n\t$0\n}",
       "detail": "Async Arrow",
       "type": "SNIPPET"
     },
@@ -927,49 +927,49 @@
     },
     {
       "label": "forEach",
-      "insertText": "forEach((item) => {\n  |\n})",
+      "insertText": "forEach((${1:item}) => {\n\t$0\n})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "map",
-      "insertText": "map((item) => |)",
+      "insertText": "map((${1:item}) => {\n\t$0\n})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "filter",
-      "insertText": "filter((item) => |)",
+      "insertText": "filter((${1:item}) => ${2:true})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "reduce",
-      "insertText": "reduce((acc, item) => {\n  return acc;\n}, |)",
+      "insertText": "reduce((${1:acc}, ${2:item}) => {\n\t$0\n}, ${3:initialValue})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "find",
-      "insertText": "find((item) => |)",
+      "insertText": "find((${1:item}) => ${2:true})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "some",
-      "insertText": "some((item) => |)",
+      "insertText": "some((${1:item}) => ${2:condition})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "every",
-      "insertText": "every((item) => |)",
+      "insertText": "every((${1:item}) => ${2:condition})",
       "detail": "Array Method",
       "type": "SNIPPET"
     },
     {
       "label": "DOMContentLoaded",
-      "insertText": "document.addEventListener('DOMContentLoaded', () => {\n  |\n});",
+      "insertText": "document.addEventListener('DOMContentLoaded', (${1:event}) => {\n\t$0\n});",
       "detail": "Lifecycle",
       "type": "SNIPPET"
     },
@@ -1053,7 +1053,7 @@
     },
     {
       "label": "export function",
-      "insertText": "export function |(|) {\n  \n}",
+      "insertText": "export function ${1:name}(${2:params}) {\n\t$0\n}",
       "detail": "Module export",
       "type": "SNIPPET"
     },
@@ -1077,13 +1077,13 @@
     },
     {
       "label": "debounce",
-      "insertText": "function debounce(fn, delay = 300) {\n  let timer;\n  return (...args) => {\n    clearTimeout(timer);\n    timer = setTimeout(() => fn(...args), delay);\n  };\n}|",
+      "insertText": "function debounce(fn, delay = 300) {\n  let timer;\n  return (...args) => {\n    clearTimeout(timer);\n    timer = setTimeout(() => fn(...args), delay);\n  };\n}",
       "detail": "Utility",
       "type": "SNIPPET"
     },
     {
       "label": "throttle",
-      "insertText": "function throttle(fn, limit = 300) {\n  let inThrottle;\n  return (...args) => {\n    if (!inThrottle) {\n      fn(...args);\n      inThrottle = true;\n      setTimeout(() => inThrottle = false, limit);\n    }\n  };\n}|",
+      "insertText": "function throttle(fn, limit = 300) {\n  let inThrottle;\n  return (...args) => {\n    if (!inThrottle) {\n      fn(...args);\n      inThrottle = true;\n      setTimeout(() => inThrottle = false, limit);\n    }\n  };\n}",
       "detail": "Utility",
       "type": "SNIPPET"
     }

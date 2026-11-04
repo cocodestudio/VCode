@@ -120,7 +120,7 @@ public final class StreamingCompletionReader {
                     tok.expectChar('}');
 
                     if (snippet == null || snippet.isEmpty()) {
-                        snippet = selfClosing ? "<" + tag + ">|" : "<" + tag + ">|</" + tag + ">";
+                        snippet = selfClosing ? "<" + tag + ">" : "<" + tag + ">$0</" + tag + ">";
                     }
                     if (documentation != null && !documentation.isEmpty()) {
                         registerDocumentation("html", tag, documentation);

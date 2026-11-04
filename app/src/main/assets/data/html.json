@@ -16,7 +16,7 @@
         "type",
         "referrerpolicy"
       ],
-      "snippet": "<a>|</a>"
+      "snippet": "<a>$0</a>"
     },
     {
       "name": "abbr",
@@ -26,7 +26,7 @@
       "attributes": [
         "title"
       ],
-      "snippet": "<abbr>|</abbr>"
+      "snippet": "<abbr>$0</abbr>"
     },
     {
       "name": "acronym",
@@ -34,7 +34,7 @@
       "description": "The **`<acronym>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/acronym",
       "attributes": [],
-      "snippet": "<acronym>|</acronym>"
+      "snippet": "<acronym>$0</acronym>"
     },
     {
       "name": "address",
@@ -42,7 +42,7 @@
       "description": "The address element represents the contact information for its nearest article or body element ancestor. If that is the body element, then the contact information applies to the document as a whole.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/address",
       "attributes": [],
-      "snippet": "<address>|</address>"
+      "snippet": "<address>$0</address>"
     },
     {
       "name": "applet",
@@ -50,7 +50,7 @@
       "description": "The **`<applet>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/applet",
       "attributes": [],
-      "snippet": "<applet>|</applet>"
+      "snippet": "<applet>$0</applet>"
     },
     {
       "name": "area",
@@ -70,7 +70,7 @@
         "type",
         "accesskey"
       ],
-      "snippet": "<area>|"
+      "snippet": "<area>"
     },
     {
       "name": "article",
@@ -78,7 +78,7 @@
       "description": "The article element represents a complete, or self-contained, composition in a document, page, application, or site and that is, in principle, independently distributable or reusable, e.g. in syndication. This could be a forum post, a magazine or newspaper article, a blog entry, a user-submitted comment, an interactive widget or gadget, or any other independent item of content. Each article should be identified, typically by including a heading (h1–h6 element) as a child of the article element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/article",
       "attributes": [],
-      "snippet": "<article>|</article>"
+      "snippet": "<article>$0</article>"
     },
     {
       "name": "aside",
@@ -88,7 +88,7 @@
       "attributes": [
         "aria-label"
       ],
-      "snippet": "<aside>|</aside>"
+      "snippet": "<aside>$0</aside>"
     },
     {
       "name": "audio",
@@ -105,7 +105,7 @@
         "muted",
         "controls"
       ],
-      "snippet": "<audio>|</audio>"
+      "snippet": "<audio>$0</audio>"
     },
     {
       "name": "b",
@@ -113,7 +113,7 @@
       "description": "The b element represents a span of text to which attention is being drawn for utilitarian purposes without conveying any extra importance and with no implication of an alternate voice or mood, such as key words in a document abstract, product names in a review, actionable words in interactive text-driven software, or an article lede.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/b",
       "attributes": [],
-      "snippet": "<b>|</b>"
+      "snippet": "<b>$0</b>"
     },
     {
       "name": "base",
@@ -124,7 +124,7 @@
         "href",
         "target"
       ],
-      "snippet": "<base>|"
+      "snippet": "<base>"
     },
     {
       "name": "basefont",
@@ -132,7 +132,7 @@
       "description": "The **`<basefont>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/basefont",
       "attributes": [],
-      "snippet": "<basefont>|</basefont>"
+      "snippet": "<basefont>$0</basefont>"
     },
     {
       "name": "bdi",
@@ -140,7 +140,7 @@
       "description": "The bdi element represents a span of text that is to be isolated from its surroundings for the purposes of bidirectional text formatting. [BIDI]",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/bdi",
       "attributes": [],
-      "snippet": "<bdi>|</bdi>"
+      "snippet": "<bdi>$0</bdi>"
     },
     {
       "name": "bdo",
@@ -150,7 +150,7 @@
       "attributes": [
         "dir"
       ],
-      "snippet": "<bdo>|</bdo>"
+      "snippet": "<bdo>$0</bdo>"
     },
     {
       "name": "bgsound",
@@ -158,7 +158,7 @@
       "description": "The **`<bgsound>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/bgsound",
       "attributes": [],
-      "snippet": "<bgsound>|</bgsound>"
+      "snippet": "<bgsound>$0</bgsound>"
     },
     {
       "name": "big",
@@ -166,7 +166,7 @@
       "description": "The **`<big>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/big",
       "attributes": [],
-      "snippet": "<big>|</big>"
+      "snippet": "<big>$0</big>"
     },
     {
       "name": "blink",
@@ -174,7 +174,7 @@
       "description": "The **`<blink>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/blink",
       "attributes": [],
-      "snippet": "<blink>|</blink>"
+      "snippet": "<blink>$0</blink>"
     },
     {
       "name": "blockquote",
@@ -184,7 +184,7 @@
       "attributes": [
         "cite"
       ],
-      "snippet": "<blockquote>|</blockquote>"
+      "snippet": "<blockquote>$0</blockquote>"
     },
     {
       "name": "body",
@@ -223,7 +223,7 @@
         "topmargin",
         "vlink"
       ],
-      "snippet": "<body>|</body>"
+      "snippet": "<body>$0</body>"
     },
     {
       "name": "br",
@@ -233,7 +233,7 @@
       "attributes": [
         "clear"
       ],
-      "snippet": "<br>|"
+      "snippet": "<br>"
     },
     {
       "name": "button",
@@ -256,7 +256,7 @@
         "value",
         "autocomplete"
       ],
-      "snippet": "<button>|</button>"
+      "snippet": "<button>$0</button>"
     },
     {
       "name": "canvas",
@@ -269,7 +269,7 @@
         "moz-opaque",
         "id"
       ],
-      "snippet": "<canvas>|</canvas>"
+      "snippet": "<canvas>$0</canvas>"
     },
     {
       "name": "caption",
@@ -279,7 +279,7 @@
       "attributes": [
         "align"
       ],
-      "snippet": "<caption>|</caption>"
+      "snippet": "<caption>$0</caption>"
     },
     {
       "name": "center",
@@ -287,7 +287,7 @@
       "description": "The **`<center>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/center",
       "attributes": [],
-      "snippet": "<center>|</center>"
+      "snippet": "<center>$0</center>"
     },
     {
       "name": "circle",
@@ -302,7 +302,7 @@
         "stroke",
         "stroke-width"
       ],
-      "snippet": "<circle>|</circle>"
+      "snippet": "<circle>$0</circle>"
     },
     {
       "name": "cite",
@@ -310,7 +310,7 @@
       "description": "The cite element represents a reference to a creative work. It must include the title of the work or the name of the author(person, people or organization) or an URL reference, or a reference in abbreviated form as per the conventions used for the addition of citation metadata.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/cite",
       "attributes": [],
-      "snippet": "<cite>|</cite>"
+      "snippet": "<cite>$0</cite>"
     },
     {
       "name": "clippath",
@@ -318,7 +318,7 @@
       "description": "The **`<clippath>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/clippath",
       "attributes": [],
-      "snippet": "<clippath>|</clippath>"
+      "snippet": "<clippath>$0</clippath>"
     },
     {
       "name": "clipPath",
@@ -326,7 +326,7 @@
       "description": "The **`<clipPath>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/clipPath",
       "attributes": [],
-      "snippet": "<clipPath>|</clipPath>"
+      "snippet": "<clipPath>$0</clipPath>"
     },
     {
       "name": "code",
@@ -334,7 +334,7 @@
       "description": "The code element represents a fragment of computer code. This could be an XML element name, a file name, a computer program, or any other string that a computer would recognize.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/code",
       "attributes": [],
-      "snippet": "<code>|</code>"
+      "snippet": "<code>$0</code>"
     },
     {
       "name": "col",
@@ -345,7 +345,7 @@
         "span",
         "align"
       ],
-      "snippet": "<col>|"
+      "snippet": "<col>"
     },
     {
       "name": "colgroup",
@@ -356,7 +356,7 @@
         "span",
         "align"
       ],
-      "snippet": "<colgroup>|</colgroup>"
+      "snippet": "<colgroup>$0</colgroup>"
     },
     {
       "name": "content",
@@ -364,7 +364,7 @@
       "description": "The **`<content>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/content",
       "attributes": [],
-      "snippet": "<content>|</content>"
+      "snippet": "<content>$0</content>"
     },
     {
       "name": "data",
@@ -374,7 +374,7 @@
       "attributes": [
         "value"
       ],
-      "snippet": "<data>|</data>"
+      "snippet": "<data>$0</data>"
     },
     {
       "name": "datalist",
@@ -384,7 +384,7 @@
       "attributes": [
         "id"
       ],
-      "snippet": "<datalist>|</datalist>"
+      "snippet": "<datalist>$0</datalist>"
     },
     {
       "name": "dd",
@@ -394,7 +394,7 @@
       "attributes": [
         "nowrap"
       ],
-      "snippet": "<dd>|</dd>"
+      "snippet": "<dd>$0</dd>"
     },
     {
       "name": "defs",
@@ -402,7 +402,7 @@
       "description": "The **`<defs>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/defs",
       "attributes": [],
-      "snippet": "<defs>|</defs>"
+      "snippet": "<defs>$0</defs>"
     },
     {
       "name": "del",
@@ -413,7 +413,7 @@
         "cite",
         "datetime"
       ],
-      "snippet": "<del>|</del>"
+      "snippet": "<del>$0</del>"
     },
     {
       "name": "details",
@@ -424,7 +424,7 @@
         "open",
         "name"
       ],
-      "snippet": "<details>|</details>"
+      "snippet": "<details>$0</details>"
     },
     {
       "name": "dfn",
@@ -432,7 +432,7 @@
       "description": "The dfn element represents the defining instance of a term. The paragraph, description list group, or section that is the nearest ancestor of the dfn element must also contain the definition(s) for the term given by the dfn element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dfn",
       "attributes": [],
-      "snippet": "<dfn>|</dfn>"
+      "snippet": "<dfn>$0</dfn>"
     },
     {
       "name": "dialog",
@@ -442,7 +442,7 @@
       "attributes": [
         "open"
       ],
-      "snippet": "<dialog>|</dialog>"
+      "snippet": "<dialog>$0</dialog>"
     },
     {
       "name": "dir",
@@ -450,7 +450,7 @@
       "description": "The **`<dir>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/dir",
       "attributes": [],
-      "snippet": "<dir>|</dir>"
+      "snippet": "<dir>$0</dir>"
     },
     {
       "name": "div",
@@ -458,7 +458,7 @@
       "description": "The div element has no special meaning at all. It represents its children. It can be used with the class, lang, and title attributes to mark up semantics common to a group of consecutive elements.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/div",
       "attributes": [],
-      "snippet": "<div>|</div>"
+      "snippet": "<div>$0</div>"
     },
     {
       "name": "dl",
@@ -466,7 +466,7 @@
       "description": "The dl element represents an association list consisting of zero or more name-value groups (a description list). A name-value group consists of one or more names (dt elements) followed by one or more values (dd elements), ignoring any nodes other than dt and dd elements. Within a single dl element, there should not be more than one dt element for each name.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dl",
       "attributes": [],
-      "snippet": "<dl>|</dl>"
+      "snippet": "<dl>$0</dl>"
     },
     {
       "name": "dt",
@@ -474,7 +474,7 @@
       "description": "The dt element represents the term, or name, part of a term-description group in a description list (dl element).",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dt",
       "attributes": [],
-      "snippet": "<dt>|</dt>"
+      "snippet": "<dt>$0</dt>"
     },
     {
       "name": "ellipse",
@@ -482,7 +482,7 @@
       "description": "The **`<ellipse>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/ellipse",
       "attributes": [],
-      "snippet": "<ellipse>|</ellipse>"
+      "snippet": "<ellipse>$0</ellipse>"
     },
     {
       "name": "em",
@@ -490,7 +490,7 @@
       "description": "The em element represents stress emphasis of its contents.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/em",
       "attributes": [],
-      "snippet": "<em>|</em>"
+      "snippet": "<em>$0</em>"
     },
     {
       "name": "embed",
@@ -503,7 +503,7 @@
         "width",
         "height"
       ],
-      "snippet": "<embed>|"
+      "snippet": "<embed>"
     },
     {
       "name": "fencedframe",
@@ -515,7 +515,7 @@
         "height",
         "width"
       ],
-      "snippet": "<fencedframe>|</fencedframe>"
+      "snippet": "<fencedframe>$0</fencedframe>"
     },
     {
       "name": "fieldset",
@@ -527,7 +527,7 @@
         "form",
         "name"
       ],
-      "snippet": "<fieldset>|</fieldset>"
+      "snippet": "<fieldset>$0</fieldset>"
     },
     {
       "name": "figcaption",
@@ -535,7 +535,7 @@
       "description": "The figcaption element represents a caption or legend for the rest of the contents of the figcaption element's parent figure element, if any.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/figcaption",
       "attributes": [],
-      "snippet": "<figcaption>|</figcaption>"
+      "snippet": "<figcaption>$0</figcaption>"
     },
     {
       "name": "figure",
@@ -543,7 +543,7 @@
       "description": "The figure element represents some flow content, optionally with a caption, that is self-contained (like a complete sentence) and is typically referenced as a single unit from the main flow of the document.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/figure",
       "attributes": [],
-      "snippet": "<figure>|</figure>"
+      "snippet": "<figure>$0</figure>"
     },
     {
       "name": "font",
@@ -551,7 +551,7 @@
       "description": "The **`<font>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/font",
       "attributes": [],
-      "snippet": "<font>|</font>"
+      "snippet": "<font>$0</font>"
     },
     {
       "name": "footer",
@@ -559,7 +559,7 @@
       "description": "The footer element represents a footer for its nearest ancestor sectioning content or sectioning root element. A footer typically contains information about its section such as who wrote it, links to related documents, copyright data, and the like.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/footer",
       "attributes": [],
-      "snippet": "<footer>|</footer>"
+      "snippet": "<footer>$0</footer>"
     },
     {
       "name": "foreignobject",
@@ -567,7 +567,7 @@
       "description": "The **`<foreignobject>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/foreignobject",
       "attributes": [],
-      "snippet": "<foreignobject>|</foreignobject>"
+      "snippet": "<foreignobject>$0</foreignobject>"
     },
     {
       "name": "foreignObject",
@@ -575,7 +575,7 @@
       "description": "The **`<foreignObject>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/foreignObject",
       "attributes": [],
-      "snippet": "<foreignObject>|</foreignObject>"
+      "snippet": "<foreignObject>$0</foreignObject>"
     },
     {
       "name": "form",
@@ -595,7 +595,7 @@
         "autocapitalize",
         "rel"
       ],
-      "snippet": "<form>|</form>"
+      "snippet": "<form>$0</form>"
     },
     {
       "name": "frame",
@@ -603,7 +603,7 @@
       "description": "The **`<frame>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/frame",
       "attributes": [],
-      "snippet": "<frame>|</frame>"
+      "snippet": "<frame>$0</frame>"
     },
     {
       "name": "frameset",
@@ -611,7 +611,7 @@
       "description": "The **`<frameset>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/frameset",
       "attributes": [],
-      "snippet": "<frameset>|</frameset>"
+      "snippet": "<frameset>$0</frameset>"
     },
     {
       "name": "g",
@@ -624,7 +624,7 @@
         "stroke",
         "opacity"
       ],
-      "snippet": "<g>|</g>"
+      "snippet": "<g>$0</g>"
     },
     {
       "name": "h1",
@@ -632,7 +632,7 @@
       "description": "The h1 element represents a section heading.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
       "attributes": [],
-      "snippet": "<h1>|</h1>"
+      "snippet": "<h1>$0</h1>"
     },
     {
       "name": "h2",
@@ -640,7 +640,7 @@
       "description": "The h2 element represents a section heading.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
       "attributes": [],
-      "snippet": "<h2>|</h2>"
+      "snippet": "<h2>$0</h2>"
     },
     {
       "name": "h3",
@@ -648,7 +648,7 @@
       "description": "The h3 element represents a section heading.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
       "attributes": [],
-      "snippet": "<h3>|</h3>"
+      "snippet": "<h3>$0</h3>"
     },
     {
       "name": "h4",
@@ -656,7 +656,7 @@
       "description": "The h4 element represents a section heading.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
       "attributes": [],
-      "snippet": "<h4>|</h4>"
+      "snippet": "<h4>$0</h4>"
     },
     {
       "name": "h5",
@@ -664,7 +664,7 @@
       "description": "The h5 element represents a section heading.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
       "attributes": [],
-      "snippet": "<h5>|</h5>"
+      "snippet": "<h5>$0</h5>"
     },
     {
       "name": "h6",
@@ -672,7 +672,7 @@
       "description": "The h6 element represents a section heading.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/Heading_Elements",
       "attributes": [],
-      "snippet": "<h6>|</h6>"
+      "snippet": "<h6>$0</h6>"
     },
     {
       "name": "head",
@@ -682,7 +682,7 @@
       "attributes": [
         "profile"
       ],
-      "snippet": "<head>|</head>"
+      "snippet": "<head>$0</head>"
     },
     {
       "name": "header",
@@ -690,7 +690,7 @@
       "description": "The header element represents introductory content for its nearest ancestor sectioning content or sectioning root element. A header typically contains a group of introductory or navigational aids. When the nearest ancestor sectioning content or sectioning root element is the body element, then it applies to the whole page.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/header",
       "attributes": [],
-      "snippet": "<header>|</header>"
+      "snippet": "<header>$0</header>"
     },
     {
       "name": "hgroup",
@@ -698,7 +698,7 @@
       "description": "The hgroup element represents a heading and related content. It groups a single h1–h6 element with one or more p.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/hgroup",
       "attributes": [],
-      "snippet": "<hgroup>|</hgroup>"
+      "snippet": "<hgroup>$0</hgroup>"
     },
     {
       "name": "hr",
@@ -712,7 +712,7 @@
         "size",
         "width"
       ],
-      "snippet": "<hr>|"
+      "snippet": "<hr>"
     },
     {
       "name": "html",
@@ -726,7 +726,7 @@
         "lang",
         "dir"
       ],
-      "snippet": "<html>|</html>"
+      "snippet": "<html>$0</html>"
     },
     {
       "name": "i",
@@ -736,7 +736,7 @@
       "attributes": [
         "class"
       ],
-      "snippet": "<i>|</i>"
+      "snippet": "<i>$0</i>"
     },
     {
       "name": "iframe",
@@ -759,7 +759,7 @@
         "referrerpolicy",
         "loading"
       ],
-      "snippet": "<iframe>|</iframe>"
+      "snippet": "<iframe>$0</iframe>"
     },
     {
       "name": "img",
@@ -783,7 +783,7 @@
         "importance",
         "intrinsicsize"
       ],
-      "snippet": "<img>|"
+      "snippet": "<img>"
     },
     {
       "name": "input",
@@ -828,7 +828,7 @@
         "id",
         "aria-label"
       ],
-      "snippet": "<input>|"
+      "snippet": "<input>"
     },
     {
       "name": "ins",
@@ -839,7 +839,7 @@
         "cite",
         "datetime"
       ],
-      "snippet": "<ins>|</ins>"
+      "snippet": "<ins>$0</ins>"
     },
     {
       "name": "isindex",
@@ -847,7 +847,7 @@
       "description": "The **`<isindex>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/isindex",
       "attributes": [],
-      "snippet": "<isindex>|</isindex>"
+      "snippet": "<isindex>$0</isindex>"
     },
     {
       "name": "kbd",
@@ -855,7 +855,7 @@
       "description": "The kbd element represents user input (typically keyboard input, although it may also be used to represent other input, such as voice commands).",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/kbd",
       "attributes": [],
-      "snippet": "<kbd>|</kbd>"
+      "snippet": "<kbd>$0</kbd>"
     },
     {
       "name": "keygen",
@@ -863,7 +863,7 @@
       "description": "The **`<keygen>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/keygen",
       "attributes": [],
-      "snippet": "<keygen>|</keygen>"
+      "snippet": "<keygen>$0</keygen>"
     },
     {
       "name": "label",
@@ -874,7 +874,7 @@
         "form",
         "for"
       ],
-      "snippet": "<label>|</label>"
+      "snippet": "<label>$0</label>"
     },
     {
       "name": "legend",
@@ -882,7 +882,7 @@
       "description": "The legend element represents a caption for the rest of the contents of the legend element's parent fieldset element, if any.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/legend",
       "attributes": [],
-      "snippet": "<legend>|</legend>"
+      "snippet": "<legend>$0</legend>"
     },
     {
       "name": "li",
@@ -893,7 +893,7 @@
         "value",
         "type"
       ],
-      "snippet": "<li>|</li>"
+      "snippet": "<li>$0</li>"
     },
     {
       "name": "line",
@@ -908,7 +908,7 @@
         "stroke",
         "stroke-width"
       ],
-      "snippet": "<line>|</line>"
+      "snippet": "<line>$0</line>"
     },
     {
       "name": "lineargradient",
@@ -916,7 +916,7 @@
       "description": "The **`<lineargradient>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/lineargradient",
       "attributes": [],
-      "snippet": "<lineargradient>|</lineargradient>"
+      "snippet": "<lineargradient>$0</lineargradient>"
     },
     {
       "name": "linearGradient",
@@ -924,7 +924,7 @@
       "description": "The **`<linearGradient>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/linearGradient",
       "attributes": [],
-      "snippet": "<linearGradient>|</linearGradient>"
+      "snippet": "<linearGradient>$0</linearGradient>"
     },
     {
       "name": "link",
@@ -945,7 +945,7 @@
         "referrerpolicy",
         "title"
       ],
-      "snippet": "<link>|"
+      "snippet": "<link>"
     },
     {
       "name": "listing",
@@ -953,7 +953,7 @@
       "description": "The **`<listing>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/listing",
       "attributes": [],
-      "snippet": "<listing>|</listing>"
+      "snippet": "<listing>$0</listing>"
     },
     {
       "name": "main",
@@ -961,7 +961,7 @@
       "description": "The main element represents the main content of the body of a document or application. The main content area consists of content that is directly related to or expands upon the central topic of a document or central functionality of an application.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/main",
       "attributes": [],
-      "snippet": "<main>|</main>"
+      "snippet": "<main>$0</main>"
     },
     {
       "name": "map",
@@ -971,7 +971,7 @@
       "attributes": [
         "name"
       ],
-      "snippet": "<map>|</map>"
+      "snippet": "<map>$0</map>"
     },
     {
       "name": "mark",
@@ -979,7 +979,7 @@
       "description": "The mark element represents a run of text in one document marked or highlighted for reference purposes, due to its relevance in another context. When used in a quotation or other block of text referred to from the prose, it indicates a highlight that was not originally present but which has been added to bring the reader's attention to a part of the text that might not have been considered important by the original author when the block was originally written, but which is now under previously unexpected scrutiny. When used in the main prose of a document, it indicates a part of the document that has been highlighted due to its likely relevance to the user's current activity.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/mark",
       "attributes": [],
-      "snippet": "<mark>|</mark>"
+      "snippet": "<mark>$0</mark>"
     },
     {
       "name": "marker",
@@ -987,7 +987,7 @@
       "description": "The **`<marker>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/marker",
       "attributes": [],
-      "snippet": "<marker>|</marker>"
+      "snippet": "<marker>$0</marker>"
     },
     {
       "name": "marquee",
@@ -995,7 +995,7 @@
       "description": "The **`<marquee>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/marquee",
       "attributes": [],
-      "snippet": "<marquee>|</marquee>"
+      "snippet": "<marquee>$0</marquee>"
     },
     {
       "name": "mask",
@@ -1003,7 +1003,7 @@
       "description": "The **`<mask>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/mask",
       "attributes": [],
-      "snippet": "<mask>|</mask>"
+      "snippet": "<mask>$0</mask>"
     },
     {
       "name": "math",
@@ -1011,7 +1011,7 @@
       "description": "The **`<math>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/math",
       "attributes": [],
-      "snippet": "<math>|</math>"
+      "snippet": "<math>$0</math>"
     },
     {
       "name": "menu",
@@ -1019,7 +1019,7 @@
       "description": "The menu element represents an unordered list of interactive items.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/menu",
       "attributes": [],
-      "snippet": "<menu>|</menu>"
+      "snippet": "<menu>$0</menu>"
     },
     {
       "name": "meta",
@@ -1035,7 +1035,7 @@
         "property",
         "media"
       ],
-      "snippet": "<meta>|"
+      "snippet": "<meta>"
     },
     {
       "name": "meter",
@@ -1051,7 +1051,7 @@
         "optimum",
         "form"
       ],
-      "snippet": "<meter>|</meter>"
+      "snippet": "<meter>$0</meter>"
     },
     {
       "name": "multicol",
@@ -1059,7 +1059,7 @@
       "description": "The **`<multicol>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/multicol",
       "attributes": [],
-      "snippet": "<multicol>|</multicol>"
+      "snippet": "<multicol>$0</multicol>"
     },
     {
       "name": "nav",
@@ -1069,7 +1069,7 @@
       "attributes": [
         "aria-label"
       ],
-      "snippet": "<nav>|</nav>"
+      "snippet": "<nav>$0</nav>"
     },
     {
       "name": "nextid",
@@ -1077,7 +1077,7 @@
       "description": "The **`<nextid>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/nextid",
       "attributes": [],
-      "snippet": "<nextid>|</nextid>"
+      "snippet": "<nextid>$0</nextid>"
     },
     {
       "name": "nobr",
@@ -1085,7 +1085,7 @@
       "description": "The **`<nobr>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/nobr",
       "attributes": [],
-      "snippet": "<nobr>|</nobr>"
+      "snippet": "<nobr>$0</nobr>"
     },
     {
       "name": "noembed",
@@ -1093,7 +1093,7 @@
       "description": "The **`<noembed>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/noembed",
       "attributes": [],
-      "snippet": "<noembed>|</noembed>"
+      "snippet": "<noembed>$0</noembed>"
     },
     {
       "name": "noframes",
@@ -1101,7 +1101,7 @@
       "description": "The **`<noframes>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/noframes",
       "attributes": [],
-      "snippet": "<noframes>|</noframes>"
+      "snippet": "<noframes>$0</noframes>"
     },
     {
       "name": "noscript",
@@ -1109,7 +1109,7 @@
       "description": "The noscript element represents nothing if scripting is enabled, and represents its children if scripting is disabled. It is used to present different markup to user agents that support scripting and those that don't support scripting, by affecting how the document is parsed.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/noscript",
       "attributes": [],
-      "snippet": "<noscript>|</noscript>"
+      "snippet": "<noscript>$0</noscript>"
     },
     {
       "name": "object",
@@ -1134,7 +1134,7 @@
         "standby",
         "tabindex"
       ],
-      "snippet": "<object>|</object>"
+      "snippet": "<object>$0</object>"
     },
     {
       "name": "ol",
@@ -1147,7 +1147,7 @@
         "type",
         "compact"
       ],
-      "snippet": "<ol>|</ol>"
+      "snippet": "<ol>$0</ol>"
     },
     {
       "name": "optgroup",
@@ -1158,7 +1158,7 @@
         "disabled",
         "label"
       ],
-      "snippet": "<optgroup>|</optgroup>"
+      "snippet": "<optgroup>$0</optgroup>"
     },
     {
       "name": "option",
@@ -1171,7 +1171,7 @@
         "selected",
         "value"
       ],
-      "snippet": "<option>|</option>"
+      "snippet": "<option>$0</option>"
     },
     {
       "name": "output",
@@ -1183,7 +1183,7 @@
         "form",
         "name"
       ],
-      "snippet": "<output>|</output>"
+      "snippet": "<output>$0</output>"
     },
     {
       "name": "p",
@@ -1191,7 +1191,7 @@
       "description": "The p element represents a paragraph.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/p",
       "attributes": [],
-      "snippet": "<p>|</p>"
+      "snippet": "<p>$0</p>"
     },
     {
       "name": "param",
@@ -1204,7 +1204,7 @@
         "type",
         "valuetype"
       ],
-      "snippet": "<param>|</param>"
+      "snippet": "<param>$0</param>"
     },
     {
       "name": "path",
@@ -1221,7 +1221,7 @@
         "opacity",
         "transform"
       ],
-      "snippet": "<path>|</path>"
+      "snippet": "<path>$0</path>"
     },
     {
       "name": "pattern",
@@ -1229,7 +1229,7 @@
       "description": "The **`<pattern>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/pattern",
       "attributes": [],
-      "snippet": "<pattern>|</pattern>"
+      "snippet": "<pattern>$0</pattern>"
     },
     {
       "name": "picture",
@@ -1237,7 +1237,7 @@
       "description": "The picture element is a container which provides multiple sources to its contained img element to allow authors to declaratively control or give hints to the user agent about which image resource to use, based on the screen pixel density, viewport size, image format, and other factors. It represents its children.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/picture",
       "attributes": [],
-      "snippet": "<picture>|</picture>"
+      "snippet": "<picture>$0</picture>"
     },
     {
       "name": "plaintext",
@@ -1245,7 +1245,7 @@
       "description": "The **`<plaintext>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/plaintext",
       "attributes": [],
-      "snippet": "<plaintext>|</plaintext>"
+      "snippet": "<plaintext>$0</plaintext>"
     },
     {
       "name": "polygon",
@@ -1257,7 +1257,7 @@
         "fill",
         "stroke"
       ],
-      "snippet": "<polygon>|</polygon>"
+      "snippet": "<polygon>$0</polygon>"
     },
     {
       "name": "polyline",
@@ -1265,7 +1265,7 @@
       "description": "The **`<polyline>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/polyline",
       "attributes": [],
-      "snippet": "<polyline>|</polyline>"
+      "snippet": "<polyline>$0</polyline>"
     },
     {
       "name": "portal",
@@ -1273,7 +1273,7 @@
       "description": "The **`<portal>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/portal",
       "attributes": [],
-      "snippet": "<portal>|</portal>"
+      "snippet": "<portal>$0</portal>"
     },
     {
       "name": "pre",
@@ -1285,7 +1285,7 @@
         "width",
         "wrap"
       ],
-      "snippet": "<pre>|</pre>"
+      "snippet": "<pre>$0</pre>"
     },
     {
       "name": "progress",
@@ -1296,7 +1296,7 @@
         "value",
         "max"
       ],
-      "snippet": "<progress>|</progress>"
+      "snippet": "<progress>$0</progress>"
     },
     {
       "name": "q",
@@ -1306,7 +1306,7 @@
       "attributes": [
         "cite"
       ],
-      "snippet": "<q>|</q>"
+      "snippet": "<q>$0</q>"
     },
     {
       "name": "radialgradient",
@@ -1314,7 +1314,7 @@
       "description": "The **`<radialgradient>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/radialgradient",
       "attributes": [],
-      "snippet": "<radialgradient>|</radialgradient>"
+      "snippet": "<radialgradient>$0</radialgradient>"
     },
     {
       "name": "radialGradient",
@@ -1322,7 +1322,7 @@
       "description": "The **`<radialGradient>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/radialGradient",
       "attributes": [],
-      "snippet": "<radialGradient>|</radialGradient>"
+      "snippet": "<radialGradient>$0</radialGradient>"
     },
     {
       "name": "rb",
@@ -1330,7 +1330,7 @@
       "description": "The rb element marks the base text component of a ruby annotation. When it is the child of a ruby element, it doesn't represent anything itself, but its parent ruby element uses it as part of determining what it represents.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rb",
       "attributes": [],
-      "snippet": "<rb>|</rb>"
+      "snippet": "<rb>$0</rb>"
     },
     {
       "name": "rect",
@@ -1347,7 +1347,7 @@
         "fill",
         "stroke"
       ],
-      "snippet": "<rect>|</rect>"
+      "snippet": "<rect>$0</rect>"
     },
     {
       "name": "rp",
@@ -1355,7 +1355,7 @@
       "description": "The rp element is used to provide fallback text to be shown by user agents that don't support ruby annotations. One widespread convention is to provide parentheses around the ruby text component of a ruby annotation.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rp",
       "attributes": [],
-      "snippet": "<rp>|</rp>"
+      "snippet": "<rp>$0</rp>"
     },
     {
       "name": "rt",
@@ -1363,7 +1363,7 @@
       "description": "The rt element marks the ruby text component of a ruby annotation. When it is the child of a ruby element or of an rtc element that is itself the child of a ruby element, it doesn't represent anything itself, but its ancestor ruby element uses it as part of determining what it represents.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rt",
       "attributes": [],
-      "snippet": "<rt>|</rt>"
+      "snippet": "<rt>$0</rt>"
     },
     {
       "name": "rtc",
@@ -1371,7 +1371,7 @@
       "description": "The **`<rtc>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/rtc",
       "attributes": [],
-      "snippet": "<rtc>|</rtc>"
+      "snippet": "<rtc>$0</rtc>"
     },
     {
       "name": "ruby",
@@ -1379,7 +1379,7 @@
       "description": "The ruby element allows one or more spans of phrasing content to be marked with ruby annotations. Ruby annotations are short runs of text presented alongside base text, primarily used in East Asian typography as a guide for pronunciation or to include other annotations. In Japanese, this form of typography is also known as furigana. Ruby text can appear on either side, and sometimes both sides, of the base text, and it is possible to control its position using CSS. A more complete introduction to ruby can be found in the Use Cases & Exploratory Approaches for Ruby Markup document as well as in CSS Ruby Module Level 1. [RUBY-UC] [CSSRUBY]",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ruby",
       "attributes": [],
-      "snippet": "<ruby>|</ruby>"
+      "snippet": "<ruby>$0</ruby>"
     },
     {
       "name": "s",
@@ -1387,7 +1387,7 @@
       "description": "The s element represents contents that are no longer accurate or no longer relevant.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/s",
       "attributes": [],
-      "snippet": "<s>|</s>"
+      "snippet": "<s>$0</s>"
     },
     {
       "name": "samp",
@@ -1395,7 +1395,7 @@
       "description": "The samp element represents sample or quoted output from another program or computing system.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/samp",
       "attributes": [],
-      "snippet": "<samp>|</samp>"
+      "snippet": "<samp>$0</samp>"
     },
     {
       "name": "script",
@@ -1415,7 +1415,7 @@
         "referrerpolicy",
         "text"
       ],
-      "snippet": "<script>|</script>"
+      "snippet": "<script>$0</script>"
     },
     {
       "name": "search",
@@ -1423,7 +1423,7 @@
       "description": "The search element represents the parts of the document or application with form controls or other content related to performing a search or filtering operation.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/search",
       "attributes": [],
-      "snippet": "<search>|</search>"
+      "snippet": "<search>$0</search>"
     },
     {
       "name": "section",
@@ -1433,7 +1433,7 @@
       "attributes": [
         "aria-labelledby"
       ],
-      "snippet": "<section>|</section>"
+      "snippet": "<section>$0</section>"
     },
     {
       "name": "select",
@@ -1451,7 +1451,7 @@
         "size",
         "id"
       ],
-      "snippet": "<select>|</select>"
+      "snippet": "<select>$0</select>"
     },
     {
       "name": "selectedcontent",
@@ -1459,7 +1459,7 @@
       "description": "The selectedcontent element can be used to display the content of the currently selected option element inside of a closed select element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/selectedcontent",
       "attributes": [],
-      "snippet": "<selectedcontent>|</selectedcontent>"
+      "snippet": "<selectedcontent>$0</selectedcontent>"
     },
     {
       "name": "slot",
@@ -1469,7 +1469,7 @@
       "attributes": [
         "name"
       ],
-      "snippet": "<slot>|</slot>"
+      "snippet": "<slot>$0</slot>"
     },
     {
       "name": "small",
@@ -1477,7 +1477,7 @@
       "description": "The small element represents side comments such as small print.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/small",
       "attributes": [],
-      "snippet": "<small>|</small>"
+      "snippet": "<small>$0</small>"
     },
     {
       "name": "source",
@@ -1493,7 +1493,7 @@
         "width",
         "height"
       ],
-      "snippet": "<source>|"
+      "snippet": "<source>"
     },
     {
       "name": "spacer",
@@ -1501,7 +1501,7 @@
       "description": "The **`<spacer>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/spacer",
       "attributes": [],
-      "snippet": "<spacer>|</spacer>"
+      "snippet": "<spacer>$0</spacer>"
     },
     {
       "name": "span",
@@ -1509,7 +1509,7 @@
       "description": "The span element doesn't mean anything on its own, but can be useful when used together with the global attributes, e.g. class, lang, or dir. It represents its children.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/span",
       "attributes": [],
-      "snippet": "<span>|</span>"
+      "snippet": "<span>$0</span>"
     },
     {
       "name": "stop",
@@ -1517,7 +1517,7 @@
       "description": "The **`<stop>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/stop",
       "attributes": [],
-      "snippet": "<stop>|</stop>"
+      "snippet": "<stop>$0</stop>"
     },
     {
       "name": "strike",
@@ -1525,7 +1525,7 @@
       "description": "The **`<strike>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/strike",
       "attributes": [],
-      "snippet": "<strike>|</strike>"
+      "snippet": "<strike>$0</strike>"
     },
     {
       "name": "strong",
@@ -1533,7 +1533,7 @@
       "description": "The strong element represents strong importance, seriousness, or urgency for its contents.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/strong",
       "attributes": [],
-      "snippet": "<strong>|</strong>"
+      "snippet": "<strong>$0</strong>"
     },
     {
       "name": "style",
@@ -1547,7 +1547,7 @@
         "scoped",
         "title"
       ],
-      "snippet": "<style>|</style>"
+      "snippet": "<style>$0</style>"
     },
     {
       "name": "sub",
@@ -1555,7 +1555,7 @@
       "description": "The sub element represents a subscript.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/sub",
       "attributes": [],
-      "snippet": "<sub>|</sub>"
+      "snippet": "<sub>$0</sub>"
     },
     {
       "name": "summary",
@@ -1563,7 +1563,7 @@
       "description": "The summary element represents a summary, caption, or legend for the rest of the contents of the summary element's parent details element, if any.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/summary",
       "attributes": [],
-      "snippet": "<summary>|</summary>"
+      "snippet": "<summary>$0</summary>"
     },
     {
       "name": "sup",
@@ -1571,7 +1571,7 @@
       "description": "The sup element represents a superscript.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/sup",
       "attributes": [],
-      "snippet": "<sup>|</sup>"
+      "snippet": "<sup>$0</sup>"
     },
     {
       "name": "svg",
@@ -1587,7 +1587,7 @@
         "stroke",
         "stroke-width"
       ],
-      "snippet": "<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">|\n</svg>"
+      "snippet": "<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">$0\n</svg>"
     },
     {
       "name": "symbol",
@@ -1595,7 +1595,7 @@
       "description": "The **`<symbol>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/symbol",
       "attributes": [],
-      "snippet": "<symbol>|</symbol>"
+      "snippet": "<symbol>$0</symbol>"
     },
     {
       "name": "table",
@@ -1606,7 +1606,7 @@
         "border",
         "align"
       ],
-      "snippet": "<table>|</table>"
+      "snippet": "<table>$0</table>"
     },
     {
       "name": "tbody",
@@ -1616,7 +1616,7 @@
       "attributes": [
         "align"
       ],
-      "snippet": "<tbody>|</tbody>"
+      "snippet": "<tbody>$0</tbody>"
     },
     {
       "name": "td",
@@ -1632,7 +1632,7 @@
         "axis",
         "bgcolor"
       ],
-      "snippet": "<td>|</td>"
+      "snippet": "<td>$0</td>"
     },
     {
       "name": "template",
@@ -1643,7 +1643,7 @@
         "id",
         "shadowrootmode"
       ],
-      "snippet": "<template>|</template>"
+      "snippet": "<template>$0</template>"
     },
     {
       "name": "text",
@@ -1651,7 +1651,7 @@
       "description": "The **`<text>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/text",
       "attributes": [],
-      "snippet": "<text>|</text>"
+      "snippet": "<text>$0</text>"
     },
     {
       "name": "textarea",
@@ -1678,7 +1678,7 @@
         "spellcheck",
         "id"
       ],
-      "snippet": "<textarea>|</textarea>"
+      "snippet": "<textarea>$0</textarea>"
     },
     {
       "name": "tfoot",
@@ -1688,7 +1688,7 @@
       "attributes": [
         "align"
       ],
-      "snippet": "<tfoot>|</tfoot>"
+      "snippet": "<tfoot>$0</tfoot>"
     },
     {
       "name": "th",
@@ -1706,7 +1706,7 @@
         "axis",
         "bgcolor"
       ],
-      "snippet": "<th>|</th>"
+      "snippet": "<th>$0</th>"
     },
     {
       "name": "thead",
@@ -1716,7 +1716,7 @@
       "attributes": [
         "align"
       ],
-      "snippet": "<thead>|</thead>"
+      "snippet": "<thead>$0</thead>"
     },
     {
       "name": "time",
@@ -1726,7 +1726,7 @@
       "attributes": [
         "datetime"
       ],
-      "snippet": "<time>|</time>"
+      "snippet": "<time>$0</time>"
     },
     {
       "name": "title",
@@ -1734,7 +1734,7 @@
       "description": "The title element represents the document's title or name. Authors should use titles that identify their documents even when they are used out of context, for example in a user's history or bookmarks, or in search results. The document's title is often different from its first heading, since the first heading does not have to stand alone when taken out of context.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/title",
       "attributes": [],
-      "snippet": "<title>|</title>"
+      "snippet": "<title>$0</title>"
     },
     {
       "name": "tr",
@@ -1744,7 +1744,7 @@
       "attributes": [
         "align"
       ],
-      "snippet": "<tr>|</tr>"
+      "snippet": "<tr>$0</tr>"
     },
     {
       "name": "track",
@@ -1758,7 +1758,7 @@
         "src",
         "srclang"
       ],
-      "snippet": "<track>|"
+      "snippet": "<track>"
     },
     {
       "name": "tspan",
@@ -1766,7 +1766,7 @@
       "description": "The **`<tspan>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/tspan",
       "attributes": [],
-      "snippet": "<tspan>|</tspan>"
+      "snippet": "<tspan>$0</tspan>"
     },
     {
       "name": "tt",
@@ -1774,7 +1774,7 @@
       "description": "The **`<tt>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/tt",
       "attributes": [],
-      "snippet": "<tt>|</tt>"
+      "snippet": "<tt>$0</tt>"
     },
     {
       "name": "u",
@@ -1782,7 +1782,7 @@
       "description": "The u element represents a span of text with an unarticulated, though explicitly rendered, non-textual annotation, such as labeling the text as being a proper name in Chinese text (a Chinese proper name mark), or labeling the text as being misspelt.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/u",
       "attributes": [],
-      "snippet": "<u>|</u>"
+      "snippet": "<u>$0</u>"
     },
     {
       "name": "ul",
@@ -1792,7 +1792,7 @@
       "attributes": [
         "compact"
       ],
-      "snippet": "<ul>|</ul>"
+      "snippet": "<ul>$0</ul>"
     },
     {
       "name": "use",
@@ -1800,7 +1800,7 @@
       "description": "The **`<use>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/use",
       "attributes": [],
-      "snippet": "<use>|</use>"
+      "snippet": "<use>$0</use>"
     },
     {
       "name": "var",
@@ -1808,7 +1808,7 @@
       "description": "The var element represents a variable. This could be an actual variable in a mathematical expression or programming context, an identifier representing a constant, a symbol identifying a physical quantity, a function parameter, or just be a term used as a placeholder in prose.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/var",
       "attributes": [],
-      "snippet": "<var>|</var>"
+      "snippet": "<var>$0</var>"
     },
     {
       "name": "video",
@@ -1829,7 +1829,7 @@
         "height",
         "playsinline"
       ],
-      "snippet": "<video>|</video>"
+      "snippet": "<video>$0</video>"
     },
     {
       "name": "wbr",
@@ -1837,7 +1837,7 @@
       "description": "The wbr element represents a line break opportunity.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/wbr",
       "attributes": [],
-      "snippet": "<wbr>|"
+      "snippet": "<wbr>"
     },
     {
       "name": "xmp",
@@ -1845,7 +1845,7 @@
       "description": "The **`<xmp>`** element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/xmp",
       "attributes": [],
-      "snippet": "<xmp>|</xmp>"
+      "snippet": "<xmp>$0</xmp>"
     }
   ],
   "globalAttributes": [

@@ -134,8 +134,8 @@ public class CursorPlacementTest {
                 foundCalc = true;
                 assertFalse("CSS completion item label must not contain pipe: " + item.getLabel(),
                         item.getLabel().contains("|"));
-                assertTrue("CSS completion item insertText must contain pipe: " + item.getInsertText(),
-                        item.getInsertText().contains("|"));
+                assertTrue("CSS completion item insertText must contain tabstop or snippet: " + item.getInsertText(),
+                        item.getInsertText().contains("$") || item.getInsertText().contains("("));
             }
         }
         assertTrue("calc function must be found in suggestions", foundCalc);
@@ -195,10 +195,8 @@ public class CursorPlacementTest {
 
         assertNotNull("SVG tag definition must exist", svgTag);
         String snippet = svgTag.getString("snippet");
-        int firstPipe = snippet.indexOf('|');
-        assertTrue("SVG snippet must contain a cursor marker", firstPipe >= 0);
-        int secondPipe = snippet.indexOf('|', firstPipe + 1);
-        assertEquals("SVG snippet must not contain a second pipe marker", -1, secondPipe);
+        assertTrue("SVG snippet must contain a standard TextMate tabstop", snippet.contains("$0"));
+        assertFalse("SVG snippet must not contain legacy pipe marker", snippet.contains("|"));
     }
 
     private String loadAsset(String assetPath) throws Exception {
