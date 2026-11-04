@@ -1,0 +1,188 @@
+package com.cocode.vcode.ide.core.lsp.index;
+
+import android.content.Context;
+
+import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.data.model.ProjectState;
+import com.cocode.vcode.ide.data.repository.FileRepository;
+import com.cocode.vcode.ide.data.repository.ProjectRepository;
+import com.cocode.vcode.ide.data.repository.ProjectStateRepository;
+import com.cocode.vcode.ide.data.repository.SettingsRepository;
+import com.cocode.vcode.ide.ui.editor.EditorViewModel;
+import com.cocode.vcode.ide.utils.FileUtils;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadows.ShadowLooper;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Unit tests verifying real-time editor keystroke indexing, immediate file creation indexing,
+ * incremental paste indexing, and external file event reconciliation.
+ */
+@RunWith(RobolectricTestRunner.class)
+public class WorkspaceIndexRealtimeTest {
+
+    @Rule
+    public TemporaryFolder tempFolder = new TemporaryFolder();
+
+    private File projectDir;
+    private EditorViewModel viewModel;
+
+    @Before
+    public void setUp() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
+
+        projectDir = tempFolder.newFolder("RealtimeTestApp");
+        File indexHtml = new File(projectDir, "index.html");
+        FileUtils.writeFile(indexHtml, "<!DOCTYPE html><html><body><h1>Realtime</h1></body></html>");
+
+        ProjectStateRepository stateRepo = new ProjectStateRepository();
+        ProjectState initialState = new ProjectState("realtime-app");
+        stateRepo.saveStateSync(projectDir, initialState);
+
+        FileRepository fileRepo = new FileRepository();
+        SettingsRepository settingsRepo = new SettingsRepository(context);
+        ProjectRepository projectRepo = new ProjectRepository(context);
+
+        viewModel = new EditorViewModel(context, fileRepo, stateRepo, settingsRepo, projectRepo);
+        viewModel.initProject(projectDir, "realtime-app", "Realtime Test App", false);
+        pumpEvents();
+    }
+
+    @After
+    public void tearDown() {
+        if (viewModel != null) {
+            viewModel.stopFileWatcher();
+        }
+        ProjectIndex.getInstance().clear();
+    }
+
+    private void pumpEvents() {
+        for (int i = 0; i < 40; i++) {
+            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+            try {
+                Thread.sleep(15);
+            } catch (InterruptedException ignored) {}
+            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        }
+    }
+
+    @Test
+    public void testEditorKeystrokeUpdatesInMemoryIndexImmediately() throws IOException {
+        File scriptFile = new File(projectDir, "live.js");
+        FileUtils.writeFile(scriptFile, "function initialCode() {}");
+
+        // 1. Initial document state
+        LspDocument initialDoc = new LspDocument(scriptFile.getAbsolutePath(), "function initialCode() {}", "javascript", 1);
+        WorkspaceIndexService.getInstance().updateDocument(initialDoc);
+
+        LspDocument retrieved = WorkspaceIndexService.getInstance().getDocument(scriptFile.getAbsolutePath());
+        assertNotNull("WorkspaceIndexService must hold live document", retrieved);
+        assertEquals("function initialCode() {}", retrieved.text);
+
+        // 2. Simulate user keystrokes typing a new function
+        String liveKeystrokeText = "function liveTypingFunc(event) { return event.type; }\nconst API_URL = '/api';";
+        LspDocument updatedDoc = new LspDocument(scriptFile.getAbsolutePath(), liveKeystrokeText, "javascript", 2);
+        WorkspaceIndexService.getInstance().updateDocument(updatedDoc);
+
+        LspDocument liveRetrieved = WorkspaceIndexService.getInstance().getDocument(scriptFile.getAbsolutePath());
+        assertNotNull(liveRetrieved);
+        assertEquals("In-memory document must reflect keystrokes immediately without disk save",
+                liveKeystrokeText, liveRetrieved.text);
+
+        // 3. Verify ProjectIndex reflects live document text
+        LspDocument projectDoc = ProjectIndex.getInstance().getDocument(scriptFile.getAbsolutePath());
+        assertNotNull(projectDoc);
+        assertTrue(projectDoc.text.contains("liveTypingFunc"));
+    }
+
+    @Test
+    public void testNewFileCreationIndexedImmediately() {
+        String fileName = "analytics.js";
+        String content = "function trackEvent(name) { return name; }\nfunction processEvent(event) { return true; }\nconst EVENT_CLICK = 'click';";
+
+        viewModel.createFile(projectDir, fileName, content);
+        pumpEvents();
+
+        File createdFile = new File(projectDir, fileName);
+        assertTrue(createdFile.exists());
+
+        // Verify WorkspaceIndexService holds the live document snapshot
+        LspDocument doc = WorkspaceIndexService.getInstance().getDocument(createdFile.getAbsolutePath());
+        assertNotNull("WorkspaceIndexService must hold live LspDocument for newly created file", doc);
+        assertEquals(content, doc.text);
+
+        // Verify declared symbols are immediately queryable
+        List<SymbolEntry> funcSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("trackEvent");
+        assertFalse("Created file symbols must be discoverable immediately", funcSymbols.isEmpty());
+        assertEquals("trackEvent", funcSymbols.get(0).name);
+
+        List<SymbolEntry> func2Symbols = ProjectIndex.getInstance().findSymbolsByPrefix("processEvent");
+        assertFalse("Second declared function must be discoverable immediately", func2Symbols.isEmpty());
+        assertEquals("processEvent", func2Symbols.get(0).name);
+
+        assertTrue("ProjectSymbolIndex must contain trackEvent",
+                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("trackEvent"));
+        assertTrue("ProjectSymbolIndex must contain EVENT_CLICK",
+                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("EVENT_CLICK"));
+    }
+
+    @Test
+    public void testFilePastedIndexedIncrementally() throws IOException {
+        File subDir = new File(projectDir, "components");
+        assertTrue(subDir.mkdirs());
+
+        File buttonJs = new File(subDir, "button.js");
+        FileUtils.writeFile(buttonJs, "function renderButton() { return '<button>Submit</button>'; }");
+
+        // Trigger incremental index scan
+        ProjectIndex.getInstance().indexProjectIncremental(projectDir);
+        pumpEvents();
+
+        List<SymbolEntry> symbols = ProjectIndex.getInstance().findSymbolsByPrefix("renderButton");
+        assertFalse("Incrementally indexed pasted file symbols must be discoverable", symbols.isEmpty());
+        assertEquals("renderButton", symbols.get(0).name);
+    }
+
+    @Test
+    public void testFileWatcherReconcilesExternalFileChanges() throws IOException {
+        File configFile = new File(projectDir, "config.js");
+        FileUtils.writeFile(configFile, "function loadConfigV1() {}");
+
+        viewModel.onFileSystemChanged();
+        pumpEvents();
+
+        assertFalse("External file must be indexed by file watcher event",
+                ProjectIndex.getInstance().findSymbolsByPrefix("loadConfigV1").isEmpty());
+
+        // External modification
+        FileUtils.writeFile(configFile, "function loadConfigV2() {}");
+        configFile.setLastModified(System.currentTimeMillis() + 2000L);
+
+        viewModel.onFileSystemChanged();
+        pumpEvents();
+
+        List<SymbolEntry> v2Symbols = ProjectIndex.getInstance().findSymbolsByPrefix("loadConfigV2");
+        assertFalse("Modified file must have updated symbols after file watcher event", v2Symbols.isEmpty());
+        assertEquals("loadConfigV2", v2Symbols.get(0).name);
+    }
+}

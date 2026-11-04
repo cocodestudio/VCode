@@ -1097,9 +1097,6 @@ public class WorkspaceIndexService {
 
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                if (isJs) {
-                    indexJsFile(file);
-                }
                 if (isCss || isHtml) {
                     Set<String> classNames = new HashSet<>();
                     Set<String> ids = new HashSet<>();
@@ -1125,6 +1122,8 @@ public class WorkspaceIndexService {
                         }
                         return entries;
                     });
+                } else if (isJs) {
+                    indexJsFile(file);
                 }
             } catch (Exception ignored) {
             }
@@ -2365,21 +2364,25 @@ public class WorkspaceIndexService {
      * Extracts symbols, dual-key exports, top-level globals, object shapes, and TS types from JS/TS documents.
      */
     private void indexJsFile(File file, String relPath, List<IndexSymbolEntry> entries, int fileId) {
-        indexJsFile(file);
-        if (entries == null) return;
-
-        String pathKey = file.getAbsolutePath();
-        try {
-            pathKey = file.getCanonicalPath();
-        } catch (Exception ignored) {
-        }
-
         String content = readFile(file);
         if (content == null || content.isEmpty()) return;
 
+        Map<String, CompletionItem> fileSymbolsMap = new LinkedHashMap<>();
+        extractSymbolsFromJsText(content, fileSymbolsMap, file.getName());
+
         TokenStream stream = JsLexer.tokenize(content);
         JsSyntaxTree tree = JsParser.parseTopLevel(content, stream);
-        if (tree == null) return;
+        if (tree == null) {
+            String pathKey = file.getAbsolutePath();
+            try {
+                pathKey = file.getCanonicalPath();
+            } catch (Exception ignored) {
+            }
+            synchronized (this) {
+                fileJsSymbols.put(pathKey, fileSymbolsMap);
+            }
+            return;
+        }
 
         Map<String, String> signatures = new HashMap<>();
         Map<String, String> docSummaries = new HashMap<>();
@@ -2446,8 +2449,62 @@ public class WorkspaceIndexService {
             }
         }
 
+        // Build in-memory exports list
+        List<CompletionItem> exports = new ArrayList<>();
+        Set<String> seenExports = new HashSet<>();
+        JsExportTable exportTable = JsExportTable.build(tree, file.getAbsolutePath());
+        for (int e = 0; e < exportTable.count; e++) {
+            String name = exportTable.exportName[e];
+            if (name != null && !name.isEmpty() && isValidJsIdentifier(name) && seenExports.add(name)) {
+                String sig = signatures.getOrDefault(name, "");
+                exports.add(new CompletionItem(name + sig, name, "Export", CompletionItem.Type.VALUE, 0));
+            }
+        }
+
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_EXPORT && "default".equals(tree.nodeName[i])) {
+                int child = tree.nodeChild[i];
+                String defName = null;
+                if (child != 0 && tree.nodeName[child] != null) {
+                    defName = tree.nodeName[child];
+                }
+                if (defName != null && !defName.isEmpty() && !"default".equals(defName) && isValidJsIdentifier(defName)) {
+                    if (seenExports.add(defName)) {
+                        String sig = signatures.getOrDefault(defName, "");
+                        exports.add(new CompletionItem(defName + sig, defName, "Default Export", CompletionItem.Type.VALUE, 0));
+                    }
+                } else {
+                    String fileName = file.getName();
+                    int dotIdx = fileName.lastIndexOf('.');
+                    if (dotIdx > 0) fileName = fileName.substring(0, dotIdx);
+                    if (isValidJsIdentifier(fileName) && seenExports.add(fileName)) {
+                        exports.add(new CompletionItem(fileName, fileName, "Default Export", CompletionItem.Type.VALUE, 0));
+                    }
+                }
+            }
+        }
+
+        scanModuleExports(content, exports, signatures, seenExports, file);
+
+        String pathKey = file.getAbsolutePath();
+        try {
+            pathKey = file.getCanonicalPath();
+        } catch (Exception ignored) {
+        }
+        synchronized (this) {
+            fileJsSymbols.put(pathKey, fileSymbolsMap);
+            try {
+                jsFileExports.put(file.getCanonicalPath(), exports);
+            } catch (Exception e) {
+                jsFileExports.put(file.getAbsolutePath(), exports);
+            }
+        }
+
+        indexClassMembersFromTree(file, tree);
+
+        if (entries == null || relPath == null) return;
+
         // 1. Dual-keying exports
-        List<CompletionItem> exports = jsFileExports.get(pathKey);
         Set<String> exportedNames = new HashSet<>();
         if (exports != null) {
             for (CompletionItem ci : exports) {
@@ -2625,90 +2682,7 @@ public class WorkspaceIndexService {
     }
 
     private void indexJsFile(File file) {
-        String content = readFile(file);
-        if (content == null) return;
-
-        Map<String, CompletionItem> fileSymbolsMap = new LinkedHashMap<>();
-        extractSymbolsFromJsText(content, fileSymbolsMap, file.getName());
-
-        TokenStream stream = JsLexer.tokenize(content);
-        JsSyntaxTree tree = JsParser.parseTopLevel(content, stream);
-
-        List<CompletionItem> exports = new ArrayList<>();
-        Map<String, String> signatures = new HashMap<>();
-
-        for (int i = 1; i < tree.nodeCount; i++) {
-            int type = tree.nodeType[i];
-            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC) {
-                String name = tree.nodeName[i];
-                if (name != null && !name.isEmpty() && isValidJsIdentifier(name)) {
-                    StringBuilder sig = new StringBuilder("(");
-                    boolean first = true;
-                    int child = tree.nodeChild[i];
-                    while (child != 0) {
-                        if (tree.nodeType[child] == JsSyntaxTree.N_PARAM) {
-                            if (!first) sig.append(", ");
-                            sig.append(tree.nodeName[child] != null ? tree.nodeName[child] : "arg");
-                            first = false;
-                        }
-                        child = tree.nodeSibling[child];
-                    }
-                    sig.append(")");
-                    signatures.put(name, sig.toString());
-                }
-            }
-        }
-
-        Set<String> seenExports = new HashSet<>();
-        JsExportTable exportTable = JsExportTable.build(tree, file.getAbsolutePath());
-        for (int e = 0; e < exportTable.count; e++) {
-            String name = exportTable.exportName[e];
-            if (name != null && !name.isEmpty() && isValidJsIdentifier(name) && seenExports.add(name)) {
-                String sig = signatures.getOrDefault(name, "");
-                exports.add(new CompletionItem(name + sig, name, "Export", CompletionItem.Type.VALUE, 0));
-            }
-        }
-
-        for (int i = 1; i < tree.nodeCount; i++) {
-            if (tree.nodeType[i] == JsSyntaxTree.N_EXPORT && "default".equals(tree.nodeName[i])) {
-                int child = tree.nodeChild[i];
-                String defName = null;
-                if (child != 0 && tree.nodeName[child] != null) {
-                    defName = tree.nodeName[child];
-                }
-                if (defName != null && !defName.isEmpty() && !"default".equals(defName) && isValidJsIdentifier(defName)) {
-                    if (seenExports.add(defName)) {
-                        String sig = signatures.getOrDefault(defName, "");
-                        exports.add(new CompletionItem(defName + sig, defName, "Default Export", CompletionItem.Type.VALUE, 0));
-                    }
-                } else {
-                    String fileName = file.getName();
-                    int dotIdx = fileName.lastIndexOf('.');
-                    if (dotIdx > 0) fileName = fileName.substring(0, dotIdx);
-                    if (isValidJsIdentifier(fileName) && seenExports.add(fileName)) {
-                        exports.add(new CompletionItem(fileName, fileName, "Default Export", CompletionItem.Type.VALUE, 0));
-                    }
-                }
-            }
-        }
-
-        scanModuleExports(content, exports, signatures, seenExports, file);
-
-        synchronized (this) {
-            String pathKey = file.getAbsolutePath();
-            try {
-                pathKey = file.getCanonicalPath();
-            } catch (Exception ignored) {
-            }
-            fileJsSymbols.put(pathKey, fileSymbolsMap);
-            try {
-                jsFileExports.put(file.getCanonicalPath(), exports);
-            } catch (Exception e) {
-                jsFileExports.put(file.getAbsolutePath(), exports);
-            }
-        }
-
-        indexClassMembersFromTree(file, tree);
+        indexJsFile(file, null, null, 0);
     }
 
     private void scanModuleExports(String content, List<CompletionItem> exports, Map<String, String> signatures, Set<String> seen, File file) {
