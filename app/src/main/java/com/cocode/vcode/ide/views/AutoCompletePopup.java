@@ -45,6 +45,7 @@ public class AutoCompletePopup {
 
     private final Context context;
     private final PopupWindow popupWindow;
+    private final PopupWindow.OnDismissListener dismissListener;
     private final AutoCompleteAdapter adapter;
     private final PopupAutocompleteBinding binding;
     private int selectedIndex = 0;
@@ -63,6 +64,11 @@ public class AutoCompletePopup {
         Typeface uiFont = FontManager.getInstance().getUiFont(context);
         binding.tvDocContent.setTypeface(uiFont);
 
+        this.dismissListener = () -> {
+            activeEditorView = null;
+            selectedIndex = 0;
+        };
+
         popupWindow = new PopupWindow(binding.getRoot(),
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -72,6 +78,22 @@ public class AutoCompletePopup {
         popupWindow.setFocusable(false);
         popupWindow.setElevation(8f);
         popupWindow.setAnimationStyle(R.style.VCodePopupMenuAnimation);
+        popupWindow.setOnDismissListener(dismissListener);
+    }
+
+    @NonNull
+    public PopupWindow.OnDismissListener getDismissListener() {
+        return dismissListener;
+    }
+
+    @Nullable
+    public View getActiveEditorView() {
+        return activeEditorView;
+    }
+
+    @NonNull
+    public PopupWindow getPopupWindow() {
+        return popupWindow;
     }
 
     public PopupAutocompleteBinding getBinding() {

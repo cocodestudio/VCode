@@ -24,11 +24,12 @@ public final class JsKeywords {
             "private", "protected", "public", "readonly", "satisfies", "set",
             "string", "symbol", "type", "unknown"
     ));
-    public static final Set<String> JS_BUILTINS = new HashSet<>(Arrays.asList(
+    private static final String[] DEFAULT_BUILTINS = {
             "console", "window", "document", "Math", "JSON", "Promise",
             "Object", "Array", "String", "Number", "Boolean", "RegExp",
             "Date", "Error", "Map", "Set", "Symbol", "globalThis"
-    ));
+    };
+    public static final Set<String> JS_BUILTINS = new HashSet<>(Arrays.asList(DEFAULT_BUILTINS));
     public static final Set<String> JS_BOOLEANS = new HashSet<>(Arrays.asList(
             "true", "false", "null", "undefined"
     ));
@@ -57,6 +58,8 @@ public final class JsKeywords {
             loaded = false;
             JS_KEYWORDS.clear();
             ALL_JS_TS_KEYWORDS.clear();
+            JS_BUILTINS.clear();
+            JS_BUILTINS.addAll(Arrays.asList(DEFAULT_BUILTINS));
         }
     }
 
@@ -74,6 +77,14 @@ public final class JsKeywords {
                         if (item.label != null && !item.label.contains(" ") && !item.label.contains(".")) {
                             JS_KEYWORDS.add(item.label);
                         }
+                    }
+                }
+            }
+            if (spec != null && spec.builtins != null && !spec.builtins.isEmpty()) {
+                JS_BUILTINS.clear();
+                for (com.cocode.vcode.ide.core.completion.staticdata.StreamingCompletionReader.JsBuiltinEntry entry : spec.builtins) {
+                    if (entry != null && entry.name != null && !entry.name.isEmpty()) {
+                        JS_BUILTINS.add(entry.name);
                     }
                 }
             }
