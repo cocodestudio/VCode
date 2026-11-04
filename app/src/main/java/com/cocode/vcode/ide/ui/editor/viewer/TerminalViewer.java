@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.terminal.TerminalBuffer;
 import com.cocode.vcode.ide.core.terminal.TerminalKeyBar;
 import com.cocode.vcode.ide.core.terminal.TerminalSession;
 import com.cocode.vcode.ide.core.terminal.TerminalView;
@@ -215,28 +216,33 @@ public class TerminalViewer implements IFileViewer {
 
     private void saveStateToVirtualFile() {
         if (currentFile == null || session == null || viewModel == null) return;
+
+        List<String> histList = session.getHistory();
+        File curDir = session.getCurrentDir();
+        File projectRoot = viewModel.getProjectRoot();
+        TerminalBuffer buffer = session.getBuffer();
+        String bufferText = buffer != null ? buffer.getAllAnsiText() : null;
+
         try {
             JSONObject state = new JSONObject();
 
             JSONArray historyArray = new JSONArray();
-            List<String> histList = session.getHistory();
-            int start = Math.max(0, histList.size() - 50);
-            for (int i = start; i < histList.size(); i++) {
-                String cmd = histList.get(i);
-                if (cmd != null && !cmd.isEmpty()) {
-                    historyArray.put(cmd);
+            if (histList != null) {
+                int start = Math.max(0, histList.size() - 50);
+                for (int i = start; i < histList.size(); i++) {
+                    String cmd = histList.get(i);
+                    if (cmd != null && !cmd.isEmpty()) {
+                        historyArray.put(cmd);
+                    }
                 }
             }
             state.put("history", historyArray);
 
-            File curDir = session.getCurrentDir();
-            File projectRoot = viewModel.getProjectRoot();
             if (curDir != null && projectRoot != null) {
                 String relPath = com.cocode.vcode.ide.utils.FileUtils.getRelativePath(projectRoot, curDir);
                 state.put("cwd", relPath != null ? relPath : "");
             }
 
-            String bufferText = session.getBuffer().getAllAnsiText();
             if (bufferText != null && !bufferText.isEmpty()) {
                 String cleanBuffer = cleanTrailingPrompt(bufferText);
                 state.put("buffer", cleanBuffer);
@@ -266,26 +272,29 @@ public class TerminalViewer implements IFileViewer {
 
     private void loadStateFromVirtualFile(String content) {
         if (content == null || content.trim().isEmpty() || session == null) return;
+        List<String> hist = null;
+        File targetDir = null;
+        String initialBuf = null;
+
         try {
             JSONObject state = new JSONObject(content);
             if (state.has("history")) {
                 JSONArray historyArray = state.getJSONArray("history");
-                List<String> hist = new ArrayList<>();
+                hist = new ArrayList<>();
                 for (int i = 0; i < historyArray.length(); i++) {
                     String cmd = historyArray.optString(i, null);
                     if (cmd != null && !cmd.isEmpty()) {
                         hist.add(cmd);
                     }
                 }
-                session.setHistory(hist);
             }
 
             if (state.has("cwd")) {
                 String relCwd = state.optString("cwd", "");
                 if (!relCwd.isEmpty() && viewModel != null && viewModel.getProjectRoot() != null) {
-                    File targetDir = new File(viewModel.getProjectRoot(), relCwd);
-                    if (targetDir.exists() && targetDir.isDirectory()) {
-                        session.setCurrentDir(targetDir);
+                    File dir = new File(viewModel.getProjectRoot(), relCwd);
+                    if (dir.exists() && dir.isDirectory()) {
+                        targetDir = dir;
                     }
                 }
             }
@@ -293,10 +302,21 @@ public class TerminalViewer implements IFileViewer {
             if (state.has("buffer")) {
                 String buf = state.optString("buffer", "");
                 if (!buf.isEmpty()) {
-                    session.setInitialBuffer(buf);
+                    initialBuf = buf;
                 }
             }
         } catch (Exception ignored) {
+        }
+
+        // Mutate session outside of the try-catch block to guarantee clean monitor boundaries for R8
+        if (hist != null) {
+            session.setHistory(hist);
+        }
+        if (targetDir != null) {
+            session.setCurrentDir(targetDir);
+        }
+        if (initialBuf != null) {
+            session.setInitialBuffer(initialBuf);
         }
     }
 

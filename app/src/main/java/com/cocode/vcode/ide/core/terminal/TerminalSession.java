@@ -65,8 +65,8 @@ public class TerminalSession {
     private int inputCursorPos = 0;
     private final List<String> history = new ArrayList<>();
     private int historyIndex = -1;
-    private File currentDir;
-    private String initialBuffer;
+    private volatile File currentDir;
+    private volatile String initialBuffer;
 
     private PtyBridge.PtyProcess ptyProcess;
     private Process fallbackProcess;
@@ -86,19 +86,19 @@ public class TerminalSession {
         this.modifierResetListener = listener;
     }
 
-    public synchronized void setCtrlActive(boolean active) {
+    public void setCtrlActive(boolean active) {
         this.isCtrlActive = active;
     }
 
-    public synchronized boolean isCtrlActive() {
+    public boolean isCtrlActive() {
         return isCtrlActive;
     }
 
-    public synchronized void setAltActive(boolean active) {
+    public void setAltActive(boolean active) {
         this.isAltActive = active;
     }
 
-    public synchronized boolean isAltActive() {
+    public boolean isAltActive() {
         return isAltActive;
     }
 
@@ -170,7 +170,7 @@ public class TerminalSession {
         return new ArrayList<>(history);
     }
 
-    public synchronized void setHistory(@Nullable List<String> newHistory) {
+    public void setHistory(@Nullable List<String> newHistory) {
         this.history.clear();
         if (newHistory != null) {
             int start = Math.max(0, newHistory.size() - MAX_HISTORY_SIZE);
@@ -182,21 +182,21 @@ public class TerminalSession {
     }
 
     @NonNull
-    public synchronized File getCurrentDir() {
+    public File getCurrentDir() {
         return currentDir != null ? currentDir : projectRoot;
     }
 
-    public synchronized void setCurrentDir(@Nullable File dir) {
+    public void setCurrentDir(@Nullable File dir) {
         if (dir != null && dir.exists() && dir.isDirectory()) {
             this.currentDir = dir;
         }
     }
 
-    public synchronized void setInitialBuffer(@Nullable String buffer) {
+    public void setInitialBuffer(@Nullable String buffer) {
         this.initialBuffer = buffer;
     }
 
-    public synchronized void setWindowSize(int cols, int rows) {
+    public void setWindowSize(int cols, int rows) {
         this.initialCols = cols;
         this.initialRows = rows;
         if (emulator != null) {

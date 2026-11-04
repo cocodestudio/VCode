@@ -49,7 +49,7 @@ public class TerminalEmulator {
             0xFF24292F  // 15 Bright White
     };
 
-    private boolean isDarkTheme = true;
+    private volatile boolean isDarkTheme = true;
 
     private static final int STATE_NORMAL = 0;
     private static final int STATE_ESCAPE = 1;
@@ -77,19 +77,19 @@ public class TerminalEmulator {
         void onCursorPositionReport(String response);
     }
 
-    private CprListener cprListener = null;
+    private volatile CprListener cprListener = null;
 
     public static final int DEFAULT_COLUMNS = 80;
     public static final int DEFAULT_ROWS = 24;
-    private int columns = DEFAULT_COLUMNS;
-    private int rows = DEFAULT_ROWS;
+    private volatile int columns = DEFAULT_COLUMNS;
+    private volatile int rows = DEFAULT_ROWS;
     private boolean wrapPending = false;
 
     public TerminalEmulator(@NonNull TerminalBuffer buffer) {
         this.buffer = buffer;
     }
 
-    public synchronized void setCprListener(CprListener listener) {
+    public void setCprListener(CprListener listener) {
         this.cprListener = listener;
     }
 
@@ -98,27 +98,27 @@ public class TerminalEmulator {
         return (isAlternateBuffer && alternateBuffer != null) ? alternateBuffer : buffer;
     }
 
-    public synchronized void setColumns(int columns) {
+    public void setColumns(int columns) {
         if (columns > 0) {
             this.columns = columns;
         }
     }
 
-    public synchronized int getColumns() {
+    public int getColumns() {
         return columns;
     }
 
-    public synchronized void setRows(int rows) {
+    public void setRows(int rows) {
         if (rows > 0) {
             this.rows = rows;
         }
     }
 
-    public synchronized int getRows() {
+    public int getRows() {
         return rows;
     }
 
-    public synchronized void setDarkTheme(boolean darkTheme) {
+    public void setDarkTheme(boolean darkTheme) {
         this.isDarkTheme = darkTheme;
     }
 
