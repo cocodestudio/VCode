@@ -107,6 +107,31 @@ public class DataSpecificationsModernizationTest {
         assertSnippetMatches(map, "=> (inline)", "(${1:params}) => $0");
         assertSnippetMatches(map, "async function", "async function ${1:name}(${2:params}) {\n\t$0\n}");
         assertSnippetMatches(map, "export function", "export function ${1:name}(${2:params}) {\n\t$0\n}");
+
+        // Verify remaining modernizations (class, import, console, fetch, etc.)
+        assertSnippetMatches(map, "class", "class ${1:Name} {\n\tconstructor($2) {\n\t\t$0\n\t}\n}");
+        assertSnippetMatches(map, "import", "import { ${1:name} } from '${2:module}';");
+        assertSnippetMatches(map, "console.warn", "console.warn(${1:message});");
+        assertSnippetMatches(map, "console.error", "console.error(${1:error});");
+        assertSnippetMatches(map, "fetch", "fetch('${1:url}')");
+        assertSnippetMatches(map, "document.getElementById", "document.getElementById('${1:id}')");
+        assertSnippetMatches(map, "destructure object", "const { ${1:property} } = ${2:object};");
+        assertSnippetMatches(map, "destructure array", "const [${1:item}] = ${2:array};");
+    }
+
+    @Test
+    public void testCssMediaFeaturesHaveTextMateTabstops() throws Exception {
+        String json = loadAsset("data/css.json");
+        JSONObject root = new JSONObject(json);
+        JSONArray mediaFeatures = root.getJSONArray("mediaFeatures");
+
+        assertTrue("mediaFeatures must not be empty", mediaFeatures.length() > 0);
+        for (int i = 0; i < mediaFeatures.length(); i++) {
+            JSONObject mf = mediaFeatures.getJSONObject(i);
+            String label = mf.getString("label");
+            String insert = mf.getString("insertText");
+            assertFalse("mediaFeature insertText must not contain legacy pipe for: " + label, insert.contains("|"));
+        }
     }
 
     @Test

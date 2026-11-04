@@ -10532,27 +10532,27 @@
   "mediaFeatures": [
     {
       "label": "max-width",
-      "insertText": "max-width: |"
+      "insertText": "max-width: $0"
     },
     {
       "label": "min-width",
-      "insertText": "min-width: |"
+      "insertText": "min-width: $0"
     },
     {
       "label": "max-height",
-      "insertText": "max-height: |"
+      "insertText": "max-height: $0"
     },
     {
       "label": "min-height",
-      "insertText": "min-height: |"
+      "insertText": "min-height: $0"
     },
     {
       "label": "width",
-      "insertText": "width: |"
+      "insertText": "width: $0"
     },
     {
       "label": "height",
-      "insertText": "height: |"
+      "insertText": "height: $0"
     },
     {
       "label": "orientation: portrait",
@@ -10596,11 +10596,11 @@
     },
     {
       "label": "aspect-ratio",
-      "insertText": "aspect-ratio: |"
+      "insertText": "aspect-ratio: $0"
     },
     {
       "label": "resolution",
-      "insertText": "resolution: |"
+      "insertText": "resolution: $0"
     }
   ]
 }

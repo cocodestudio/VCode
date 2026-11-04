@@ -105,9 +105,9 @@
     },
     {
       "label": "class",
-      "insertText": "class | {\n  constructor() {\n    \n  }\n}",
+      "insertText": "class ${1:Name} {\n\tconstructor($2) {\n\t\t$0\n\t}\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "extends",
@@ -123,9 +123,9 @@
     },
     {
       "label": "import",
-      "insertText": "import { | } from '';",
+      "insertText": "import { ${1:name} } from '${2:module}';",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "import default",
@@ -297,15 +297,15 @@
     },
     {
       "label": "get",
-      "insertText": "get |() {\n  return ;\n}",
+      "insertText": "get ${1:property}() {\n\treturn ${2:value};\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "set",
-      "insertText": "set |(value) {\n  \n}",
+      "insertText": "set ${1:property}(${2:value}) {\n\t$0\n}",
       "detail": "Keyword",
-      "type": "KEYWORD"
+      "type": "SNIPPET"
     },
     {
       "label": "console.log",
@@ -315,45 +315,45 @@
     },
     {
       "label": "console.warn",
-      "insertText": "console.warn(|);",
+      "insertText": "console.warn(${1:message});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.error",
-      "insertText": "console.error(|);",
+      "insertText": "console.error(${1:error});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.info",
-      "insertText": "console.info(|);",
+      "insertText": "console.info(${1:message});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.table",
-      "insertText": "console.table(|);",
+      "insertText": "console.table(${1:data});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.time",
-      "insertText": "console.time('|');",
+      "insertText": "console.time('${1:label}');",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.timeEnd",
-      "insertText": "console.timeEnd('|');",
+      "insertText": "console.timeEnd('${1:label}');",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.group",
-      "insertText": "console.group('|');",
+      "insertText": "console.group('${1:label}');",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.groupEnd",
@@ -363,15 +363,15 @@
     },
     {
       "label": "console.dir",
-      "insertText": "console.dir(|);",
+      "insertText": "console.dir(${1:object});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "console.assert",
-      "insertText": "console.assert(|, '');",
+      "insertText": "console.assert(${1:condition}, '${2:message}');",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "JSON.parse",
@@ -387,111 +387,111 @@
     },
     {
       "label": "Array.from",
-      "insertText": "Array.from(|)",
+      "insertText": "Array.from(${1:arrayLike})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Array.isArray",
-      "insertText": "Array.isArray(|)",
+      "insertText": "Array.isArray(${1:value})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.keys",
-      "insertText": "Object.keys(|)",
+      "insertText": "Object.keys(${1:object})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.values",
-      "insertText": "Object.values(|)",
+      "insertText": "Object.values(${1:object})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.entries",
-      "insertText": "Object.entries(|)",
+      "insertText": "Object.entries(${1:object})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.assign",
-      "insertText": "Object.assign({}, |)",
+      "insertText": "Object.assign(${1:target}, ${2:source})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.create",
-      "insertText": "Object.create(|)",
+      "insertText": "Object.create(${1:proto})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.freeze",
-      "insertText": "Object.freeze(|)",
+      "insertText": "Object.freeze(${1:object})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.fromEntries",
-      "insertText": "Object.fromEntries(|)",
+      "insertText": "Object.fromEntries(${1:entries})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Object.hasOwn",
-      "insertText": "Object.hasOwn(|, '')",
+      "insertText": "Object.hasOwn(${1:object}, '${2:property}')",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Promise.all",
-      "insertText": "Promise.all([|])",
+      "insertText": "Promise.all([${1:promises}])",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Promise.race",
-      "insertText": "Promise.race([|])",
+      "insertText": "Promise.race([${1:promises}])",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Promise.allSettled",
-      "insertText": "Promise.allSettled([|])",
+      "insertText": "Promise.allSettled([${1:promises}])",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Promise.any",
-      "insertText": "Promise.any([|])",
+      "insertText": "Promise.any([${1:promises}])",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Promise.resolve",
-      "insertText": "Promise.resolve(|)",
+      "insertText": "Promise.resolve(${1:value})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Promise.reject",
-      "insertText": "Promise.reject(|)",
+      "insertText": "Promise.reject(${1:reason})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "structuredClone",
-      "insertText": "structuredClone(|)",
+      "insertText": "structuredClone(${1:value})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "queueMicrotask",
-      "insertText": "queueMicrotask(() => {\n  |\n});",
+      "insertText": "queueMicrotask(() => {\n\t$0\n});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "globalThis",
@@ -501,69 +501,69 @@
     },
     {
       "label": "parseInt",
-      "insertText": "parseInt(|, 10)",
+      "insertText": "parseInt(${1:string}, 10)",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "parseFloat",
-      "insertText": "parseFloat(|)",
+      "insertText": "parseFloat(${1:string})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "isNaN",
-      "insertText": "isNaN(|)",
+      "insertText": "isNaN(${1:value})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "isFinite",
-      "insertText": "isFinite(|)",
+      "insertText": "isFinite(${1:value})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "encodeURIComponent",
-      "insertText": "encodeURIComponent(|)",
+      "insertText": "encodeURIComponent(${1:uriComponent})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "decodeURIComponent",
-      "insertText": "decodeURIComponent(|)",
+      "insertText": "decodeURIComponent(${1:encodedURI})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "encodeURI",
-      "insertText": "encodeURI(|)",
+      "insertText": "encodeURI(${1:uri})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "decodeURI",
-      "insertText": "decodeURI(|)",
+      "insertText": "decodeURI(${1:encodedURI})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "atob",
-      "insertText": "atob(|)",
+      "insertText": "atob(${1:encodedData})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "btoa",
-      "insertText": "btoa(|)",
+      "insertText": "btoa(${1:stringToEncode})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "fetch",
-      "insertText": "fetch('|')",
+      "insertText": "fetch('${1:url}')",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "setTimeout",
@@ -579,57 +579,57 @@
     },
     {
       "label": "clearTimeout",
-      "insertText": "clearTimeout(|);",
+      "insertText": "clearTimeout(${1:timeoutId});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "clearInterval",
-      "insertText": "clearInterval(|);",
+      "insertText": "clearInterval(${1:intervalId});",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "requestAnimationFrame",
-      "insertText": "requestAnimationFrame(|)",
+      "insertText": "requestAnimationFrame(${1:callback})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "cancelAnimationFrame",
-      "insertText": "cancelAnimationFrame(|)",
+      "insertText": "cancelAnimationFrame(${1:requestId})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "requestIdleCallback",
-      "insertText": "requestIdleCallback((deadline) => {\n  |\n})",
+      "insertText": "requestIdleCallback((${1:deadline}) => {\n\t$0\n})",
       "detail": "Built-in",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "document.getElementById",
-      "insertText": "document.getElementById('|')",
+      "insertText": "document.getElementById('${1:id}')",
       "detail": "DOM API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "document.querySelector",
-      "insertText": "document.querySelector('|')",
+      "insertText": "document.querySelector('${1:selector}')",
       "detail": "DOM API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "document.querySelectorAll",
-      "insertText": "document.querySelectorAll('|')",
+      "insertText": "document.querySelectorAll('${1:selector}')",
       "detail": "DOM API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "document.createElement",
-      "insertText": "document.createElement('|')",
+      "insertText": "document.createElement('${1:tagName}')",
       "detail": "DOM API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "document.createDocumentFragment",
@@ -675,27 +675,27 @@
     },
     {
       "label": "addEventListener",
-      "insertText": "addEventListener('|', (e) => {\n  \n})",
+      "insertText": "addEventListener('${1:event}', (${2:e}) => {\n\t$0\n})",
       "detail": "Event",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "removeEventListener",
-      "insertText": "removeEventListener('|', )",
+      "insertText": "removeEventListener('${1:event}', ${2:listener})",
       "detail": "Event",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "dispatchEvent",
-      "insertText": "dispatchEvent(new Event('|'))",
+      "insertText": "dispatchEvent(new Event('${1:event}'))",
       "detail": "Event",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "CustomEvent",
-      "insertText": "new CustomEvent('|', { detail: {} })",
+      "insertText": "new CustomEvent('${1:event}', { detail: {$2} })",
       "detail": "Event",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "window.location",
@@ -717,87 +717,87 @@
     },
     {
       "label": "window.matchMedia",
-      "insertText": "window.matchMedia('|')",
+      "insertText": "window.matchMedia('${1:mediaQuery}')",
       "detail": "Window API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "window.getComputedStyle",
-      "insertText": "window.getComputedStyle(|)",
+      "insertText": "window.getComputedStyle(${1:element})",
       "detail": "Window API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "window.scrollTo",
-      "insertText": "window.scrollTo({ top: |, behavior: 'smooth' })",
+      "insertText": "window.scrollTo({ top: ${1:0}, behavior: 'smooth' })",
       "detail": "Window API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "localStorage.getItem",
-      "insertText": "localStorage.getItem('|')",
+      "insertText": "localStorage.getItem('${1:key}')",
       "detail": "Storage",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "localStorage.setItem",
-      "insertText": "localStorage.setItem('|', )",
+      "insertText": "localStorage.setItem('${1:key}', ${2:value})",
       "detail": "Storage",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "localStorage.removeItem",
-      "insertText": "localStorage.removeItem('|')",
+      "insertText": "localStorage.removeItem('${1:key}')",
       "detail": "Storage",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "sessionStorage.getItem",
-      "insertText": "sessionStorage.getItem('|')",
+      "insertText": "sessionStorage.getItem('${1:key}')",
       "detail": "Storage",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "sessionStorage.setItem",
-      "insertText": "sessionStorage.setItem('|', )",
+      "insertText": "sessionStorage.setItem('${1:key}', ${2:value})",
       "detail": "Storage",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "alert",
-      "insertText": "alert('|');",
+      "insertText": "alert('${1:message}');",
       "detail": "Dialog",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "confirm",
-      "insertText": "confirm('|')",
+      "insertText": "confirm('${1:message}')",
       "detail": "Dialog",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "prompt",
-      "insertText": "prompt('|', '')",
+      "insertText": "prompt('${1:message}', '${2:default}')",
       "detail": "Dialog",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "IntersectionObserver",
-      "insertText": "new IntersectionObserver((entries) => {\n  entries.forEach(entry => {\n    if (entry.isIntersecting) {\n      |\n    }\n  });\n}, { threshold: 0.1 })",
+      "insertText": "new IntersectionObserver((${1:entries}) => {\n\t${1:entries}.forEach(${2:entry} => {\n\t\tif (${2:entry}.isIntersecting) {\n\t\t\t$0\n\t\t}\n\t});\n}, { threshold: ${3:0.1} })",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "ResizeObserver",
-      "insertText": "new ResizeObserver((entries) => {\n  for (const entry of entries) {\n    |\n  }\n})",
+      "insertText": "new ResizeObserver((${1:entries}) => {\n\tfor (const ${2:entry} of ${1:entries}) {\n\t\t$0\n\t}\n})",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "MutationObserver",
-      "insertText": "new MutationObserver((mutations) => {\n  for (const mutation of mutations) {\n    |\n  }\n})",
+      "insertText": "new MutationObserver((${1:mutations}) => {\n\tfor (const ${2:mutation} of ${1:mutations}) {\n\t\t$0\n\t}\n})",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "AbortController",
@@ -807,27 +807,27 @@
     },
     {
       "label": "URLSearchParams",
-      "insertText": "new URLSearchParams(|)",
+      "insertText": "new URLSearchParams(${1:init})",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "FormData",
-      "insertText": "new FormData(|)",
+      "insertText": "new FormData(${1:form})",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Blob",
-      "insertText": "new Blob([|], { type: '' })",
+      "insertText": "new Blob([${1:blobParts}], { type: '${2:type}' })",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "File",
-      "insertText": "new File([|], '', { type: '' })",
+      "insertText": "new File([${1:fileBits}], '${2:fileName}', { type: '${3:type}' })",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "FileReader",
@@ -837,21 +837,21 @@
     },
     {
       "label": "WebSocket",
-      "insertText": "new WebSocket('|')",
+      "insertText": "new WebSocket('${1:url}')",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "Worker",
-      "insertText": "new Worker('|')",
+      "insertText": "new Worker('${1:url}')",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "BroadcastChannel",
-      "insertText": "new BroadcastChannel('|')",
+      "insertText": "new BroadcastChannel('${1:channelName}')",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "TextEncoder",
@@ -861,9 +861,9 @@
     },
     {
       "label": "TextDecoder",
-      "insertText": "new TextDecoder(|)",
+      "insertText": "new TextDecoder(${1:label})",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "DOMParser",
@@ -873,9 +873,9 @@
     },
     {
       "label": "URL",
-      "insertText": "new URL('|')",
+      "insertText": "new URL('${1:url}')",
       "detail": "Web API",
-      "type": "BUILTIN"
+      "type": "SNIPPET"
     },
     {
       "label": "crypto.randomUUID",
@@ -909,19 +909,19 @@
     },
     {
       "label": "async/await fetch",
-      "insertText": "async function fetchData() {\n  try {\n    const response = await fetch('|');\n    const data = await response.json();\n    return data;\n  } catch (error) {\n    console.error('Error:', error);\n  }\n}",
+      "insertText": "async function ${1:fetchData}() {\n\ttry {\n\t\tconst ${2:response} = await fetch('${3:url}');\n\t\tconst ${4:data} = await ${2:response}.json();\n\t\treturn ${4:data};\n\t} catch (${5:error}) {\n\t\tconsole.error('Error:', ${5:error});\n\t}\n}",
       "detail": "Fetch Pattern",
       "type": "SNIPPET"
     },
     {
       "label": "fetch.then",
-      "insertText": "fetch('|')\n  .then(res => res.json())\n  .then(data => console.log(data))\n  .catch(err => console.error(err));",
+      "insertText": "fetch('${1:url}')\n\t.then(${2:res} => ${2:res}.json())\n\t.then(${3:data} => console.log(${3:data}))\n\t.catch(${4:err} => console.error(${4:err}));",
       "detail": "Fetch with .then()",
       "type": "SNIPPET"
     },
     {
       "label": "fetch POST",
-      "insertText": "fetch('|', {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json' },\n  body: JSON.stringify({})\n})",
+      "insertText": "fetch('${1:url}', {\n\tmethod: '${2:POST}',\n\theaders: { 'Content-Type': 'application/json' },\n\tbody: JSON.stringify(${3:{}})\n})",
       "detail": "Fetch POST",
       "type": "SNIPPET"
     },
@@ -975,25 +975,25 @@
     },
     {
       "label": "IIFE",
-      "insertText": "(() => {\n  |\n})();",
+      "insertText": "(() => {\n\t$0\n})();",
       "detail": "Immediately Invoked",
       "type": "SNIPPET"
     },
     {
       "label": "class with methods",
-      "insertText": "class | {\n  #field;\n\n  constructor() {\n    this.#field = null;\n  }\n\n  get field() {\n    return this.#field;\n  }\n\n  set field(value) {\n    this.#field = value;\n  }\n}",
+      "insertText": "class ${1:Name} {\n\t#${2:field};\n\n\tconstructor() {\n\t\tthis.#${2:field} = null;\n\t}\n\n\tget ${2:field}() {\n\t\treturn this.#${2:field};\n\t}\n\n\tset ${2:field}(value) {\n\t\tthis.#${2:field} = value;\n\t}\n}",
       "detail": "Class template",
       "type": "SNIPPET"
     },
     {
       "label": "try/catch/finally",
-      "insertText": "try {\n  |\n} catch (error) {\n  console.error(error);\n} finally {\n  \n}",
+      "insertText": "try {\n\t$1\n} catch (${2:error}) {\n\tconsole.error(${2:error});\n} finally {\n\t$0\n}",
       "detail": "Error handling",
       "type": "SNIPPET"
     },
     {
       "label": "promise new",
-      "insertText": "new Promise((resolve, reject) => {\n  |\n})",
+      "insertText": "new Promise((${1:resolve}, ${2:reject}) => {\n\t$0\n})",
       "detail": "Promise constructor",
       "type": "SNIPPET"
     },
@@ -1011,43 +1011,43 @@
     },
     {
       "label": "destructure object",
-      "insertText": "const { | } = ;",
+      "insertText": "const { ${1:property} } = ${2:object};",
       "detail": "Destructuring",
       "type": "SNIPPET"
     },
     {
       "label": "destructure array",
-      "insertText": "const [|] = ;",
+      "insertText": "const [${1:item}] = ${2:array};",
       "detail": "Destructuring",
       "type": "SNIPPET"
     },
     {
       "label": "spread",
-      "insertText": "...| ",
+      "insertText": "...${1:iterable}",
       "detail": "Spread/Rest",
       "type": "SNIPPET"
     },
     {
       "label": "template literal",
-      "insertText": "`${|}`",
+      "insertText": "`${${1:expression}}`",
       "detail": "Template string",
       "type": "SNIPPET"
     },
     {
       "label": "ternary",
-      "insertText": "| ? : ",
+      "insertText": "${1:condition} ? ${2:exprIfTrue} : ${3:exprIfFalse}",
       "detail": "Conditional expression",
       "type": "SNIPPET"
     },
     {
       "label": "optional chaining",
-      "insertText": "|?.",
+      "insertText": "${1:object}?.${2:property}",
       "detail": "Optional chain",
       "type": "SNIPPET"
     },
     {
       "label": "nullish coalescing",
-      "insertText": "| ?? ",
+      "insertText": "${1:expression} ?? ${2:fallback}",
       "detail": "Nullish coalescing",
       "type": "SNIPPET"
     },
@@ -1059,19 +1059,19 @@
     },
     {
       "label": "export const",
-      "insertText": "export const | = ;",
+      "insertText": "export const ${1:name} = ${2:value};",
       "detail": "Module export",
       "type": "SNIPPET"
     },
     {
       "label": "module pattern",
-      "insertText": "const | = (() => {\n  \n  return {\n    \n  };\n})();",
+      "insertText": "const ${1:name} = (() => {\n\t$0\n\treturn {\n\t\t\n\t};\n})();",
       "detail": "Module pattern",
       "type": "SNIPPET"
     },
     {
       "label": "event delegation",
-      "insertText": "document.querySelector('|').addEventListener('click', (e) => {\n  if (e.target.matches('')) {\n    \n  }\n});",
+      "insertText": "document.querySelector('${1:selector}').addEventListener('click', (${2:e}) => {\n\tif (${2:e}.target.matches('${3:target}')) {\n\t\t$0\n\t}\n});",
       "detail": "Event delegation",
       "type": "SNIPPET"
     },

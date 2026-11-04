@@ -828,7 +828,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 offset = -after.length();
                 insertText = insertText.replace("|", "");
             }
-            items.add(new CompletionItem(label, insertText, "Media feature", CompletionItem.Type.CSS_VALUE, offset));
+            CompletionItem.Type type = insertText.contains("$") ? CompletionItem.Type.SNIPPET : CompletionItem.Type.CSS_VALUE;
+            items.add(new CompletionItem(label, insertText, "Media feature", type, offset));
         }
 
         List<CompletionItem> filtered = fuzzyFilter(items, word);
