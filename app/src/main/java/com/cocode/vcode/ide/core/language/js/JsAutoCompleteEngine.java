@@ -117,34 +117,36 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     /**
-     * Loads JavaScript/TypeScript built-in member-to-type mappings dynamically from assets/types/builtin_types.json.
+     * Loads JavaScript/TypeScript built-in member-to-type mappings dynamically from assets/data/javascript.json.
      * Supports both hierarchical/grouped definitions (e.g. "@STRING": { "split": "@ARRAY" }) and
      * flat key-value pairs (e.g. "@STRING.split": "@ARRAY").
      */
     public static synchronized void loadBuiltinTypeTable() {
         BuiltinTypeTable.clear();
-        String json = com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.readAsset("types/builtin_types.json");
-        if (json != null && !json.isEmpty()) {
-            try {
-                JSONObject root = new JSONObject(json);
-                Iterator<String> keys = root.keys();
-                while (keys.hasNext()) {
-                    String key = keys.next();
-                    Object val = root.get(key);
-                    if (val instanceof JSONObject) {
-                        JSONObject methods = (JSONObject) val;
-                        Iterator<String> methodKeys = methods.keys();
-                        while (methodKeys.hasNext()) {
-                            String method = methodKeys.next();
-                            BuiltinTypeTable.put(key + "." + method, methods.getString(method));
+        if (com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.hasAssetOverride("types/builtin_types.json")) {
+            String json = com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.readAsset("types/builtin_types.json");
+            if (json != null && !json.isEmpty()) {
+                try {
+                    org.json.JSONObject root = new org.json.JSONObject(json);
+                    java.util.Iterator<String> keys = root.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        Object val = root.get(key);
+                        if (val instanceof org.json.JSONObject) {
+                            org.json.JSONObject methods = (org.json.JSONObject) val;
+                            java.util.Iterator<String> methodKeys = methods.keys();
+                            while (methodKeys.hasNext()) {
+                                String method = methodKeys.next();
+                                BuiltinTypeTable.put(key + "." + method, methods.getString(method));
+                            }
+                        } else if (val instanceof String) {
+                            BuiltinTypeTable.put(key, (String) val);
                         }
-                    } else if (val instanceof String) {
-                        BuiltinTypeTable.put(key, (String) val);
                     }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
+                return;
             }
-            return;
         }
 
         com.cocode.vcode.ide.core.completion.staticdata.JsSpecification spec =
@@ -152,6 +154,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         if (spec != null && !spec.builtinTypes.isEmpty()) {
             BuiltinTypeTable.putAll(spec.builtinTypes);
         }
+    }
+
+    public static synchronized void resetForTest() {
+        CACHED_CSS_STYLE_ITEMS = null;
+        BuiltinTypeTable.clear();
     }
 
     /**
@@ -212,6 +219,20 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
     private static volatile List<CompletionItem> CACHED_CSS_STYLE_ITEMS = null;
 
+    public static String camelToKebabCase(String camel) {
+        if (camel == null || camel.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < camel.length(); i++) {
+            char c = camel.charAt(i);
+            if (Character.isUpperCase(c)) {
+                sb.append('-').append(Character.toLowerCase(c));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
     public static String kebabToCamelCase(String kebab) {
         if (kebab == null || kebab.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
@@ -242,47 +263,62 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             String[] methods = {"setProperty", "getPropertyValue", "removeProperty", "item"};
             for (String m : methods) {
                 CompletionItem ci = new CompletionItem(m, m + "()", "CSSStyleDeclaration method", CompletionItem.Type.FUNCTION, m.length() + 1);
-                ci.setProximityBoost(140);
+                ci.setProximityBoost(160);
                 items.add(ci);
             }
             CompletionItem cssText = new CompletionItem("cssText", "cssText", "CSSStyleDeclaration property", CompletionItem.Type.VALUE, 0);
-            cssText.setProximityBoost(140);
+            cssText.setProximityBoost(160);
             items.add(cssText);
             CompletionItem len = new CompletionItem("length", "length", "CSSStyleDeclaration property", CompletionItem.Type.VALUE, 0);
-            len.setProximityBoost(140);
+            len.setProximityBoost(160);
             items.add(len);
 
-            String[] fallbackProps = {
+            Set<String> seen = new HashSet<>();
+            seen.add("setProperty");
+            seen.add("getPropertyValue");
+            seen.add("removeProperty");
+            seen.add("item");
+            seen.add("cssText");
+            seen.add("length");
+
+            String[] commonProps = {
                     "backgroundColor", "color", "display", "flexDirection", "justifyContent", "alignItems",
                     "zIndex", "opacity", "transform", "margin", "padding", "width", "height", "fontSize",
                     "fontWeight", "border", "borderRadius", "boxShadow", "cursor", "overflow", "position",
                     "top", "bottom", "left", "right", "textAlign", "lineHeight", "visibility", "whiteSpace"
             };
-            Set<String> seen = new HashSet<>();
-            for (String p : fallbackProps) {
-                seen.add(p);
-                CompletionItem ci = new CompletionItem(p, p, "CSS Property", CompletionItem.Type.VALUE, 0);
-                ci.setProximityBoost(140);
-                items.add(ci);
+            for (String p : commonProps) {
+                if (seen.add(p)) {
+                    CompletionItem ci = new CompletionItem(p, p, "CSS Property", CompletionItem.Type.VALUE, 0);
+                    ci.setProximityBoost(150);
+                    String kebab = camelToKebabCase(p);
+                    String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(kebab);
+                    if (doc != null && !doc.isEmpty()) {
+                        ci.setDocumentation(doc);
+                    }
+                    items.add(ci);
+                }
             }
 
-            String json = com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.readAsset("completions/css_properties.json");
-            if (json != null && !json.isEmpty()) {
-                try {
-                    JSONArray arr = new JSONArray(json);
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject obj = arr.getJSONObject(i);
-                        String prop = obj.optString("property", "");
-                        if (!prop.isEmpty()) {
-                            String camel = kebabToCamelCase(prop);
-                            if (seen.add(camel)) {
-                                CompletionItem ci = new CompletionItem(camel, camel, "CSS Property", CompletionItem.Type.VALUE, 0);
-                                ci.setProximityBoost(140);
-                                items.add(ci);
+            com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem[] cssProps =
+                    com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssProperties();
+            if (cssProps != null && cssProps.length > 0) {
+                for (com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem item : cssProps) {
+                    if (item != null && item.label != null && !item.label.isEmpty() && !item.label.startsWith("-")) {
+                        String camel = kebabToCamelCase(item.label);
+                        if (seen.add(camel)) {
+                            CompletionItem ci = new CompletionItem(camel, camel, "CSS Property", CompletionItem.Type.VALUE, 0);
+                            ci.setProximityBoost(140);
+                            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(item.label);
+                            if (doc == null || doc.isEmpty()) {
+                                doc = item.detail;
                             }
+                            if (doc != null && !doc.isEmpty()) {
+                                ci.setDocumentation(doc);
+                            }
+                            items.add(ci);
                         }
                     }
-                } catch (Exception ignored) {
                 }
             }
             CACHED_CSS_STYLE_ITEMS = Collections.unmodifiableList(items);
@@ -388,42 +424,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         } catch (Exception ignored) {
         }
         if (builtinItems.isEmpty()) {
-            try {
-                String json = loadAssetJson("completions/js_keywords.json");
-                JSONArray arr = new JSONArray(json);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject obj = arr.getJSONObject(i);
-                    String label = obj.optString("label");
-                    String typeStr = obj.optString("type", "KEYWORD");
-                    String snippet = obj.optString("snippet", obj.optString("insertText", label));
-                    String detail = obj.optString("detail", "");
-
-                    CompletionItem.Type type;
-                    try {
-                        type = CompletionItem.Type.valueOf(typeStr);
-                    } catch (Exception e) {
-                        type = CompletionItem.Type.KEYWORD;
-                    }
-
-                    int offset = 0;
-                    if (snippet.contains("|")) {
-                        String after = snippet.substring(snippet.indexOf('|') + 1);
-                        offset = -after.length();
-                        snippet = snippet.replace("|", "");
-                    }
-                    builtinItems.add(new CompletionItem(label, snippet, detail, type, offset));
-                }
-            } catch (Exception e) {
-                // Non-critical
+            JsKeywords.ensureLoaded();
+            for (String kw : JsKeywords.JS_KEYWORDS) {
+                builtinItems.add(new CompletionItem(kw, kw, "Keyword", CompletionItem.Type.KEYWORD, 0));
             }
-            if (builtinItems.isEmpty()) {
-                JsKeywords.ensureLoaded();
-                for (String kw : JsKeywords.JS_KEYWORDS) {
-                    builtinItems.add(new CompletionItem(kw, kw, "Keyword", CompletionItem.Type.KEYWORD, 0));
-                }
-                for (String b : JsKeywords.JS_BUILTINS) {
-                    builtinItems.add(new CompletionItem(b, b, "Built-in", CompletionItem.Type.BUILTIN, 0));
-                }
+            for (String b : JsKeywords.JS_BUILTINS) {
+                builtinItems.add(new CompletionItem(b, b, "Built-in", CompletionItem.Type.BUILTIN, 0));
             }
         }
         try {

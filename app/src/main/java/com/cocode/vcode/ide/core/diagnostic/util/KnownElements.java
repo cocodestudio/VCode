@@ -32,17 +32,17 @@ public final class KnownElements {
     public static final Map<String, String> VENDOR_PREFIX_NEEDED = new LinkedHashMap<>();
     public static final Map<String, Set<String>> CSS_SHORTHAND_LONGHANDS = new HashMap<>();
 
-    // JS / Async API lookup tables — populated from types/js_globals.json
+    // JS / Async API lookup tables — populated from assets/data/javascript.json
     public static final Set<String> JS_GLOBALS = new HashSet<>();
     public static final Set<String> NODE_GLOBALS = new HashSet<>();
     public static final Set<String> ASYNC_APIS = new HashSet<>();
 
-    // HTML tag, void element & inline element lookup tables — populated from completions/html_tags.json
+    // HTML tag, void element & inline element lookup tables — populated from assets/data/html.json
     public static final Set<String> VOID_ELEMENTS = new HashSet<>();
     public static final Set<String> VALID_HTML_TAGS = new HashSet<>();
     public static final Set<String> INLINE_ELEMENTS = new HashSet<>();
 
-    // CSS properties & colors — populated from completions/css_properties.json & css_colors.json
+    // CSS properties & colors — populated from assets/data/css.json
     public static final Set<String> VALID_CSS_PROPERTIES = new HashSet<>();
     public static final Set<String> CSS_COLOR_PROPERTIES = new HashSet<>();
     public static final Set<String> CSS_NAMED_COLORS = new HashSet<>();
@@ -342,27 +342,6 @@ public final class KnownElements {
         JS_GLOBALS.clear();
         NODE_GLOBALS.clear();
         ASYNC_APIS.clear();
-
-        String json = StaticAssetReader.readAsset("types/js_globals.json");
-        if (json != null && !json.isEmpty()) {
-            try {
-                JSONObject root = new JSONObject(json);
-                if (root.has("globals")) {
-                    JSONArray arr = root.getJSONArray("globals");
-                    for (int i = 0; i < arr.length(); i++) JS_GLOBALS.add(arr.getString(i));
-                }
-                if (root.has("nodeGlobals")) {
-                    JSONArray arr = root.getJSONArray("nodeGlobals");
-                    for (int i = 0; i < arr.length(); i++) NODE_GLOBALS.add(arr.getString(i));
-                }
-                if (root.has("asyncApis")) {
-                    JSONArray arr = root.getJSONArray("asyncApis");
-                    for (int i = 0; i < arr.length(); i++) ASYNC_APIS.add(arr.getString(i));
-                }
-            } catch (Exception ignored) {
-            }
-            return;
-        }
 
         com.cocode.vcode.ide.core.completion.staticdata.JsSpecification spec =
                 StaticCompletionLoader.getJsSpecification();

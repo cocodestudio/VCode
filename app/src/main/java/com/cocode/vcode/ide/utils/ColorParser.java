@@ -1,12 +1,9 @@
 package com.cocode.vcode.ide.utils;
 
 
-import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 
-import org.json.JSONObject;
 
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,27 +37,6 @@ public class ColorParser {
 
     private static void loadNamedColors() {
         NAMED_COLORS.clear();
-
-        String jsonStr = StaticAssetReader.readAsset("completions/css_colors.json");
-        if (jsonStr != null && !jsonStr.trim().isEmpty()) {
-            try {
-                JSONObject root = new JSONObject(jsonStr);
-                if (root.has("named_hex")) {
-                    JSONObject obj = root.getJSONObject("named_hex");
-                    Iterator<String> keys = obj.keys();
-                    while (keys.hasNext()) {
-                        String name = keys.next();
-                        String hex = obj.getString(name);
-                        Integer val = parseHex(hex);
-                        if (val != null) {
-                            NAMED_COLORS.put(name, val);
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-            return;
-        }
 
         com.cocode.vcode.ide.core.completion.staticdata.CssSpecification spec =
                 com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssSpecification();

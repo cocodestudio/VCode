@@ -66,6 +66,14 @@ public final class StaticAssetReader {
     }
 
     /**
+     * Checks whether an explicit test override is registered for the specified asset path.
+     * Prevents triggering costly disk opens or FileNotFoundExceptions for retired legacy assets.
+     */
+    public static boolean hasAssetOverride(String assetPath) {
+        return assetPath != null && overrides.containsKey(assetPath);
+    }
+
+    /**
      * Drop all overrides, cached asset content, and the cached context (test-only).
      */
     public static synchronized void resetForTest() {

@@ -1,16 +1,12 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.completion.staticdata.JsSpecification;
-import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
@@ -59,13 +55,6 @@ public class JsStandardLibrary {
         GLOBAL_SIGNATURES.clear();
         PROTOTYPE_SIGNATURES_BY_NAME.clear();
 
-        // Check if legacy asset path is overridden in test environment
-        String jsonStr = StaticAssetReader.readAsset("types/js_standard_library.json");
-        if (jsonStr != null && !jsonStr.trim().isEmpty()) {
-            parseLegacyJson(jsonStr);
-            return;
-        }
-
         JsSpecification spec = StaticCompletionLoader.getJsSpecification();
         if (spec != null) {
             DOT_METHODS = spec.dotMethods;
@@ -77,138 +66,6 @@ public class JsStandardLibrary {
             GLOBAL_SIGNATURES.putAll(spec.globalSignatures);
             PROTOTYPE_SIGNATURES_BY_NAME.putAll(spec.prototypeSignaturesByName);
         } else {
-            DOT_METHODS = new String[0][0];
-            EVENT_NAMES = new String[0];
-        }
-    }
-
-    private static void parseLegacyJson(String jsonStr) {
-        try {
-            JSONObject root = new JSONObject(jsonStr);
-
-            // Load static container methods
-            if (root.has("dotMethods")) {
-                JSONObject dotObj = root.getJSONObject("dotMethods");
-                int size = dotObj.length();
-                String[][] dotMethods = new String[size][2];
-                Iterator<String> keys = dotObj.keys();
-                int idx = 0;
-                while (keys.hasNext()) {
-                    String objName = keys.next();
-                    JSONArray arr = dotObj.getJSONArray(objName);
-                    StringBuilder sb = new StringBuilder();
-                    for (int i = 0; i < arr.length(); i++) {
-                        if (i > 0) sb.append(',');
-                        sb.append(arr.getString(i));
-                    }
-                    dotMethods[idx][0] = objName;
-                    dotMethods[idx][1] = sb.toString();
-                    idx++;
-                }
-                DOT_METHODS = dotMethods;
-            } else {
-                DOT_METHODS = new String[0][0];
-            }
-
-            // Load DOM event names
-            if (root.has("eventNames")) {
-                JSONArray evArr = root.getJSONArray("eventNames");
-                String[] eventNames = new String[evArr.length()];
-                for (int i = 0; i < evArr.length(); i++) {
-                    eventNames[i] = evArr.getString(i);
-                }
-                EVENT_NAMES = eventNames;
-            } else {
-                EVENT_NAMES = new String[0];
-            }
-
-            // Load prototype methods by receiver type
-            if (root.has("prototypeMethods")) {
-                JSONObject protoObj = root.getJSONObject("prototypeMethods");
-                Iterator<String> keys = protoObj.keys();
-                while (keys.hasNext()) {
-                    String typeName = keys.next();
-                    JSONArray arr = protoObj.getJSONArray(typeName);
-                    String[] methods = new String[arr.length()];
-                    for (int i = 0; i < arr.length(); i++) {
-                        methods[i] = arr.getString(i);
-                    }
-                    PROTOTYPE_METHODS.put(typeName, methods);
-                }
-            }
-
-            // Load fluent chain return types
-            if (root.has("chainReturnTypes")) {
-                JSONObject chainObj = root.getJSONObject("chainReturnTypes");
-                Iterator<String> keys = chainObj.keys();
-                while (keys.hasNext()) {
-                    String method = keys.next();
-                    CHAIN_RETURN_TYPES.put(method, chainObj.getString(method));
-                }
-            }
-
-            // Load asynchronous and Promise-returning functions
-            if (root.has("promiseFunctions")) {
-                JSONArray pfArr = root.getJSONArray("promiseFunctions");
-                for (int i = 0; i < pfArr.length(); i++) {
-                    PROMISE_FUNCTIONS.add(pfArr.getString(i));
-                }
-            }
-
-            // Load LSP signatures and member metadata
-            if (root.has("lspMembers")) {
-                JSONObject lspObj = root.getJSONObject("lspMembers");
-                Iterator<String> containerKeys = lspObj.keys();
-                while (containerKeys.hasNext()) {
-                    String container = containerKeys.next();
-                    JSONArray members = lspObj.getJSONArray(container);
-                    Map<String, SignatureInfo> containerMap = SIGNATURES_BY_CONTAINER.computeIfAbsent(container, k -> new HashMap<>());
-
-                    for (int i = 0; i < members.length(); i++) {
-                        JSONObject m = members.getJSONObject(i);
-                        String name = m.optString("name", "");
-                        if (name.isEmpty()) continue;
-                        String kind = m.optString("kind", "fn");
-                        if (!"fn".equals(kind)) continue;
-
-                        String detail = m.optString("detail", name);
-                        String doc = m.optString("doc", "");
-                        java.util.List<String> params = new java.util.ArrayList<>();
-
-                        if (m.has("params")) {
-                            JSONArray pArr = m.getJSONArray("params");
-                            for (int p = 0; p < pArr.length(); p++) {
-                                params.add(pArr.getString(p));
-                            }
-                        } else {
-                            int open = detail.indexOf('(');
-                            int close = detail.lastIndexOf(')');
-                            if (open >= 0 && close > open) {
-                                String paramStr = detail.substring(open + 1, close).trim();
-                                if (!paramStr.isEmpty()) {
-                                    String[] parts = paramStr.split(",");
-                                    for (String part : parts) {
-                                        params.add(part.trim());
-                                    }
-                                }
-                            }
-                        }
-
-                        String snippet = m.optString("snippetTemplate", m.optString("snippet", null));
-                        SignatureInfo sig = new SignatureInfo(name, detail, doc, params, snippet);
-                        containerMap.put(name, sig);
-
-                        if ("__global__".equals(container) || "window".equals(container)) {
-                            GLOBAL_SIGNATURES.putIfAbsent(name, sig);
-                        }
-                        if (container.startsWith("__") && !"__global__".equals(container)) {
-                            PROTOTYPE_SIGNATURES_BY_NAME.putIfAbsent(name, sig);
-                        }
-                    }
-                }
-            }
-
-        } catch (Exception ignored) {
             DOT_METHODS = new String[0][0];
             EVENT_NAMES = new String[0];
         }

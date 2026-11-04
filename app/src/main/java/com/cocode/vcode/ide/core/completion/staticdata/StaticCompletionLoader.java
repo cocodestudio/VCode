@@ -695,6 +695,7 @@ public final class StaticCompletionLoader {
         CssStaticCompletionDispatcher.clearCachesForTest();
         JsonStaticCompletionDispatcher.clearCachesForTest();
         com.cocode.vcode.ide.core.diagnostic.util.KnownElements.resetForTest();
+        com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine.resetForTest();
     }
 
     // --- Data Loaders & Binary Cache Management -----------------------
@@ -704,16 +705,18 @@ public final class StaticCompletionLoader {
             if (htmlSpecificationCache != null) return;
 
             // 1. Check for test overrides on legacy asset path
-            String legacyOverride = StaticAssetReader.readAsset(HTML_TAGS_ASSET);
-            if (!legacyOverride.isEmpty()) {
-                List<String> gAttrs = new ArrayList<>();
-                List<String> gPrefixes = new ArrayList<>();
-                StaticCompletionItem[] tags = parseHtmlTags(legacyOverride, gAttrs, gPrefixes);
-                HtmlSpecification spec = new HtmlSpecification(
-                        tags, gAttrs.toArray(new String[0]), gPrefixes.toArray(new String[0]),
-                        null, null, null, null, null, null);
-                setHtmlSpecification(spec);
-                return;
+            if (StaticAssetReader.hasAssetOverride(HTML_TAGS_ASSET)) {
+                String legacyOverride = StaticAssetReader.readAsset(HTML_TAGS_ASSET);
+                if (!legacyOverride.isEmpty()) {
+                    List<String> gAttrs = new ArrayList<>();
+                    List<String> gPrefixes = new ArrayList<>();
+                    StaticCompletionItem[] tags = parseHtmlTags(legacyOverride, gAttrs, gPrefixes);
+                    HtmlSpecification spec = new HtmlSpecification(
+                            tags, gAttrs.toArray(new String[0]), gPrefixes.toArray(new String[0]),
+                            null, null, null, null, null, null);
+                    setHtmlSpecification(spec);
+                    return;
+                }
             }
 
             // 2. Try warm start from binary cache
@@ -743,23 +746,27 @@ public final class StaticCompletionLoader {
             if (cssSpecificationCache != null) return;
 
             // 1. Check for test overrides on legacy asset path
-            String legacyPropsOverride = StaticAssetReader.readAsset(CSS_PROPERTIES_ASSET);
-            String legacyColorsOverride = StaticAssetReader.readAsset(CSS_COLORS_ASSET);
-            if (!legacyPropsOverride.isEmpty() || !legacyColorsOverride.isEmpty()) {
-                StaticCompletionItem[] props = !legacyPropsOverride.isEmpty()
-                        ? parseCssProperties(legacyPropsOverride)
-                        : new StaticCompletionItem[0];
-                Map<String, StaticCompletionItem> pMap = indexCssProperties(props);
-                CssColorSets colorSets = !legacyColorsOverride.isEmpty()
-                        ? parseCssColors(legacyColorsOverride)
-                        : new CssColorSets();
-                CssSpecification spec = new CssSpecification(
-                        props, pMap, new String[0], new String[0], new String[0],
-                        Collections.emptyList(), Collections.emptyList(),
-                        colorSets.colors, Collections.emptyMap(), colorSets.colorFunctions,
-                        colorSets.globalFunctions, Collections.emptyList(), Collections.emptyList());
-                setCssSpecification(spec);
-                return;
+            if (StaticAssetReader.hasAssetOverride(CSS_PROPERTIES_ASSET) || StaticAssetReader.hasAssetOverride(CSS_COLORS_ASSET)) {
+                String legacyPropsOverride = StaticAssetReader.hasAssetOverride(CSS_PROPERTIES_ASSET)
+                        ? StaticAssetReader.readAsset(CSS_PROPERTIES_ASSET) : "";
+                String legacyColorsOverride = StaticAssetReader.hasAssetOverride(CSS_COLORS_ASSET)
+                        ? StaticAssetReader.readAsset(CSS_COLORS_ASSET) : "";
+                if (!legacyPropsOverride.isEmpty() || !legacyColorsOverride.isEmpty()) {
+                    StaticCompletionItem[] props = !legacyPropsOverride.isEmpty()
+                            ? parseCssProperties(legacyPropsOverride)
+                            : new StaticCompletionItem[0];
+                    Map<String, StaticCompletionItem> pMap = indexCssProperties(props);
+                    CssColorSets colorSets = !legacyColorsOverride.isEmpty()
+                            ? parseCssColors(legacyColorsOverride)
+                            : new CssColorSets();
+                    CssSpecification spec = new CssSpecification(
+                            props, pMap, new String[0], new String[0], new String[0],
+                            Collections.emptyList(), Collections.emptyList(),
+                            colorSets.colors, Collections.emptyMap(), colorSets.colorFunctions,
+                            colorSets.globalFunctions, Collections.emptyList(), Collections.emptyList());
+                    setCssSpecification(spec);
+                    return;
+                }
             }
 
             // 2. Try warm start from binary cache
@@ -789,22 +796,24 @@ public final class StaticCompletionLoader {
             if (jsSpecificationCache != null) return;
 
             // 1. Check for test overrides on legacy asset path
-            String legacyOverride = StaticAssetReader.readAsset(JS_KEYWORDS_ASSET);
-            if (!legacyOverride.isEmpty()) {
-                StaticCompletionItem[] kws = parseJsKeywords(legacyOverride);
-                Set<String> kwSet = new HashSet<>();
-                for (StaticCompletionItem item : kws) {
-                    if (item.label != null && !item.label.contains(" ") && !item.label.contains(".")) {
-                        kwSet.add(item.label);
+            if (StaticAssetReader.hasAssetOverride(JS_KEYWORDS_ASSET)) {
+                String legacyOverride = StaticAssetReader.readAsset(JS_KEYWORDS_ASSET);
+                if (!legacyOverride.isEmpty()) {
+                    StaticCompletionItem[] kws = parseJsKeywords(legacyOverride);
+                    Set<String> kwSet = new HashSet<>();
+                    for (StaticCompletionItem item : kws) {
+                        if (item.label != null && !item.label.contains(" ") && !item.label.contains(".")) {
+                            kwSet.add(item.label);
+                        }
                     }
+                    JsSpecification spec = new JsSpecification(
+                            kws, kwSet, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                            new String[0][0], new String[0], Collections.emptyMap(), Collections.emptyMap(),
+                            Collections.emptySet(), Collections.emptyMap(), Collections.emptyMap(),
+                            Collections.emptyMap(), Collections.emptyMap(), Collections.emptyList());
+                    setJsSpecification(spec);
+                    return;
                 }
-                JsSpecification spec = new JsSpecification(
-                        kws, kwSet, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
-                        new String[0][0], new String[0], Collections.emptyMap(), Collections.emptyMap(),
-                        Collections.emptySet(), Collections.emptyMap(), Collections.emptyMap(),
-                        Collections.emptyMap(), Collections.emptyMap(), Collections.emptyList());
-                setJsSpecification(spec);
-                return;
             }
 
             // 2. Try warm start from binary cache
