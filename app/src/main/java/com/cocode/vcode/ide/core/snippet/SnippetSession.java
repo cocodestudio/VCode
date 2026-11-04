@@ -188,7 +188,7 @@ public class SnippetSession {
      */
     @NonNull
     public static SnippetSession create(@NonNull ParsedSnippet snippet, int insertionOffset,
-                                        @Nullable String baseIndent) {
+                                        @Nullable String baseIndent, @Nullable String indentUnit) {
         Objects.requireNonNull(snippet, "snippet cannot be null");
 
         // 1. Pre-compute default values and choice lists per tabstop index
@@ -230,7 +230,7 @@ public class SnippetSession {
         Map<Integer, TextRange> primaryRanges = new LinkedHashMap<>();
         Map<Integer, List<TextRange>> mirrorRanges = new LinkedHashMap<>();
 
-        expandNodeList(snippet.getRootNodes(), expandedBuffer, insertionOffset, baseIndent,
+        expandNodeList(snippet.getRootNodes(), expandedBuffer, insertionOffset, baseIndent, indentUnit,
                 defaultValues, choicesMap, primaryRanges, mirrorRanges);
 
         // 3. Assemble ordered TabstopGroup sequence
@@ -259,6 +259,31 @@ public class SnippetSession {
         return new SnippetSession(groups, fullExpandedText, insertionOffset, snippetEnd);
     }
 
+    @NonNull
+    public static SnippetSession create(@NonNull ParsedSnippet snippet, int insertionOffset,
+                                        @Nullable String baseIndent) {
+        return create(snippet, insertionOffset, baseIndent, "  ");
+    }
+
+    @NonNull
+    private static String normalizeSnippetText(@NonNull String rawText,
+                                               @Nullable String baseIndent,
+                                               @Nullable String indentUnit) {
+        if (rawText.isEmpty()) {
+            return rawText;
+        }
+        String text = rawText;
+        // If the editor is configured for spaces (or a custom tab unit), convert template '\t'
+        if (indentUnit != null && !"\t".equals(indentUnit) && text.contains("\t")) {
+            text = text.replace("\t", indentUnit);
+        }
+        // Align multi-line content with current line base indentation
+        if (baseIndent != null && !baseIndent.isEmpty() && text.contains("\n")) {
+            text = text.replace("\n", "\n" + baseIndent);
+        }
+        return text;
+    }
+
     private static void evaluatePlain(@NonNull List<SnippetNode> nodes, @NonNull StringBuilder sb) {
         for (SnippetNode node : nodes) {
             node.toPlainText(sb);
@@ -267,16 +292,14 @@ public class SnippetSession {
 
     private static void expandNodeList(@NonNull List<SnippetNode> nodes, @NonNull StringBuilder sb,
                                        int insertionOffset, @Nullable String baseIndent,
+                                       @Nullable String indentUnit,
                                        @NonNull Map<Integer, String> defaultValues,
                                        @NonNull Map<Integer, List<String>> choicesMap,
                                        @NonNull Map<Integer, TextRange> primaryRanges,
                                        @NonNull Map<Integer, List<TextRange>> mirrorRanges) {
         for (SnippetNode node : nodes) {
             if (node instanceof TextNode) {
-                String text = ((TextNode) node).getText();
-                if (baseIndent != null && !baseIndent.isEmpty() && text.contains("\n")) {
-                    text = text.replace("\n", "\n" + baseIndent);
-                }
+                String text = normalizeSnippetText(((TextNode) node).getText(), baseIndent, indentUnit);
                 sb.append(text);
             } else if (node instanceof TabstopNode) {
                 TabstopNode tabstop = (TabstopNode) node;
@@ -286,20 +309,16 @@ public class SnippetSession {
                 if (tabstop instanceof ChoiceNode) {
                     ChoiceNode cn = (ChoiceNode) tabstop;
                     String val = !cn.getChoices().isEmpty() ? cn.getChoices().get(0) : "";
-                    if (baseIndent != null && !baseIndent.isEmpty() && val.contains("\n")) {
-                        val = val.replace("\n", "\n" + baseIndent);
-                    }
+                    val = normalizeSnippetText(val, baseIndent, indentUnit);
                     sb.append(val);
                 } else if (tabstop instanceof PlaceholderNode) {
                     PlaceholderNode pn = (PlaceholderNode) tabstop;
-                    expandNodeList(pn.getChildren(), sb, insertionOffset, baseIndent,
+                    expandNodeList(pn.getChildren(), sb, insertionOffset, baseIndent, indentUnit,
                             defaultValues, choicesMap, primaryRanges, mirrorRanges);
                 } else {
                     // Simple TabstopNode ($1, $0)
                     String def = (idx == 0) ? "" : defaultValues.getOrDefault(idx, "");
-                    if (baseIndent != null && !baseIndent.isEmpty() && def.contains("\n")) {
-                        def = def.replace("\n", "\n" + baseIndent);
-                    }
+                    def = normalizeSnippetText(def, baseIndent, indentUnit);
                     sb.append(def);
                 }
 
@@ -361,7 +380,7 @@ public class SnippetSession {
         }
         // $0 is always sorted at the end of groups
         TabstopGroup last = groups.get(groups.size() - 1);
-        if (last.isFinalTabstop()) {
+        if (last != null && last.isFinalTabstop() && last.getPrimaryRange() != null) {
             return last.getPrimaryRange().getStart();
         }
         return snippetEnd;

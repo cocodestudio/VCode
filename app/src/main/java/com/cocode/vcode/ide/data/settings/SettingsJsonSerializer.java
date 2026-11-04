@@ -46,6 +46,8 @@ public final class SettingsJsonSerializer {
         // Editor settings
         JSONObject editor = new JSONObject();
         editor.put("fontSize", s.fontSize);
+        editor.put("tabSize", s.tabSize);
+        editor.put("insertSpaces", s.insertSpaces);
         editor.put("showLineNumbers", s.showLineNumbers);
         editor.put("autoCloseBrackets", s.autoCloseBrackets);
         editor.put("autoCloseQuotes", s.autoCloseQuotes);
@@ -104,6 +106,8 @@ public final class SettingsJsonSerializer {
             JSONObject ed = root.optJSONObject("editor");
             if (ed != null) {
                 if (ed.has("fontSize")) s.fontSize = ed.optInt("fontSize", s.fontSize);
+                if (ed.has("tabSize")) s.tabSize = ed.optInt("tabSize", s.tabSize);
+                if (ed.has("insertSpaces")) s.insertSpaces = ed.optBoolean("insertSpaces", s.insertSpaces);
                 if (ed.has("showLineNumbers"))
                     s.showLineNumbers = ed.optBoolean("showLineNumbers", s.showLineNumbers);
                 if (ed.has("autoCloseBrackets"))
@@ -183,6 +187,8 @@ public final class SettingsJsonSerializer {
 
         // 5. Flat dot-notation fallbacks (compatibility)
         if (root.has("editor.fontSize")) s.fontSize = root.optInt("editor.fontSize", s.fontSize);
+        if (root.has("editor.tabSize")) s.tabSize = root.optInt("editor.tabSize", s.tabSize);
+        if (root.has("editor.insertSpaces")) s.insertSpaces = root.optBoolean("editor.insertSpaces", s.insertSpaces);
         if (root.has("editor.showLineNumbers"))
             s.showLineNumbers = root.optBoolean("editor.showLineNumbers", s.showLineNumbers);
         if (root.has("editor.autoCloseBrackets"))

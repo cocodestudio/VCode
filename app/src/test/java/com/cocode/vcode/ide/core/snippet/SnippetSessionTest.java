@@ -122,12 +122,55 @@ public class SnippetSessionTest {
         ParsedSnippet parsed = TextMateSnippetParser.parse("if (${1:condition}) {\n\t${2:body}\n}");
         assertNotNull(parsed);
 
-        SnippetSession session = SnippetSession.create(parsed, 12, "    ");
+        SnippetSession session = SnippetSession.create(parsed, 12, "    ", "\t");
         String expanded = session.getExpandedText();
 
         assertTrue(expanded.contains("\n    \tbody\n    }"));
         assertEquals(12, session.getSnippetStart());
         assertEquals(12 + expanded.length(), session.getSnippetEnd());
+    }
+
+    @Test
+    public void testDynamicIndentationTwoSpaces() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("for (;;) {\n\t${1:item}\n}");
+        assertNotNull(parsed);
+
+        SnippetSession session = SnippetSession.create(parsed, 0, "", "  ");
+        String expanded = session.getExpandedText();
+        assertEquals("for (;;) {\n  item\n}", expanded);
+    }
+
+    @Test
+    public void testDynamicIndentationFourSpaces() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("for (;;) {\n\t${1:item}\n}");
+        assertNotNull(parsed);
+
+        SnippetSession session = SnippetSession.create(parsed, 0, "", "    ");
+        String expanded = session.getExpandedText();
+        assertEquals("for (;;) {\n    item\n}", expanded);
+    }
+
+    @Test
+    public void testDynamicIndentationTabs() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("for (;;) {\n\t${1:item}\n}");
+        assertNotNull(parsed);
+
+        SnippetSession session = SnippetSession.create(parsed, 0, "", "\t");
+        String expanded = session.getExpandedText();
+        assertEquals("for (;;) {\n\titem\n}", expanded);
+    }
+
+    @Test
+    public void testDynamicIndentationWithBaseIndentAndUnit() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("while (true) {\n\t${1:step};\n}");
+        assertNotNull(parsed);
+
+        // Base indentation: 4 spaces, indent unit: 2 spaces
+        SnippetSession session = SnippetSession.create(parsed, 20, "    ", "  ");
+        String expanded = session.getExpandedText();
+        assertEquals("while (true) {\n      step;\n    }", expanded);
+        assertEquals(20, session.getSnippetStart());
+        assertEquals(20 + expanded.length(), session.getSnippetEnd());
     }
 
     @Test

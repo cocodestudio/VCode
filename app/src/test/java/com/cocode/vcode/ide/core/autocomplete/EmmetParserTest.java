@@ -211,7 +211,7 @@ public class EmmetParserTest {
     @Test
     public void testCssNamedAbbreviation() {
         assertEquals("display: flex;", EmmetParser.expandCss("df"));
-        assertEquals("background-color: |;", EmmetParser.expandCss("bgc"));
+        assertEquals("background-color: $0;", EmmetParser.expandCss("bgc"));
         assertEquals("position: absolute;", EmmetParser.expandCss("posa"));
         assertEquals("position: relative;", EmmetParser.expandCss("posr"));
         assertEquals("text-align: center;", EmmetParser.expandCss("tac"));
@@ -304,7 +304,7 @@ public class EmmetParserTest {
     public void testDefaultTagAttributesInTree() {
         String aResult = EmmetParser.expandHtml("p>a", null);
         assertNotNull(aResult);
-        assertTrue(aResult.contains("<a href=\"|\">"));
+        assertTrue(aResult.contains("<a href=\"$0\">"));
 
         String imgResult = EmmetParser.expandHtml("div>img.thumb", null);
         assertNotNull(imgResult);
@@ -323,52 +323,52 @@ public class EmmetParserTest {
     public void testContainerFormattingAndCursor() {
         String div = EmmetParser.expandHtml("div.container", null);
         assertNotNull(div);
-        assertEquals("<div class=\"container\">\n  |\n</div>", div);
+        assertEquals("<div class=\"container\">\n  $0\n</div>", div);
 
         String section = EmmetParser.expandHtml("section#intro", null);
         assertNotNull(section);
-        assertEquals("<section id=\"intro\">\n  |\n</section>", section);
+        assertEquals("<section id=\"intro\">\n  $0\n</section>", section);
 
         String form = EmmetParser.expandHtml("form.login", null);
         assertNotNull(form);
-        assertEquals("<form class=\"login\" action=\"\">\n  |\n</form>", form);
+        assertEquals("<form class=\"login\" action=\"\">\n  $0\n</form>", form);
     }
 
     @Test
     public void testInlineChildrenFormatting() {
         String listWithLinks = EmmetParser.expandHtml("ul>li*3>a", null);
         assertNotNull(listWithLinks);
-        assertEquals("<ul>\n  <li><a href=\"|\"></a></li>\n  <li><a href=\"\"></a></li>\n  <li><a href=\"\"></a></li>\n</ul>", listWithLinks);
+        assertEquals("<ul>\n  <li><a href=\"$0\"></a></li>\n  <li><a href=\"\"></a></li>\n  <li><a href=\"\"></a></li>\n</ul>", listWithLinks);
 
         String pSpan = EmmetParser.expandHtml("p>span", null);
         assertNotNull(pSpan);
-        assertEquals("<p><span>|</span></p>", pSpan);
+        assertEquals("<p><span>$0</span></p>", pSpan);
 
         String pWithLinks = EmmetParser.expandHtml("p>{Click }+a{here}+{ to continue}", null);
         assertNotNull(pWithLinks);
-        assertEquals("<p>Click <a href=\"|\">here</a> to continue</p>", pWithLinks);
+        assertEquals("<p>Click <a href=\"$0\">here</a> to continue</p>", pWithLinks);
     }
 
     @Test
     public void testLeafCursorPlacementInNestedTrees() {
         String formInput = EmmetParser.expandHtml("form>input:text", null);
         assertNotNull(formInput);
-        assertEquals("<form action=\"\">\n  <input name=\"|\" id=\"\" type=\"text\">\n</form>", formInput);
+        assertEquals("<form action=\"\">\n  <input name=\"$0\" id=\"\" type=\"text\">\n</form>", formInput);
 
         String formSubmit = EmmetParser.expandHtml("form>btn:s.save", null);
         assertNotNull(formSubmit);
-        assertEquals("<form action=\"\">\n  <button class=\"save\" type=\"submit\">|</button>\n</form>", formSubmit);
+        assertEquals("<form action=\"\">\n  <button class=\"save\" type=\"submit\">$0</button>\n</form>", formSubmit);
     }
 
     @Test
     public void testCustomIndentationUnit() {
         String fourSpaces = EmmetParser.expandHtml("div.card", null, "    ");
         assertNotNull(fourSpaces);
-        assertEquals("<div class=\"card\">\n    |\n</div>", fourSpaces);
+        assertEquals("<div class=\"card\">\n    $0\n</div>", fourSpaces);
 
         String tabIndent = EmmetParser.expandHtml("div>p", null, "\t");
         assertNotNull(tabIndent);
-        assertEquals("<div>\n\t<p>|</p>\n</div>", tabIndent);
+        assertEquals("<div>\n\t<p>$0</p>\n</div>", tabIndent);
     }
 
     @Test
@@ -377,8 +377,8 @@ public class EmmetParserTest {
         assertNotNull(result);
         assertTrue(result.contains("<head>\n  <meta charset=\"UTF-8\">"));
         assertTrue(result.contains("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"));
-        assertTrue(result.contains("  <title>Document</title>"));
-        assertTrue(result.contains("<body>\n  |\n</body>"));
+        assertTrue(result.contains("  <title>${1:Document}</title>"));
+        assertTrue(result.contains("<body>\n  $0\n</body>"));
     }
 
     @Test
@@ -387,20 +387,20 @@ public class EmmetParserTest {
         assertNotNull(result);
         assertTrue(result.contains("<head>\n    <meta charset=\"UTF-8\">"));
         assertTrue(result.contains("    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"));
-        assertTrue(result.contains("    <title>Document</title>"));
-        assertTrue(result.contains("<body>\n    |\n</body>"));
+        assertTrue(result.contains("    <title>${1:Document}</title>"));
+        assertTrue(result.contains("<body>\n    $0\n</body>"));
     }
 
     @Test
     public void testTablePlusSnippetPreservesMultiLevelIndentation() {
         String result = EmmetParser.expandHtml("table+", null, "  ");
         assertNotNull(result);
-        String expected = "<table>\n  <tr>\n    <td>|</td>\n  </tr>\n</table>";
+        String expected = "<table>\n  <tr>\n    <td>$0</td>\n  </tr>\n</table>";
         assertEquals(expected, result);
 
         String result4 = EmmetParser.expandHtml("table+", null, "    ");
         assertNotNull(result4);
-        String expected4 = "<table>\n    <tr>\n        <td>|</td>\n    </tr>\n</table>";
+        String expected4 = "<table>\n    <tr>\n        <td>$0</td>\n    </tr>\n</table>";
         assertEquals(expected4, result4);
     }
 
@@ -457,11 +457,11 @@ public class EmmetParserTest {
     public void testStaticCompletionLoaderBoilerplateAlignment() {
         String bp = com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getHtmlBoilerplate();
         assertNotNull(bp);
-        assertTrue(bp.contains("<body>\n    |\n  </body>") || bp.contains("<body>\r\n    |\r\n  </body>") || bp.contains("<body>\n    |"));
+        assertTrue(bp.contains("<body>\n    $0\n  </body>") || bp.contains("<body>\r\n    $0\r\n  </body>") || bp.contains("<body>\n    $0"));
         String expanded2 = EmmetParser.expandHtml("!", bp, "  ");
         assertNotNull(expanded2);
         assertTrue(expanded2.contains("  <body>"));
-        assertTrue(expanded2.contains("    |"));
+        assertTrue(expanded2.contains("    $0"));
         assertTrue(expanded2.contains("  </body>"));
     }
 }

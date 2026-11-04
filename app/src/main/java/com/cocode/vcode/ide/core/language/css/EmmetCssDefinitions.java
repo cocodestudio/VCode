@@ -34,7 +34,12 @@ public class EmmetCssDefinitions {
     }
 
     private static void loadFromAssets() {
-        String jsonStr = StaticAssetReader.readAsset("completions/emmet_definitions.json");
+        String jsonStr = StaticAssetReader.hasAssetOverride("completions/emmet_definitions.json")
+                ? StaticAssetReader.readAsset("completions/emmet_definitions.json")
+                : StaticAssetReader.readAsset("data/emmet.json");
+        if ((jsonStr == null || jsonStr.trim().isEmpty()) && !StaticAssetReader.hasAssetOverride("completions/emmet_definitions.json")) {
+            jsonStr = StaticAssetReader.readAsset("completions/emmet_definitions.json");
+        }
         if (jsonStr == null || jsonStr.trim().isEmpty()) {
             return;
         }

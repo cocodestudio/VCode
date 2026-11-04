@@ -110,15 +110,15 @@ public class CursorPlacementTest {
     public void emmetHtmlCursorPlacement() {
         String divExpanded = EmmetParser.expandHtml("div.card", null);
         assertNotNull(divExpanded);
-        assertEquals("<div class=\"card\">\n  |\n</div>", divExpanded);
+        assertEquals("<div class=\"card\">\n  $0\n</div>", divExpanded);
 
         String imgExpanded = EmmetParser.expandHtml("img[src=\"\" alt=\"\"]", null);
         assertNotNull(imgExpanded);
-        assertEquals("<img src=\"|\" alt=\"\">", imgExpanded);
+        assertEquals("<img src=\"$0\" alt=\"\">", imgExpanded);
 
         String listExpanded = EmmetParser.expandHtml("ul>li*2", null);
         assertNotNull(listExpanded);
-        assertTrue("Emmet list expansion must contain cursor marker", listExpanded.contains("<li>|</li>"));
+        assertTrue("Emmet list expansion must contain cursor marker", listExpanded.contains("<li>$0</li>"));
     }
 
     @Test

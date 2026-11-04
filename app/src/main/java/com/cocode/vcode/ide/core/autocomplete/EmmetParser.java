@@ -112,7 +112,12 @@ public class EmmetParser {
     }
 
     private static void loadFromAssets() {
-        String jsonStr = StaticAssetReader.readAsset("completions/emmet_definitions.json");
+        String jsonStr = StaticAssetReader.hasAssetOverride("completions/emmet_definitions.json")
+                ? StaticAssetReader.readAsset("completions/emmet_definitions.json")
+                : StaticAssetReader.readAsset("data/emmet.json");
+        if ((jsonStr == null || jsonStr.trim().isEmpty()) && !StaticAssetReader.hasAssetOverride("completions/emmet_definitions.json")) {
+            jsonStr = StaticAssetReader.readAsset("completions/emmet_definitions.json");
+        }
         if (jsonStr == null || jsonStr.trim().isEmpty()) {
             return;
         }
@@ -302,16 +307,16 @@ public class EmmetParser {
             if (result == null) return null;
 
             // Safety check: ensure result has a cursor marker
-            if (!result.contains("|")) {
+            if (!result.contains("$")) {
                 int firstEmptyAttr = result.indexOf("=\"\"");
                 if (firstEmptyAttr != -1) {
-                    result = result.substring(0, firstEmptyAttr + 2) + "|" + result.substring(firstEmptyAttr + 2);
+                    result = result.substring(0, firstEmptyAttr + 2) + "$0" + result.substring(firstEmptyAttr + 2);
                 } else {
                     int firstClose = result.indexOf("></");
                     if (firstClose != -1) {
-                        result = result.substring(0, firstClose + 1) + "|" + result.substring(firstClose + 1);
+                        result = result.substring(0, firstClose + 1) + "$0" + result.substring(firstClose + 1);
                     } else {
-                        result = result + "|";
+                        result = result + "$0";
                     }
                 }
             }
@@ -488,7 +493,7 @@ public class EmmetParser {
 
                 String hexVal;
                 if (hexDigits == null || hexDigits.isEmpty()) {
-                    hexVal = "#|";
+                    hexVal = "#$0";
                 } else if (hexDigits.length() == 1) {
                     hexVal = "#" + hexDigits + hexDigits + hexDigits;
                 } else if (hexDigits.length() == 2) {
@@ -1154,9 +1159,9 @@ public class EmmetParser {
         if (nodes == null) return false;
         for (EmmetNode node : nodes) {
             if (node.cursorInside || node.cursorAfter) return true;
-            if (node.textContent != null && node.textContent.contains("|")) return true;
+            if (node.textContent != null && (node.textContent.contains("$") || node.textContent.contains("|"))) return true;
             for (String val : node.attributes.values()) {
-                if (val != null && val.contains("|")) return true;
+                if (val != null && (val.contains("$") || val.contains("|"))) return true;
             }
             if (hasCursorMarker(node.children)) return true;
         }
@@ -1209,7 +1214,7 @@ public class EmmetParser {
             }
 
             if (targetAttr != null) {
-                target.attributes.put(targetAttr, "|");
+                target.attributes.put(targetAttr, "$0");
                 return;
             }
         }
@@ -1217,7 +1222,7 @@ public class EmmetParser {
         // Target has text content
         if (target.textContent != null) {
             if (target.textContent.isEmpty()) {
-                target.textContent = "|";
+                target.textContent = "$0";
             } else {
                 target.cursorAfter = true;
             }
@@ -1269,7 +1274,7 @@ public class EmmetParser {
             if (node.textContent != null) {
                 sb.append(ind).append(node.textContent);
             }
-            if (node.cursorAfter) sb.append("|");
+            if (node.cursorAfter) sb.append("$0");
             if (!isLast) sb.append("\n");
             return;
         }
@@ -1281,7 +1286,7 @@ public class EmmetParser {
         sb.append(">");
 
         if (isVoid) {
-            if (node.cursorAfter) sb.append("|");
+            if (node.cursorAfter) sb.append("$0");
             if (!isLast) sb.append("\n");
             return;
         }
@@ -1289,14 +1294,14 @@ public class EmmetParser {
         if (node.children.isEmpty()) {
             if (node.textContent != null) {
                 sb.append(node.textContent).append("</").append(node.tag).append(">");
-                if (node.cursorAfter) sb.append("|");
+                if (node.cursorAfter) sb.append("$0");
             } else if (node.cursorInside) {
                 if (isStructuralContainer(node.tag)) {
                     sb.append("\n")
-                            .append(ind).append(indentUnit).append("|\n")
+                            .append(ind).append(indentUnit).append("$0\n")
                             .append(ind).append("</").append(node.tag).append(">");
                 } else {
-                    sb.append("|</").append(node.tag).append(">");
+                    sb.append("$0</").append(node.tag).append(">");
                 }
             } else {
                 if (isStructuralContainer(node.tag)) {
@@ -1309,14 +1314,14 @@ public class EmmetParser {
             if (shouldFormatInline(node)) {
                 renderInlineChildren(node, sb);
                 sb.append("</").append(node.tag).append(">");
-                if (node.cursorAfter) sb.append("|");
+                if (node.cursorAfter) sb.append("$0");
             } else {
                 sb.append("\n");
                 for (int i = 0; i < node.children.size(); i++) {
                     renderNode(node.children.get(i), sb, indent + 1, false, indentUnit);
                 }
                 sb.append(ind).append("</").append(node.tag).append(">");
-                if (node.cursorAfter) sb.append("|");
+                if (node.cursorAfter) sb.append("$0");
             }
         }
 
@@ -1334,7 +1339,7 @@ public class EmmetParser {
             if (node.textContent != null) {
                 sb.append(node.textContent);
             }
-            if (node.cursorAfter) sb.append("|");
+            if (node.cursorAfter) sb.append("$0");
             return;
         }
 
@@ -1345,7 +1350,7 @@ public class EmmetParser {
         sb.append(">");
 
         if (isVoid) {
-            if (node.cursorAfter) sb.append("|");
+            if (node.cursorAfter) sb.append("$0");
             return;
         }
 
@@ -1353,16 +1358,16 @@ public class EmmetParser {
             if (node.textContent != null) {
                 sb.append(node.textContent);
             } else if (node.cursorInside) {
-                sb.append("|");
+                sb.append("$0");
             }
             sb.append("</").append(node.tag).append(">");
-            if (node.cursorAfter) sb.append("|");
+            if (node.cursorAfter) sb.append("$0");
         } else {
             for (EmmetNode child : node.children) {
                 renderInlineNode(child, sb);
             }
             sb.append("</").append(node.tag).append(">");
-            if (node.cursorAfter) sb.append("|");
+            if (node.cursorAfter) sb.append("$0");
         }
     }
 

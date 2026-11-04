@@ -8,6 +8,7 @@ public final class PreferenceKeys {
     // Editor
     public static final String FONT_SIZE = "vcode_pref_font_size";
     public static final String TAB_SIZE = "vcode_pref_tab_size";
+    public static final String INSERT_SPACES = "vcode_pref_insert_spaces";
     public static final String SHOW_LINE_NUMBERS = "vcode_pref_show_line_numbers";
     public static final String AUTO_CLOSE_BRACKETS = "vcode_pref_auto_close_brackets";
     public static final String AUTO_CLOSE_HTML_TAGS = "vcode_pref_auto_close_html_tags";

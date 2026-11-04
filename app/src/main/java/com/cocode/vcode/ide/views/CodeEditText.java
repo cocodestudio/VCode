@@ -261,6 +261,23 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private float handleThresholdPx = 40f;
     private int tabSize = 2;
     private String tabSpaces = "  ";
+    private boolean insertSpaces = true;
+
+    public boolean isInsertSpaces() {
+        return insertSpaces;
+    }
+
+    public void setInsertSpaces(boolean insertSpaces) {
+        this.insertSpaces = insertSpaces;
+    }
+
+    @NonNull
+    public String getIndentUnit() {
+        if (!insertSpaces) {
+            return "\t";
+        }
+        return tabSpaces != null && !tabSpaces.isEmpty() ? tabSpaces : "  ";
+    }
     public CodeEditText(Context context) {
         super(context);
         autoCompletePopup = new AutoCompletePopup(context);
@@ -4154,12 +4171,14 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     public void advanceSnippetTabstop() {
-        if (activeSnippetSession == null) return;
+        SnippetSession session = activeSnippetSession;
+        if (session == null || !session.isActive()) return;
         isNavigatingSnippetTabstop = true;
         try {
-            boolean hasNext = activeSnippetSession.nextTabstop();
-            if (hasNext) {
-                SnippetSession.TabstopGroup group = activeSnippetSession.getActiveGroup();
+            int exitOffset = session.getFinalCursorOffset();
+            boolean hasNext = session.nextTabstop();
+            if (hasNext && activeSnippetSession != null) {
+                SnippetSession.TabstopGroup group = session.getActiveGroup();
                 if (group != null) {
                     int start = group.getPrimaryRange().getStart();
                     int end = group.getPrimaryRange().getEnd();
@@ -4170,7 +4189,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     }
                 }
             } else {
-                int exitOffset = activeSnippetSession.getFinalCursorOffset();
                 if (exitOffset >= 0 && exitOffset <= content.totalLength()) {
                     setSelection(exitOffset);
                 }
@@ -4183,12 +4201,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     public void retreatSnippetTabstop() {
-        if (activeSnippetSession == null) return;
+        SnippetSession session = activeSnippetSession;
+        if (session == null || !session.isActive()) return;
         isNavigatingSnippetTabstop = true;
         try {
-            boolean hasPrev = activeSnippetSession.previousTabstop();
+            boolean hasPrev = session.previousTabstop();
             if (hasPrev) {
-                SnippetSession.TabstopGroup group = activeSnippetSession.getActiveGroup();
+                SnippetSession.TabstopGroup group = session.getActiveGroup();
                 if (group != null) {
                     int start = group.getPrimaryRange().getStart();
                     int end = group.getPrimaryRange().getEnd();
@@ -4231,7 +4250,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
         }
 
-        SnippetSession session = SnippetSession.create(snippet, insertionOffset, baseIndent.toString());
+        SnippetSession session = SnippetSession.create(snippet, insertionOffset, baseIndent.toString(), getIndentUnit());
         session.setListener(new SnippetSession.SessionListener() {
             @Override
             public void onSessionTerminated(boolean cancelled) {
@@ -4753,15 +4772,39 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 if (parsedSnippet != null) {
                     undoStack.beginAtomicGroup();
                     try {
-                        if (cursor.column > col) {
-                            int oldCol = cursor.column;
-                            String prefixDeleted = content.getSubstring(wordStart, flatCursor);
+                        int deleteEnd = flatCursor + Math.max(0, item.getReplaceAfterLength());
+                        deleteEnd = Math.min(deleteEnd, content.totalLength());
+
+                        // Clean up redundant trailing delimiter left by auto-close or duplicate bracket
+                        if (deleteEnd < content.totalLength() && wordStart < flatCursor) {
+                            String replacedPrefix = content.getSubstring(wordStart, flatCursor);
+                            ContentPosition nextPos = content.positionAt(deleteEnd);
+                            if (nextPos.column < content.lineLength(nextPos.line)) {
+                                char nextCharInDoc = content.charAt(nextPos.line, nextPos.column);
+                                if (nextCharInDoc == '}') {
+                                    boolean hadBrace = replacedPrefix.contains("{");
+                                    if (hadBrace && (autoCloseBrackets || item.getReplaceAfterLength() > 0 || isUnclosedDelimiter(replacedPrefix, '{', '}'))) {
+                                        deleteEnd++;
+                                    }
+                                } else if (nextCharInDoc == ']') {
+                                    boolean hadBracket = replacedPrefix.contains("[");
+                                    if (hadBracket && (autoCloseBrackets || item.getReplaceAfterLength() > 0 || isUnclosedDelimiter(replacedPrefix, '[', ']'))) {
+                                        deleteEnd++;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (deleteEnd > wordStart) {
+                            String deletedText = content.getSubstring(wordStart, deleteEnd);
+                            ContentPosition startPos = content.positionAt(wordStart);
+                            ContentPosition endPos = content.positionAt(deleteEnd);
                             UndoStack.EditorSnapshot before = snapshotAt(cursor, selectionAnchor);
-                            content.delete(cursor.line, col, cursor.line, cursor.column);
-                            cursor = new ContentPosition(cursor.line, col);
+                            content.delete(startPos.line, startPos.column, endPos.line, endPos.column);
+                            cursor = startPos;
                             selectionAnchor = null;
                             UndoStack.EditorSnapshot after = snapshotAt(cursor, null);
-                            undoStack.recordDelete(cursor.line, col, cursor.line, oldCol, prefixDeleted, before, after);
+                            undoStack.recordDelete(startPos.line, startPos.column, endPos.line, endPos.column, deletedText, before, after);
                         }
                         startSnippetSession(parsedSnippet, wordStart);
                     } finally {
@@ -4772,6 +4815,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
 
             if (insertText.contains("\n")) {
+                String unit = getIndentUnit();
+                if (!"\t".equals(unit)) {
+                    insertText = insertText.replace("\t", unit);
+                }
                 insertText = insertText.replace("\n", "\n" + baseIndent);
             }
 
@@ -5180,7 +5227,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     // Internal — comment detection
 
     private String buildTabSpaces() {
-        return tabSpaces;
+        return getIndentUnit();
     }
 
     // Internal — helpers

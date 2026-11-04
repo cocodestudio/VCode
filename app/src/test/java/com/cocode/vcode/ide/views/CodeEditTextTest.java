@@ -292,7 +292,7 @@ public class CodeEditTextTest {
         inputConnection.setSelection(2, 2);
         assertEquals(2, editor.getSelectionStart());
 
-        CompletionItem emmetItem = new CompletionItem("p{}", "<p>|</p>", "Emmet", CompletionItem.Type.SNIPPET, 0);
+        CompletionItem emmetItem = new CompletionItem("p{}", "<p>$0</p>", "Emmet", CompletionItem.Type.SNIPPET, 0);
         emmetItem.setReplaceLength(2); // replace "p{" before cursor
         emmetItem.setReplaceAfterLength(1); // replace "}" after cursor
 
@@ -310,7 +310,7 @@ public class CodeEditTextTest {
         editor.setText("p{hello}");
         inputConnection.setSelection(7, 7); // between 'o' and '}'
 
-        CompletionItem emmetItem = new CompletionItem("p{hello}", "<p>hello</p>|", "Emmet", CompletionItem.Type.SNIPPET, 0);
+        CompletionItem emmetItem = new CompletionItem("p{hello}", "<p>hello</p>$0", "Emmet", CompletionItem.Type.SNIPPET, 0);
         emmetItem.setReplaceLength(7); // "p{hello"
         emmetItem.setReplaceAfterLength(0); // 0, but editor should detect trailing '}'
 
@@ -326,7 +326,7 @@ public class CodeEditTextTest {
         editor.setText("a[href=\"#\"]");
         inputConnection.setSelection(10, 10); // between '"' and ']'
 
-        CompletionItem emmetItem = new CompletionItem("a[href=\"#\"]", "<a href=\"#\"></a>|", "Emmet", CompletionItem.Type.SNIPPET, 0);
+        CompletionItem emmetItem = new CompletionItem("a[href=\"#\"]", "<a href=\"#\"></a>$0", "Emmet", CompletionItem.Type.SNIPPET, 0);
         emmetItem.setReplaceLength(10);
         emmetItem.setReplaceAfterLength(0);
 
@@ -342,7 +342,7 @@ public class CodeEditTextTest {
         editor.setText("p{hello}}");
         inputConnection.setSelection(8, 8); // between the first and second '}'
 
-        CompletionItem emmetItem = new CompletionItem("p{hello}", "<p>hello</p>|", "Emmet", CompletionItem.Type.SNIPPET, 0);
+        CompletionItem emmetItem = new CompletionItem("p{hello}", "<p>hello</p>$0", "Emmet", CompletionItem.Type.SNIPPET, 0);
         emmetItem.setReplaceLength(8);
         emmetItem.setReplaceAfterLength(0);
 
@@ -358,7 +358,7 @@ public class CodeEditTextTest {
         editor.setText("p{hello}\n}");
         inputConnection.setSelection(8, 8); // after '}'
 
-        CompletionItem emmetItem = new CompletionItem("p{hello}", "<p>hello</p>|", "Emmet", CompletionItem.Type.SNIPPET, 0);
+        CompletionItem emmetItem = new CompletionItem("p{hello}", "<p>hello</p>$0", "Emmet", CompletionItem.Type.SNIPPET, 0);
         emmetItem.setReplaceLength(8);
         emmetItem.setReplaceAfterLength(0);
 
@@ -791,5 +791,26 @@ public class CodeEditTextTest {
 
         editor.undo();
         assertEquals("", editor.getText().toString());
+    }
+
+
+
+    @Test
+    public void testSnippetTabstopExitDoesNotThrowNpe() {
+        editor.setText("");
+        editor.setSelection(0);
+
+        CompletionItem item = new CompletionItem("log", "console.log(${1:msg});$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(item);
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals("console.log(msg);", editor.getText().toString());
+
+        // Advance to final tabstop ($0) which exits the session
+        editor.advanceSnippetTabstop();
+
+        assertFalse("Session should terminate cleanly on reaching exit tabstop", editor.hasActiveSnippetSession());
+        assertEquals("Cursor must be placed at the final exit tabstop offset",
+                editor.getText().length(), editor.getSelectionStart());
     }
 }

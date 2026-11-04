@@ -318,16 +318,16 @@ public final class StaticCompletionLoader {
                 if (htmlBoilerplateCache == null) {
                     String template = StaticAssetReader.readAsset(HTML_BLANK_TEMPLATE_ASSET);
                     if (template != null && !template.trim().isEmpty()) {
-                        String boilerplate = template.replace("  <body>\n\n  </body>", "  <body>\n    |\n  </body>")
-                                .replace("  <body>\r\n\r\n  </body>", "  <body>\r\n    |\r\n  </body>")
-                                .replace("<body>\n\n", "<body>\n    |\n")
-                                .replace("<body>\r\n\r\n", "<body>\r\n    |\r\n");
-                        if (!boilerplate.contains("|")) {
-                            boilerplate = boilerplate.replace("<body>", "<body>\n    |");
+                        String boilerplate = template.replace("  <body>\n\n  </body>", "  <body>\n    $0\n  </body>")
+                                .replace("  <body>\r\n\r\n  </body>", "  <body>\r\n    $0\r\n  </body>")
+                                .replace("<body>\n\n", "<body>\n    $0\n")
+                                .replace("<body>\r\n\r\n", "<body>\r\n    $0\r\n");
+                        if (!boilerplate.contains("$0")) {
+                            boilerplate = boilerplate.replace("<body>", "<body>\n    $0");
                         }
                         htmlBoilerplateCache = boilerplate;
                     } else {
-                        htmlBoilerplateCache = "<!DOCTYPE html>\n<html>\n<head>\n    <title>|</title>\n</head>\n<body>\n</body>\n</html>";
+                        htmlBoilerplateCache = "<!DOCTYPE html>\n<html>\n<head>\n    <title>${1:Document}</title>\n</head>\n<body>\n    $0\n</body>\n</html>";
                     }
                 }
             }

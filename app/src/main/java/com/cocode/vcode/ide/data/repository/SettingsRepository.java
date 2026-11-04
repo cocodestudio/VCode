@@ -41,6 +41,7 @@ public class SettingsRepository {
         // Editor layout preferences
         s.fontSize = prefs.getInt(PreferenceKeys.FONT_SIZE, s.fontSize);
         s.tabSize = prefs.getInt(PreferenceKeys.TAB_SIZE, s.tabSize);
+        s.insertSpaces = prefs.getBoolean(PreferenceKeys.INSERT_SPACES, s.insertSpaces);
         s.showLineNumbers = prefs.getBoolean(PreferenceKeys.SHOW_LINE_NUMBERS, s.showLineNumbers);
         s.autoCloseBrackets = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_BRACKETS, s.autoCloseBrackets);
         s.autoCloseHtmlTags = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_HTML_TAGS, s.autoCloseHtmlTags);
@@ -152,6 +153,7 @@ public class SettingsRepository {
 
                 if (sObj != null) {
                     if (sObj.has("tabSize")) global.tabSize = sObj.getInt("tabSize");
+                    if (sObj.has("insertSpaces")) global.insertSpaces = sObj.getBoolean("insertSpaces");
                     if (sObj.has("autoIndent")) global.autoIndent = sObj.getBoolean("autoIndent");
 
                     if (sObj.has("jsonFormatOnSave"))
@@ -196,6 +198,7 @@ public class SettingsRepository {
 
         ed.putInt(PreferenceKeys.FONT_SIZE, s.fontSize);
         ed.putInt(PreferenceKeys.TAB_SIZE, s.tabSize);
+        ed.putBoolean(PreferenceKeys.INSERT_SPACES, s.insertSpaces);
         ed.putBoolean(PreferenceKeys.SHOW_LINE_NUMBERS, s.showLineNumbers);
         ed.putBoolean(PreferenceKeys.AUTO_CLOSE_BRACKETS, s.autoCloseBrackets);
         ed.putBoolean(PreferenceKeys.AUTO_CLOSE_HTML_TAGS, s.autoCloseHtmlTags);
@@ -311,6 +314,7 @@ public class SettingsRepository {
             org.json.JSONObject obj = new org.json.JSONObject(sb.toString());
             org.json.JSONObject sObj = new org.json.JSONObject();
             sObj.put("tabSize", s.tabSize);
+            sObj.put("insertSpaces", s.insertSpaces);
             sObj.put("autoIndent", s.autoIndent);
             sObj.put("jsonFormatOnSave", s.jsonFormatOnSave);
             sObj.put("autoCloseBrackets", s.autoCloseBrackets);

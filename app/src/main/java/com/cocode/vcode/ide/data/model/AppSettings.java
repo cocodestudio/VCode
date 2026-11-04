@@ -11,6 +11,7 @@ public class AppSettings {
     // Editor Configurations
     public int fontSize = 14;
     public int tabSize = 2;
+    public boolean insertSpaces = true;
     public boolean showLineNumbers = true;
     public boolean autoCloseBrackets = true;
     public boolean autoCloseHtmlTags = true;
@@ -199,6 +200,9 @@ public class AppSettings {
      * Used by formatter and auto-indent engines to create baseline padding lines.
      */
     public String getIndent() {
+        if (!insertSpaces) {
+            return "\t";
+        }
         StringBuilder indent = new StringBuilder();
         for (int i = 0; i < tabSize; i++) {
             indent.append(" ");

@@ -160,6 +160,8 @@ public class CodeFileViewer implements IFileViewer {
         AppSettings settings = viewModel.getSettingsLiveData().getValue();
         if (settings != null) {
             codeEditText.setTextSize(settings.getFontSize());
+            codeEditText.setTabSize(settings.tabSize);
+            codeEditText.setInsertSpaces(settings.insertSpaces);
             codeEditText.setAutoCloseBrackets(settings.isAutoCloseBrackets());
             codeEditText.setAutoCloseQuotes(settings.autoCloseQuotes);
             codeEditText.setAutoCloseHtmlTags(settings.autoCloseHtmlTags);
