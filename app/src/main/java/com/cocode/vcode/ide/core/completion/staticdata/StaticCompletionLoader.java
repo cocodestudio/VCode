@@ -583,8 +583,14 @@ public final class StaticCompletionLoader {
                                     JSONArray entry = arr.getJSONArray(i);
                                     String key = entry.getString(0);
                                     String insertSnippet = entry.getString(1);
+                                    if (insertSnippet != null && insertSnippet.contains("|") && !insertSnippet.contains("$")) {
+                                        insertSnippet = insertSnippet.replace("|", "$0");
+                                    }
                                     String detail = entry.getString(2);
-                                    items.add(new CompletionItem(key, insertSnippet, detail, CompletionItem.Type.JSON_KEY, 0));
+                                    CompletionItem.Type type = (insertSnippet != null && insertSnippet.contains("$"))
+                                            ? CompletionItem.Type.SNIPPET
+                                            : CompletionItem.Type.JSON_KEY;
+                                    items.add(new CompletionItem(key, insertSnippet, detail, type, 0));
                                 }
                                 map.put(schemaName, Collections.unmodifiableList(items));
                             }

@@ -315,7 +315,7 @@ public class HtmlDefinitionsTest {
         assertEquals(1, items1.size());
         CompletionItem pEmpty = items1.get(0);
         assertEquals("p{}", pEmpty.getLabel());
-        assertEquals("<p>|</p>", pEmpty.getInsertText());
+        assertEquals("<p>$0</p>", pEmpty.getInsertText());
         assertEquals(2, pEmpty.getReplaceLength()); // "p{"
         assertEquals(1, pEmpty.getReplaceAfterLength()); // "}"
 
@@ -326,7 +326,7 @@ public class HtmlDefinitionsTest {
         assertEquals(1, items2.size());
         CompletionItem pHello = items2.get(0);
         assertEquals("p{hello}", pHello.getLabel());
-        assertEquals("<p>hello</p>|", pHello.getInsertText());
+        assertEquals("<p>hello</p>$0", pHello.getInsertText());
         assertEquals(7, pHello.getReplaceLength()); // "p{hello"
         assertEquals(1, pHello.getReplaceAfterLength()); // "}"
 
@@ -337,7 +337,7 @@ public class HtmlDefinitionsTest {
         assertEquals(1, items3.size());
         CompletionItem aClick = items3.get(0);
         assertEquals("a[href=\"#\"]{Click}", aClick.getLabel());
-        assertEquals("<a href=\"#\">Click</a>|", aClick.getInsertText());
+        assertEquals("<a href=\"#\">Click</a>$0", aClick.getInsertText());
         assertEquals(17, aClick.getReplaceLength());
         assertEquals(1, aClick.getReplaceAfterLength());
 
@@ -348,7 +348,7 @@ public class HtmlDefinitionsTest {
         assertEquals(1, items4.size());
         CompletionItem pSpan = items4.get(0);
         assertEquals("p{span}", pSpan.getLabel());
-        assertEquals("<p>span</p>|", pSpan.getInsertText());
+        assertEquals("<p>span</p>$0", pSpan.getInsertText());
         assertEquals(6, pSpan.getReplaceLength());
         assertEquals(1, pSpan.getReplaceAfterLength());
 
@@ -369,7 +369,7 @@ public class HtmlDefinitionsTest {
         assertEquals(1, items6.size());
         CompletionItem aAttr = items6.get(0);
         assertEquals("a[href=\"#\"]", aAttr.getLabel());
-        assertEquals("<a href=\"#\">|</a>", aAttr.getInsertText());
+        assertEquals("<a href=\"#\">$0</a>", aAttr.getInsertText());
         assertEquals(10, aAttr.getReplaceLength());
         assertEquals(1, aAttr.getReplaceAfterLength());
 

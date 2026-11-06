@@ -306,6 +306,15 @@ public class DataSpecificationsModernizationTest {
         assertTrue("Editor should launch interactive session on placeholder", editor.hasActiveSnippetSession());
     }
 
+    @Test
+    public void testJsonSchemasAndSvgCompletionsHaveNoLegacyPipes() throws Exception {
+        String jsonSchemas = loadAsset("completions/json_schemas.json");
+        assertFalse("json_schemas.json must never contain raw pipe markers", jsonSchemas.contains("|"));
+
+        String svgCompletions = loadAsset("completions/svg_completions.json");
+        assertFalse("svg_completions.json must never contain raw pipe markers", svgCompletions.contains("|"));
+    }
+
     private void assertSnippetMatches(Map<String, JSONObject> map, String label, String expectedInsert) throws Exception {
         JSONObject obj = map.get(label);
         assertNotNull("Snippet for '" + label + "' must exist in javascript.json", obj);

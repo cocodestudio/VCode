@@ -54,37 +54,37 @@
   "snippets": [
     {
       "label": "svg (boilerplate)",
-      "insertText": "<svg width=\"100\" height=\"100\" viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">\n\t|\n</svg>",
+      "insertText": "<svg width=\"100\" height=\"100\" viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">\n\t$0\n</svg>",
       "detail": "SVG root container"
     },
     {
       "label": "path",
-      "insertText": "<path d=\"|\" fill=\"none\" stroke=\"currentColor\" />",
+      "insertText": "<path d=\"$0\" fill=\"none\" stroke=\"currentColor\" />",
       "detail": "SVG path element"
     },
     {
       "label": "circle",
-      "insertText": "<circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"none\" stroke=\"currentColor\" />|",
+      "insertText": "<circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"none\" stroke=\"currentColor\" />$0",
       "detail": "SVG circle element"
     },
     {
       "label": "rect",
-      "insertText": "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"none\" stroke=\"currentColor\" />|",
+      "insertText": "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"none\" stroke=\"currentColor\" />$0",
       "detail": "SVG rect element"
     },
     {
       "label": "line",
-      "insertText": "<line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"100\" stroke=\"currentColor\" />|",
+      "insertText": "<line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"100\" stroke=\"currentColor\" />$0",
       "detail": "SVG line element"
     },
     {
       "label": "g",
-      "insertText": "<g id=\"|\">\n\t\n</g>",
+      "insertText": "<g id=\"$0\">\n\t\n</g>",
       "detail": "SVG group container"
     },
     {
       "label": "linearGradient",
-      "insertText": "<linearGradient id=\"|\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n\t<stop offset=\"0%\" stop-color=\"#000000\"/>\n\t<stop offset=\"100%\" stop-color=\"#ffffff\"/>\n</linearGradient>",
+      "insertText": "<linearGradient id=\"$0\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\">\n\t<stop offset=\"0%\" stop-color=\"#000000\"/>\n\t<stop offset=\"100%\" stop-color=\"#ffffff\"/>\n</linearGradient>",
       "detail": "SVG linear gradient definition"
     }
   ]

@@ -52,10 +52,12 @@ public class SettingsJsonSerializerTest {
         assertTrue(root.has("git"));
         assertTrue(root.has("general"));
 
-        // Editor: 14 fields (plus optional quickSymbols)
+        // Editor: 16 fields (plus optional quickSymbols)
         JSONObject editor = root.getJSONObject("editor");
-        assertEquals("Editor must have 14 fields", 14, editor.length());
+        assertEquals("Editor must have 16 fields", 16, editor.length());
         assertEquals(16, editor.getInt("fontSize"));
+        assertEquals(2, editor.getInt("tabSize"));
+        assertTrue(editor.getBoolean("insertSpaces"));
         assertTrue(editor.getBoolean("showLineNumbers"));
         assertTrue(editor.getBoolean("autoCloseBrackets"));
         assertFalse(editor.getBoolean("autoCloseQuotes"));

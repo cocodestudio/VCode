@@ -129,6 +129,7 @@ public class WorkspaceIndexService {
     private final List<IndexingProgressListener> progressListeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean isBuilding = new AtomicBoolean(false);
     private final AtomicBoolean isIncrementalScanRunning = new AtomicBoolean(false);
+    private final AtomicBoolean needsIncrementalRescan = new AtomicBoolean(false);
 
     private volatile String projectRoot = null;
     private volatile SegmentedSymbolStore segmentedStore = null;
@@ -211,7 +212,7 @@ public class WorkspaceIndexService {
     }
 
     public boolean isIndexing() {
-        return isBuilding.get() || isIncrementalScanRunning.get();
+        return isBuilding.get() || isIncrementalScanRunning.get() || needsIncrementalRescan.get();
     }
 
     // -------------------------------------------------------------------------
@@ -423,7 +424,12 @@ public class WorkspaceIndexService {
             if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
             return;
         }
-        if (isBuilding.get() || !isIncrementalScanRunning.compareAndSet(false, true)) {
+        if (isBuilding.get()) {
+            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            return;
+        }
+        if (!isIncrementalScanRunning.compareAndSet(false, true)) {
+            needsIncrementalRescan.set(true);
             if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
             return;
         }
@@ -509,6 +515,9 @@ public class WorkspaceIndexService {
                 }
             } finally {
                 isIncrementalScanRunning.set(false);
+                if (needsIncrementalRescan.getAndSet(false)) {
+                    indexProjectIncremental(root, null);
+                }
             }
         });
     }
@@ -588,6 +597,7 @@ public class WorkspaceIndexService {
         projectRoot = null;
         isBuilding.set(false);
         isIncrementalScanRunning.set(false);
+        needsIncrementalRescan.set(false);
         documents.clear();
         fileSymbols.clear();
         parseResults.clear();

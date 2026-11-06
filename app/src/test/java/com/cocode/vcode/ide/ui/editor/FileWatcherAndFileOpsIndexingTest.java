@@ -48,6 +48,7 @@ public class FileWatcherAndFileOpsIndexingTest {
 
     @Before
     public void setUp() throws Exception {
+        ProjectIndex.getInstance().clear();
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
 
@@ -77,12 +78,15 @@ public class FileWatcherAndFileOpsIndexingTest {
     }
 
     private void pumpEvents() {
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < 60; i++) {
             ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
             try {
-                Thread.sleep(15);
+                Thread.sleep(20);
             } catch (InterruptedException ignored) {}
             ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+            if (i > 10 && !WorkspaceIndexService.getInstance().isIndexing()) {
+                break;
+            }
         }
     }
 

@@ -106,6 +106,9 @@ public class SvgAutoCompleteEngine extends AutoCompleteEngine {
                     org.json.JSONObject sObj = snippetsArr.getJSONObject(i);
                     String label = sObj.getString("label");
                     String insertText = sObj.optString("insertText", label);
+                    if (insertText != null && insertText.contains("|") && !insertText.contains("$")) {
+                        insertText = insertText.replace("|", "$0");
+                    }
                     String detail = sObj.optString("detail", "");
                     staticSnippets.add(new CompletionItem(label, insertText, detail, CompletionItem.Type.SNIPPET, 0));
                 }

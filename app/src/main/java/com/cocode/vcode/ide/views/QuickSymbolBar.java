@@ -325,7 +325,7 @@ public class QuickSymbolBar extends LinearLayout {
                 if (editor.hasActiveSnippetSession()) {
                     editor.advanceSnippetTabstop();
                 } else {
-                    editor.insertText("    ");
+                    editor.insertText(editor.getIndentUnit());
                 }
                 break;
             case "{":
