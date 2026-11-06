@@ -8,6 +8,7 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -47,6 +48,14 @@ public final class ProjectIndex {
 
     public void indexProjectIncremental(File root, Runnable onComplete) {
         WorkspaceIndexService.getInstance().indexProjectIncremental(root, onComplete);
+    }
+
+    public void indexFilesDelta(File root, Collection<File> dirtyFiles, Collection<File> deletedFiles) {
+        WorkspaceIndexService.getInstance().indexFilesDelta(root, dirtyFiles, deletedFiles, null);
+    }
+
+    public void indexFilesDelta(File root, Collection<File> dirtyFiles, Collection<File> deletedFiles, Runnable onComplete) {
+        WorkspaceIndexService.getInstance().indexFilesDelta(root, dirtyFiles, deletedFiles, onComplete);
     }
 
     public void clear() {

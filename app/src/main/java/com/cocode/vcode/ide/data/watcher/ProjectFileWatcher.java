@@ -10,8 +10,10 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,8 +25,38 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class ProjectFileWatcher {
 
+    public enum ChangeType {
+        CREATED,
+        MODIFIED,
+        DELETED
+    }
+
+    public static final class FileChangeEvent {
+        private final File file;
+        private final ChangeType type;
+
+        public FileChangeEvent(@NonNull File file, @NonNull ChangeType type) {
+            this.file = file;
+            this.type = type;
+        }
+
+        @NonNull
+        public File getFile() {
+            return file;
+        }
+
+        @NonNull
+        public ChangeType getType() {
+            return type;
+        }
+    }
+
     public interface Callback {
         void onFileSystemChanged();
+
+        default void onFileSystemChanged(List<FileChangeEvent> events) {
+            onFileSystemChanged();
+        }
     }
 
     private static final int WATCH_MASK = FileObserver.CREATE | FileObserver.DELETE
@@ -42,6 +74,7 @@ public class ProjectFileWatcher {
     private final Callback callback;
     private final Handler mainHandler;
     private final Map<String, FileObserver> activeObservers = new ConcurrentHashMap<>();
+    private final Map<String, FileChangeEvent> pendingChanges = new ConcurrentHashMap<>();
     private final Runnable debounceRunnable;
     private volatile boolean isWatching = false;
 
@@ -51,7 +84,9 @@ public class ProjectFileWatcher {
         this.mainHandler = ExecutorProvider.getInstance().getMainHandler();
         this.debounceRunnable = () -> {
             if (isWatching) {
-                callback.onFileSystemChanged();
+                List<FileChangeEvent> batch = new ArrayList<>(pendingChanges.values());
+                pendingChanges.clear();
+                callback.onFileSystemChanged(batch);
             }
         };
     }
@@ -69,6 +104,7 @@ public class ProjectFileWatcher {
     public synchronized void stopWatching() {
         isWatching = false;
         mainHandler.removeCallbacks(debounceRunnable);
+        pendingChanges.clear();
         for (FileObserver observer : activeObservers.values()) {
             try {
                 observer.stopWatching();
@@ -180,6 +216,7 @@ public class ProjectFileWatcher {
             }
             if (dirPath != null) {
                 File dirFile = new File(dirPath);
+                pendingChanges.put(dirFile.getAbsolutePath(), new FileChangeEvent(dirFile, ChangeType.DELETED));
                 ExecutorProvider.getInstance().runOnIo(() -> {
                     com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(dirFile);
                 });
@@ -197,16 +234,33 @@ public class ProjectFileWatcher {
                 } catch (Exception ignored) {
                 }
             }
+            pendingChanges.put(targetPath, new FileChangeEvent(target, ChangeType.DELETED));
             ExecutorProvider.getInstance().runOnIo(() -> {
                 com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(target);
             });
         }
 
-        // Handle newly created subdirectory on background IO thread
-        if ((event & FileObserver.CREATE) != 0 && path != null) {
+        // Handle newly created file or subdirectory
+        if ((event & (FileObserver.CREATE | FileObserver.MOVED_TO)) != 0 && path != null && dirPath != null) {
             File child = new File(dirPath, path);
-            if (child.isDirectory() && !IGNORED_DIR_NAMES.contains(path)) {
-                ExecutorProvider.getInstance().runOnIo(() -> registerObserversRecursive(child, 0));
+            if (child.isDirectory()) {
+                if (!IGNORED_DIR_NAMES.contains(path)) {
+                    pendingChanges.put(child.getAbsolutePath(), new FileChangeEvent(child, ChangeType.CREATED));
+                    ExecutorProvider.getInstance().runOnIo(() -> registerObserversRecursive(child, 0));
+                }
+            } else {
+                pendingChanges.put(child.getAbsolutePath(), new FileChangeEvent(child, ChangeType.CREATED));
+            }
+        }
+
+        // Handle file modifications / close write
+        if ((event & (FileObserver.CLOSE_WRITE | FileObserver.MODIFY)) != 0 && path != null && dirPath != null) {
+            File target = new File(dirPath, path);
+            if (!target.isDirectory()) {
+                FileChangeEvent existing = pendingChanges.get(target.getAbsolutePath());
+                if (existing == null || existing.type != ChangeType.CREATED) {
+                    pendingChanges.put(target.getAbsolutePath(), new FileChangeEvent(target, ChangeType.MODIFIED));
+                }
             }
         }
 

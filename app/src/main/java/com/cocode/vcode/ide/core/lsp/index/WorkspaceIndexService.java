@@ -485,6 +485,114 @@ public class WorkspaceIndexService {
         });
     }
 
+    /**
+     * Performs targeted delta indexing on only the specified dirty/modified files and deleted files,
+     * without traversing the project directory tree or scanning untouched files.
+     *
+     * @param root         The project root directory.
+     * @param dirtyFiles   Collection of files that were created or modified.
+     * @param deletedFiles Collection of files that were deleted or moved away.
+     */
+    public void indexFilesDelta(File root, Collection<File> dirtyFiles, Collection<File> deletedFiles) {
+        indexFilesDelta(root, dirtyFiles, deletedFiles, null);
+    }
+
+    /**
+     * Performs targeted delta indexing on only the specified dirty/modified files and deleted files,
+     * notifying {@code onComplete} on the main thread upon completion.
+     *
+     * @param root         The project root directory.
+     * @param dirtyFiles   Collection of files that were created or modified.
+     * @param deletedFiles Collection of files that were deleted or moved away.
+     * @param onComplete   Optional completion callback to execute on the main thread.
+     */
+    public void indexFilesDelta(File root, Collection<File> dirtyFiles, Collection<File> deletedFiles, Runnable onComplete) {
+        if (root == null) {
+            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            return;
+        }
+        if ((dirtyFiles == null || dirtyFiles.isEmpty()) && (deletedFiles == null || deletedFiles.isEmpty())) {
+            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            return;
+        }
+
+        projectRoot = root.getAbsolutePath();
+
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                if (segmentedStore == null) {
+                    segmentedStore = new SegmentedSymbolStore(root);
+                }
+
+                // 1. Process deleted files first
+                if (deletedFiles != null && !deletedFiles.isEmpty()) {
+                    for (File deleted : deletedFiles) {
+                        if (deleted != null) {
+                            if (deleted.isDirectory()) {
+                                onDirectoryDeleted(deleted);
+                            } else {
+                                removeFileFromIndex(deleted);
+                            }
+                        }
+                    }
+                }
+
+                // 2. Expand dirty directories if any and collect supported candidate files
+                List<File> supportedDirty = new ArrayList<>();
+                if (dirtyFiles != null && !dirtyFiles.isEmpty()) {
+                    for (File f : dirtyFiles) {
+                        if (f != null && f.exists()) {
+                            if (f.isDirectory()) {
+                                collectCandidateFiles(f, supportedDirty);
+                            } else if (isSupportedFile(f)) {
+                                supportedDirty.add(f);
+                            }
+                        }
+                    }
+                }
+
+                if (!supportedDirty.isEmpty()) {
+                    Set<String> classNames = new HashSet<>();
+                    Set<String> cssIds = new HashSet<>();
+                    Set<String> htmlIds = new HashSet<>();
+                    boolean hasCssOrHtml = false;
+
+                    segmentedStore.indexDirtyFiles(root, supportedDirty, deletedFiles, (file, relPath, fileId) -> {
+                        List<IndexSymbolEntry> entries = new ArrayList<>();
+                        indexFile(file);
+                        String name = file.getName().toLowerCase(Locale.US);
+                        if (name.endsWith(".css") || name.endsWith(".scss")) {
+                            indexCssFile(file, classNames, cssIds, entries, fileId);
+                        } else if (name.endsWith(".html") || name.endsWith(".htm")) {
+                            indexHtmlFile(file, classNames, htmlIds, entries, fileId);
+                        } else if (name.endsWith(".js") || name.endsWith(".ts") || name.endsWith(".jsx") || name.endsWith(".tsx") || name.endsWith(".mjs")) {
+                            indexJsFile(file, relPath, entries, fileId);
+                        }
+                        return entries;
+                    });
+
+                    // Ensure in-memory state is refreshed for each dirty file
+                    for (File f : supportedDirty) {
+                        indexFile(f);
+                        String name = f.getName().toLowerCase(Locale.US);
+                        if (name.endsWith(".css") || name.endsWith(".scss") || name.endsWith(".html") || name.endsWith(".htm")) {
+                            hasCssOrHtml = true;
+                        }
+                    }
+
+                    if (hasCssOrHtml) {
+                        rebuildInMemorySelectorLists();
+                    }
+                }
+
+                if (onComplete != null) {
+                    ExecutorProvider.getInstance().runOnMain(onComplete);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     private void collectCandidateFiles(File dir, List<File> candidateFiles) {
         if (dir == null || !dir.exists()) return;
         String dirName = dir.getName();
@@ -1070,6 +1178,7 @@ public class WorkspaceIndexService {
 
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                indexFile(file);
                 if (isCss || isHtml) {
                     Set<String> classNames = new HashSet<>();
                     Set<String> ids = new HashSet<>();

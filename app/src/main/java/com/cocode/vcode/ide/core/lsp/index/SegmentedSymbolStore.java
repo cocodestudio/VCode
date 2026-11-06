@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.model.CompletionItem;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -313,30 +314,88 @@ public class SegmentedSymbolStore {
     }
 
     /**
+     * Incrementally indexes only the specified dirty or modified files and removes deleted files
+     * from the catalog, avoiding any directory traversals or stat calls on unchanged project files.
+     */
+    public void indexDirtyFiles(File projectRoot, Collection<File> dirtyFiles, Collection<File> deletedFiles, SymbolExtractor extractor) {
+        if (projectRoot == null || extractor == null) return;
+        synchronized (indexLock) {
+            boolean catalogModified = false;
+            if (deletedFiles != null && !deletedFiles.isEmpty()) {
+                for (File deleted : deletedFiles) {
+                    if (deleted != null) {
+                        String relPath = getRelativePath(projectRoot, deleted);
+                        if (relPath != null) {
+                            catalog.removeFile(relPath);
+                            catalogModified = true;
+                        }
+                    }
+                }
+            }
+
+            List<File> actuallyDirty = new ArrayList<>();
+            if (dirtyFiles != null && !dirtyFiles.isEmpty()) {
+                for (File file : dirtyFiles) {
+                    if (file != null && file.exists()) {
+                        String relPath = getRelativePath(projectRoot, file);
+                        if (!catalog.isFileUpToDate(file, relPath)) {
+                            actuallyDirty.add(file);
+                        }
+                    }
+                }
+            }
+
+            if (actuallyDirty.isEmpty()) {
+                if (catalogModified) {
+                    try {
+                        catalog.save(catalogFile);
+                    } catch (IOException ignored) {
+                    }
+                }
+                return;
+            }
+
+            List<IndexSymbolEntry> dirtyEntries = new ArrayList<>();
+            Map<String, File> processedDirtyFiles = new HashMap<>();
+
+            for (File file : actuallyDirty) {
+                String relPath = getRelativePath(projectRoot, file);
+                int fileId = catalog.getOrAssignFileId(relPath);
+                List<IndexSymbolEntry> symbols = extractor.extractSymbols(file, relPath, fileId);
+                if (symbols != null && !symbols.isEmpty()) {
+                    dirtyEntries.addAll(symbols);
+                }
+                processedDirtyFiles.put(relPath, file);
+            }
+
+            if (!processedDirtyFiles.isEmpty()) {
+                int segId = catalog.allocateNextSegmentId();
+                File segFile = new File(cacheDir, String.format(Locale.US, "seg_%04d.bin", segId));
+                try {
+                    SegmentWriter.writeSegment(segFile, segId, dirtyEntries);
+                    SegmentReader newReader = new SegmentReader(segFile, blockCache);
+                    segmentReaders.put(segId, newReader);
+
+                    for (Map.Entry<String, File> entry : processedDirtyFiles.entrySet()) {
+                        catalog.recordFile(entry.getKey(), entry.getValue(), segId);
+                    }
+                    catalog.save(catalogFile);
+
+                    if (segmentReaders.size() > 8) {
+                        compactSegments();
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    /**
      * Silently indexes a single modified file in the background without firing any progress events.
      */
     public void indexSingleFileSilently(File projectRoot, File file, SymbolExtractor extractor) {
         if (projectRoot == null || file == null || extractor == null) return;
-        String relPath = getRelativePath(projectRoot, file);
-        int fileId = catalog.getOrAssignFileId(relPath);
-        List<IndexSymbolEntry> symbols = extractor.extractSymbols(file, relPath, fileId);
-        if (symbols == null) symbols = Collections.emptyList();
-
-        synchronized (indexLock) {
-            int segId = catalog.allocateNextSegmentId();
-            File segFile = new File(cacheDir, String.format(Locale.US, "seg_%04d.bin", segId));
-            try {
-                SegmentWriter.writeSegment(segFile, segId, symbols);
-                SegmentReader newReader = new SegmentReader(segFile, blockCache);
-                segmentReaders.put(segId, newReader);
-                catalog.recordFile(relPath, file, segId);
-                catalog.save(catalogFile);
-                if (segmentReaders.size() > 8) {
-                    compactSegments();
-                }
-            } catch (IOException ignored) {
-            }
-        }
+        indexDirtyFiles(projectRoot, Collections.singletonList(file), null, extractor);
     }
 
     /**

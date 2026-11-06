@@ -36,6 +36,7 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -389,7 +390,17 @@ public class EditorViewModel extends ViewModel {
         if (projectFileWatcher != null) {
             projectFileWatcher.stopWatching();
         }
-        projectFileWatcher = new ProjectFileWatcher(projectRoot, this::onFileSystemChanged);
+        projectFileWatcher = new ProjectFileWatcher(projectRoot, new ProjectFileWatcher.Callback() {
+            @Override
+            public void onFileSystemChanged() {
+                EditorViewModel.this.onFileSystemChanged();
+            }
+
+            @Override
+            public void onFileSystemChanged(List<ProjectFileWatcher.FileChangeEvent> events) {
+                EditorViewModel.this.onFileSystemChanged(events);
+            }
+        });
         projectFileWatcher.startWatching();
 
         isEditorLoadingLiveData.setValue(true);
@@ -566,11 +577,30 @@ public class EditorViewModel extends ViewModel {
      * Refreshes the file tree and synchronizes open editor buffers.
      */
     public void onFileSystemChanged() {
+        onFileSystemChanged(null);
+    }
+
+    public void onFileSystemChanged(@androidx.annotation.Nullable List<ProjectFileWatcher.FileChangeEvent> events) {
         refreshFileTree();
         validateOpenFilesWithDisk();
-        if (projectRoot != null) {
+        if (projectRoot == null) return;
+
+        if (events == null || events.isEmpty()) {
             ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+            return;
         }
+
+        List<File> dirtyFiles = new ArrayList<>();
+        List<File> deletedFiles = new ArrayList<>();
+        for (ProjectFileWatcher.FileChangeEvent ev : events) {
+            if (ev.getType() == ProjectFileWatcher.ChangeType.DELETED) {
+                deletedFiles.add(ev.getFile());
+            } else {
+                dirtyFiles.add(ev.getFile());
+            }
+        }
+
+        ProjectIndex.getInstance().indexFilesDelta(projectRoot, dirtyFiles, deletedFiles);
     }
 
     public void startFileWatcher() {
@@ -732,7 +762,11 @@ public class EditorViewModel extends ViewModel {
                 );
                 ProjectSymbolIndex.getInstance().updateFileSilently(newFile);
                 if (projectRoot != null) {
-                    ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+                    ProjectIndex.getInstance().indexFilesDelta(
+                            projectRoot,
+                            Collections.singletonList(newFile),
+                            Collections.emptyList()
+                    );
                 }
 
                 refreshFileTree();
@@ -820,7 +854,13 @@ public class EditorViewModel extends ViewModel {
                     DefaultVirtualFileSystem.getInstance().invalidateDirectory(renamedFile);
                 }
 
-                ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+                if (projectRoot != null) {
+                    ProjectIndex.getInstance().indexFilesDelta(
+                            projectRoot,
+                            Collections.singletonList(renamedFile),
+                            Collections.singletonList(file)
+                    );
+                }
 
                 openFilesLiveData.postValue(new java.util.ArrayList<>(currentDocs));
                 refreshFileTree();
@@ -859,7 +899,13 @@ public class EditorViewModel extends ViewModel {
                     DefaultVirtualFileSystem.getInstance().invalidateDirectory(destination);
                 }
 
-                ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+                if (projectRoot != null) {
+                    ProjectIndex.getInstance().indexFilesDelta(
+                            projectRoot,
+                            Collections.singletonList(destination),
+                            Collections.singletonList(source)
+                    );
+                }
 
                 openFilesLiveData.postValue(new java.util.ArrayList<>(currentDocs));
                 refreshFileTree();
