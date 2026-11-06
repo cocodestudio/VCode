@@ -85,13 +85,23 @@ public class ApiTesterViewer implements IFileViewer {
         return binding.getRoot();
     }
 
+    private static final String API_HEADERS_ASSET = "data/api_headers.json";
+
     private void loadApiHeadersDict() {
         try {
-            InputStream is = context.getAssets().open("api_headers.json");
-            byte[] buffer = new byte[is.available()];
-            is.read(buffer);
-            is.close();
-            apiHeadersDict = new JSONObject(new String(buffer, StandardCharsets.UTF_8));
+            String jsonStr = null;
+            if (context != null) {
+                try (InputStream is = context.getAssets().open(API_HEADERS_ASSET);
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                    jsonStr = sb.toString();
+                }
+            }
+            apiHeadersDict = (jsonStr != null) ? new JSONObject(jsonStr) : new JSONObject();
         } catch (Exception e) {
             apiHeadersDict = new JSONObject();
         }
