@@ -36,10 +36,9 @@ public class HtmlLanguageBackend implements LanguageBackend {
 
     @Override
     public SyntaxHighlighter createHighlighter(Context context) {
-        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-            return new com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter(
-                    context, getLanguageId(), new HtmlSyntaxHighlighter(context));
-        }
+        // HtmlSyntaxHighlighter maintains complete multi-line state machines that correctly
+        // tokenize embedded <style> (CSS) and <script> (JavaScript) blocks as well as inline
+        // event handlers, angle brackets, and attribute value pairs.
         return new HtmlSyntaxHighlighter(context);
     }
 

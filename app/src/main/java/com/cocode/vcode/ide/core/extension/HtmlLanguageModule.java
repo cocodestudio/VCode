@@ -52,9 +52,9 @@ public final class HtmlLanguageModule extends LegacyLspLanguageModule {
     @NonNull
     @Override
     public SyntaxHighlighter createHighlighter(@NonNull Context context) {
-        if (NativeTreeSitterBridge.isAvailable()) {
-            return new TreeSitterSyntaxHighlighter(context, getLanguageId(), new HtmlSyntaxHighlighter(context));
-        }
+        // HtmlSyntaxHighlighter maintains complete multi-line state machines that correctly
+        // tokenize embedded <style> (CSS) and <script> (JavaScript) blocks as well as inline
+        // event handlers, angle brackets, and attribute value pairs.
         return new HtmlSyntaxHighlighter(context);
     }
 }

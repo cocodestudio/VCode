@@ -45,6 +45,10 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     protected final int colorAttribute;
     protected final int colorProperty;
     protected final int colorVariable;
+    protected final int colorKeywordOverride;
+    protected final int colorStringOverride;
+    protected final int colorNumberOverride;
+    protected final int colorOperatorOverride;
 
     private ParseResult currentParseResult;
     private long lastContentVersion = -1L;
@@ -66,6 +70,10 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorFunction = resolveColor(appCtx, R.color.vcode_color_js_function);
             this.colorType = resolveColor(appCtx, R.color.vcode_color_js_function);
             this.colorVariable = 0;
+            this.colorKeywordOverride = 0;
+            this.colorStringOverride = 0;
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = resolveColor(appCtx, R.color.vcode_color_html_bracket);
         } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
             this.colorTag = resolveColor(appCtx, R.color.vcode_color_css_selector);
             this.colorAttribute = resolveColor(appCtx, R.color.vcode_color_css_property);
@@ -73,6 +81,10 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorFunction = resolveColor(appCtx, R.color.vcode_color_css_selector);
             this.colorType = resolveColor(appCtx, R.color.vcode_color_css_property);
             this.colorVariable = 0;
+            this.colorKeywordOverride = resolveColor(appCtx, R.color.vcode_color_css_at_rule);
+            this.colorStringOverride = resolveColor(appCtx, R.color.vcode_color_css_value);
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = resolveColor(appCtx, R.color.vcode_color_html_bracket);
         } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
             this.colorTag = 0;
             this.colorAttribute = resolveColor(appCtx, R.color.vcode_color_json_key);
@@ -80,6 +92,10 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorFunction = 0;
             this.colorType = 0;
             this.colorVariable = 0;
+            this.colorKeywordOverride = resolveColor(appCtx, R.color.vcode_color_json_boolean);
+            this.colorStringOverride = resolveColor(appCtx, R.color.vcode_color_json_string);
+            this.colorNumberOverride = resolveColor(appCtx, R.color.vcode_color_json_number);
+            this.colorOperatorOverride = resolveColor(appCtx, R.color.vcode_color_json_bracket);
         } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
             this.colorTag = 0;
             this.colorAttribute = 0;
@@ -87,6 +103,10 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorFunction = resolveColor(appCtx, R.color.vcode_color_md_bold);
             this.colorType = resolveColor(appCtx, R.color.vcode_color_md_italic);
             this.colorVariable = 0;
+            this.colorKeywordOverride = resolveColor(appCtx, R.color.vcode_color_md_header);
+            this.colorStringOverride = resolveColor(appCtx, R.color.vcode_color_md_code);
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = 0;
         } else {
             // JavaScript, TypeScript, and standard scripting languages
             this.colorTag = resolveColor(appCtx, R.color.vcode_color_html_tag);
@@ -95,6 +115,10 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorFunction = resolveColor(appCtx, R.color.vcode_color_js_function);
             this.colorType = resolveColor(appCtx, R.color.vcode_color_js_function);
             this.colorVariable = 0;
+            this.colorKeywordOverride = 0;
+            this.colorStringOverride = 0;
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = 0;
         }
     }
 
@@ -108,12 +132,62 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
         this.fallbackHighlighter = fallbackHighlighter;
         this.parser = new TreeSitterSyntaxParser(languageId);
 
-        this.colorFunction = 0xFF7DCFFF;
-        this.colorType = 0xFF7AA2F7;
-        this.colorTag = 0xFFF7768E;
-        this.colorAttribute = 0xFFE0AF68;
-        this.colorProperty = 0xFF7AA2F7;
-        this.colorVariable = 0;
+        if ("html".equalsIgnoreCase(languageId) || "htm".equalsIgnoreCase(languageId)) {
+            this.colorFunction = 0xFF7DCFFF;
+            this.colorType = 0xFF7DCFFF;
+            this.colorTag = 0xFFF7768E;
+            this.colorAttribute = 0xFFE0AF68;
+            this.colorProperty = 0xFFE0AF68;
+            this.colorVariable = 0;
+            this.colorKeywordOverride = 0;
+            this.colorStringOverride = 0;
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = 0xFF7DCFFF;
+        } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
+            this.colorFunction = 0xFFF7768E;
+            this.colorType = 0xFF7AA2F7;
+            this.colorTag = 0xFFF7768E;
+            this.colorAttribute = 0xFF7AA2F7;
+            this.colorProperty = 0xFF7AA2F7;
+            this.colorVariable = 0;
+            this.colorKeywordOverride = 0xFFFF9E64;
+            this.colorStringOverride = 0xFFBB9AF7;
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = 0xFF7DCFFF;
+        } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
+            this.colorFunction = 0;
+            this.colorType = 0;
+            this.colorTag = 0;
+            this.colorAttribute = 0xFF7DCFFF;
+            this.colorProperty = 0xFF7DCFFF;
+            this.colorVariable = 0;
+            this.colorKeywordOverride = 0xFFF7768E;
+            this.colorStringOverride = 0xFF9ECE6A;
+            this.colorNumberOverride = 0xFFFF9E64;
+            this.colorOperatorOverride = 0xFF000CBF;
+        } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
+            this.colorFunction = 0xFFF7768E;
+            this.colorType = 0xFFBB9AF7;
+            this.colorTag = 0;
+            this.colorAttribute = 0;
+            this.colorProperty = 0xFF7AA2F7;
+            this.colorVariable = 0;
+            this.colorKeywordOverride = 0xFF7AA2F7;
+            this.colorStringOverride = 0xFF9ECE6A;
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = 0;
+        } else {
+            this.colorFunction = 0xFF7DCFFF;
+            this.colorType = 0xFF7AA2F7;
+            this.colorTag = 0xFFF7768E;
+            this.colorAttribute = 0xFFE0AF68;
+            this.colorProperty = 0xFF7AA2F7;
+            this.colorVariable = 0;
+            this.colorKeywordOverride = 0;
+            this.colorStringOverride = 0;
+            this.colorNumberOverride = 0;
+            this.colorOperatorOverride = 0;
+        }
     }
 
     private static int resolveColor(@Nullable Context context, int resId) {
@@ -192,7 +266,22 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             rawTokens = null;
         }
 
-        if (rawTokens == null || rawTokens.length == 0) {
+        if (rawTokens == null) {
+            for (int r = safeStart; r <= safeEnd; r++) {
+                ContentLine line = content.getLine(r);
+                if (line.tokens != null && line.tokens.isEmpty()) {
+                    line.tokens = null;
+                }
+            }
+            if (fallbackHighlighter != null) {
+                fallbackHighlighter.highlightViewport(content, safeStart, safeEnd);
+            } else {
+                super.highlightViewport(content, safeStart, safeEnd);
+            }
+            return;
+        }
+
+        if (rawTokens.length == 0) {
             for (int r = safeStart; r <= safeEnd; r++) {
                 ContentLine line = content.getLine(r);
                 if (line.tokens == null) {
@@ -275,11 +364,11 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     protected int getColorForType(int tokenType) {
         switch (tokenType) {
             case HighlightToken.TYPE_KEYWORD:
-                return colorKeyword;
+                return colorKeywordOverride != 0 ? colorKeywordOverride : colorKeyword;
             case HighlightToken.TYPE_STRING:
-                return colorString;
+                return colorStringOverride != 0 ? colorStringOverride : colorString;
             case HighlightToken.TYPE_NUMBER:
-                return colorNumber;
+                return colorNumberOverride != 0 ? colorNumberOverride : colorNumber;
             case HighlightToken.TYPE_FUNCTION:
                 return colorFunction;
             case HighlightToken.TYPE_TYPE:
@@ -293,7 +382,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             case HighlightToken.TYPE_ATTRIBUTE:
                 return colorAttribute;
             case HighlightToken.TYPE_OPERATOR:
-                return colorOperator;
+                return colorOperatorOverride != 0 ? colorOperatorOverride : colorOperator;
             case HighlightToken.TYPE_PROPERTY:
                 return colorProperty;
             default:

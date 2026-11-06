@@ -2051,14 +2051,18 @@ static const char *s_high_query_js_src =
         "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
         "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
         "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
-        "\"new\" \"of\" \"return\" \"set\" \"static\" \"super\" \"switch\" \"this\" \"throw\" "
+        "\"new\" \"of\" \"return\" \"set\" \"static\" \"switch\" \"throw\" "
         "\"try\" \"typeof\" \"var\" \"void\" \"while\" \"with\" \"yield\" ] @keyword\n"
+        "(this) @keyword\n"
+        "(super) @keyword\n"
         "(function_declaration name: (identifier) @function)\n"
         "(method_definition name: (property_identifier) @function)\n"
         "(call_expression function: (identifier) @function)\n"
         "(call_expression function: (member_expression property: (property_identifier) @function))\n"
         "(property_identifier) @property\n"
-        "(identifier) @variable";
+        "[ \"+\" \"-\" \"*\" \"/\" \"%\" \"=\" \"==\" \"===\" \"!=\" \"!==\" "
+        "\"<\" \">\" \"<=\" \">=\" \"&&\" \"||\" \"!\" \"&\" \"|\" \"^\" \"~\" "
+        "\"<<\" \">>\" \">>>\" \"+=\" \"-=\" \"*=\" \"/=\" \"?\" \":\" \"=>\" ] @operator";
 
 static const char *s_high_query_ts_src =
         "(comment) @comment\n"
@@ -2069,9 +2073,11 @@ static const char *s_high_query_ts_src =
         "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
         "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
         "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
-        "\"new\" \"of\" \"return\" \"set\" \"static\" \"super\" \"switch\" \"this\" \"throw\" "
+        "\"new\" \"of\" \"return\" \"set\" \"static\" \"switch\" \"throw\" "
         "\"try\" \"typeof\" \"var\" \"void\" \"while\" \"with\" \"yield\" "
         "\"interface\" \"type\" \"enum\" \"implements\" \"declare\" \"namespace\" \"as\" ] @keyword\n"
+        "(this) @keyword\n"
+        "(super) @keyword\n"
         "(function_declaration name: (identifier) @function)\n"
         "(method_definition name: (property_identifier) @function)\n"
         "(call_expression function: (identifier) @function)\n"
@@ -2079,7 +2085,9 @@ static const char *s_high_query_ts_src =
         "(type_identifier) @type\n"
         "(predefined_type) @type\n"
         "(property_identifier) @property\n"
-        "(identifier) @variable";
+        "[ \"+\" \"-\" \"*\" \"/\" \"%\" \"=\" \"==\" \"===\" \"!=\" \"!==\" "
+        "\"<\" \">\" \"<=\" \">=\" \"&&\" \"||\" \"!\" \"&\" \"|\" \"^\" \"~\" "
+        "\"<<\" \">>\" \">>>\" \"+=\" \"-=\" \"*=\" \"/=\" \"?\" \":\" \"=>\" ] @operator";
 
 static const char *s_high_query_html_src =
         "(comment) @comment\n"
@@ -2087,7 +2095,8 @@ static const char *s_high_query_html_src =
         "(tag_name) @tag\n"
         "(attribute_name) @attribute\n"
         "(attribute_value) @string\n"
-        "(quoted_attribute_value) @string";
+        "(quoted_attribute_value) @string\n"
+        "[ \"<\" \">\" \"</\" \"/>\" \"<!\" ] @operator";
 
 static const char *s_high_query_css_src =
         "(comment) @comment\n"
@@ -2095,33 +2104,40 @@ static const char *s_high_query_css_src =
         "(class_name) @function\n"
         "(id_name) @function\n"
         "(property_name) @property\n"
+        "(plain_value) @string\n"
+        "(unit) @number\n"
         "(color_value) @number\n"
         "(integer_value) @number\n"
         "(float_value) @number\n"
-        "(string_value) @string";
+        "(string_value) @string\n"
+        "(at_keyword) @keyword\n"
+        "(pseudo_class_selector) @function\n"
+        "(pseudo_element_selector) @function\n"
+        "[ \"{\" \"}\" \":\" \";\" ] @operator";
 
 static const char *s_high_query_json_src =
         "(comment) @comment\n"
         "(pair key: (string) @property)\n"
         "(string) @string\n"
         "(number) @number\n"
-        "[ \"true\" \"false\" \"null\" ] @keyword";
+        "(true) @keyword\n"
+        "(false) @keyword\n"
+        "(null) @keyword\n"
+        "[ \"{\" \"}\" \"[\" \"]\" \":\" \",\" ] @operator";
 
 static const char *s_high_query_md_src =
         "(atx_heading) @keyword\n"
         "(setext_heading) @keyword\n"
         "(fenced_code_block) @string\n"
-        "(indented_code_block) @string\n"
-        "(emphasis) @function\n"
-        "(strong_emphasis) @function";
+        "(indented_code_block) @string";
 
 JNIEXPORT jintArray JNICALL
 Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetViewportHighlightTokens(
         JNIEnv *env, jclass clazz, jlong treePtr, jint startByte, jint endByte) {
     (void)clazz;
-    if (treePtr == 0) return (*env)->NewIntArray(env, 0);
+    if (treePtr == 0) return NULL;
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return (*env)->NewIntArray(env, 0);
+    if (!vtree || !vtree->tree) return NULL;
 
     jintArray res = NULL;
     int *u8_to_u16 = NULL;
@@ -2230,7 +2246,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 cleanup:
     if (u8_to_u16) free(u8_to_u16);
     release_tree(vtree);
-    return res ? res : (*env)->NewIntArray(env, 0);
+    return res;
 }
 
 // Stack element for iterative depth-first traversal of TSTree (retained for backward compatibility)
