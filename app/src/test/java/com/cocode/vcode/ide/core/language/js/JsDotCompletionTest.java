@@ -640,6 +640,34 @@ public class JsDotCompletionTest extends BaseJsAstTest {
         assertFalse("Array 'reduce' must not appear on string variable 'filter'", hasCompletion(comps, "reduce"));
     }
 
+    @Test
+    public void testNewlyDeclaredVariableAppearsInCompletionsImmediately() {
+        String code = "const mySuperVariable = 123;\nmySup";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Newly created variable must appear immediately in code completions",
+                hasCompletion(items, "mySuperVariable"));
+    }
+
+    @Test
+    public void testShortVariableNamesAppearInCompletions() {
+        String code = "const db = openDb();\nd";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Short 2-char variable 'db' must appear in completions",
+                hasCompletion(items, "db"));
+    }
+
+    @Test
+    public void testRealtimeObjectLiteralDotMembers() {
+        String code = "const config = {\n  host: 'localhost',\n  port: 8080\n};\nconfig.";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Expected 'host' property in dot completions", hasCompletion(items, "host"));
+        assertTrue("Expected 'port' property in dot completions", hasPort(items, "port"));
+    }
+
+    private boolean hasPort(List<CompletionItem> items, String label) {
+        return hasCompletion(items, label);
+    }
+
     private boolean hasCompletion(List<CompletionItem> items, String label) {
         if (items == null) return false;
         for (CompletionItem ci : items) {

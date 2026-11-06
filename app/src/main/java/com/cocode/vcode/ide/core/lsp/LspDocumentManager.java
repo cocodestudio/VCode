@@ -41,6 +41,11 @@ public final class LspDocumentManager {
         String clean = uri;
         if (clean.startsWith("file://")) {
             clean = clean.substring(7);
+        } else if (clean.startsWith("file:/")) {
+            clean = clean.substring(6);
+        }
+        if (clean.startsWith("/") && clean.length() > 2 && clean.charAt(2) == ':') {
+            clean = clean.substring(1);
         }
         try {
             return new File(clean).getAbsolutePath();

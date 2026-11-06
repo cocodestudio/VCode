@@ -80,6 +80,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     private JsSyntaxTree cachedTree;
     private com.cocode.vcode.ide.core.diagnostic.util.TokenStream cachedTokens;
     private ScopeTree cachedScopeTree;
+    private final Map<String, List<String>> bufferObjectShapes = new HashMap<>();
+    private final Map<String, CompletionItem> bufferDeclarations = new LinkedHashMap<>();
 
     private List<CompletionItem> scopedHtmlSymbols;
     private List<CompletionItem> scopedHtmlIds;
@@ -674,6 +676,15 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         for (CompletionItem item : cachedGenericSymbols) {
             if (added.add(item.getLabel())) {
                 item.setProximityBoost(120); // Tier 2: Same-file top-level declarations & imports
+                all.add(item);
+            }
+        }
+
+        for (Map.Entry<String, CompletionItem> entry : bufferDeclarations.entrySet()) {
+            String name = entry.getKey();
+            if (added.add(name)) {
+                CompletionItem item = new CompletionItem(entry.getValue());
+                item.setProximityBoost(135); // Real-time local buffer declaration
                 all.add(item);
             }
         }
@@ -2104,6 +2115,41 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             shapeMembers.add(ci);
                         }
                         if (!shapeMembers.isEmpty()) return fuzzyFilter(shapeMembers, word);
+                    }
+                }
+            }
+
+            List<String> bufferShape = bufferObjectShapes.get(objectToken);
+            if (bufferShape != null && !bufferShape.isEmpty()) {
+                List<CompletionItem> shapeMembers = new ArrayList<>();
+                for (String key : bufferShape) {
+                    CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+                    ci.setProximityBoost(140);
+                    shapeMembers.add(ci);
+                }
+                return fuzzyFilter(shapeMembers, word);
+            }
+
+            if (!objectIsMethod) {
+                Matcher objLitMatcher = Pattern.compile(
+                        "(?:const|let|var)\\s+" + Pattern.quote(objectToken) + "\\s*=\\s*\\{",
+                        Pattern.MULTILINE
+                ).matcher(text);
+                if (objLitMatcher.find()) {
+                    int braceStart = objLitMatcher.end() - 1;
+                    int braceEnd = findClosingBrace(text, braceStart);
+                    if (braceEnd > braceStart) {
+                        List<String> keys = extractObjectLiteralKeys(text.substring(braceStart + 1, braceEnd));
+                        if (!keys.isEmpty()) {
+                            bufferObjectShapes.put(objectToken, keys);
+                            List<CompletionItem> shapeMembers = new ArrayList<>();
+                            for (String key : keys) {
+                                CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+                                ci.setProximityBoost(140);
+                                shapeMembers.add(ci);
+                            }
+                            return fuzzyFilter(shapeMembers, word);
+                        }
                     }
                 }
             }
@@ -4108,12 +4154,14 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     // Document symbol indexing
     protected void ensureDocumentIndexed(String text) {
         int len = text.length();
-        int sample = (len > 0) ? ((text.charAt(0) << 16) ^ (text.charAt(len / 2) << 8) ^ text.charAt(len - 1)) : 0;
-        int hash = len ^ (sample << 11) ^ text.hashCode();
+        int hash = text.hashCode() ^ (len << 16);
         if (hash == lastTextHash) return;
         lastTextHash = hash;
         varTypeMap.clear();
         cachedGenericSymbols.clear();
+        bufferObjectShapes.clear();
+        bufferDeclarations.clear();
+        scanBufferDeclarations(text);
 
         boolean parsedViaCst = false;
         ParseResult activePr = getActiveParseResult(text, getLanguageId());
@@ -4199,7 +4247,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 NativeTreeSitterBridge.nativeExtractSymbols(activePr.getNativeTreeHandle(), (descriptors, names) -> {
                     if (names != null) {
                         for (String symName : names) {
-                            if (symName != null && symName.length() >= 3
+                            if (symName != null && symName.length() >= 1
                                     && !builtinNames.contains(symName)
                                     && !classMembers.contains(symName)
                                     && (cachedScopeTree == null || !cachedScopeTree.symbols.containsKey(symName))) {
@@ -4210,10 +4258,19 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 });
             } catch (Throwable ignored) {
             }
-        } else if (cachedTokens != null) {
-            for (int t = 0; t < cachedTokens.length; t++) {
-                if (cachedTokens.types[t] == com.cocode.vcode.ide.core.diagnostic.util.TokenStream.TK_IDENTIFIER) {
-                    int start = cachedTokens.tokenStart[t];
+        }
+
+        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokensToScan = cachedTokens;
+        if (tokensToScan == null) {
+            try {
+                tokensToScan = JsLexer.tokenize(text);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (tokensToScan != null) {
+            for (int t = 0; t < tokensToScan.length; t++) {
+                if (tokensToScan.types[t] == com.cocode.vcode.ide.core.diagnostic.util.TokenStream.TK_IDENTIFIER) {
+                    int start = tokensToScan.tokenStart[t];
 
                     // Skip property access and private member access (e.g. this.name, obj.foo, #bar)
                     int pre = start - 1;
@@ -4232,9 +4289,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     }
                     if (insideClass) continue;
 
-                    int end = (t + 1 < cachedTokens.length) ? cachedTokens.tokenStart[t + 1] : text.length();
+                    int end = (t + 1 < tokensToScan.length) ? tokensToScan.tokenStart[t + 1] : text.length();
                     while (end > start && !isWordChar(text.charAt(end - 1))) end--;
-                    if (end - start >= 3) {
+                    if (end - start >= 1) {
                         String w = text.substring(start, end);
                         if (!builtinNames.contains(w)
                                 && !classMembers.contains(w)
@@ -4245,6 +4302,112 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 }
             }
         }
+    }
+
+    private void scanBufferDeclarations(String text) {
+        if (text == null || text.isEmpty()) return;
+
+        Matcher varMatcher = Pattern.compile(
+                "\\b(?:const|let|var)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\\s*:\\s*[^=;\\n]+)?(?:\\s*=\\s*([^;\\n]+))?",
+                Pattern.MULTILINE
+        ).matcher(text);
+
+        while (varMatcher.find()) {
+            String name = varMatcher.group(1);
+            if (name == null || name.isEmpty() || ProjectSymbolIndex.isJsReservedWord(name)) continue;
+
+            bufferDeclarations.put(name, new CompletionItem(name, name, "Variable", CompletionItem.Type.VALUE, 0));
+
+            String rhs = varMatcher.group(2);
+            if (rhs != null) {
+                rhs = rhs.trim();
+                if (rhs.startsWith("{")) {
+                    int start = varMatcher.end(1);
+                    int braceStart = text.indexOf('{', start);
+                    if (braceStart != -1) {
+                        int braceEnd = findClosingBrace(text, braceStart);
+                        if (braceEnd > braceStart) {
+                            String objBody = text.substring(braceStart + 1, braceEnd);
+                            List<String> keys = extractObjectLiteralKeys(objBody);
+                            if (!keys.isEmpty()) {
+                                bufferObjectShapes.put(name, keys);
+                            }
+                        }
+                    }
+                } else if (rhs.startsWith("new ")) {
+                    String afterNew = rhs.substring(4).trim();
+                    Matcher classMatcher = Pattern.compile("^([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(afterNew);
+                    if (classMatcher.find()) {
+                        varTypeMap.put(name, classMatcher.group(1));
+                    }
+                }
+            }
+        }
+
+        Matcher fnMatcher = Pattern.compile("\\bfunction\\s*\\*?\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(").matcher(text);
+        while (fnMatcher.find()) {
+            String name = fnMatcher.group(1);
+            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+                bufferDeclarations.put(name, new CompletionItem(name, name, "Function", CompletionItem.Type.FUNCTION, 0));
+            }
+        }
+
+        Matcher classMatcher = Pattern.compile("\\bclass\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(text);
+        while (classMatcher.find()) {
+            String name = classMatcher.group(1);
+            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+                bufferDeclarations.put(name, new CompletionItem(name, name, "Class", CompletionItem.Type.KEYWORD, 0));
+            }
+        }
+
+        Matcher typeMatcher = Pattern.compile("\\b(?:interface|type|enum)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(text);
+        while (typeMatcher.find()) {
+            String name = typeMatcher.group(1);
+            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+                bufferDeclarations.put(name, new CompletionItem(name, name, "Type", CompletionItem.Type.VALUE, 0));
+            }
+        }
+    }
+
+    private int findClosingBrace(String text, int openBraceIdx) {
+        int depth = 0;
+        int len = text.length();
+        boolean inStr = false;
+        char strQuote = 0;
+        for (int i = openBraceIdx; i < len; i++) {
+            char c = text.charAt(i);
+            if (inStr) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == strQuote) {
+                    inStr = false;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'' || c == '`') {
+                inStr = true;
+                strQuote = c;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private List<String> extractObjectLiteralKeys(String objBody) {
+        List<String> keys = new ArrayList<>();
+        if (objBody == null || objBody.isEmpty()) return keys;
+        Matcher keyMatcher = Pattern.compile("(?:^|[,{\\n])\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*[:(]").matcher(objBody);
+        while (keyMatcher.find()) {
+            String key = keyMatcher.group(1);
+            if (key != null && !key.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(key) && !keys.contains(key)) {
+                keys.add(key);
+            }
+        }
+        return keys;
     }
 
     private String resolveElementType(String text, String typeAnn, int dotPos) {

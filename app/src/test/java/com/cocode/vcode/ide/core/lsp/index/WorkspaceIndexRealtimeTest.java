@@ -185,4 +185,40 @@ public class WorkspaceIndexRealtimeTest {
         assertFalse("Modified file must have updated symbols after file watcher event", v2Symbols.isEmpty());
         assertEquals("loadConfigV2", v2Symbols.get(0).name);
     }
+
+    @Test
+    public void testIncrementalIndexingDoesNotTriggerProgressListeners() {
+        java.util.concurrent.atomic.AtomicBoolean progressTriggered = new java.util.concurrent.atomic.AtomicBoolean(false);
+        IndexingProgressListener listener = new IndexingProgressListener() {
+            @Override
+            public void onIndexingStarted(int totalFiles) {
+                progressTriggered.set(true);
+            }
+
+            @Override
+            public void onIndexingProgress(int processed, int total, String currentFile) {
+                progressTriggered.set(true);
+            }
+
+            @Override
+            public void onIndexingCompleted(int totalSymbols, long durationMs) {
+                progressTriggered.set(true);
+            }
+
+            @Override
+            public void onIndexingError(Throwable error) {
+                progressTriggered.set(true);
+            }
+        };
+
+        WorkspaceIndexService.getInstance().addProgressListener(listener);
+        try {
+            WorkspaceIndexService.getInstance().indexProjectIncremental(projectDir);
+            pumpEvents();
+            assertFalse("Incremental indexing during code edits must remain silent and never trigger progress listeners",
+                    progressTriggered.get());
+        } finally {
+            WorkspaceIndexService.getInstance().removeProgressListener(listener);
+        }
+    }
 }

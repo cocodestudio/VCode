@@ -117,6 +117,78 @@ public final class JsSyntaxTree {
         }
     }
 
+    /**
+     * Walks the syntax tree to populate member shapes for object literals and class declarations
+     * into {@link #shapeTable}. Ensures both pure CST-flattened trees and AST parses expose
+     * accurate instance properties and member keys without overwriting existing entries.
+     */
+    public void populateShapeTable() {
+        if (nodeCount <= 1) return;
+        for (int i = 1; i < nodeCount; i++) {
+            int type = nodeType[i];
+            if (type == N_OBJECT_LITERAL) {
+                java.util.List<String> keys = new java.util.ArrayList<>();
+                String[] existing = shapeTable.get(i);
+                if (existing != null) {
+                    for (String k : existing) {
+                        if (!keys.contains(k)) keys.add(k);
+                    }
+                }
+                int child = nodeChild[i];
+                int loopGuard = 0;
+                while (child > 0 && child < nodeCount && ++loopGuard <= nodeCount) {
+                    if (nodeType[child] == N_PROPERTY) {
+                        String name = nodeName[child];
+                        if (name != null && !name.isEmpty() && !keys.contains(name)) {
+                            keys.add(name);
+                        }
+                    }
+                    child = nodeSibling[child];
+                }
+                if (!keys.isEmpty()) {
+                    String[] keyArr = keys.toArray(new String[0]);
+                    shapeTable.put(i, keyArr);
+                    int parent = nodeParent[i];
+                    if (parent > 0 && parent < nodeCount) {
+                        String[] pExisting = shapeTable.get(parent);
+                        if (pExisting != null) {
+                            java.util.List<String> pKeys = new java.util.ArrayList<>(Arrays.asList(pExisting));
+                            for (String k : keyArr) {
+                                if (!pKeys.contains(k)) pKeys.add(k);
+                            }
+                            shapeTable.put(parent, pKeys.toArray(new String[0]));
+                        } else {
+                            shapeTable.put(parent, keyArr);
+                        }
+                    }
+                }
+            } else if (type == N_CLASS_DECL) {
+                java.util.List<String> keys = new java.util.ArrayList<>();
+                String[] existing = shapeTable.get(i);
+                if (existing != null) {
+                    for (String k : existing) {
+                        if (!keys.contains(k)) keys.add(k);
+                    }
+                }
+                int child = nodeChild[i];
+                int loopGuard = 0;
+                while (child > 0 && child < nodeCount && ++loopGuard <= nodeCount) {
+                    int cType = nodeType[child];
+                    if (cType == N_METHOD || cType == N_GETTER || cType == N_SETTER || cType == N_PROPERTY) {
+                        String name = nodeName[child];
+                        if (name != null && !name.isEmpty() && !"constructor".equals(name) && !keys.contains(name)) {
+                            keys.add(name);
+                        }
+                    }
+                    child = nodeSibling[child];
+                }
+                if (!keys.isEmpty()) {
+                    shapeTable.put(i, keys.toArray(new String[0]));
+                }
+            }
+        }
+    }
+
     private void sortNodesByOffsetIterative(int initialLow, int initialHigh) {
         int[] stack = new int[128];
         int top = 0;

@@ -97,10 +97,20 @@ public abstract class AutoCompleteEngine {
             return null;
         }
         try {
-            String uri = (currentFile != null) ? currentFile.toURI().toString() : ("virtual://buffer/" + languageId);
+            String uri = (currentFile != null) ? currentFile.getAbsolutePath() : ("virtual://buffer/" + languageId);
+            com.cocode.vcode.ide.core.service.TextSnapshot snapshot =
+                    LanguageServiceFacade.getInstance().resolveSnapshot(uri);
+            if (snapshot == null || !fullText.equals(snapshot.getText().toString())) {
+                snapshot = new com.cocode.vcode.ide.core.service.TextSnapshot(
+                        uri,
+                        snapshot != null ? snapshot.getVersion() + 1 : 1,
+                        languageId,
+                        fullText
+                );
+            }
             return LanguageServiceFacade.getInstance().getOrComputeParseResult(
                     uri,
-                    new TextSnapshot(uri, 1, languageId, fullText),
+                    snapshot,
                     null
             );
         } catch (Throwable ignored) {

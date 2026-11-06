@@ -436,36 +436,6 @@ public class WorkspaceIndexService {
         projectRoot = root.getAbsolutePath();
 
         ExecutorProvider.getInstance().runOnIo(() -> {
-            IndexingProgressListener forwarder = new IndexingProgressListener() {
-                @Override
-                public void onIndexingStarted(int totalFiles) {
-                    for (IndexingProgressListener l : progressListeners) {
-                        try { l.onIndexingStarted(totalFiles); } catch (Exception ignored) {}
-                    }
-                }
-
-                @Override
-                public void onIndexingProgress(int processed, int total, String currentFile) {
-                    for (IndexingProgressListener l : progressListeners) {
-                        try { l.onIndexingProgress(processed, total, currentFile); } catch (Exception ignored) {}
-                    }
-                }
-
-                @Override
-                public void onIndexingCompleted(int totalSymbols, long durationMs) {
-                    for (IndexingProgressListener l : progressListeners) {
-                        try { l.onIndexingCompleted(totalSymbols, durationMs); } catch (Exception ignored) {}
-                    }
-                }
-
-                @Override
-                public void onIndexingError(Throwable error) {
-                    for (IndexingProgressListener l : progressListeners) {
-                        try { l.onIndexingError(error); } catch (Exception ignored) {}
-                    }
-                }
-            };
-
             try {
                 if (segmentedStore == null) {
                     segmentedStore = new SegmentedSymbolStore(root);
@@ -473,8 +443,6 @@ public class WorkspaceIndexService {
                 List<File> candidateFiles = new ArrayList<>();
                 collectCandidateFiles(root, candidateFiles);
                 pruneDeletedFiles(root, candidateFiles);
-
-                segmentedStore.addProgressListener(forwarder);
 
                 Set<String> classNames = new HashSet<>();
                 Set<String> cssIds = new HashSet<>();
@@ -494,8 +462,6 @@ public class WorkspaceIndexService {
                     return entries;
                 }, false);
 
-                segmentedStore.removeProgressListener(forwarder);
-
                 for (File f : candidateFiles) {
                     boolean alreadyIndexed = fileSymbols.containsKey(f.getAbsolutePath())
                             || persistentRecords.containsKey(f.getAbsolutePath());
@@ -509,10 +475,7 @@ public class WorkspaceIndexService {
                 if (onComplete != null) {
                     ExecutorProvider.getInstance().runOnMain(onComplete);
                 }
-            } catch (Throwable t) {
-                for (IndexingProgressListener l : progressListeners) {
-                    try { l.onIndexingError(t); } catch (Exception ignored) {}
-                }
+            } catch (Throwable ignored) {
             } finally {
                 isIncrementalScanRunning.set(false);
                 if (needsIncrementalRescan.getAndSet(false)) {

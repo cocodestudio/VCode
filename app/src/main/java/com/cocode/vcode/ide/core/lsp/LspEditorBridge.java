@@ -1320,6 +1320,9 @@ public final class LspEditorBridge {
             LspDocument doc = buildSnapshot();
             if (doc == null || doc.text == null) return;
 
+            LspDocumentManager.getInstance().updateDocument(doc.uri, doc.text, doc.version);
+            com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().updateDocumentSnapshot(doc.uri, doc.text, doc.languageId);
+
             if (doc.version > lastSyncedVersion) {
                 mainHandler.post(this::performChangeSync);
             }
