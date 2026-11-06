@@ -51,7 +51,7 @@ public class AutoCompleteTriggerAndInsertionTest {
         assertTrue(mdTriggers.contains("["));
         // Ensure closing delimiters are never triggers
         for (FileType ft : new FileType[]{FileType.CSS, FileType.HTML, FileType.JAVASCRIPT,
-                FileType.TYPESCRIPT, FileType.JSON, FileType.MARKDOWN, FileType.SVG}) {
+                FileType.TYPESCRIPT, FileType.JSON, FileType.MARKDOWN}) {
             String triggers = AutoCompleteEngine.getTriggerCharacters(ft);
             assertFalse("Trigger characters for " + ft + " must not contain '>'", triggers.contains(">"));
             assertFalse("Trigger characters for " + ft + " must not contain '}'", triggers.contains("}"));

@@ -41,7 +41,7 @@ public class LanguageArchitectureTest {
         assertNotNull("TS backend registered", registry.getBackend(FileType.TYPESCRIPT));
         assertNotNull("JSON backend registered", registry.getBackend(FileType.JSON));
         assertNotNull("Markdown backend registered", registry.getBackend(FileType.MARKDOWN));
-        assertNotNull("SVG backend registered", registry.getBackend(FileType.SVG));
+        assertNull("SVG has no custom backend", registry.getBackend(FileType.SVG));
 
         // Verify lookup by extension
         assertEquals(FileType.HTML, registry.getBackendForExtension("html").getFileType());
@@ -51,7 +51,9 @@ public class LanguageArchitectureTest {
         assertEquals(FileType.TYPESCRIPT, registry.getBackendForExtension("ts").getFileType());
         assertEquals(FileType.JSON, registry.getBackendForExtension("json").getFileType());
         assertEquals(FileType.MARKDOWN, registry.getBackendForExtension("md").getFileType());
-        assertEquals(FileType.SVG, registry.getBackendForExtension("svg").getFileType());
+        assertNull(registry.getBackendForExtension("svg"));
+        assertNotNull("SVG language definition registered", registry.getDefinitionForExtension("svg"));
+        assertEquals("SVG", registry.getDefinitionForExtension("svg").getDisplayName());
 
         // Verify lookup by languageId
         assertEquals(FileType.HTML, registry.getBackendForLanguageId("html").getFileType());

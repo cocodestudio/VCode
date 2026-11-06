@@ -6,7 +6,6 @@ import com.cocode.vcode.ide.core.language.html.HtmlLanguageBackend;
 import com.cocode.vcode.ide.core.language.js.JsLanguageBackend;
 import com.cocode.vcode.ide.core.language.json.JsonLanguageBackend;
 import com.cocode.vcode.ide.core.language.md.MarkdownLanguageBackend;
-import com.cocode.vcode.ide.core.language.svg.SvgLanguageBackend;
 import com.cocode.vcode.ide.core.language.ts.TsLanguageBackend;
 import com.cocode.vcode.ide.core.model.FileType;
 
@@ -53,7 +52,6 @@ public final class LanguageRegistry {
         register(new TsLanguageBackend());
         register(new JsonLanguageBackend());
         register(new MarkdownLanguageBackend());
-        register(new SvgLanguageBackend());
 
         // Built-in Language Definitions
         registerDefinition(new LanguageDefinition.Builder("html")

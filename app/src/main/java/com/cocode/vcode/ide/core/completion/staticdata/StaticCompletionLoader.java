@@ -48,7 +48,7 @@ public final class StaticCompletionLoader {
     public static final String CSS_PROPERTIES_ASSET = "completions/css_properties.json";
     public static final String CSS_VALUES_ASSET = "completions/css_values.json";
     public static final String CSS_COLORS_ASSET = "completions/css_colors.json";
-    public static final String JSON_SCHEMAS_ASSET = "completions/json_schemas.json";
+    public static final String JSON_SCHEMAS_ASSET = "data/json_schemas.json";
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"

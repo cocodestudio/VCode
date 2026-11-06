@@ -146,8 +146,6 @@ public abstract class AutoCompleteEngine {
                 return "\"':{[/\\.";
             case MARKDOWN:
                 return "[(#*`!|-/.\"<";
-            case SVG:
-                return "<'/\"!=:@-.*+^#&";
             case GITIGNORE:
                 return "/\\.";
             default:

@@ -30,6 +30,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.OverScroller;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.GestureDetectorCompat;
 
@@ -56,7 +57,6 @@ import com.cocode.vcode.ide.core.language.html.HtmlTagParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.json.JsonSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.md.MarkdownSyntaxHighlighter;
-import com.cocode.vcode.ide.core.language.svg.SvgSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.ts.TsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.model.CompletionItem;
@@ -3833,6 +3833,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             this.syntaxHighlighter = null;
         }
         scheduleHighlight();
+    }
+
+    @Nullable
+    public SyntaxHighlighter getSyntaxHighlighter() {
+        return syntaxHighlighter;
     }
 
     // Public API — diagnostics

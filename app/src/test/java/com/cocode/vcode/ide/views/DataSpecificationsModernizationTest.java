@@ -307,12 +307,9 @@ public class DataSpecificationsModernizationTest {
     }
 
     @Test
-    public void testJsonSchemasAndSvgCompletionsHaveNoLegacyPipes() throws Exception {
-        String jsonSchemas = loadAsset("completions/json_schemas.json");
+    public void testJsonSchemasHaveNoLegacyPipes() throws Exception {
+        String jsonSchemas = loadAsset("data/json_schemas.json");
         assertFalse("json_schemas.json must never contain raw pipe markers", jsonSchemas.contains("|"));
-
-        String svgCompletions = loadAsset("completions/svg_completions.json");
-        assertFalse("svg_completions.json must never contain raw pipe markers", svgCompletions.contains("|"));
     }
 
     private void assertSnippetMatches(Map<String, JSONObject> map, String label, String expectedInsert) throws Exception {
