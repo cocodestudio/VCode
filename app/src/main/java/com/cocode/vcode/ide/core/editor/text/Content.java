@@ -39,7 +39,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * Single-line atomic reads ({@link #lineLength}, {@link #charAt}) are lock-free when called
  * from the main thread since no concurrent writer can exist at that point.
  */
-public final class Content {
+public final class Content implements CharSequence {
 
     // Internal state
 
@@ -66,6 +66,11 @@ public final class Content {
      * 1-indexed for Fenwick operations, but size is up to lines.size().
      */
     private long[] bit;
+    /**
+     * Parallel Binary Indexed Tree (Fenwick Tree) storing UTF-8 byte lengths of lines,
+     * including the 1-byte newline character.
+     */
+    private int[] utf8Bit;
     private int bitCapacity = 0;
     private volatile int cachedMaxLineLength = -1;
 
@@ -115,17 +120,21 @@ public final class Content {
         int n = newLines.size();
         int capacity = Math.max(n + 1, 64);
         long[] newBit = new long[capacity];
+        int[] newUtf8Bit = new int[capacity];
         int longest = 0;
         for (int i = 0; i < n; i++) {
-            int len = newLines.get(i).length();
+            ContentLine cl = newLines.get(i);
+            int len = cl.length();
             if (len > longest) longest = len;
             newBit[i + 1] += len + 1;
+            newUtf8Bit[i + 1] += cl.getUtf8ByteLength() + 1;
             int j = (i + 1) + ((i + 1) & -(i + 1));
             if (j <= n) {
                 newBit[j] += newBit[i + 1];
+                newUtf8Bit[j] += newUtf8Bit[i + 1];
             }
         }
-        return new LoadedLines(newLines, newBit, capacity, longest);
+        return new LoadedLines(newLines, newBit, newUtf8Bit, capacity, longest);
     }
 
     private static int indexOfNewline(CharSequence s, int fromIndex) {
@@ -267,6 +276,7 @@ public final class Content {
             lines.clear();
             lines.addAll(loaded.lines);
             bit = loaded.bit;
+            utf8Bit = loaded.utf8Bit;
             bitCapacity = loaded.bitCapacity;
             cachedMaxLineLength = loaded.longestLineLength;
             modCount++;
@@ -448,6 +458,75 @@ public final class Content {
         return pos;
     }
 
+    public ContentPosition getPositionFromOffset(int offset) {
+        return positionAt(offset);
+    }
+
+    public void getPositionFromOffset(int offset, @NonNull ContentPosition outPos) {
+        positionAt(offset, outPos);
+    }
+
+    @Override
+    public int length() {
+        return totalLength();
+    }
+
+    @Override
+    public char charAt(int index) {
+        lock.readLock().lock();
+        try {
+            int total = (int) (bitQuery(lines.size()) - 1);
+            if (index < 0 || index >= total) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", length: " + total);
+            }
+            ContentPosition pos = positionAt(index);
+            ContentLine line = lines.get(pos.line);
+            if (pos.column < line.length()) {
+                return line.charAt(pos.column);
+            }
+            return '\n';
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    @NonNull
+    @Override
+    public CharSequence subSequence(int start, int end) {
+        int total = totalLength();
+        if (start < 0 || end < start || end > total) {
+            throw new IndexOutOfBoundsException("start: " + start + ", end: " + end + ", length: " + total);
+        }
+        return getSubstring(start, end);
+    }
+
+    @NonNull
+    @Override
+    public String toString() {
+        return getText();
+    }
+
+    /**
+     * Converts a (line, column) coordinate into an absolute UTF-8 byte offset across the document,
+     * accounting for incremental UTF-8 byte lengths and 1-byte newline delimiters.
+     *
+     * @param line 0-indexed line number
+     * @param col 0-indexed UTF-16 column offset
+     * @return absolute UTF-8 byte offset in the document
+     */
+    public int getUtf8ByteOffset(int line, int col) {
+        lock.readLock().lock();
+        try {
+            if (lines.isEmpty()) return 0;
+            int clampedLine = Math.max(0, Math.min(line, lines.size() - 1));
+            ContentLine cl = lines.get(clampedLine);
+            int clampedCol = Math.max(0, Math.min(col, cl.length()));
+            return queryUtf8PrefixSum(clampedLine - 1) + cl.getUtf8ByteOffset(clampedCol);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
     /**
      * Returns the total character count of the document, counting every newline as 1 character.
      * This is the flat offset of the position just past the last character.
@@ -611,9 +690,12 @@ public final class Content {
 
         if (firstNewline < 0) {
             // No newline — simple single-line insert
+            int oldUtf8Len = targetLine.getUtf8ByteLength();
             char[] src = toCharArray(text);
             targetLine.insert(column, src, 0, src.length);
             bitAdd(line, src.length);
+            int utf8Delta = targetLine.getUtf8ByteLength() - oldUtf8Len;
+            utf8BitAdd(line, utf8Delta);
             if (cachedMaxLineLength >= 0) {
                 cachedMaxLineLength = Math.max(cachedMaxLineLength, targetLine.length());
             }
@@ -671,8 +753,11 @@ public final class Content {
 
         if (startLine == endLine) {
             int oldLen = first.length();
+            int oldUtf8Len = first.getUtf8ByteLength();
             first.delete(startColumn, endColumn);
             bitAdd(startLine, -(endColumn - startColumn));
+            int utf8Delta = first.getUtf8ByteLength() - oldUtf8Len;
+            utf8BitAdd(startLine, utf8Delta);
             if (cachedMaxLineLength >= 0 && oldLen >= cachedMaxLineLength) {
                 cachedMaxLineLength = -1;
             }
@@ -702,6 +787,23 @@ public final class Content {
         }
     }
 
+    private void utf8BitAdd(int index, int delta) {
+        if (delta == 0 || utf8Bit == null) return;
+        for (int i = index + 1; i < utf8Bit.length; i += i & -i) {
+            utf8Bit[i] += delta;
+        }
+    }
+
+    public int queryUtf8PrefixSum(int lineIndex) {
+        if (lineIndex < 0 || utf8Bit == null) return 0;
+        int count = Math.min(lineIndex + 1, lines.size());
+        int sum = 0;
+        for (int i = count; i > 0; i -= i & -i) {
+            sum += utf8Bit[i];
+        }
+        return sum;
+    }
+
     private long bitQuery(int count) {
         long sum = 0;
         for (int i = count; i > 0; i -= i & -i) {
@@ -710,20 +812,24 @@ public final class Content {
         return sum;
     }
 
-
     private void rebuildBit() {
         int n = lines.size();
         if (bit == null || bitCapacity < n + 1) {
             bitCapacity = Math.max(n + 1, (bit == null ? 64 : bit.length) * 2);
             bit = new long[bitCapacity];
+            utf8Bit = new int[bitCapacity];
         } else {
             java.util.Arrays.fill(bit, 0, n + 1, 0L);
+            java.util.Arrays.fill(utf8Bit, 0, n + 1, 0);
         }
         for (int i = 0; i < n; i++) {
-            bit[i + 1] += lines.get(i).length() + 1;
+            ContentLine cl = lines.get(i);
+            bit[i + 1] += cl.length() + 1;
+            utf8Bit[i + 1] += cl.getUtf8ByteLength() + 1;
             int j = (i + 1) + ((i + 1) & -(i + 1));
             if (j <= n) {
                 bit[j] += bit[i + 1];
+                utf8Bit[j] += utf8Bit[i + 1];
             }
         }
     }
@@ -731,7 +837,6 @@ public final class Content {
     private void notifyInsert(int line, int col, CharSequence text) {
         for (ContentChangeListener l : listeners) l.onInsert(line, col, text);
     }
-
 
     private void notifyDelete(int startLine, int startCol, int endLine, int endCol, int deletedLength) {
         for (ContentChangeListener l : listeners) l.onDelete(startLine, startCol, endLine, endCol, deletedLength);
@@ -741,11 +846,13 @@ public final class Content {
         public final int longestLineLength;
         private final ArrayList<ContentLine> lines;
         private final long[] bit;
+        private final int[] utf8Bit;
         private final int bitCapacity;
 
-        private LoadedLines(ArrayList<ContentLine> lines, long[] bit, int bitCapacity, int longestLineLength) {
+        private LoadedLines(ArrayList<ContentLine> lines, long[] bit, int[] utf8Bit, int bitCapacity, int longestLineLength) {
             this.lines = lines;
             this.bit = bit;
+            this.utf8Bit = utf8Bit;
             this.bitCapacity = bitCapacity;
             this.longestLineLength = longestLineLength;
         }

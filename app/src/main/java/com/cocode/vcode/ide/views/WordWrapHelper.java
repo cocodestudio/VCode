@@ -32,12 +32,26 @@ public final class WordWrapHelper {
      * ({@code [0, break1, break2, ...]}), or {@code null} if the line fits on 1 sub-row
      */
     public static int[] computeLineWrapBreaks(CharSequence line, int lineLen, int charsPerRow) {
-        if (lineLen <= charsPerRow || charsPerRow <= 0 || line == null) {
+        return computeLineWrapBreaks(line, lineLen, charsPerRow, 4);
+    }
+
+    /**
+     * Computes the sub-row start column offsets for a line of text, taking into account
+     * expanded tab widths and preventing surrogate pair splitting.
+     *
+     * @param line        the line's character sequence
+     * @param lineLen     the length of the line
+     * @param charsPerRow the maximum character columns that fit on a single visual row
+     * @param tabSize     the number of spaces per tab stop
+     * @return an {@code int[]} array of starting column offsets for each sub-row, or {@code null}
+     */
+    public static int[] computeLineWrapBreaks(CharSequence line, int lineLen, int charsPerRow, int tabSize) {
+        if (lineLen <= 0 || charsPerRow <= 0 || line == null) {
             return null;
         }
+        int effectiveTabSize = Math.max(1, tabSize);
 
         // Temporary buffer to collect break points without boxing or List<Integer> allocations.
-        // The number of sub-rows cannot exceed lineLen / max(1, charsPerRow / 2).
         int initialCap = Math.min(64, (lineLen / Math.max(1, charsPerRow / 2)) + 4);
         int[] temp = new int[initialCap];
         int count = 0;
@@ -45,39 +59,93 @@ public final class WordWrapHelper {
 
         int start = 0;
         while (start < lineLen) {
-            if (lineLen - start <= charsPerRow) {
+            // Find visual limit: advance visual columns up to charsPerRow
+            int k = start;
+            int visualCol = 0;
+            while (k < lineLen) {
+                char c = line.charAt(k);
+                int charAdvance;
+                int charStep;
+                if (c == '\t') {
+                    int nextTab = ((visualCol / effectiveTabSize) + 1) * effectiveTabSize;
+                    charAdvance = nextTab - visualCol;
+                    charStep = 1;
+                } else if (Character.isHighSurrogate(c)) {
+                    charAdvance = 2;
+                    charStep = (k + 1 < lineLen && Character.isLowSurrogate(line.charAt(k + 1))) ? 2 : 1;
+                } else if (Character.isLowSurrogate(c)) {
+                    charAdvance = 0;
+                    charStep = 1;
+                } else {
+                    charAdvance = 1;
+                    charStep = 1;
+                }
+
+                if (visualCol + charAdvance > charsPerRow && k > start) {
+                    break;
+                }
+                visualCol += charAdvance;
+                k += charStep;
+            }
+
+            if (k >= lineLen) {
                 break;
             }
 
-            int limit = start + charsPerRow;
+            int limit = k;
             int breakPoint = -1;
 
-            // Check for whitespace boundary (space or tab)
+            // 1. Check for whitespace boundary (space or tab)
             // Look backward from limit down to start + 1
-            for (int k = limit; k > start; k--) {
-                char prev = line.charAt(k - 1);
-                char curr = line.charAt(k);
+            for (int cand = limit; cand > start; cand--) {
+                if (cand < lineLen && Character.isLowSurrogate(line.charAt(cand))) {
+                    continue;
+                }
+                char prev = line.charAt(cand - 1);
+                char curr = line.charAt(cand);
                 if ((prev == ' ' || prev == '\t') && curr != ' ' && curr != '\t') {
-                    breakPoint = k;
+                    breakPoint = cand;
                     break;
                 }
             }
 
-            // Check for punctuation, delimiter, or operator boundary
+            // 2. Check for punctuation, delimiter, or operator boundary
             if (breakPoint == -1) {
-                for (int k = limit; k > start; k--) {
-                    char prev = line.charAt(k - 1);
-                    char curr = line.charAt(k);
+                for (int cand = limit; cand > start; cand--) {
+                    if (cand < lineLen && Character.isLowSurrogate(line.charAt(cand))) {
+                        continue;
+                    }
+                    char prev = line.charAt(cand - 1);
+                    char curr = line.charAt(cand);
                     if (isPunctuationBreak(prev, curr)) {
-                        breakPoint = k;
+                        breakPoint = cand;
                         break;
                     }
                 }
             }
 
-            // Fallback to hard wrap if no word or punctuation boundary exists in this slice
+            // 3. Fallback to hard wrap if no word or punctuation boundary exists in this slice
             if (breakPoint == -1) {
                 breakPoint = limit;
+            }
+
+            // Guard against splitting surrogate pair at hard wrap boundary
+            if (breakPoint < lineLen && Character.isLowSurrogate(line.charAt(breakPoint))) {
+                if (breakPoint - 1 > start) {
+                    breakPoint--;
+                } else {
+                    breakPoint = Math.min(lineLen, breakPoint + 1);
+                }
+            }
+
+            // Ensure guaranteed forward progress
+            if (breakPoint <= start) {
+                if (start < lineLen && Character.isHighSurrogate(line.charAt(start))
+                        && start + 1 < lineLen && Character.isLowSurrogate(line.charAt(start + 1))) {
+                    breakPoint = start + 2;
+                } else {
+                    breakPoint = Math.min(lineLen, start + 1);
+                }
             }
 
             if (count >= temp.length) {

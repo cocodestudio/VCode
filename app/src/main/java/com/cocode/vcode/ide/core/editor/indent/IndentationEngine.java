@@ -41,6 +41,33 @@ public class IndentationEngine {
         return this.tabString;
     }
 
+    /**
+     * Checks whether auto-close is applicable for the given character.
+     *
+     * @param typed the open delimiter character
+     * @return the matching closing delimiter character, or null if not applicable
+     */
+    public static Character checkAutoClose(char typed) {
+        switch (typed) {
+            case '(': return ')';
+            case '[': return ']';
+            case '{': return '}';
+            case '"': return '"';
+            case '\'': return '\'';
+            case '`': return '`';
+            default: return null;
+        }
+    }
+
+    /**
+     * Checks whether auto-close should be performed given active user settings.
+     */
+    public static boolean checkAutoClose(char typed, boolean autoCloseBrackets, boolean autoCloseQuotes) {
+        if (typed == '(' || typed == '[' || typed == '{') return autoCloseBrackets;
+        if (typed == '"' || typed == '\'' || typed == '`') return autoCloseQuotes;
+        return false;
+    }
+
     private boolean shouldIncreaseIndent(String trimmedLine, FileType lang) {
         if (trimmedLine.isEmpty()) return false;
         char last = trimmedLine.charAt(trimmedLine.length() - 1);

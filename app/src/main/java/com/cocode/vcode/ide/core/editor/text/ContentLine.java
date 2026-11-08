@@ -20,18 +20,26 @@ public final class ContentLine implements CharSequence {
     int gapEnd;
     int tokenizerStartState;
     int tokenizerEndState;
+    private int utf8ByteLen;
 
     public ContentLine() {
         this.buffer = new char[MIN_CAPACITY];
         this.gapStart = 0;
         this.gapEnd = MIN_CAPACITY;
         this.tokenizerEndState = 0;
+        this.utf8ByteLen = 0;
     }
 
     public ContentLine(CharSequence text) {
         int len = text.length();
         this.buffer = new char[Math.max(MIN_CAPACITY, len + MIN_CAPACITY)];
-        for (int i = 0; i < len; i++) this.buffer[i] = text.charAt(i);
+        int bytes = 0;
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            this.buffer[i] = c;
+            bytes += utf8BytesForChar(c);
+        }
+        this.utf8ByteLen = bytes;
         this.gapStart = len;
         this.gapEnd = this.buffer.length;
         this.tokenizerEndState = 0;
@@ -40,6 +48,11 @@ public final class ContentLine implements CharSequence {
     ContentLine(char[] src, int offset, int count) {
         this.buffer = new char[Math.max(MIN_CAPACITY, count + MIN_CAPACITY)];
         System.arraycopy(src, offset, this.buffer, 0, count);
+        int bytes = 0;
+        for (int i = 0; i < count; i++) {
+            bytes += utf8BytesForChar(src[offset + i]);
+        }
+        this.utf8ByteLen = bytes;
         this.gapStart = count;
         this.gapEnd = this.buffer.length;
         this.tokenizerEndState = 0;
@@ -82,6 +95,11 @@ public final class ContentLine implements CharSequence {
         moveGap(col);
         ensureGapSize(count);
         System.arraycopy(src, srcOffset, buffer, gapStart, count);
+        int addedBytes = 0;
+        for (int i = 0; i < count; i++) {
+            addedBytes += utf8BytesForChar(src[srcOffset + i]);
+        }
+        utf8ByteLen += addedBytes;
         gapStart += count;
         tokenizerEndState = 0;
     }
@@ -92,9 +110,13 @@ public final class ContentLine implements CharSequence {
         int col = Math.max(0, Math.min(column, length()));
         moveGap(col);
         ensureGapSize(count);
+        int addedBytes = 0;
         for (int i = 0; i < count; i++) {
-            buffer[gapStart + i] = text.charAt(i);
+            char c = text.charAt(i);
+            buffer[gapStart + i] = c;
+            addedBytes += utf8BytesForChar(c);
         }
+        utf8ByteLen += addedBytes;
         gapStart += count;
         tokenizerEndState = 0;
     }
@@ -104,8 +126,13 @@ public final class ContentLine implements CharSequence {
         int s = Math.max(0, Math.min(len, startColumn));
         int e = Math.max(0, Math.min(len, endColumn));
         if (s >= e) return;
+        int deletedBytes = 0;
+        for (int i = s; i < e; i++) {
+            deletedBytes += utf8BytesForChar(charAt(i));
+        }
         moveGap(s);
         gapEnd += (e - s);
+        utf8ByteLen -= deletedBytes;
         tokenizerEndState = 0;
     }
 
@@ -115,6 +142,11 @@ public final class ContentLine implements CharSequence {
         moveGap(length());
         ensureGapSize(count);
         other.getChars(otherColumn, other.length(), buffer, gapStart);
+        int addedBytes = 0;
+        for (int i = otherColumn; i < other.length(); i++) {
+            addedBytes += utf8BytesForChar(other.charAt(i));
+        }
+        utf8ByteLen += addedBytes;
         gapStart += count;
         tokenizerEndState = 0;
     }
@@ -201,5 +233,59 @@ public final class ContentLine implements CharSequence {
 
     public void setTokenizerStartState(int state) {
         this.tokenizerStartState = state;
+    }
+
+    /**
+     * Returns the total UTF-8 byte length of this line, maintained incrementally.
+     */
+    public int getUtf8ByteLength() {
+        return utf8ByteLen;
+    }
+
+    /**
+     * Converts a UTF-16 column index on this line into its exact UTF-8 byte offset
+     * without heap or string allocations.
+     *
+     * @param utf16Col column index in UTF-16 code units
+     * @return exact byte offset in UTF-8
+     */
+    public int getUtf8ByteOffset(int utf16Col) {
+        int len = length();
+        int col = Math.max(0, Math.min(utf16Col, len));
+        if (col == 0) return 0;
+        if (col == len) return utf8ByteLen;
+
+        int offset = 0;
+        int firstPart = Math.min(col, gapStart);
+        for (int i = 0; i < firstPart; i++) {
+            offset += utf8BytesForChar(buffer[i]);
+        }
+        if (col > gapStart) {
+            int secondPart = col - gapStart;
+            int startIdx = gapEnd;
+            for (int i = 0; i < secondPart; i++) {
+                offset += utf8BytesForChar(buffer[startIdx + i]);
+            }
+        }
+        return offset;
+    }
+
+    /**
+     * Determines the UTF-8 byte length for a given UTF-16 character.
+     * High surrogates contribute 4 bytes, low surrogates contribute 0 bytes,
+     * ensuring that surrogate pairs are measured as 4 bytes in total.
+     */
+    public static int utf8BytesForChar(char c) {
+        if (c <= 0x7F) {
+            return 1;
+        } else if (c <= 0x7FF) {
+            return 2;
+        } else if (Character.isHighSurrogate(c)) {
+            return 4;
+        } else if (Character.isLowSurrogate(c)) {
+            return 0;
+        } else {
+            return 3;
+        }
     }
 }
