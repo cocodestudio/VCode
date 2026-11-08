@@ -1928,9 +1928,10 @@ public final class LanguageServiceFacade {
     @Nullable
     public TextSnapshot resolveSnapshot(@NonNull String uri) {
         TextSnapshot snapshot = documentStore.getSnapshot(uri);
-        if (snapshot == null) {
-            LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
-            if (doc != null) {
+        LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
+        if (doc != null) {
+            if (snapshot == null || doc.version > snapshot.getVersion()
+                    || (snapshot.getText().length() == 0 && doc.text != null && doc.text.length() > 0)) {
                 snapshot = documentStore.openDocument(doc.uri, doc.languageId, doc.version, doc.text);
             }
         }

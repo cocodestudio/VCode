@@ -2665,8 +2665,10 @@ public class JsParser {
             int next = skipToken(stream, i);
             if (depth <= 0 && (stopCond == STOP_STMT || stopCond == STOP_VAR_DECL)) {
                 int nextWs = skipWhitespaceAndComments(stream, next);
-                if (nextWs < stream.length && isTopLevelKeyword(source, stream, nextWs) && hasNewlineBetween(source, stream, i, nextWs)) {
-                    return i;
+                if (nextWs < stream.length && hasNewlineBetween(source, stream, i, nextWs)) {
+                    if (isTopLevelKeyword(source, stream, nextWs) || canTriggerAsiBefore(source, stream, i, nextWs)) {
+                        return i;
+                    }
                 }
             }
             i = next;
@@ -3264,11 +3266,11 @@ public class JsParser {
 
                 int next = skipWhitespaceAndComments(stream, nextTok);
 
-                if (next < stream.length && isTopLevelKeyword(source, stream, next)) {
+                if (next < stream.length && hasNewlineBetween(source, stream, i, next)) {
 
-                    if (hasNewlineBetween(source, stream, i, next)) {
+                    if (isTopLevelKeyword(source, stream, next) || canTriggerAsiBefore(source, stream, i, next)) {
 
-                        return next;
+                        return nextTok;
 
                     }
 
@@ -3379,6 +3381,50 @@ public class JsParser {
                 "interface".equals(kw) || "type".equals(kw) || "enum".equals(kw) || "namespace".equals(kw) || "module".equals(kw) ||
                 "do".equals(kw) || "with".equals(kw) || "switch".equals(kw) || "case".equals(kw) || "default".equals(kw) ||
                 "try".equals(kw) || "finally".equals(kw) || "async".equals(kw);
+    }
+
+    private static boolean canTriggerAsiBefore(String source, TokenStream stream, int prevTok, int nextTok) {
+        if (!hasNewlineBetween(source, stream, prevTok, nextTok)) return false;
+        if (prevTok < 0 || prevTok >= stream.length || nextTok < 0 || nextTok >= stream.length) return false;
+
+        // Disallow ASI when the token on the next line continues the current expression
+        byte nextType = stream.types[nextTok];
+        if (nextType == TokenStream.TK_PUNCT) {
+            char nextChar = source.charAt(stream.tokenStart[nextTok]);
+            if (nextChar == '.' || nextChar == '(' || nextChar == '[' || nextChar == ',' || nextChar == ':') {
+                return false;
+            }
+        } else if (nextType == TokenStream.TK_OPERATOR) {
+            String op = getWord(source, stream, nextTok);
+            if (!"++".equals(op) && !"--".equals(op) && !"!".equals(op) && !"~".equals(op)) {
+                return false;
+            }
+        }
+
+        // Verify that the preceding token can legally conclude an expression
+        byte prevType = stream.types[prevTok];
+        boolean prevCanEnd = false;
+        if (prevType == TokenStream.TK_NUMBER || prevType == TokenStream.TK_STRING || prevType == TokenStream.TK_IDENTIFIER) {
+            prevCanEnd = true;
+        } else if (prevType == TokenStream.TK_KEYWORD) {
+            String kw = getWord(source, stream, prevTok);
+            prevCanEnd = "true".equals(kw) || "false".equals(kw) || "null".equals(kw) || "undefined".equals(kw)
+                    || "this".equals(kw) || "super".equals(kw) || "yield".equals(kw);
+        } else if (prevType == TokenStream.TK_PUNCT) {
+            char prevChar = source.charAt(stream.tokenStart[prevTok]);
+            prevCanEnd = (prevChar == ')' || prevChar == ']' || prevChar == '}');
+        } else if (prevType == TokenStream.TK_OPERATOR) {
+            String op = getWord(source, stream, prevTok);
+            prevCanEnd = "++".equals(op) || "--".equals(op);
+        }
+
+        if (!prevCanEnd) return false;
+
+        // An identifier, keyword, or literal after the newline begins a new statement
+        return nextType == TokenStream.TK_IDENTIFIER
+                || nextType == TokenStream.TK_NUMBER
+                || nextType == TokenStream.TK_STRING
+                || nextType == TokenStream.TK_KEYWORD;
     }
 
 

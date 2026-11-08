@@ -607,12 +607,14 @@ static TSQuery *s_fold_query_md = NULL;
 static TSQuery *s_fold_query_json = NULL;
 
 static TSQuery *s_sym_query_js = NULL;
+static TSQuery *s_sym_query_ts = NULL;
 static TSQuery *s_sym_query_html = NULL;
 static TSQuery *s_sym_query_css = NULL;
 static TSQuery *s_sym_query_md = NULL;
 static TSQuery *s_sym_query_json = NULL;
 
 static TSQuery *s_sem_query_js = NULL;
+static TSQuery *s_sem_query_ts = NULL;
 static TSQuery *s_inj_query_html = NULL;
 static TSQuery *s_inj_query_md = NULL;
 
@@ -735,7 +737,15 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     if (!lang) goto cleanup;
 
     TSQuery *query = NULL;
-    if (lang == tree_sitter_javascript() || lang == tree_sitter_typescript()) {
+    if (lang == tree_sitter_javascript()) {
+        const char *src =
+                "(function_declaration name: (identifier) @name) @function\n"
+                "(generator_function_declaration name: (identifier) @name) @function\n"
+                "(class_declaration name: (identifier) @name) @class\n"
+                "(method_definition name: (property_identifier) @name) @method\n"
+                "(variable_declarator name: (identifier) @name) @variable";
+        query = get_or_create_query(&s_sym_query_js, lang, src);
+    } else if (lang == tree_sitter_typescript()) {
         const char *src =
                 "(function_declaration name: (identifier) @name) @function\n"
                 "(generator_function_declaration name: (identifier) @name) @function\n"
@@ -745,7 +755,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 "(enum_declaration name: (identifier) @name) @enum\n"
                 "(type_alias_declaration name: (type_identifier) @name) @type_alias\n"
                 "(variable_declarator name: (identifier) @name) @variable";
-        query = get_or_create_query(&s_sym_query_js, lang, src);
+        query = get_or_create_query(&s_sym_query_ts, lang, src);
     } else if (lang == tree_sitter_html()) {
         const char *src =
                 "(element (start_tag (tag_name) @name)) @element\n"
@@ -924,12 +934,20 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     const TSLanguage *lang = ts_tree_language(vtree->tree);
     if (!lang) goto cleanup;
 
-    const char *src =
-            "(type_identifier) @type\n"
-            "(predefined_type) @type\n"
-            "(property_identifier) @property\n"
-            "(identifier) @variable";
-    TSQuery *query = get_or_create_query(&s_sem_query_js, lang, src);
+    TSQuery *query = NULL;
+    if (lang == tree_sitter_javascript()) {
+        const char *src =
+                "(property_identifier) @property\n"
+                "(identifier) @variable";
+        query = get_or_create_query(&s_sem_query_js, lang, src);
+    } else if (lang == tree_sitter_typescript()) {
+        const char *src =
+                "(type_identifier) @type\n"
+                "(predefined_type) @type\n"
+                "(property_identifier) @property\n"
+                "(identifier) @variable";
+        query = get_or_create_query(&s_sem_query_ts, lang, src);
+    }
     if (!query) goto cleanup;
 
     TSNode root = ts_tree_root_node(vtree->tree);
@@ -1433,6 +1451,21 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 res = extract_utf8_node_text(env, vtree, obj);
             }
             break;
+        } else if (strcmp(t, "ERROR") == 0) {
+            uint32_t c_count = ts_node_child_count(curr);
+            for (uint32_t ci = 0; ci < c_count; ci++) {
+                TSNode child = ts_node_child(curr, ci);
+                uint32_t s = ts_node_start_byte(child);
+                uint32_t e = ts_node_end_byte(child);
+                if (e - s == 1 && vtree->utf8_copy[s] == '.' && ci > 0) {
+                    TSNode obj = ts_node_child(curr, ci - 1);
+                    if (!ts_node_is_null(obj)) {
+                        res = extract_utf8_node_text(env, vtree, obj);
+                        break;
+                    }
+                }
+            }
+            if (res != NULL) break;
         }
         curr = ts_node_parent(curr);
     }

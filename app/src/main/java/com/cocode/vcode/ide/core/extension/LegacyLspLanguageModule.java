@@ -75,7 +75,10 @@ public abstract class LegacyLspLanguageModule implements LanguageModule {
             LspServer server = getServer();
             if (server == null || !server.isReady()) return Collections.emptyList();
 
-            com.cocode.vcode.ide.core.lsp.LspDocumentManager.getInstance().updateDocument(snapshot.getUri(), snapshot.getText().toString(), snapshot.getVersion());
+            com.cocode.vcode.ide.core.lsp.LspDocument existingDoc = com.cocode.vcode.ide.core.lsp.LspDocumentManager.getInstance().getDocument(snapshot.getUri());
+            if (existingDoc == null || snapshot.getVersion() >= existingDoc.version) {
+                com.cocode.vcode.ide.core.lsp.LspDocumentManager.getInstance().updateDocument(snapshot.getUri(), snapshot.getText().toString(), snapshot.getVersion());
+            }
             CompletionParams params = new CompletionParams(
                     new TextDocumentIdentifier(snapshot.getUri()),
                     position

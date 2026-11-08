@@ -740,6 +740,26 @@ public class WorkspaceIndexService {
         if (canon != null && !canon.equals(uri)) {
             documents.put(canon, doc);
         }
+        if (oldDoc != null && !text.equals(oldDoc.text)) {
+            fileJsSymbols.remove(uri);
+            jsFileExports.remove(uri);
+            fileSymbols.remove(uri);
+            if (canon != null) {
+                fileJsSymbols.remove(canon);
+                jsFileExports.remove(canon);
+                fileSymbols.remove(canon);
+            }
+            if (segmentedStore != null && projectRoot != null) {
+                try {
+                    String cleanPath = uri.startsWith("file://") ? uri.substring(7) : uri;
+                    String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), new File(cleanPath));
+                    if (rel != null && !rel.isEmpty()) {
+                        segmentedStore.invalidateFile(rel);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
         if (canon != null) {
             ParseResult cachedPr = parseResults.get(canon);
             if (cachedPr != null && !text.equals(cachedPr.source)) {

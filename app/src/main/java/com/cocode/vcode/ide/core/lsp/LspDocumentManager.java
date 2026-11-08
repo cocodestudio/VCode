@@ -80,6 +80,9 @@ public final class LspDocumentManager {
         if (uri == null) return null;
         String canonicalUri = canonicalize(uri);
         LspDocument old = documents.get(canonicalUri);
+        if (old != null && old.version > newVersion) {
+            return old;
+        }
         String lang = (old != null) ? old.languageId : "plaintext";
         LspDocument doc = new LspDocument(canonicalUri, newText, lang, newVersion);
         documents.put(canonicalUri, doc);

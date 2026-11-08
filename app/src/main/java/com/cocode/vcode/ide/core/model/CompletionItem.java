@@ -264,13 +264,16 @@ public class CompletionItem {
             if (detail.equals("Local Variable") || detail.equals("Parameter") || detail.contains("member") || detail.equals("Property")) {
                 return 140; // Tier 1: Local variables, parameters, members
             }
-            if (detail.equals("Function") || detail.equals("Global Variable") || detail.equals("Class") || detail.equals("Export") || detail.equals("Interface")) {
+            if (detail.equals("Variable") || detail.equals("Function") || detail.equals("Global Variable") || detail.equals("Class") || detail.equals("Export") || detail.equals("Interface")) {
                 return 120; // Tier 2: Top-level declarations & exports
             }
             if (detail.contains("CSS Class") || detail.contains("CSS ID") || detail.contains("CSS Variable")
                     || detail.contains("HTML ID") || detail.contains("HTML Class") || detail.contains("Linked Script")
                     || detail.contains("DOM") || detail.contains("Web API")) {
                 return 100; // Tier 3: HTML linked/embedded globals, CSS classes/IDs/variables
+            }
+            if (detail.equals("Word")) {
+                return 10; // Tier 6: Raw buffer text fallback words
             }
         }
         if (type == Type.VALUE || type == Type.FUNCTION) {

@@ -675,13 +675,23 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         for (CompletionItem item : cachedGenericSymbols) {
             if (added.add(item.getLabel())) {
-                item.setProximityBoost(120); // Tier 2: Same-file top-level declarations & imports
+                if ("Word".equals(item.getDetail())) {
+                    item.setProximityBoost(10); // Low rank for raw text fallback words
+                } else {
+                    item.setProximityBoost(120); // Tier 2: Same-file top-level declarations & imports
+                }
                 all.add(item);
             }
         }
 
         for (Map.Entry<String, CompletionItem> entry : bufferDeclarations.entrySet()) {
             String name = entry.getKey();
+            if (cachedScopeTree != null) {
+                int currentScope = cachedScopeTree.findScopeAt(cursorPos, cachedTree);
+                if (cachedScopeTree.lookupSymbol(name, currentScope) == null) {
+                    continue;
+                }
+            }
             if (added.add(name)) {
                 CompletionItem item = new CompletionItem(entry.getValue());
                 item.setProximityBoost(135); // Real-time local buffer declaration
@@ -729,6 +739,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 String projectRootStr = indexService.getProjectRoot();
                 if (currentFile != null) {
                     File root = ProjectRepository.findProjectRoot(currentFile);
+                    if (root == null && projectRootStr != null) {
+                        root = new File(projectRootStr);
+                    }
                     if (root != null) {
                         currentRelPath = SegmentedSymbolStore.getRelativePath(root, currentFile).replace('\\', '/');
                         projectRootStr = root.getAbsolutePath();
@@ -757,6 +770,25 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     }
                     while (normRelPath.startsWith("/")) {
                         normRelPath = normRelPath.substring(1);
+                    }
+
+                    // Never offer symbols from the active file as external auto-imports
+                    if (currentFile != null) {
+                        String currentName = currentFile.getName();
+                        if (normRelPath.equalsIgnoreCase(currentName) || normRelPath.endsWith("/" + currentName)) {
+                            if (currentRelPath == null) {
+                                continue;
+                            }
+                        }
+                        try {
+                            String targetAbs = projectRootStr != null
+                                    ? new File(projectRootStr, normRelPath).getCanonicalPath()
+                                    : new File(normRelPath).getCanonicalPath();
+                            if (targetAbs.equalsIgnoreCase(currentFile.getCanonicalPath())) {
+                                continue;
+                            }
+                        } catch (Exception ignored) {
+                        }
                     }
 
                     String normCurrentRel = currentRelPath != null ? currentRelPath.replace('\\', '/') : null;
@@ -1789,6 +1821,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             if (sym != null) {
                 int declNodeId = sym[1];
                 if (declNodeId > 0 && declNodeId < cachedTree.nodeCount) {
+                    if (cachedTree.nodeType[declNodeId] != JsSyntaxTree.N_PARAM) {
+                        return null; // Not a parameter declaration; do not infer as callback parameter
+                    }
                     String ann = cachedTree.nodeTypeAnn[declNodeId];
                     if (ann != null && !ann.isEmpty()) {
                         return ann;
@@ -1813,7 +1848,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                                         String mName = callName.substring(lastDot + 1);
                                         if ("map".equals(mName) || "forEach".equals(mName) || "filter".equals(mName) || "find".equals(mName)) {
                                             String rec = callName.substring(0, lastDot);
-                                            return "@ELEMENT_OF:" + rec;
+                                            int firstChild = cachedTree.nodeChild[parentFunc];
+                                            if (firstChild == declNodeId) {
+                                                return "@ELEMENT_OF:" + rec;
+                                            } else {
+                                                return "@NUMBER";
+                                            }
                                         }
                                     }
                                 }
@@ -1826,58 +1866,146 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
+        // Avoid treating declared variables as callback parameters
+        if (varTypeMap.containsKey(paramName)) {
+            return null;
+        }
+
         if (text != null && dotPos > 0) {
             int searchLimit = Math.max(0, dotPos - 1000);
             String snippet = text.substring(searchLimit, dotPos);
 
             int evIdx = snippet.lastIndexOf("addEventListener");
-            if (evIdx != -1) {
+            if (evIdx != -1 && isCursorInsideCallback(snippet, evIdx)) {
                 String afterEv = snippet.substring(evIdx);
-                if (afterEv.contains(paramName) && (afterEv.contains("=>") || afterEv.contains("function"))) {
-                    return "@DOM_EVENT";
+                int pOpen = afterEv.indexOf('(');
+                if (pOpen != -1) {
+                    int cbOpen = afterEv.indexOf('(', pOpen + 1);
+                    int cbClose = cbOpen != -1 ? afterEv.indexOf(')', cbOpen) : -1;
+                    boolean matches = false;
+                    if (cbOpen != -1 && cbClose != -1) {
+                        String pName = afterEv.substring(cbOpen + 1, cbClose).trim();
+                        matches = pName.equals(paramName);
+                    } else if (afterEv.contains("=>")) {
+                        int commaIdx = afterEv.indexOf(',', pOpen + 1);
+                        if (commaIdx != -1) {
+                            int arrowIdx = afterEv.indexOf("=>", commaIdx + 1);
+                            if (arrowIdx != -1) {
+                                String arg = afterEv.substring(commaIdx + 1, arrowIdx).trim();
+                                matches = arg.equals(paramName);
+                            }
+                        }
+                    }
+                    if (matches) {
+                        return "@DOM_EVENT";
+                    }
                 }
             }
 
             int thenIdx = snippet.lastIndexOf(".then");
-            if (thenIdx != -1) {
+            if (thenIdx != -1 && isCursorInsideCallback(snippet, thenIdx)) {
                 String afterThen = snippet.substring(thenIdx);
-                if (afterThen.contains(paramName) && (afterThen.contains("=>") || afterThen.contains("function"))) {
-                    int fetchIdx = snippet.lastIndexOf("fetch");
-                    if (fetchIdx != -1 && fetchIdx < thenIdx) {
-                        return "@RESPONSE";
+                int pOpen = afterThen.indexOf('(');
+                if (pOpen != -1) {
+                    int cbOpen = afterThen.indexOf('(', pOpen + 1);
+                    int cbClose = cbOpen != -1 ? afterThen.indexOf(')', cbOpen) : -1;
+                    boolean matches = false;
+                    if (cbOpen != -1 && cbClose != -1) {
+                        String pName = afterThen.substring(cbOpen + 1, cbClose).trim();
+                        matches = pName.equals(paramName);
+                    } else if (afterThen.contains("=>")) {
+                        int fnStart = pOpen + 1;
+                        int arrowIdx = afterThen.indexOf("=>", fnStart);
+                        if (arrowIdx != -1) {
+                            String arg = afterThen.substring(fnStart, arrowIdx).trim();
+                            matches = arg.equals(paramName);
+                        }
+                    }
+                    if (matches) {
+                        int fetchIdx = snippet.lastIndexOf("fetch");
+                        if (fetchIdx != -1 && fetchIdx < thenIdx) {
+                            return "@RESPONSE";
+                        }
                     }
                 }
             }
 
             int mapIdx = Math.max(snippet.lastIndexOf(".map"), Math.max(snippet.lastIndexOf(".forEach"), snippet.lastIndexOf(".filter")));
-            if (mapIdx != -1) {
+            if (mapIdx != -1 && isCursorInsideCallback(snippet, mapIdx)) {
                 String afterMap = snippet.substring(mapIdx);
-                if (afterMap.contains(paramName) && (afterMap.contains("=>") || afterMap.contains("function"))) {
-                    int pOpen = snippet.indexOf('(', mapIdx);
-                    if (pOpen != -1) {
-                        int pClose = snippet.indexOf(')', pOpen);
-                        if (pClose != -1 && pClose < snippet.indexOf("=>", mapIdx)) {
-                            String paramList = snippet.substring(pOpen + 1, pClose);
-                            String[] parts = paramList.split(",");
-                            if (parts.length > 1 && parts[1].trim().equals(paramName)) {
-                                return "@NUMBER";
+                int pOpen = afterMap.indexOf('(');
+                if (pOpen != -1) {
+                    int cbOpen = afterMap.indexOf('(', pOpen + 1);
+                    int cbClose = cbOpen != -1 ? afterMap.indexOf(')', cbOpen) : -1;
+                    if (cbOpen != -1 && cbClose != -1) {
+                        String paramList = afterMap.substring(cbOpen + 1, cbClose);
+                        String[] parts = paramList.split(",");
+                        if (parts.length > 1 && parts[1].trim().equals(paramName)) {
+                            return "@NUMBER";
+                        }
+                        if (parts.length > 0 && parts[0].trim().equals(paramName)) {
+                            int recEnd = mapIdx;
+                            int recStart = recEnd - 1;
+                            while (recStart >= 0 && (Character.isLetterOrDigit(snippet.charAt(recStart)) || snippet.charAt(recStart) == '_' || snippet.charAt(recStart) == '$')) {
+                                recStart--;
+                            }
+                            if (recStart < recEnd - 1) {
+                                String rec = snippet.substring(recStart + 1, recEnd).trim();
+                                return "@ELEMENT_OF:" + rec;
                             }
                         }
-                    }
-                    int recEnd = mapIdx;
-                    int recStart = recEnd - 1;
-                    while (recStart >= 0 && (Character.isLetterOrDigit(snippet.charAt(recStart)) || snippet.charAt(recStart) == '_' || snippet.charAt(recStart) == '$')) {
-                        recStart--;
-                    }
-                    if (recStart < recEnd - 1) {
-                        String rec = snippet.substring(recStart + 1, recEnd).trim();
-                        return "@ELEMENT_OF:" + rec;
+                    } else if (afterMap.contains("=>")) {
+                        int fnStart = pOpen + 1;
+                        int arrowIdx = afterMap.indexOf("=>", fnStart);
+                        if (arrowIdx != -1) {
+                            String arg = afterMap.substring(fnStart, arrowIdx).trim();
+                            if (arg.equals(paramName)) {
+                                int recEnd = mapIdx;
+                                int recStart = recEnd - 1;
+                                while (recStart >= 0 && (Character.isLetterOrDigit(snippet.charAt(recStart)) || snippet.charAt(recStart) == '_' || snippet.charAt(recStart) == '$')) {
+                                    recStart--;
+                                }
+                                if (recStart < recEnd - 1) {
+                                    String rec = snippet.substring(recStart + 1, recEnd).trim();
+                                    return "@ELEMENT_OF:" + rec;
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
         return null;
+    }
+
+    private boolean isCursorInsideCallback(String snippet, int startIdx) {
+        int parenCount = 0;
+        int braceCount = 0;
+        boolean hasBraces = false;
+        for (int i = startIdx; i < snippet.length(); i++) {
+            char c = snippet.charAt(i);
+            if (c == '(') {
+                parenCount++;
+            } else if (c == ')') {
+                parenCount--;
+                if (parenCount <= 0 && !hasBraces) {
+                    return false;
+                }
+            } else if (c == '{') {
+                braceCount++;
+                hasBraces = true;
+            } else if (c == '}') {
+                braceCount--;
+                if (hasBraces && braceCount <= 0) {
+                    return false;
+                }
+            }
+        }
+        if (hasBraces) {
+            return braceCount > 0;
+        }
+        return parenCount > 0;
     }
 
     private List<CompletionItem> resolveCrossFileImportMembers(String baseToken, boolean baseIsMethod, String word, String text, int dotPos) {
@@ -2292,11 +2420,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             } else if (isScopedHtmlId(baseToken)) {
                 inferredType = "@DOM_ELEMENT";
             } else {
-                String cbType = inferCallbackParamType(baseToken, dotPos, text);
-                if (cbType != null) {
-                    inferredType = cbType;
-                }
-                if (inferredType == null && cachedTree != null && cachedScopeTree != null) {
+                if (cachedTree != null && cachedScopeTree != null) {
                     int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
                     int[] resolved = cachedScopeTree.lookupSymbol(baseToken, currentScope, dotPos, cachedTree);
                     if (resolved != null) {
@@ -2304,6 +2428,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                         activeNodeId = declNodeId;
                         if (cachedTree.nodeType[declNodeId] == JsSyntaxTree.N_CLASS_DECL) {
                             inferredType = baseToken;
+                        } else if (cachedTree.nodeType[declNodeId] == JsSyntaxTree.N_PARAM) {
+                            inferredType = inferCallbackParamType(baseToken, dotPos, text);
                         } else {
                             String typeAnn = cachedTree.nodeTypeAnn[declNodeId];
                             if (typeAnn != null && !typeAnn.isEmpty()) {
@@ -2316,6 +2442,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 if (inferredType == null) {
                     inferredType = varTypeMap.get(baseToken);
                 }
+
+                if (inferredType == null) {
+                    inferredType = inferCallbackParamType(baseToken, dotPos, text);
+                }
+
                 if (inferredType == null && cachedTree != null && cachedScopeTree != null) {
                     int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
                     int[] resolved = cachedScopeTree.lookupSymbol(baseToken, currentScope, dotPos, cachedTree);
@@ -2752,7 +2883,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     continue;
                 }
 
-                if (isNamespace && activeTree != null) {
+            if (isNamespace && activeTree != null) {
                     int expNode = findExportInTree(activeTree, memberName);
                     if (expNode > 0) {
                         activeNodeId = expNode;
@@ -4204,7 +4335,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                         String jsDocType = extractJsDocType(text, cachedTree.nodeStart[id]);
                         if (jsDocType != null) {
                             varTypeMap.put(name, jsDocType.toLowerCase());
-                        } else {
+                        } else if (type == JsSyntaxTree.N_VAR_DECL) {
                             int declPos = cachedTree.nodeStart[id] + (name != null ? name.length() : 0);
                             inferVariableType(text, declPos, name, text.length());
                         }
@@ -4537,12 +4668,21 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         if (!snippet.startsWith("=")) {
             int eqIdx = snippet.indexOf('=');
-            if (eqIdx != -1) {
-                snippet = snippet.substring(eqIdx).trim();
+            while (eqIdx != -1) {
+                if (eqIdx + 1 < snippet.length() && (snippet.charAt(eqIdx + 1) == '>' || snippet.charAt(eqIdx + 1) == '=')) {
+                    eqIdx = snippet.indexOf('=', eqIdx + 2);
+                } else {
+                    snippet = snippet.substring(eqIdx).trim();
+                    break;
+                }
             }
+            if (eqIdx == -1) return;
         }
 
         if (snippet.startsWith("=")) {
+            if (snippet.startsWith("=>") || snippet.startsWith("==")) {
+                return;
+            }
             snippet = snippet.substring(1).trim();
             String inferred = JsTypeInference.inferFromText(snippet, cachedTree, cachedScopeTree, varTypeMap);
             if (inferred != null) {

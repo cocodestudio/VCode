@@ -414,6 +414,10 @@ public abstract class AutoCompleteEngine {
 
         for (CompletionItem item : all) {
             if (item.getLabel() == null) continue;
+            // Skip raw word completions that merely mirror the already typed prefix
+            if ("Word".equals(item.getDetail()) && item.getLabel().equalsIgnoreCase(prefix)) {
+                continue;
+            }
             int score = computeFuzzyScore(item.getLabel(), lowerPrefix);
             if (item.getFilterText() != null && !item.getFilterText().isEmpty()) {
                 int filterScore = computeFuzzyScore(item.getFilterText(), lowerPrefix);

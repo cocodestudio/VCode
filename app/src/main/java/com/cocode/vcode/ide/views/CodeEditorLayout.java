@@ -136,8 +136,11 @@ public class CodeEditorLayout extends LinearLayout {
             }
         });
 
-        codeEditText.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
-                lineNumberView.requestLayout());
+        codeEditText.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot || r - l != or - ol) {
+                lineNumberView.post(lineNumberView::requestLayout);
+            }
+        });
 
         codeEditText.setOnClickListener(v -> syncLineNumberView());
 
