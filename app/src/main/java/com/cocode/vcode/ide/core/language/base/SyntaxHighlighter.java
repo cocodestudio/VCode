@@ -127,9 +127,11 @@ public class SyntaxHighlighter {
         }
 
         for (int i = safeStart; i <= safeEnd; i++) {
-            List<HighlightToken> lineTokens = tokenizeLine(content.getLine(i).toLineString(), i, state);
+            com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(i);
+            line.setTokenizerStartState(state);
+            List<HighlightToken> lineTokens = tokenizeLine(line.toLineString(), i, state);
             allTokens.addAll(lineTokens);
-            content.getLine(i).setTokenizerEndState(lastLineState);
+            line.setTokenizerEndState(lastLineState);
             state = lastLineState;
         }
 
@@ -155,8 +157,9 @@ public class SyntaxHighlighter {
 
         for (int i = safeStart; i <= safeEnd; i++) {
             com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(i);
-            if (line.tokens == null) {
-                line.tokens = tokenizeLine(line.toLineString(), i, state);
+            if (line.getTokens() == null || line.isTokensDirty() || line.getTokenizerStartState() != state) {
+                line.setTokenizerStartState(state);
+                line.setTokens(tokenizeLine(line.toLineString(), i, state));
                 line.setTokenizerEndState(lastLineState);
             }
             state = line.getTokenizerEndState();

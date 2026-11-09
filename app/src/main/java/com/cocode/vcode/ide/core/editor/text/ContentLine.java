@@ -14,12 +14,16 @@ package com.cocode.vcode.ide.core.editor.text;
 public final class ContentLine implements CharSequence {
 
     private static final int MIN_CAPACITY = 32;
-    public java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> tokens;
+    public volatile java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> tokens;
+    private volatile boolean tokensDirty;
+    private volatile boolean rainbowApplied;
     char[] buffer;
     int gapStart;
     int gapEnd;
     int tokenizerStartState;
     int tokenizerEndState;
+    int bracketStartDepth;
+    int bracketEndDepth;
     private int utf8ByteLen;
 
     public ContentLine() {
@@ -101,7 +105,10 @@ public final class ContentLine implements CharSequence {
         }
         utf8ByteLen += addedBytes;
         gapStart += count;
+        shiftTokensOnInsert(col, count);
         tokenizerEndState = 0;
+        bracketEndDepth = 0;
+        tokensDirty = true;
     }
 
     public void insert(int column, CharSequence text) {
@@ -118,7 +125,10 @@ public final class ContentLine implements CharSequence {
         }
         utf8ByteLen += addedBytes;
         gapStart += count;
+        shiftTokensOnInsert(col, count);
         tokenizerEndState = 0;
+        bracketEndDepth = 0;
+        tokensDirty = true;
     }
 
     public void delete(int startColumn, int endColumn) {
@@ -133,7 +143,10 @@ public final class ContentLine implements CharSequence {
         moveGap(s);
         gapEnd += (e - s);
         utf8ByteLen -= deletedBytes;
+        shiftTokensOnDelete(s, e - s);
         tokenizerEndState = 0;
+        bracketEndDepth = 0;
+        tokensDirty = true;
     }
 
     void appendFrom(ContentLine other, int otherColumn) {
@@ -149,6 +162,8 @@ public final class ContentLine implements CharSequence {
         utf8ByteLen += addedBytes;
         gapStart += count;
         tokenizerEndState = 0;
+        bracketEndDepth = 0;
+        tokensDirty = true;
     }
 
     ContentLine splitAt(int column) {
@@ -219,6 +234,100 @@ public final class ContentLine implements CharSequence {
         return new String(tmp);
     }
 
+    public java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> getTokens() {
+        return tokens;
+    }
+
+    public void setTokens(java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> tokens) {
+        setTokens(tokens, false);
+    }
+
+    public void setTokens(java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> tokens,
+                          boolean rainbowApplied) {
+        this.tokens = tokens;
+        this.tokensDirty = false;
+        this.rainbowApplied = rainbowApplied;
+    }
+
+    public boolean isTokensDirty() {
+        return tokensDirty;
+    }
+
+    public boolean isRainbowApplied() {
+        return rainbowApplied;
+    }
+
+    public void markTokensDirty() {
+        this.tokensDirty = true;
+    }
+
+    /**
+     * Shifts or extends existing line tokens synchronously after inserting {@code count} UTF-16
+     * code units at {@code col}, keeping colours aligned during the window before async
+     * re-highlighting completes. Replaces the list reference atomically for safe reads during draw.
+     */
+    public void shiftTokensOnInsert(int col, int count) {
+        java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> current = this.tokens;
+        if (current == null || current.isEmpty() || count <= 0) return;
+
+        int safeCol = Math.max(0, col);
+        java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> shifted =
+                new java.util.ArrayList<>(current.size());
+        for (int i = 0; i < current.size(); i++) {
+            com.cocode.vcode.ide.core.editor.highlight.HighlightToken t = current.get(i);
+            if (t.endCol <= safeCol) {
+                shifted.add(t);
+            } else if (t.startCol >= safeCol) {
+                shifted.add(new com.cocode.vcode.ide.core.editor.highlight.HighlightToken(
+                        t.line, t.startCol + count, t.endCol + count,
+                        t.color, t.tokenType, t.underline, t.hasPreviewColor,
+                        t.previewColor, t.gradientPreview));
+            } else {
+                shifted.add(new com.cocode.vcode.ide.core.editor.highlight.HighlightToken(
+                        t.line, t.startCol, t.endCol + count,
+                        t.color, t.tokenType, t.underline, t.hasPreviewColor,
+                        t.previewColor, t.gradientPreview));
+            }
+        }
+        this.tokens = shifted;
+    }
+
+    /**
+     * Shifts, shrinks, or prunes existing line tokens synchronously after deleting {@code count}
+     * UTF-16 code units starting at {@code col}, keeping subsequent tokens aligned before async
+     * re-highlighting completes. Replaces the list reference atomically for safe reads during draw.
+     */
+    public void shiftTokensOnDelete(int col, int count) {
+        java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> current = this.tokens;
+        if (current == null || current.isEmpty() || count <= 0) return;
+
+        int delStart = Math.max(0, col);
+        int delEnd = delStart + count;
+        java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> shifted =
+                new java.util.ArrayList<>(current.size());
+        for (int i = 0; i < current.size(); i++) {
+            com.cocode.vcode.ide.core.editor.highlight.HighlightToken t = current.get(i);
+            if (t.endCol <= delStart) {
+                shifted.add(t);
+            } else if (t.startCol >= delEnd) {
+                shifted.add(new com.cocode.vcode.ide.core.editor.highlight.HighlightToken(
+                        t.line, t.startCol - count, t.endCol - count,
+                        t.color, t.tokenType, t.underline, t.hasPreviewColor,
+                        t.previewColor, t.gradientPreview));
+            } else {
+                int newStart = (t.startCol > delStart) ? delStart : t.startCol;
+                int newEnd = (t.endCol > delEnd) ? (t.endCol - count) : delStart;
+                if (newEnd > newStart) {
+                    shifted.add(new com.cocode.vcode.ide.core.editor.highlight.HighlightToken(
+                            t.line, newStart, newEnd,
+                            t.color, t.tokenType, t.underline, t.hasPreviewColor,
+                            t.previewColor, t.gradientPreview));
+                }
+            }
+        }
+        this.tokens = shifted;
+    }
+
     public int getTokenizerEndState() {
         return tokenizerEndState;
     }
@@ -233,6 +342,22 @@ public final class ContentLine implements CharSequence {
 
     public void setTokenizerStartState(int state) {
         this.tokenizerStartState = state;
+    }
+
+    public int getBracketStartDepth() {
+        return bracketStartDepth;
+    }
+
+    public void setBracketStartDepth(int bracketStartDepth) {
+        this.bracketStartDepth = bracketStartDepth;
+    }
+
+    public int getBracketEndDepth() {
+        return bracketEndDepth;
+    }
+
+    public void setBracketEndDepth(int bracketEndDepth) {
+        this.bracketEndDepth = bracketEndDepth;
     }
 
     /**

@@ -4,12 +4,16 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.editor.text.ContentLine;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -41,6 +45,14 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
     private final int colorJsIdentifier;
     private final CssSyntaxHighlighter cssHighlighter;
     private final JsSyntaxHighlighter jsHighlighter;
+
+    private final Object stateMetaLock = new Object();
+    private final Object stateComputeLock = new Object();
+    private int[] lineEndStates = new int[0];
+    private Content trackedContent;
+    private ContentChangeListener stateListener;
+    private long trackedVersion = -1L;
+    private int validUpToLine = -1;
 
     public HtmlSyntaxHighlighter(Context context) {
         super(context);
@@ -183,6 +195,173 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             if (Character.toLowerCase(line.charAt(start + k)) != word.charAt(k)) return false;
         }
         return true;
+    }
+
+    @Override
+    public void setContent(Content content) {
+        super.setContent(content);
+        attachStateListener(content);
+    }
+
+    @Override
+    public void highlightViewport(Content content, int startLine, int endLine) {
+        if (content == null) return;
+        synchronized (stateComputeLock) {
+            attachStateListener(content);
+
+            int lineCount = content.lineCount();
+            int safeStart = Math.max(0, startLine);
+            int safeEnd = Math.min(lineCount - 1, endLine);
+            if (safeStart > safeEnd) return;
+
+            ensureStatesUpTo(content, safeStart - 1, lineCount);
+            int state = (safeStart > 0) ? getCachedLineEndState(safeStart - 1) : STATE_NORMAL;
+
+            for (int i = safeStart; i <= safeEnd; i++) {
+                ContentLine line = content.getLine(i);
+                if (line.getTokens() == null || line.isTokensDirty() || line.getTokenizerStartState() != state) {
+                    line.setTokenizerStartState(state);
+                    line.setTokens(tokenizeLine(line.toLineString(), i, state));
+                    line.setTokenizerEndState(lastLineState);
+                }
+                state = line.getTokenizerEndState();
+                storeLineEndState(content, i, state, lineCount);
+            }
+        }
+    }
+
+    @Override
+    public List<HighlightToken> highlightLines(Content content, int startLine, int endLine) {
+        if (content == null) return new ArrayList<>();
+        synchronized (stateComputeLock) {
+            attachStateListener(content);
+
+            int lineCount = content.lineCount();
+            int safeStart = Math.max(0, startLine);
+            int safeEnd = Math.min(lineCount - 1, endLine);
+            if (safeStart > safeEnd) return new ArrayList<>();
+
+            ensureStatesUpTo(content, safeStart - 1, lineCount);
+            int state = (safeStart > 0) ? getCachedLineEndState(safeStart - 1) : STATE_NORMAL;
+
+            List<HighlightToken> allTokens = new ArrayList<>();
+            for (int i = safeStart; i <= safeEnd; i++) {
+                ContentLine line = content.getLine(i);
+                line.setTokenizerStartState(state);
+                List<HighlightToken> lineTokens = tokenizeLine(line.toLineString(), i, state);
+                allTokens.addAll(lineTokens);
+                line.setTokenizerEndState(lastLineState);
+                state = lastLineState;
+                storeLineEndState(content, i, state, lineCount);
+            }
+            return allTokens;
+        }
+    }
+
+    private void attachStateListener(Content content) {
+        if (content == null) return;
+        synchronized (stateMetaLock) {
+            long version = content.getVersion();
+            if (trackedContent == content) {
+                if (version != trackedVersion) {
+                    validUpToLine = -1;
+                    trackedVersion = version;
+                }
+                ensureLineEndStatesCapacityLocked(content.lineCount());
+                return;
+            }
+            if (trackedContent != null && stateListener != null) {
+                trackedContent.removeChangeListener(stateListener);
+            }
+            trackedContent = content;
+            trackedVersion = version;
+            validUpToLine = -1;
+            ensureLineEndStatesCapacityLocked(content.lineCount());
+            final WeakReference<HtmlSyntaxHighlighter> weakSelf = new WeakReference<>(this);
+            stateListener = new ContentChangeListener() {
+                @Override
+                public void onInsert(int line, int column, CharSequence inserted) {
+                    HtmlSyntaxHighlighter self = weakSelf.get();
+                    if (self != null) self.invalidateStatesFrom(content, line);
+                }
+
+                @Override
+                public void onDelete(int startLine, int startColumn, int endLine, int endColumn) {
+                    HtmlSyntaxHighlighter self = weakSelf.get();
+                    if (self != null) self.invalidateStatesFrom(content, startLine);
+                }
+            };
+            content.addChangeListener(stateListener);
+        }
+    }
+
+    private void invalidateStatesFrom(Content content, int editedLine) {
+        synchronized (stateMetaLock) {
+            if (trackedContent != content) return;
+            long version = content.getVersion();
+            if (version == trackedVersion + 1 || version == trackedVersion) {
+                validUpToLine = Math.min(validUpToLine, editedLine - 1);
+            } else {
+                validUpToLine = -1;
+            }
+            trackedVersion = version;
+        }
+    }
+
+    private void ensureLineEndStatesCapacityLocked(int lineCount) {
+        if (lineEndStates.length < lineCount) {
+            int newCap = Math.max(lineCount, Math.max(64, lineEndStates.length * 2));
+            lineEndStates = Arrays.copyOf(lineEndStates, newCap);
+        }
+    }
+
+    private int getCachedLineEndState(int line) {
+        synchronized (stateMetaLock) {
+            if (line < 0 || line >= lineEndStates.length) return STATE_NORMAL;
+            return lineEndStates[line];
+        }
+    }
+
+    private void storeLineEndState(Content content, int line, int endState, int lineCount) {
+        synchronized (stateMetaLock) {
+            if (trackedContent != content || line < 0) return;
+            ensureLineEndStatesCapacityLocked(lineCount);
+            lineEndStates[line] = endState;
+            if (line == validUpToLine + 1) {
+                validUpToLine = line;
+            } else if (line <= validUpToLine) {
+                // Already within contiguous valid range
+            }
+        }
+    }
+
+    private void ensureStatesUpTo(Content content, int targetLine, int lineCount) {
+        if (targetLine < 0) return;
+        int startFrom;
+        int state;
+        synchronized (stateMetaLock) {
+            ensureLineEndStatesCapacityLocked(lineCount);
+            if (validUpToLine >= targetLine) {
+                return;
+            }
+            startFrom = Math.max(0, validUpToLine + 1);
+            state = (startFrom > 0) ? lineEndStates[startFrom - 1] : STATE_NORMAL;
+        }
+
+        for (int i = startFrom; i <= targetLine && i < lineCount; i++) {
+            ContentLine line = content.getLine(i);
+            line.setTokenizerStartState(state);
+            state = computeEndState(line, state);
+            line.setTokenizerEndState(state);
+            synchronized (stateMetaLock) {
+                if (trackedContent != content) return;
+                ensureLineEndStatesCapacityLocked(lineCount);
+                lineEndStates[i] = state;
+                if (i == validUpToLine + 1) {
+                    validUpToLine = i;
+                }
+            }
+        }
     }
 
     @Override

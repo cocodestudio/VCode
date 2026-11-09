@@ -417,34 +417,40 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 
 JNIEXPORT void JNICALL
 Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeEditTree(
-        JNIEnv *env, jclass clazz, jlong treePtr,
+        JNIEnv *env, jclass clazz, jlong treeHandle,
         jint startByte, jint oldEndByte, jint newEndByte,
-        jint startRow, jint startCol,
-        jint oldEndRow, jint oldEndCol,
-        jint newEndRow, jint newEndCol) {
+        jint startRow, jint startColByte,
+        jint oldEndRow, jint oldEndColByte,
+        jint newEndRow, jint newEndColByte) {
     (void)env;
     (void)clazz;
-    if (treePtr == 0) return;
-    VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return;
+    if (treeHandle == 0) return;
+    VCodeTree *vtree = acquire_tree(treeHandle);
+    if (!vtree) return;
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return;
+    }
 
+    TSInputEdit edit;
+    edit.start_byte = (startByte < 0) ? 0 : (uint32_t)startByte;
+    edit.old_end_byte = (oldEndByte < 0) ? 0 : (uint32_t)oldEndByte;
+    edit.new_end_byte = (newEndByte < 0) ? 0 : (uint32_t)newEndByte;
+    edit.start_point.row = (startRow < 0) ? 0 : (uint32_t)startRow;
+    edit.start_point.column = (startColByte < 0) ? 0 : (uint32_t)startColByte;
+    edit.old_end_point.row = (oldEndRow < 0) ? 0 : (uint32_t)oldEndRow;
+    edit.old_end_point.column = (oldEndColByte < 0) ? 0 : (uint32_t)oldEndColByte;
+    edit.new_end_point.row = (newEndRow < 0) ? 0 : (uint32_t)newEndRow;
+    edit.new_end_point.column = (newEndColByte < 0) ? 0 : (uint32_t)newEndColByte;
+
+    pthread_mutex_lock(&s_tree_mutex);
     if (!vtree->working_tree) {
         vtree->working_tree = ts_tree_copy(vtree->tree);
     }
     if (vtree->working_tree) {
-        TSInputEdit edit;
-        edit.start_byte = (uint32_t)startByte;
-        edit.old_end_byte = (uint32_t)oldEndByte;
-        edit.new_end_byte = (uint32_t)newEndByte;
-        edit.start_point.row = (uint32_t)startRow;
-        edit.start_point.column = (uint32_t)startCol;
-        edit.old_end_point.row = (uint32_t)oldEndRow;
-        edit.old_end_point.column = (uint32_t)oldEndCol;
-        edit.new_end_point.row = (uint32_t)newEndRow;
-        edit.new_end_point.column = (uint32_t)newEndCol;
-
         ts_tree_edit(vtree->working_tree, &edit);
     }
+    pthread_mutex_unlock(&s_tree_mutex);
     release_tree(vtree);
 }
 
@@ -457,11 +463,20 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     TSParser *parser = (TSParser *)(intptr_t)parserPtr;
 
     TSTree *old_ts_tree = NULL;
+    TSTree *detached_working = NULL;
     VCodeTree *old_vtree = NULL;
     if (oldTreePtr != 0) {
         old_vtree = acquire_tree(oldTreePtr);
         if (old_vtree) {
-            old_ts_tree = old_vtree->working_tree ? old_vtree->working_tree : old_vtree->tree;
+            pthread_mutex_lock(&s_tree_mutex);
+            if (old_vtree->working_tree) {
+                old_ts_tree = ts_tree_copy(old_vtree->working_tree);
+                detached_working = old_vtree->working_tree;
+                old_vtree->working_tree = NULL;
+            } else if (old_vtree->tree) {
+                old_ts_tree = ts_tree_copy(old_vtree->tree);
+            }
+            pthread_mutex_unlock(&s_tree_mutex);
         }
     }
 
@@ -492,8 +507,8 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 
     TSTree *new_ts_tree = NULL;
     if (utf8_copy) {
-        new_ts_tree = ts_parser_parse_string_encoding(
-                parser, old_ts_tree, (const char *)utf8_copy, utf8_len, TSInputEncodingUTF8);
+        new_ts_tree = ts_parser_parse_string(
+                parser, old_ts_tree, (const char *)utf8_copy, utf8_len);
     } else {
         jclass textSourceClass = (*env)->GetObjectClass(env, source);
         jmethodID midLength = (*env)->GetMethodID(env, textSourceClass, "length", "()I");
@@ -524,23 +539,22 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     // Reset cancellation flag
     ts_parser_set_cancellation_flag(parser, NULL);
 
+    if (old_ts_tree) {
+        ts_tree_delete(old_ts_tree);
+    }
+    if (detached_working) {
+        ts_tree_delete(detached_working);
+    }
+    if (old_vtree) {
+        release_tree(old_vtree);
+    }
+
     if (!new_ts_tree) {
         if (utf8_copy) {
             free(utf8_copy);
         }
-        if (old_vtree && old_vtree->working_tree) {
-            ts_tree_delete(old_vtree->working_tree);
-            old_vtree->working_tree = NULL;
-        }
-        if (old_vtree) release_tree(old_vtree);
         return 0;
     }
-
-    if (old_vtree && old_vtree->working_tree) {
-        ts_tree_delete(old_vtree->working_tree);
-        old_vtree->working_tree = NULL;
-    }
-    if (old_vtree) release_tree(old_vtree);
 
     VCodeTree *vtree = (VCodeTree *)calloc(1, sizeof(VCodeTree));
     if (!vtree) {
@@ -648,7 +662,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0) return (*env)->NewIntArray(env, 0);
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return (*env)->NewIntArray(env, 0);
+    if (!vtree) return (*env)->NewIntArray(env, 0);
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return (*env)->NewIntArray(env, 0);
+    }
 
     jintArray res = NULL;
     const TSLanguage *lang = ts_tree_language(vtree->tree);
@@ -727,7 +745,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0 || !collector) return;
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return;
+    if (!vtree) return;
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return;
+    }
 
     jclass collClass = (*env)->GetObjectClass(env, collector);
     jmethodID midOnSymbols = (*env)->GetMethodID(env, collClass, "onSymbols", "([I[Ljava/lang/String;)V");
@@ -928,7 +950,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0) return (*env)->NewIntArray(env, 0);
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return (*env)->NewIntArray(env, 0);
+    if (!vtree) return (*env)->NewIntArray(env, 0);
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return (*env)->NewIntArray(env, 0);
+    }
 
     jintArray result = NULL;
     const TSLanguage *lang = ts_tree_language(vtree->tree);
@@ -1046,7 +1072,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     }
 
     VCodeTree *hostTree = acquire_tree(hostTreePtr);
-    if (!hostTree || !hostTree->tree) {
+    if (!hostTree) {
+        return (*env)->NewObjectArray(env, 0, descClass, NULL);
+    }
+    if (!hostTree->tree) {
+        release_tree(hostTree);
         return (*env)->NewObjectArray(env, 0, descClass, NULL);
     }
 
@@ -1237,7 +1267,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0) return NULL;
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return NULL;
+    if (!vtree) return NULL;
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return NULL;
+    }
 
     jintArray res = NULL;
     TSNode root = ts_tree_root_node(vtree->tree);
@@ -1290,7 +1324,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0) return NULL;
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return NULL;
+    if (!vtree) return NULL;
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return NULL;
+    }
 
     jobjectArray res = NULL;
     TSNode root = ts_tree_root_node(vtree->tree);
@@ -2164,16 +2202,136 @@ static const char *s_high_query_md_src =
         "(fenced_code_block) @string\n"
         "(indented_code_block) @string";
 
+typedef struct {
+    uint32_t row;
+    uint32_t line_byte_len;
+    int *map;
+    bool occupied;
+    bool is_ascii;
+} ViewportRowMapEntry;
+
+typedef struct {
+    ViewportRowMapEntry *entries;
+    uint32_t capacity;
+    uint32_t count;
+} ViewportRowMapCache;
+
+static void viewport_row_cache_init(ViewportRowMapCache *cache, uint32_t initial_cap) {
+    cache->capacity = initial_cap;
+    cache->count = 0;
+    cache->entries = (ViewportRowMapEntry *)calloc(initial_cap, sizeof(ViewportRowMapEntry));
+}
+
+static void viewport_row_cache_free(ViewportRowMapCache *cache) {
+    if (!cache || !cache->entries) return;
+    for (uint32_t i = 0; i < cache->capacity; i++) {
+        if (cache->entries[i].occupied && cache->entries[i].map) {
+            free(cache->entries[i].map);
+            cache->entries[i].map = NULL;
+        }
+    }
+    free(cache->entries);
+    cache->entries = NULL;
+    cache->capacity = 0;
+    cache->count = 0;
+}
+
+static bool viewport_row_cache_rehash(ViewportRowMapCache *cache) {
+    uint32_t new_cap = cache->capacity * 2;
+    ViewportRowMapEntry *new_entries = (ViewportRowMapEntry *)calloc(new_cap, sizeof(ViewportRowMapEntry));
+    if (!new_entries) return false;
+
+    uint32_t mask = new_cap - 1;
+    for (uint32_t i = 0; i < cache->capacity; i++) {
+        if (!cache->entries[i].occupied) continue;
+        uint32_t idx = (cache->entries[i].row * 2654435761u) & mask;
+        while (new_entries[idx].occupied) {
+            idx = (idx + 1) & mask;
+        }
+        new_entries[idx] = cache->entries[i];
+    }
+    free(cache->entries);
+    cache->entries = new_entries;
+    cache->capacity = new_cap;
+    return true;
+}
+
+static int viewport_row_col_to_utf16(
+        ViewportRowMapCache *cache,
+        const uint8_t *source,
+        uint32_t source_len,
+        uint32_t row,
+        uint32_t node_byte,
+        uint32_t col_byte) {
+    if (!source || source_len == 0 || !cache || !cache->entries) {
+        return (int)col_byte;
+    }
+    if (col_byte > node_byte || node_byte > source_len) {
+        return (int)col_byte;
+    }
+
+    uint32_t mask = cache->capacity - 1;
+    uint32_t idx = (row * 2654435761u) & mask;
+    while (cache->entries[idx].occupied) {
+        if (cache->entries[idx].row == row) {
+            const ViewportRowMapEntry *entry = &cache->entries[idx];
+            if (entry->is_ascii || !entry->map) {
+                return (int)col_byte;
+            }
+            uint32_t safe_col = (col_byte > entry->line_byte_len) ? entry->line_byte_len : col_byte;
+            return entry->map[safe_col];
+        }
+        idx = (idx + 1) & mask;
+    }
+
+    if ((cache->count + 1) * 2 >= cache->capacity) {
+        if (!viewport_row_cache_rehash(cache)) {
+            return (int)col_byte;
+        }
+        mask = cache->capacity - 1;
+        idx = (row * 2654435761u) & mask;
+        while (cache->entries[idx].occupied) {
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    uint32_t row_start = node_byte - col_byte;
+    const uint8_t *line_ptr = source + row_start;
+    const uint8_t *nl = (const uint8_t *)memchr(line_ptr, '\n', (size_t)(source_len - row_start));
+    uint32_t line_byte_len = nl ? (uint32_t)(nl - line_ptr) : (source_len - row_start);
+
+    bool line_is_ascii = false;
+    int *line_map = build_utf8_to_utf16_map(line_ptr, line_byte_len, &line_is_ascii);
+
+    ViewportRowMapEntry *slot = &cache->entries[idx];
+    slot->row = row;
+    slot->line_byte_len = line_byte_len;
+    slot->map = line_map;
+    slot->is_ascii = (line_is_ascii || line_map == NULL);
+    slot->occupied = true;
+    cache->count++;
+
+    if (slot->is_ascii) {
+        return (int)col_byte;
+    }
+    uint32_t safe_col = (col_byte > line_byte_len) ? line_byte_len : col_byte;
+    return line_map[safe_col];
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetViewportHighlightTokens(
         JNIEnv *env, jclass clazz, jlong treePtr, jint startByte, jint endByte) {
     (void)clazz;
     if (treePtr == 0) return NULL;
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return NULL;
+    if (!vtree) return NULL;
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return NULL;
+    }
 
     jintArray res = NULL;
-    int *u8_to_u16 = NULL;
+    ViewportRowMapCache row_cache = {0};
     const TSLanguage *lang = ts_tree_language(vtree->tree);
     if (!lang) goto cleanup;
 
@@ -2197,21 +2355,37 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     TSNode root = ts_tree_root_node(vtree->tree);
     if (ts_node_is_null(root)) goto cleanup;
 
+    const uint8_t *source = vtree->utf8_copy;
+    uint32_t source_len = vtree->utf8_len;
+    uint32_t sb = (startByte < 0) ? 0 : (uint32_t)startByte;
+    if (sb > source_len) sb = source_len;
+    if (endByte >= 0 && (uint32_t)endByte <= sb) {
+        res = (*env)->NewIntArray(env, 0);
+        goto cleanup;
+    }
+    uint32_t eb = (endByte < 0 || (uint32_t)endByte > source_len) ? source_len : (uint32_t)endByte;
+
     TSQueryCursor *cursor = ts_query_cursor_new();
     if (!cursor) goto cleanup;
 
-    uint32_t sb = (startByte < 0) ? 0 : (uint32_t)startByte;
-    uint32_t eb = (endByte <= startByte || (uint32_t)endByte > vtree->utf8_len) ? vtree->utf8_len : (uint32_t)endByte;
-
-    ts_query_cursor_exec(cursor, query, root);
     if (eb > sb) {
         ts_query_cursor_set_byte_range(cursor, sb, eb);
     }
+    ts_query_cursor_exec(cursor, query, root);
 
-    bool is_ascii = false;
-    const uint8_t *source = vtree->utf8_copy;
-    uint32_t source_len = vtree->utf8_len;
-    u8_to_u16 = (source && source_len > 0) ? build_utf8_to_utf16_map(source, source_len, &is_ascii) : NULL;
+    // Restrict UTF-8 -> UTF-16 column conversion strictly to the rows touching [sb, eb].
+    uint32_t vp_first_line_start = sb;
+    uint32_t vp_last_line_end = eb;
+    if (source && source_len > 0) {
+        while (vp_first_line_start > 0 && source[vp_first_line_start - 1] != '\n') {
+            vp_first_line_start--;
+        }
+        const uint8_t *vp_nl = (vp_last_line_end < source_len)
+                ? (const uint8_t *)memchr(source + vp_last_line_end, '\n', (size_t)(source_len - vp_last_line_end))
+                : NULL;
+        vp_last_line_end = vp_nl ? (uint32_t)(vp_nl - source) : source_len;
+        viewport_row_cache_init(&row_cache, 256);
+    }
 
     int capacity = 256;
     int tokenCount = 0;
@@ -2241,13 +2415,22 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             else if (strcmp(cap_name, "operator") == 0) tokenType = 10;
             else if (strcmp(cap_name, "property") == 0) tokenType = 11;
 
-            int n_sb = (int)ts_node_start_byte(node);
-            int n_eb = (int)ts_node_end_byte(node);
-            int start_char = utf8_to_utf16(n_sb, u8_to_u16, is_ascii, source_len);
-            int end_char = utf8_to_utf16(n_eb, u8_to_u16, is_ascii, source_len);
-
+            uint32_t n_sb = ts_node_start_byte(node);
+            uint32_t n_eb = ts_node_end_byte(node);
             TSPoint sp = ts_node_start_point(node);
             TSPoint ep = ts_node_end_point(node);
+
+            int start_col_u16 = (int)sp.column;
+            if (source && n_sb >= vp_first_line_start && n_sb <= vp_last_line_end) {
+                start_col_u16 = viewport_row_col_to_utf16(
+                        &row_cache, source, source_len, sp.row, n_sb, sp.column);
+            }
+
+            int end_col_u16 = (int)ep.column;
+            if (source && n_eb >= vp_first_line_start && n_eb <= vp_last_line_end) {
+                end_col_u16 = viewport_row_col_to_utf16(
+                        &row_cache, source, source_len, ep.row, n_eb, ep.column);
+            }
 
             if (tokenCount >= capacity) {
                 capacity *= 2;
@@ -2257,12 +2440,12 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             }
 
             int base = tokenCount * 7;
-            buf[base + 0] = start_char;
-            buf[base + 1] = end_char;
+            buf[base + 0] = (int)n_sb;
+            buf[base + 1] = (int)n_eb;
             buf[base + 2] = (int)sp.row;
-            buf[base + 3] = (int)sp.column;
+            buf[base + 3] = start_col_u16;
             buf[base + 4] = (int)ep.row;
-            buf[base + 5] = (int)ep.column;
+            buf[base + 5] = end_col_u16;
             buf[base + 6] = tokenType;
             tokenCount++;
         }
@@ -2277,7 +2460,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     free(buf);
 
 cleanup:
-    if (u8_to_u16) free(u8_to_u16);
+    viewport_row_cache_free(&row_cache);
     release_tree(vtree);
     return res;
 }
@@ -2295,7 +2478,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0 || !targetTree) return;
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return;
+    if (!vtree) return;
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return;
+    }
 
     TraversalFrame *stack = NULL;
     int *u8_to_u16 = NULL;
@@ -2574,9 +2761,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 stack_capacity = (stack_capacity * 2) + (int)child_count;
                 TraversalFrame *new_stack = (TraversalFrame *)realloc(stack, stack_capacity * sizeof(TraversalFrame));
                 if (!new_stack) {
-                    free(stack);
-                    if (u8_to_u16) free(u8_to_u16);
-                    return;
+                    goto cleanup;
                 }
                 stack = new_stack;
             }
@@ -2603,7 +2788,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (treePtr == 0) return (*env)->NewIntArray(env, 0);
     VCodeTree *vtree = acquire_tree(treePtr);
-    if (!vtree || !vtree->tree) return (*env)->NewIntArray(env, 0);
+    if (!vtree) return (*env)->NewIntArray(env, 0);
+    if (!vtree->tree) {
+        release_tree(vtree);
+        return (*env)->NewIntArray(env, 0);
+    }
 
     jintArray result = NULL;
     int *buf = NULL;

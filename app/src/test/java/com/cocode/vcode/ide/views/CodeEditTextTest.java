@@ -1,22 +1,33 @@
 package com.cocode.vcode.ide.views;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.os.Looper;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.KeyEvent;
 
 import org.robolectric.RuntimeEnvironment;
 
+import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.text.ContentLine;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import org.robolectric.shadows.ShadowLooper;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.Mockito;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
@@ -812,5 +823,156 @@ public class CodeEditTextTest {
         assertFalse("Session should terminate cleanly on reaching exit tabstop", editor.hasActiveSnippetSession());
         assertEquals("Cursor must be placed at the final exit tabstop offset",
                 editor.getText().length(), editor.getSelectionStart());
+    }
+
+    @Test
+    public void testOnDrawDoesNotInvokeSyntaxHighlighter() {
+        JsSyntaxHighlighter spyHighlighter = Mockito.spy(JsSyntaxHighlighter.forTest());
+        editor.getContent().loadText("const a = 1;\nconst b = 2;\nreturn a + b;");
+        editor.setSyntaxHighlighterForTest(spyHighlighter);
+
+        // Give the background scheduler a brief window to settle initial pass, then clear all tokens and mocks
+        ShadowLooper.idleMainLooper();
+        for (int i = 0; i < editor.getContent().lineCount(); i++) {
+            editor.getContent().getLine(i).setTokens(null);
+        }
+        Mockito.clearInvocations(spyHighlighter);
+
+        editor.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(800, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(600, android.view.View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, 800, 600);
+        editor.onDraw(new Canvas());
+
+        Mockito.verify(spyHighlighter, Mockito.never())
+                .highlightViewport(Mockito.any(), Mockito.anyInt(), Mockito.anyInt());
+        Mockito.verify(spyHighlighter, Mockito.never())
+                .tokenizeLine(Mockito.anyString(), Mockito.anyInt(), Mockito.anyInt());
+        Mockito.verify(spyHighlighter, Mockito.never())
+                .computeEndState(Mockito.any(), Mockito.anyInt());
+    }
+
+    @Test
+    public void testScheduleViewportHighlightRunsOnCpuThreadAndCallsPostInvalidateOnAnimation() throws InterruptedException {
+        CodeEditText spyEditor = Mockito.spy(editor);
+        spyEditor.getContent().loadText("const line0 = 0;\nconst line1 = 1;\nconst line2 = 2;\nconst line3 = 3;\nconst line4 = 4;\nconst line5 = 5;");
+
+        CountDownLatch workerDone = new CountDownLatch(1);
+        AtomicBoolean ranOffMainThread = new AtomicBoolean(false);
+        SyntaxHighlighter customHighlighter = new SyntaxHighlighter((Void) null) {
+            @Override
+            public void highlightViewport(com.cocode.vcode.ide.core.editor.text.Content content, int startLine, int endLine) {
+                ranOffMainThread.set(Thread.currentThread() != Looper.getMainLooper().getThread());
+                for (int i = startLine; i <= endLine; i++) {
+                    content.getLine(i).setTokens(Collections.singletonList(
+                            new HighlightToken(i, 0, Math.min(5, content.lineLength(i)), 0xFF112233, false)
+                    ));
+                }
+                workerDone.countDown();
+            }
+        };
+
+        spyEditor.setSyntaxHighlighterForTest(customHighlighter);
+        spyEditor.scheduleViewportHighlight(1, 4);
+
+        assertTrue("Background highlighting must complete promptly on CPU executor",
+                workerDone.await(3, TimeUnit.SECONDS));
+        assertTrue("highlightViewport must execute off the Android main thread", ranOffMainThread.get());
+        Mockito.verify(spyEditor, Mockito.atLeastOnce()).postInvalidateOnAnimation();
+        assertNotNull(spyEditor.getContent().getLine(2).getTokens());
+    }
+
+    @Test
+    public void testOnScrollChangedSchedulesViewportHighlight() throws InterruptedException {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 120; i++) {
+            sb.append("const row").append(i).append(" = ").append(i).append(";\n");
+        }
+        editor.getContent().loadText(sb.toString());
+
+        CountDownLatch scrollHighlighted = new CountDownLatch(1);
+        AtomicBoolean sawLowerRows = new AtomicBoolean(false);
+        SyntaxHighlighter tracker = new SyntaxHighlighter((Void) null) {
+            @Override
+            public void highlightViewport(com.cocode.vcode.ide.core.editor.text.Content content, int startLine, int endLine) {
+                super.highlightViewport(content, startLine, endLine);
+                if (endLine >= 20) {
+                    sawLowerRows.set(true);
+                    scrollHighlighted.countDown();
+                }
+            }
+        };
+
+        editor.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(800, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(400, android.view.View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, 800, 400);
+        editor.setSyntaxHighlighterForTest(tracker);
+        editor.scrollTo(0, 1200);
+
+        assertTrue("Scrolling viewport must trigger asynchronous highlighting for scrolled rows",
+                scrollHighlighted.await(3, TimeUnit.SECONDS));
+        assertTrue(sawLowerRows.get());
+    }
+
+    @Test
+    public void testEditShiftsTokensImmediatelyBeforeAsyncRehighlightCompletes() throws InterruptedException {
+        editor.getContent().loadText("const item = 42;");
+
+        CountDownLatch initialPassDone = new CountDownLatch(1);
+        CountDownLatch workerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWorker = new CountDownLatch(1);
+        CountDownLatch secondPassDone = new CountDownLatch(1);
+        AtomicBoolean gateEnabled = new AtomicBoolean(false);
+
+        SyntaxHighlighter gatedHighlighter = new SyntaxHighlighter((Void) null) {
+            @Override
+            public void highlightViewport(com.cocode.vcode.ide.core.editor.text.Content content, int startLine, int endLine) {
+                if (gateEnabled.get()) {
+                    workerEntered.countDown();
+                    try {
+                        releaseWorker.await(3, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                    }
+                    content.getLine(0).setTokens(Collections.singletonList(
+                            new HighlightToken(0, 0, 5, 0xFFAA0000, false)
+                    ));
+                    secondPassDone.countDown();
+                } else {
+                    content.getLine(0).setTokens(Collections.singletonList(
+                            new HighlightToken(0, 13, 15, 0xFF0000AA, false)
+                    ));
+                    initialPassDone.countDown();
+                }
+            }
+        };
+
+        ContentLine line0 = editor.getContent().getLine(0);
+        editor.setSyntaxHighlighterForTest(gatedHighlighter);
+        assertTrue("Initial highlight pass must finish before testing edit shift",
+                initialPassDone.await(3, TimeUnit.SECONDS));
+
+        line0.setTokens(Collections.singletonList(
+                new HighlightToken(0, 13, 15, 0xFF0000AA, false)
+        ));
+        gateEnabled.set(true);
+
+        // Mutate before '42' (col 6) while background pass is gated
+        editor.getContent().insert(0, 6, "new_");
+        editor.scheduleViewportHighlight(0, 0);
+
+        List<HighlightToken> immediateTokens = line0.getTokens();
+        assertNotNull("Existing tokens must not be cleared synchronously during edits", immediateTokens);
+        assertEquals(1, immediateTokens.size());
+        assertEquals("Number token '42' must shift +4 cols synchronously", 17, immediateTokens.get(0).startCol);
+        assertEquals(19, immediateTokens.get(0).endCol);
+        assertTrue("Line tokens must be marked dirty pending background re-parse", line0.isTokensDirty());
+
+        assertTrue("Gated background pass must start", workerEntered.await(3, TimeUnit.SECONDS));
+        releaseWorker.countDown();
+        assertTrue("Async re-highlight must finish once released", secondPassDone.await(3, TimeUnit.SECONDS));
+        assertFalse("Fresh background tokens must clear dirty flag", line0.isTokensDirty());
     }
 }

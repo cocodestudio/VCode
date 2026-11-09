@@ -48,6 +48,7 @@ import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
 import com.cocode.vcode.ide.core.editor.indent.IndentationEngine;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
+import com.cocode.vcode.ide.core.editor.text.ContentLine;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
@@ -57,21 +58,27 @@ import com.cocode.vcode.ide.core.language.html.HtmlTagParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.json.JsonSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.md.MarkdownSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.ts.TsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.model.SearchResult;
+import com.cocode.vcode.ide.core.service.Scheduler;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
 
+import java.io.Closeable;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * High-performance code editor View for the VCode Android IDE.
@@ -107,7 +114,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final HtmlTagParser htmlTagParser = new HtmlTagParser();
     private final BracketMatcher bracketMatcher = new BracketMatcher();
-    private final DirtyRangeTracker dirtyTracker = new DirtyRangeTracker();
     /**
      * Multiple listeners for text-load lifecycle (used e.g. by a "loading…" UI and by
      * LspEditorBridge to know when a fresh file's content has actually landed in the
@@ -199,9 +205,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private int activeDragHandle = HANDLE_DRAG_NONE;
     private Paint handlePaint;
     // File and syntax
-    private FileType fileType = FileType.TEXT;
+    private volatile FileType fileType = FileType.TEXT;
     private File currentFile;
-    private SyntaxHighlighter syntaxHighlighter;
+    private volatile SyntaxHighlighter syntaxHighlighter;
     private LspEditorBridge lspBridge;
     // State flags
     private boolean isAutoClosing = false;
@@ -219,12 +225,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private boolean autoIndent = true;
     private boolean showSquigglyLines = true;
     private boolean deleteMatchingPairs = true;
-    private boolean forceLargeFileHighlighting = false;
-    private boolean rainbowBrackets = true;
+    private volatile boolean forceLargeFileHighlighting = false;
+    private volatile boolean rainbowBrackets = true;
     private boolean bracketHighlighting = true;
     private IndentationEngine indentEngine;
     private int defaultTextColor;
-    private int[] rainbowColors;
+    private volatile int[] rainbowColors;
     private int[] colorBuffer = new int[1024];
     private boolean[] underlineBuffer = new boolean[1024];
     private boolean[] previewBuffer = new boolean[1024];
@@ -561,7 +567,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             @Override
             public void onInsert(int line, int col, CharSequence inserted) {
                 updateLongestLine(line);
-                dirtyTracker.addEdit(content.flatOffset(new ContentPosition(line, col)), 0, inserted.length());
+                int addedNewlines = countNewlines(inserted);
+                bracketMatchOpen = null;
+                bracketMatchClose = null;
+                markHighlightDirtyFromEdit(line, line + addedNewlines, addedNewlines);
                 if (activeSnippetSession != null && !isUndoRedoActive) {
                     int flatOffset = content.flatOffset(new ContentPosition(line, col));
                     activeSnippetSession.handleTextChange(flatOffset, 0, inserted.length(), content);
@@ -579,7 +588,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             @Override
             public void onDelete(int startLine, int startCol, int endLine, int endCol, int deletedLength) {
                 longestLineDirty = true;
-                dirtyTracker.addEdit(content.flatOffset(new ContentPosition(startLine, startCol)), 1, 0);
+                bracketMatchOpen = null;
+                bracketMatchClose = null;
+                markHighlightDirtyFromEdit(startLine, startLine, -(endLine - startLine));
                 if (activeSnippetSession != null && !isUndoRedoActive) {
                     int flatOffset = content.flatOffset(new ContentPosition(startLine, startCol));
                     activeSnippetSession.handleTextChange(flatOffset, deletedLength, 0, content);
@@ -666,11 +677,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         Paint.FontMetricsInt fm = textPaint.getFontMetricsInt();
         int ascent = fm.ascent;
 
-        int charsPerRow = wordWrap ? Math.max(1, (int) ((getWidth() - getPaddingLeft() - getPaddingRight()) / charWidth)) : Integer.MAX_VALUE;
-        boolean hasUncomputedTokens = false;
-        boolean canHighlight = syntaxHighlighter != null
-                && (content.lineCount() <= LARGE_FILE_LINE_THRESHOLD || forceLargeFileHighlighting);
-
         for (int line = firstLine; line <= lastLine; line++) {
             if (isLineInsideCollapsedBlock(line)) {
                 continue;
@@ -680,11 +686,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
             int subRows = wordWrap ? getSubRowCount(line) : 1;
 
-            com.cocode.vcode.ide.core.editor.text.ContentLine contentLine = content.getLine(line);
-            if (contentLine.tokens == null && canHighlight) {
-                hasUncomputedTokens = true;
-            }
-            List<HighlightToken> lineTokens = contentLine.tokens;
+            ContentLine contentLine = content.getLine(line);
+            List<HighlightToken> lineTokens = contentLine.getTokens();
 
             for (int sr = 0; sr < subRows; sr++) {
                 int srStart = wordWrap ? getSubRowStart(line, sr) : 0;
@@ -802,10 +805,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 textPaint.setColor(defaultTextColor);
                 canvas.drawText(FOLD_ELLIPSIS, lastX, baseY, textPaint);
             }
-        }
-
-        if (hasUncomputedTokens && canHighlight) {
-            requestAsyncViewportTokenization(firstLine, lastLine);
         }
 
         // 5. Bracket match highlights
@@ -1347,6 +1346,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         rebuildVisualLayout();
         if (h != oldh) {
             post(this::ensureCursorVisible);
+            if (h > 0) {
+                scheduleHighlight();
+            }
         }
     }
 
@@ -3316,8 +3318,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     undoStack.reset();
                     longestLineLength = loaded.longestLineLength;
                     longestLineDirty = false;
-                    dirtyTracker.reset();
-                    dirtyTracker.addEdit(0, 0, content.totalLength());
+                    resetHighlightState();
+                    SyntaxHighlighter activeHl = this.syntaxHighlighter;
+                    if (activeHl != null) {
+                        activeHl.setContent(content);
+                    }
                     rebuildVisualLayout();
                     requestLayout();
                     invalidate();
@@ -3565,8 +3570,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 selectionAnchor = null;
                 longestLineLength = content.longestLineLength();
                 longestLineDirty = false;
-                dirtyTracker.reset();
-                dirtyTracker.addEdit(0, 0, content.totalLength());
+                resetHighlightState();
                 rebuildVisualLayout();
                 UndoStack.EditorSnapshot after = snapshotAt(cursor, null);
 
@@ -3623,8 +3627,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             selectionAnchor = null;
             longestLineLength = content.longestLineLength();
             longestLineDirty = false;
-            dirtyTracker.reset();
-            dirtyTracker.addEdit(0, 0, content.totalLength());
+            resetHighlightState();
             undoStack.reset();
 
             rebuildVisualLayout();
@@ -3837,16 +3840,18 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 try {
                     int count = content.lineCount();
                     for (int i = 0; i < count; i++) {
-                        com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(i);
-                        if (line != null) {
-                            line.tokens = null;
+                        ContentLine line = content.getLine(i);
+                        if (line != null && line.getTokens() != null) {
+                            line.markTokensDirty();
                         }
                     }
                 } finally {
                     content.releaseReadLock();
                 }
             }
-            invalidate();
+            resetHighlightState();
+            scheduleHighlight();
+            postInvalidateOnAnimation();
         }
     }
 
@@ -3875,15 +3880,56 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     public void setFileType(FileType fileType) {
         this.fileType = fileType;
 
+        SyntaxHighlighter nextHighlighter = null;
         if (fileType != null) {
             Context ctx = getContext();
             com.cocode.vcode.ide.core.language.base.LanguageBackend backend =
                     com.cocode.vcode.ide.core.language.base.LanguageRegistry.getInstance().getBackend(fileType);
-            this.syntaxHighlighter = (backend != null) ? backend.createHighlighter(ctx) : null;
-        } else {
-            this.syntaxHighlighter = null;
+            nextHighlighter = (backend != null) ? backend.createHighlighter(ctx) : null;
         }
+        applySyntaxHighlighter(nextHighlighter);
+    }
+
+    void setSyntaxHighlighterForTest(@Nullable SyntaxHighlighter highlighter) {
+        applySyntaxHighlighter(highlighter);
+    }
+
+    private void applySyntaxHighlighter(@Nullable SyntaxHighlighter nextHighlighter) {
+        SyntaxHighlighter oldHighlighter = this.syntaxHighlighter;
+        this.syntaxHighlighter = nextHighlighter;
+        if (oldHighlighter instanceof Closeable && oldHighlighter != nextHighlighter) {
+            final Closeable toClose = (Closeable) oldHighlighter;
+            Scheduler.getInstance().runOnCpu(() -> {
+                try {
+                    toClose.close();
+                } catch (Exception ignored) {
+                }
+            });
+        }
+        if (nextHighlighter != null && content != null) {
+            nextHighlighter.setContent(content);
+        }
+        if (content != null) {
+            content.acquireReadLock();
+            try {
+                int count = content.lineCount();
+                for (int i = 0; i < count; i++) {
+                    ContentLine line = content.getLine(i);
+                    if (line != null && line.getTokens() != null) {
+                        if (nextHighlighter == null) {
+                            line.setTokens(null);
+                        } else {
+                            line.markTokensDirty();
+                        }
+                    }
+                }
+            } finally {
+                content.releaseReadLock();
+            }
+        }
+        resetHighlightState();
         scheduleHighlight();
+        invalidate();
     }
 
     @Nullable
@@ -4542,168 +4588,330 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (signatureHintPopup != null) signatureHintPopup.dismiss();
     }
 
-    private void scheduleHighlight() {
-        if (syntaxHighlighter == null) return;
-        if (content.lineCount() > LARGE_FILE_LINE_THRESHOLD && !forceLargeFileHighlighting) {
-            return;
-        }
+    private final Object stateRangeLock = new Object();
+    private int stateDirtyFromLine = 0;
+    private int stateDirtyConvergeLine = 0;
+    private int propagatedUpToLine = -1;
+    private long lastHighlightedContentVersion = -1L;
 
-        bracketMatchOpen = null;
-        bracketMatchClose = null;
+    private final AtomicBoolean isHighlightScheduled = new AtomicBoolean(false);
+    private final AtomicLong highlightRequestSeq = new AtomicLong(0L);
+    private final AtomicInteger highlightGeneration = new AtomicInteger(0);
+    private final AtomicLong pendingHighlightRange = new AtomicLong(-1L);
 
-        if (dirtyTracker.isDirty()) {
-            int ds = Math.max(0, dirtyTracker.start);
-            int de = Math.min(content.totalLength(), Math.max(ds, dirtyTracker.end));
-            ContentPosition dirtyStart = content.positionAt(ds);
-            ContentPosition dirtyEnd = content.positionAt(de);
-            dirtyTracker.reset();
-
-            int firstChangedLine = dirtyStart.line;
-            int lastVisibleLine = Math.min(content.lineCount() - 1,
-                    (getScrollY() + getHeight()) / Math.max(1, lineHeightPx) + VIEWPORT_BUFFER_LINES);
-            int syncLimit = Math.max(dirtyEnd.line, lastVisibleLine);
-
-            int state = (firstChangedLine > 0) ? content.getLine(firstChangedLine - 1).getTokenizerEndState() : 0;
-
-            int i = firstChangedLine;
-            for (; i < content.lineCount(); i++) {
-                com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(i);
-                if (i > dirtyEnd.line && line.getTokenizerStartState() == state) {
-                    i = content.lineCount();
-                    break;
-                }
-                if (i > syncLimit) break;
-                line.setTokenizerStartState(state);
-
-                int internalState = state & 0xFFFF;
-                int depth = (state >>> 16) & 0xFFFF;
-                int newInternalState = syntaxHighlighter.computeEndState(line, internalState);
-                int newDepth = BracketMatcher.computeBracketDepth(line, depth, internalState, fileType);
-                int newState = (newDepth << 16) | (newInternalState & 0xFFFF);
-
-                line.setTokenizerEndState(newState);
-                line.tokens = null;
-                state = newState;
-            }
-
-            if (i < content.lineCount()) {
-                final int startLine = i;
-                final int startState = state;
-                final int convergeAt = dirtyEnd.line;
-                final long versionAtSchedule = content.getVersion();
-                final FileType bgFileType = fileType;
-
-                ExecutorProvider.getInstance().runOnCpu(() -> {
-                    List<int[]> computed = new ArrayList<>();
-                    int bgState = startState;
-                    content.acquireReadLock();
-                    try {
-                        for (int li = startLine; li < content.lineCount(); li++) {
-                            if (content.getVersion() != versionAtSchedule) return;
-                            com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(li);
-                            if (li > convergeAt && line.getTokenizerStartState() == bgState) break;
-
-                            int internalState = bgState & 0xFFFF;
-                            int depth = (bgState >>> 16) & 0xFFFF;
-
-                            int newInternalState = syntaxHighlighter.computeEndState(line, internalState);
-                            int newDepth = BracketMatcher.computeBracketDepth(line, depth, internalState, bgFileType);
-
-                            int newState = (newDepth << 16) | (newInternalState & 0xFFFF);
-
-                            computed.add(new int[]{li, bgState, newState});
-                            bgState = newState;
-                        }
-                    } finally {
-                        content.releaseReadLock();
-                    }
-                    mainHandler.post(() -> {
-                        if (content.getVersion() != versionAtSchedule) return;
-                        for (int[] entry : computed) {
-                            com.cocode.vcode.ide.core.editor.text.ContentLine line = content.getLine(entry[0]);
-                            line.setTokenizerStartState(entry[1]);
-                            line.setTokenizerEndState(entry[2]);
-                            line.tokens = null;
-                        }
-                        invalidate();
-                    });
-                });
+    private static int countNewlines(CharSequence text) {
+        if (text == null) return 0;
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\n') {
+                count++;
             }
         }
-        invalidate();
+        return count;
     }
 
-    private final java.util.concurrent.atomic.AtomicBoolean isTokenizingViewport =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
-    private volatile int pendingTokenizeFirstLine = -1;
-    private volatile int pendingTokenizeLastLine = -1;
+    private void markHighlightDirtyFromEdit(int startLine, int affectedEndLine, int lineDelta) {
+        int safeStart = Math.max(0, startLine);
+        int safeEnd = Math.max(safeStart, affectedEndLine);
+        synchronized (stateRangeLock) {
+            if (lineDelta != 0 && propagatedUpToLine >= safeStart) {
+                propagatedUpToLine = Math.max(safeStart - 1, propagatedUpToLine + lineDelta);
+            }
+            if (safeStart < stateDirtyFromLine) {
+                stateDirtyFromLine = safeStart;
+            }
+            if (safeEnd > stateDirtyConvergeLine) {
+                stateDirtyConvergeLine = safeEnd;
+            }
+        }
+    }
 
-    private void requestAsyncViewportTokenization(int firstLine, int lastLine) {
+    private void resetHighlightState() {
+        synchronized (stateRangeLock) {
+            stateDirtyFromLine = 0;
+            stateDirtyConvergeLine = 0;
+            propagatedUpToLine = -1;
+            lastHighlightedContentVersion = -1L;
+        }
+        highlightGeneration.incrementAndGet();
+    }
+
+    private void scheduleHighlight() {
         if (syntaxHighlighter == null) return;
-        pendingTokenizeFirstLine = Math.max(0, firstLine - 5);
-        pendingTokenizeLastLine = Math.min(content.lineCount() - 1, lastLine + 10);
-
-        if (!isTokenizingViewport.compareAndSet(false, true)) {
+        int lineCount = content.lineCount();
+        if (lineCount <= 0) return;
+        if (lineCount > LARGE_FILE_LINE_THRESHOLD && !forceLargeFileHighlighting) {
             return;
         }
 
-        final SyntaxHighlighter hl = this.syntaxHighlighter;
-        final FileType ft = this.fileType;
-        final boolean rb = this.rainbowBrackets;
-        final int[] rbColors = this.rainbowColors;
+        int firstLine = 0;
+        int lastLine = Math.min(lineCount - 1, VIEWPORT_BUFFER_LINES);
+        if (lineHeightPx > 0 && getHeight() > 0) {
+            int scrollY = getScrollY();
+            int viewH = getHeight();
+            int firstVisualRow = scrollY / lineHeightPx;
+            int lastVisualRow = (scrollY + viewH) / lineHeightPx + 1;
+            firstLine = Math.max(0, visualRowToLogicalLine(firstVisualRow) - 5);
+            lastLine = Math.min(lineCount - 1, visualRowToLogicalLine(lastVisualRow) + 10);
+        }
+        scheduleViewportHighlight(firstLine, lastLine);
+    }
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
-            try {
-                while (true) {
-                    int start = pendingTokenizeFirstLine;
-                    int end = pendingTokenizeLastLine;
-                    if (start < 0 || end < start) break;
+    /**
+     * Schedules asynchronous viewport syntax highlighting and state propagation for
+     * {@code [startLine, endLine]} on the shared CPU executor, redrawing via
+     * {@link #postInvalidateOnAnimation()} once line tokens are updated.
+     */
+    public void scheduleViewportHighlight(int startLine, int endLine) {
+        if (syntaxHighlighter == null) return;
+        int lineCount = content.lineCount();
+        if (lineCount <= 0) return;
+        if (lineCount > LARGE_FILE_LINE_THRESHOLD && !forceLargeFileHighlighting) {
+            return;
+        }
+
+        int safeStart = Math.max(0, Math.min(startLine, lineCount - 1));
+        int safeEnd = Math.max(safeStart, Math.min(endLine, lineCount - 1));
+        long packed = (((long) safeStart) << 32) | (safeEnd & 0xFFFFFFFFL);
+        pendingHighlightRange.set(packed);
+        highlightRequestSeq.incrementAndGet();
+
+        if (!isHighlightScheduled.compareAndSet(false, true)) {
+            return;
+        }
+
+        Scheduler.getInstance().runOnCpu(this::runViewportHighlightWorker);
+    }
+
+    private void runViewportHighlightWorker() {
+        boolean workerActive = true;
+        try {
+            int abortRetries = 0;
+            while (true) {
+                long seqAtStart = highlightRequestSeq.get();
+                long packed = pendingHighlightRange.get();
+                if (packed < 0L) {
+                    workerActive = false;
+                    isHighlightScheduled.set(false);
+                    if (highlightRequestSeq.get() != seqAtStart
+                            && isHighlightScheduled.compareAndSet(false, true)) {
+                        workerActive = true;
+                        continue;
+                    }
+                    break;
+                }
+
+                int reqStart = (int) (packed >>> 32);
+                int reqEnd = (int) packed;
+                final SyntaxHighlighter hl = this.syntaxHighlighter;
+                final FileType ft = this.fileType;
+                final boolean rb = this.rainbowBrackets;
+                final int[] rbColors = this.rainbowColors;
+                final int gen = highlightGeneration.get();
+
+                if (hl == null) {
+                    workerActive = false;
+                    isHighlightScheduled.set(false);
+                    if (highlightRequestSeq.get() != seqAtStart
+                            && isHighlightScheduled.compareAndSet(false, true)) {
+                        workerActive = true;
+                        continue;
+                    }
+                    break;
+                }
+
+                boolean anyUpdated = false;
+                boolean aborted = false;
+
+                content.acquireReadLock();
+                try {
                     long ver = content.getVersion();
+                    int lineCount = content.lineCount();
+                    if (lineCount > 0 && (lineCount <= LARGE_FILE_LINE_THRESHOLD || forceLargeFileHighlighting)) {
+                        int safeStart = Math.max(0, Math.min(reqStart, lineCount - 1));
+                        int safeEnd = Math.max(safeStart, Math.min(reqEnd, lineCount - 1));
 
-                    boolean anyUpdated = false;
-                    content.acquireReadLock();
-                    try {
-                        hl.highlightViewport(content, start, end);
-                        for (int l = start; l <= end && l < content.lineCount(); l++) {
-                            if (content.getVersion() != ver) break;
-                            com.cocode.vcode.ide.core.editor.text.ContentLine lineObj = content.getLine(l);
-                            if (lineObj.tokens == null) {
-                                int state = lineObj.getTokenizerStartState();
-                                int internalState = state & 0xFFFF;
-                                int depth = (state >>> 16) & 0xFFFF;
-                                String lineStr = lineObj.toLineString();
-                                List<HighlightToken> tokens = hl.tokenizeLine(lineStr, l, internalState);
-                                if (rb && tokens != null) {
-                                    BracketMatcher.applyRainbowBrackets(tokens, lineStr, rbColors, depth, internalState, l, ft);
+                        int dirtyStart;
+                        int convergeEnd;
+                        int maxValid;
+                        long lastVer;
+                        synchronized (stateRangeLock) {
+                            dirtyStart = stateDirtyFromLine;
+                            convergeEnd = stateDirtyConvergeLine;
+                            maxValid = propagatedUpToLine;
+                            lastVer = lastHighlightedContentVersion;
+                        }
+
+                        if (dirtyStart <= safeEnd) {
+                            int sLine = Math.max(0, dirtyStart);
+                            int state = (sLine > 0) ? content.getLine(sLine - 1).getTokenizerEndState() : 0;
+                            int depth = (sLine > 0) ? content.getLine(sLine - 1).getBracketEndDepth() : 0;
+                            int lastProcessed = sLine - 1;
+                            boolean converged = false;
+
+                            for (int li = sLine; li < lineCount; li++) {
+                                if (content.getVersion() != ver || highlightGeneration.get() != gen) {
+                                    aborted = true;
+                                    break;
                                 }
-                                lineObj.tokens = tokens;
-                                anyUpdated = true;
-                            } else {
-                                if (rb && lineObj.tokens != null) {
-                                    int state = lineObj.getTokenizerStartState();
-                                    int internalState = state & 0xFFFF;
-                                    int depth = (state >>> 16) & 0xFFFF;
-                                    BracketMatcher.applyRainbowBrackets(lineObj.tokens, lineObj.toLineString(), rbColors, depth, internalState, l, ft);
+                                ContentLine line = content.getLine(li);
+                                if (li > convergeEnd && li <= maxValid && li > sLine
+                                        && line.getTokenizerStartState() == state
+                                        && line.getBracketStartDepth() == depth) {
+                                    converged = true;
+                                    break;
                                 }
-                                anyUpdated = true;
+                                if (li > safeEnd && li > convergeEnd) {
+                                    break;
+                                }
+
+                                if (line.getTokenizerStartState() != state || line.getBracketStartDepth() != depth) {
+                                    line.setTokenizerStartState(state);
+                                    line.setBracketStartDepth(depth);
+                                    line.markTokensDirty();
+                                }
+
+                                int newState = hl.computeEndState(line, state);
+                                int newDepth = BracketMatcher.computeBracketDepth(line, depth, state, ft);
+
+                                if (line.getTokenizerEndState() != newState || line.getBracketEndDepth() != newDepth) {
+                                    line.setTokenizerEndState(newState);
+                                    line.setBracketEndDepth(newDepth);
+                                    if (li + 1 < lineCount) {
+                                        content.getLine(li + 1).markTokensDirty();
+                                    }
+                                }
+
+                                state = newState;
+                                depth = newDepth;
+                                lastProcessed = li;
+                            }
+
+                            if (!aborted && content.getVersion() == ver && highlightGeneration.get() == gen) {
+                                synchronized (stateRangeLock) {
+                                    if (content.getVersion() == ver && highlightGeneration.get() == gen) {
+                                        if (converged) {
+                                            stateDirtyFromLine = Math.max(stateDirtyFromLine, maxValid + 1);
+                                            stateDirtyConvergeLine = 0;
+                                        } else if (lastProcessed >= sLine) {
+                                            stateDirtyFromLine = Math.max(stateDirtyFromLine, Math.min(lineCount, lastProcessed + 1));
+                                            if (lastProcessed > propagatedUpToLine) {
+                                                propagatedUpToLine = lastProcessed;
+                                            }
+                                            if (lastProcessed >= stateDirtyConvergeLine) {
+                                                stateDirtyConvergeLine = 0;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                    } finally {
-                        content.releaseReadLock();
-                    }
 
-                    if (anyUpdated) {
-                        mainHandler.post(this::invalidate);
-                    }
+                        if (!aborted && content.getVersion() == ver && highlightGeneration.get() == gen) {
+                            boolean anyNeedsHighlight = (hl instanceof TreeSitterSyntaxHighlighter && lastVer != ver);
+                            if (!anyNeedsHighlight) {
+                                for (int l = safeStart; l <= safeEnd; l++) {
+                                    ContentLine lineObj = content.getLine(l);
+                                    if (lineObj.getTokens() == null
+                                            || lineObj.isTokensDirty()
+                                            || (rb && !lineObj.isRainbowApplied())
+                                            || (!rb && lineObj.isRainbowApplied())) {
+                                        anyNeedsHighlight = true;
+                                        break;
+                                    }
+                                }
+                            }
 
-                    if (start == pendingTokenizeFirstLine && end == pendingTokenizeLastLine) {
+                            if (anyNeedsHighlight) {
+                                hl.highlightViewport(content, safeStart, safeEnd);
+                                anyUpdated = true;
+                                for (int l = safeStart; l <= safeEnd && l < lineCount; l++) {
+                                    if (content.getVersion() != ver || highlightGeneration.get() != gen) {
+                                        aborted = true;
+                                        break;
+                                    }
+                                    ContentLine lineObj = content.getLine(l);
+                                    List<HighlightToken> lineTokens = lineObj.getTokens();
+                                    if (lineTokens == null || lineObj.isTokensDirty()) {
+                                        int lineState = lineObj.getTokenizerStartState();
+                                        List<HighlightToken> fallbackTokens = hl.tokenizeLine(lineObj.toLineString(), l, lineState);
+                                        if (rb && fallbackTokens != null) {
+                                            List<HighlightToken> rbCopy = new ArrayList<>(fallbackTokens);
+                                            BracketMatcher.applyRainbowBrackets(
+                                                    rbCopy,
+                                                    lineObj.toLineString(),
+                                                    rbColors,
+                                                    lineObj.getBracketStartDepth(),
+                                                    lineState,
+                                                    l,
+                                                    ft);
+                                            lineObj.setTokens(rbCopy, true);
+                                        } else {
+                                            lineObj.setTokens(fallbackTokens, false);
+                                        }
+                                    } else if (rb && !lineObj.isRainbowApplied()) {
+                                        List<HighlightToken> rbCopy = new ArrayList<>(lineTokens);
+                                        BracketMatcher.applyRainbowBrackets(
+                                                rbCopy,
+                                                lineObj.toLineString(),
+                                                rbColors,
+                                                lineObj.getBracketStartDepth(),
+                                                lineObj.getTokenizerStartState(),
+                                                l,
+                                                ft);
+                                        lineObj.setTokens(rbCopy, true);
+                                    }
+                                }
+                                if (!aborted && content.getVersion() == ver && highlightGeneration.get() == gen) {
+                                    synchronized (stateRangeLock) {
+                                        if (content.getVersion() == ver && highlightGeneration.get() == gen) {
+                                            lastHighlightedContentVersion = ver;
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            aborted = true;
+                        }
+                    }
+                } finally {
+                    content.releaseReadLock();
+                }
+
+                if (anyUpdated && !aborted) {
+                    postInvalidateOnAnimation();
+                }
+
+                if (aborted) {
+                    abortRetries++;
+                    if (abortRetries < 3) {
+                        workerActive = false;
+                        isHighlightScheduled.set(false);
+                        if (highlightRequestSeq.get() != seqAtStart
+                                && isHighlightScheduled.compareAndSet(false, true)) {
+                            workerActive = true;
+                            continue;
+                        }
                         break;
                     }
+                    break;
                 }
-            } finally {
-                isTokenizingViewport.set(false);
+
+                abortRetries = 0;
+                workerActive = false;
+                isHighlightScheduled.set(false);
+                if (highlightRequestSeq.get() != seqAtStart
+                        && isHighlightScheduled.compareAndSet(false, true)) {
+                    workerActive = true;
+                    continue;
+                }
+                break;
             }
-        });
+        } finally {
+            if (workerActive) {
+                isHighlightScheduled.set(false);
+            }
+        }
     }
 
     private void scheduleAutoComplete() {
@@ -5304,9 +5512,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
         }
 
-        java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> tokens = content.getLine(line).tokens;
+        List<HighlightToken> tokens = content.getLine(line).getTokens();
         if (tokens != null) {
-            for (com.cocode.vcode.ide.core.editor.highlight.HighlightToken t : tokens) {
+            for (HighlightToken t : tokens) {
                 if (t.hasPreviewColor && t.startCol >= subRowStart && t.startCol < col) {
                     cx += charWidth * 1.2f;
                 }
@@ -5327,7 +5535,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         float relativeX = touchX + (wordWrap ? 0 : getScrollX()) - getPaddingLeft();
         int lineLen = content.lineLength(logicalLine);
 
-        java.util.List<com.cocode.vcode.ide.core.editor.highlight.HighlightToken> tokens = content.getLine(logicalLine).tokens;
+        List<HighlightToken> tokens = content.getLine(logicalLine).getTokens();
         float spaceW = spaceWidth > 0 ? spaceWidth : charWidth;
         float tabW = tabSize * spaceW;
         float currentX = 0f;

@@ -50,4 +50,15 @@ public interface ContentChangeListener {
     default void onDelete(int startLine, int startColumn, int endLine, int endColumn, int deletedLength) {
         onDelete(startLine, startColumn, endLine, endColumn);
     }
+
+    /**
+     * Optional notification carrying UTF-8 byte edit metadata and monotonic document version
+     * transition immediately after an incremental mutation finishes.
+     */
+    default void onUtf8Edit(long fromVersion, long toVersion,
+                            int startByte, int oldEndByte, int newEndByte,
+                            int startRow, int startColByte,
+                            int oldEndRow, int oldEndColByte,
+                            int newEndRow, int newEndColByte) {
+    }
 }

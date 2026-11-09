@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -98,11 +99,50 @@ public class TreeSitterHighlightingTest {
             assertNotNull("Tokens for null content must be non-null empty list", tokens);
             assertTrue("Tokens list must be empty", tokens.isEmpty());
 
-            Content emptyContent = new Content("");
-            highlighter.highlightViewport(emptyContent, 5, 2);
-            List<HighlightToken> emptyTokens = highlighter.highlightLines(emptyContent, 5, 2);
-            assertNotNull("Tokens for inverted bounds must be empty list", emptyTokens);
-            assertTrue("Tokens list must be empty", emptyTokens.isEmpty());
+        Content emptyContent = new Content("");
+        highlighter.highlightViewport(emptyContent, 5, 2);
+        List<HighlightToken> emptyTokens = highlighter.highlightLines(emptyContent, 5, 2);
+        assertNotNull("Tokens for inverted bounds must be empty list", emptyTokens);
+        assertTrue("Tokens list must be empty", emptyTokens.isEmpty());
+    }
+}
+
+    @Test
+    public void testUtf8ByteOffsetsAndMultibyteViewportHighlighting() {
+        JsSyntaxHighlighter fallback = JsSyntaxHighlighter.forTest();
+        try (TreeSitterSyntaxHighlighter highlighter = new TreeSitterSyntaxHighlighter("javascript", fallback)) {
+            String code = "const greeting = \"你好🚀\";\n" +
+                    "const label = \"café\";\n" +
+                    "function done() { return true; }\n";
+            Content content = new Content(code);
+            highlighter.setContent(content);
+
+            int startByte = content.getUtf8ByteOffset(1, 0);
+            int endByte = content.getUtf8ByteOffset(2, content.getLineLength(2));
+            int expectedStartByte = "const greeting = \"你好🚀\";\n".getBytes(StandardCharsets.UTF_8).length;
+            int expectedEndByte = ("const greeting = \"你好🚀\";\n" +
+                    "const label = \"café\";\n" +
+                    "function done() { return true; }").getBytes(StandardCharsets.UTF_8).length;
+            assertEquals("Line 0 UTF-8 bytes + newline must match startByte", expectedStartByte, startByte);
+            assertEquals("Viewport end byte offset must match UTF-8 bytes through end of line 2", expectedEndByte, endByte);
+
+            highlighter.highlightViewport(content, 1, 2);
+            for (int r = 1; r <= 2; r++) {
+                List<HighlightToken> lineTokens = content.getLine(r).getTokens();
+                assertNotNull("Viewport line " + r + " must receive tokens", lineTokens);
+                assertFalse("Viewport line " + r + " must not be empty", lineTokens.isEmpty());
+                for (HighlightToken token : lineTokens) {
+                    assertTrue("Token columns must stay within UTF-16 line bounds",
+                            token.startCol >= 0 && token.endCol <= content.lineLength(r));
+                }
+            }
+
+            // Edit a multi-byte line and re-highlight viewport safely
+            content.insert(1, 6, "ext_");
+            highlighter.highlightViewport(content, 0, 2);
+            List<HighlightToken> editedLineTokens = content.getLine(1).getTokens();
+            assertNotNull(editedLineTokens);
+            assertFalse(editedLineTokens.isEmpty());
         }
     }
 }

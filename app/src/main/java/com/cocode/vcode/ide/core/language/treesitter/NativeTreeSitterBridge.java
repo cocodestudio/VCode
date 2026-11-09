@@ -52,9 +52,9 @@ public final class NativeTreeSitterBridge {
 
     public static native long nativeParse(long parserPtr, TextSource source, byte[] utf8Bytes, long oldTreePtr, long cancellationFlagPtr);
 
-    public static native void nativeEditTree(long treePtr, int startByte, int oldEndByte, int newEndByte,
-                                            int startRow, int startCol, int oldEndRow, int oldEndCol,
-                                            int newEndRow, int newEndCol);
+    public static native void nativeEditTree(long treeHandle, int startByte, int oldEndByte, int newEndByte,
+                                            int startRow, int startColByte, int oldEndRow, int oldEndColByte,
+                                            int newEndRow, int newEndColByte);
 
     public static native void nativeFlattenToSyntaxTree(long treePtr, JsSyntaxTree targetTree);
 

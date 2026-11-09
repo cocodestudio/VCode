@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.language.html;
 
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.text.Content;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -198,5 +199,106 @@ public class HtmlSyntaxHighlighterTest {
         assertTrue("Line 1 unclosed quote of event attr should have JS identifier color", line1HasJsIdent);
         assertTrue("Line 2 content of event attr should have JS identifier color", line2HasJsIdent);
         assertTrue("Line 3 closing quote of event attr should have JS identifier color", line3HasJsIdent);
+    }
+
+    @Test
+    public void testScrolledViewportInsideScriptInheritsLineEndState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<html>\n<head>\n<script>\n");
+        for (int i = 0; i < 45; i++) {
+            sb.append("const count").append(i).append(" = ").append(i).append(";\n");
+        }
+        int targetCommentLine = 48; // 3 header lines + 45 body lines
+        sb.append("// scrolled viewport comment\n");
+        sb.append("function computeTotal() {\n");
+        sb.append("    return 42;\n");
+        sb.append("}\n</script>\n</head>\n</html>");
+
+        Content content = new Content(sb.toString());
+
+        // Jump straight to lines [48, 50] without tokenizing lines 0..47 first.
+        htmlHighlighter.highlightViewport(content, targetCommentLine, targetCommentLine + 2);
+
+        List<HighlightToken> commentTokens = content.getLine(targetCommentLine).getTokens();
+        assertNotNull(commentTokens);
+        assertFalse("Scrolled line inside <script> must be tokenized", commentTokens.isEmpty());
+        assertEquals(C_COMMENT, commentTokens.get(0).color);
+        assertTrue("Start state of scrolled line inside <script> must not be STATE_NORMAL",
+                content.getLine(targetCommentLine).getTokenizerStartState() != 0);
+
+        List<HighlightToken> fnTokens = content.getLine(targetCommentLine + 1).getTokens();
+        assertNotNull(fnTokens);
+        boolean foundKeyword = false;
+        boolean foundFunctionName = false;
+        String fnLine = content.getLine(targetCommentLine + 1).toLineString();
+        for (HighlightToken t : fnTokens) {
+            String tok = fnLine.substring(t.startCol, t.endCol);
+            if ("function".equals(tok) && t.color == C_TAG) {
+                foundKeyword = true;
+            } else if ("computeTotal".equals(tok) && t.color == C_ATTR) {
+                foundFunctionName = true;
+            }
+        }
+        assertTrue("Expected embedded JS 'function' keyword in scrolled viewport", foundKeyword);
+        assertTrue("Expected embedded JS function name in scrolled viewport", foundFunctionName);
+    }
+
+    @Test
+    public void testScrolledViewportInsideStyleInheritsLineEndState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<html>\n<head>\n<style>\n");
+        for (int i = 0; i < 42; i++) {
+            sb.append(".item-").append(i).append(" { margin: ").append(i).append("px; }\n");
+        }
+        int targetCssLine = 45;
+        sb.append("/* scrolled css comment */\n");
+        sb.append(".panel {\n");
+        sb.append("    color: red;\n");
+        sb.append("}\n</style>\n</head>\n</html>");
+
+        Content content = new Content(sb.toString());
+        htmlHighlighter.highlightViewport(content, targetCssLine, targetCssLine + 2);
+
+        assertTrue("Start state inside <style> must not be STATE_NORMAL",
+                content.getLine(targetCssLine).getTokenizerStartState() != 0);
+
+        List<HighlightToken> commentTokens = content.getLine(targetCssLine).getTokens();
+        assertNotNull(commentTokens);
+        assertFalse("Scrolled comment inside <style> must be highlighted", commentTokens.isEmpty());
+        assertEquals(C_COMMENT, commentTokens.get(0).color);
+
+        List<HighlightToken> propTokens = content.getLine(targetCssLine + 2).getTokens();
+        assertNotNull(propTokens);
+        assertFalse("Scrolled CSS property inside <style> must be highlighted", propTokens.isEmpty());
+    }
+
+    @Test
+    public void testEditEarlierLineInvalidatesDownstreamLineEndStates() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<html>\n<script>\n// line inside script\n");
+        for (int i = 0; i < 40; i++) {
+            sb.append("const v").append(i).append(" = ").append(i).append(";\n");
+        }
+        sb.append("</script>\n</html>");
+
+        Content content = new Content(sb.toString());
+        htmlHighlighter.setContent(content);
+
+        int checkLine = 38;
+        htmlHighlighter.highlightViewport(content, checkLine, checkLine + 2);
+        assertTrue("Before edit, line 38 must start inside STATE_SCRIPT_CONTENT",
+                content.getLine(checkLine).getTokenizerStartState() != 0);
+        assertFalse("Before edit, JS 'const' line should have tokens",
+                content.getLine(checkLine).getTokens().isEmpty());
+
+        // Close the <script> block at line 2 so downstream lines return to STATE_NORMAL HTML
+        String line2 = content.getLine(2).toLineString();
+        content.replace(2, 0, 2, line2.length(), "</script>");
+
+        htmlHighlighter.highlightViewport(content, checkLine, checkLine + 2);
+        assertEquals("After closing </script> above, line 38 must start in STATE_NORMAL",
+                0, content.getLine(checkLine).getTokenizerStartState());
+        assertTrue("In HTML STATE_NORMAL, plain 'const v... = ...;' text has no HTML tokens",
+                content.getLine(checkLine).getTokens().isEmpty());
     }
 }

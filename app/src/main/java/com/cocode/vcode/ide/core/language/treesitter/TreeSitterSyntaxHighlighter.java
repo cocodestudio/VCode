@@ -9,13 +9,14 @@ import androidx.core.content.ContextCompat;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.editor.text.ContentLine;
-import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.TextSource;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 
 import java.io.Closeable;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -50,9 +51,16 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     protected final int colorNumberOverride;
     protected final int colorOperatorOverride;
 
+    private static final int MAX_PENDING_EDITS = 64;
+
     private ParseResult currentParseResult;
     private long lastContentVersion = -1L;
     private boolean closed = false;
+
+    private final Object editQueueLock = new Object();
+    private final List<TreeSitterSyntaxParser.Utf8EditRecord> pendingEdits = new ArrayList<>();
+    private Content attachedContent;
+    private ContentChangeListener editListener;
 
     public TreeSitterSyntaxHighlighter(@NonNull Context context,
                                       @NonNull String languageId,
@@ -234,8 +242,15 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     }
 
     @Override
+    public void setContent(Content content) {
+        super.setContent(content);
+        ensureEditListenerAttached(content);
+    }
+
+    @Override
     public void highlightViewport(Content content, int startLine, int endLine) {
         if (content == null) return;
+        ensureEditListenerAttached(content);
 
         int lineCount = content.lineCount();
         int safeStart = Math.max(0, startLine);
@@ -253,11 +268,8 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
         }
 
         long treePtr = pr.getNativeTreeHandle();
-        int startOffset = content.flatOffset(new ContentPosition(safeStart, 0));
-        int endOffset = content.flatOffset(new ContentPosition(safeEnd, content.lineLength(safeEnd)));
-
-        int queryStartByte = Math.max(0, startOffset - 256);
-        int queryEndByte = endOffset + 512;
+        int queryStartByte = content.getUtf8ByteOffset(safeStart, 0);
+        int queryEndByte = content.getUtf8ByteOffset(safeEnd, content.getLineLength(safeEnd));
 
         int[] rawTokens;
         try {
@@ -269,8 +281,9 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
         if (rawTokens == null) {
             for (int r = safeStart; r <= safeEnd; r++) {
                 ContentLine line = content.getLine(r);
-                if (line.tokens != null && line.tokens.isEmpty()) {
-                    line.tokens = null;
+                List<HighlightToken> existing = line.getTokens();
+                if (existing != null && existing.isEmpty()) {
+                    line.markTokensDirty();
                 }
             }
             if (fallbackHighlighter != null) {
@@ -283,10 +296,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
 
         if (rawTokens.length == 0) {
             for (int r = safeStart; r <= safeEnd; r++) {
-                ContentLine line = content.getLine(r);
-                if (line.tokens == null) {
-                    line.tokens = new ArrayList<>();
-                }
+                content.getLine(r).setTokens(new ArrayList<>());
             }
             return;
         }
@@ -336,7 +346,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             } else {
                 lineTokens = deduplicateAndSort(lineTokens);
             }
-            content.getLine(r).tokens = lineTokens;
+            content.getLine(r).setTokens(lineTokens);
         }
     }
 
@@ -353,7 +363,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
 
         List<HighlightToken> allTokens = new ArrayList<>();
         for (int r = safeStart; r <= safeEnd; r++) {
-            List<HighlightToken> lineTokens = content.getLine(r).tokens;
+            List<HighlightToken> lineTokens = content.getLine(r).getTokens();
             if (lineTokens != null) {
                 allTokens.addAll(lineTokens);
             }
@@ -421,6 +431,81 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
         return result;
     }
 
+    private void ensureEditListenerAttached(@Nullable Content content) {
+        if (closed || content == null) return;
+        synchronized (editQueueLock) {
+            if (attachedContent == content) return;
+            detachEditListenerLocked();
+            attachedContent = content;
+            pendingEdits.clear();
+            final WeakReference<TreeSitterSyntaxHighlighter> weakSelf = new WeakReference<>(this);
+            editListener = new ContentChangeListener() {
+                @Override
+                public void onInsert(int line, int column, CharSequence inserted) {
+                }
+
+                @Override
+                public void onDelete(int startLine, int startColumn, int endLine, int endColumn) {
+                }
+
+                @Override
+                public void onUtf8Edit(long fromVersion, long toVersion,
+                                       int startByte, int oldEndByte, int newEndByte,
+                                       int startRow, int startColByte,
+                                       int oldEndRow, int oldEndColByte,
+                                       int newEndRow, int newEndColByte) {
+                    TreeSitterSyntaxHighlighter self = weakSelf.get();
+                    if (self == null) return;
+                    self.recordEdit(fromVersion, toVersion,
+                            startByte, oldEndByte, newEndByte,
+                            startRow, startColByte,
+                            oldEndRow, oldEndColByte,
+                            newEndRow, newEndColByte);
+                }
+            };
+            content.addChangeListener(editListener);
+        }
+        if (fallbackHighlighter != null) {
+            fallbackHighlighter.setContent(content);
+        }
+    }
+
+    private void detachEditListenerLocked() {
+        if (attachedContent != null && editListener != null) {
+            attachedContent.removeChangeListener(editListener);
+        }
+        attachedContent = null;
+        editListener = null;
+        pendingEdits.clear();
+    }
+
+    private void recordEdit(long fromVersion, long toVersion,
+                            int startByte, int oldEndByte, int newEndByte,
+                            int startRow, int startColByte,
+                            int oldEndRow, int oldEndColByte,
+                            int newEndRow, int newEndColByte) {
+        synchronized (editQueueLock) {
+            if (closed) return;
+            if (pendingEdits.size() >= MAX_PENDING_EDITS) {
+                // Overflow or huge burst — clear queue to force clean full reparse instead of unbounded growth.
+                pendingEdits.clear();
+                return;
+            }
+            if (!pendingEdits.isEmpty()) {
+                TreeSitterSyntaxParser.Utf8EditRecord last = pendingEdits.get(pendingEdits.size() - 1);
+                if (last.toVersion != fromVersion) {
+                    pendingEdits.clear();
+                }
+            }
+            pendingEdits.add(new TreeSitterSyntaxParser.Utf8EditRecord(
+                    fromVersion, toVersion,
+                    startByte, oldEndByte, newEndByte,
+                    startRow, startColByte,
+                    oldEndRow, oldEndColByte,
+                    newEndRow, newEndColByte));
+        }
+    }
+
     private synchronized ParseResult getOrUpdateParseResult(Content content) {
         if (content == null || closed) return null;
         long version = content.getVersion();
@@ -428,11 +513,40 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             return currentParseResult;
         }
 
+        List<TreeSitterSyntaxParser.Utf8EditRecord> editsSnapshot;
+        synchronized (editQueueLock) {
+            if (pendingEdits.isEmpty()) {
+                editsSnapshot = null;
+            } else {
+                editsSnapshot = new ArrayList<>(pendingEdits);
+                pendingEdits.clear();
+            }
+        }
+
+        // Snapshot text and verify version did not change concurrently between queue drain and read.
         String text = content.getText();
+        long postReadVersion = content.getVersion();
+        if (postReadVersion != version) {
+            version = postReadVersion;
+            editsSnapshot = null;
+        }
+
         ParseResult oldResult = currentParseResult;
+        boolean canApplyIncremental = oldResult != null
+                && !oldResult.isClosed()
+                && oldResult.getNativeTreeHandle() != 0L
+                && editsSnapshot != null
+                && !editsSnapshot.isEmpty()
+                && editsSnapshot.get(0).fromVersion == lastContentVersion
+                && editsSnapshot.get(editsSnapshot.size() - 1).toVersion == version;
+
         ParseResult newResult;
         try {
-            newResult = parser.parse(TextSource.from(text), oldResult);
+            if (canApplyIncremental) {
+                newResult = parser.parseIncrementalEdits(TextSource.from(text), editsSnapshot, oldResult, null);
+            } else {
+                newResult = parser.parse(TextSource.from(text), null);
+            }
         } catch (Throwable t) {
             newResult = null;
         }
@@ -450,6 +564,9 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     @Override
     public synchronized void close() {
         closed = true;
+        synchronized (editQueueLock) {
+            detachEditListenerLocked();
+        }
         if (currentParseResult != null && !currentParseResult.isClosed()) {
             currentParseResult.close();
             currentParseResult = null;

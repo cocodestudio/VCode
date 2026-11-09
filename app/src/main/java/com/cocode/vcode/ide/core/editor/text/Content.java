@@ -171,15 +171,32 @@ public final class Content implements CharSequence {
      */
     public void insert(int line, int column, CharSequence text) {
         if (text == null || text.length() == 0) return;
+        boolean hasListeners = !listeners.isEmpty();
+        int startByte = 0, newEndByte = 0, safeLine = 0, startColByte = 0, newEndRow = 0, newEndColByte = 0;
         lock.writeLock().lock();
         try {
+            if (hasListeners) {
+                safeLine = lines.isEmpty() ? 0 : Math.max(0, Math.min(line, lines.size() - 1));
+                ContentLine target = lines.isEmpty() ? null : lines.get(safeLine);
+                int safeCol = target != null ? Math.max(0, Math.min(column, target.length())) : 0;
+                startColByte = target != null ? target.getUtf8ByteOffset(safeCol) : 0;
+                startByte = lines.isEmpty() ? 0 : queryUtf8PrefixSum(safeLine - 1) + startColByte;
+            }
             insertInternal(line, column, text);
             modCount++;
             cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
-        version.incrementAndGet();
+        long newVer = version.incrementAndGet();
+        if (hasListeners) {
+            long rc = computeUtf8RowColDelta(safeLine, startColByte, text);
+            newEndRow = (int) (rc >>> 32);
+            newEndColByte = (int) (rc & 0xFFFFFFFFL);
+            newEndByte = startByte + computeUtf8ByteCount(text);
+            notifyUtf8Edit(newVer - 1, newVer, startByte, startByte, newEndByte,
+                    safeLine, startColByte, safeLine, startColByte, newEndRow, newEndColByte);
+        }
         notifyInsert(line, column, text);
     }
 
@@ -192,8 +209,28 @@ public final class Content implements CharSequence {
     public void delete(int startLine, int startColumn, int endLine, int endColumn) {
         if (startLine == endLine && startColumn == endColumn) return;
         int deletedLength;
+        boolean hasListeners = !listeners.isEmpty();
+        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0;
         lock.writeLock().lock();
         try {
+            if (hasListeners && !lines.isEmpty()) {
+                sLine = Math.max(0, Math.min(startLine, lines.size() - 1));
+                eLine = Math.max(0, Math.min(endLine, lines.size() - 1));
+                int sCol = startColumn;
+                int eCol = endColumn;
+                if (sLine > eLine || (sLine == eLine && sCol > eCol)) {
+                    int tl = sLine; sLine = eLine; eLine = tl;
+                    int tc = sCol; sCol = eCol; eCol = tc;
+                }
+                ContentLine firstCl = lines.get(sLine);
+                ContentLine lastCl = lines.get(eLine);
+                sCol = Math.max(0, Math.min(sCol, firstCl.length()));
+                eCol = Math.max(0, Math.min(eCol, lastCl.length()));
+                sColByte = firstCl.getUtf8ByteOffset(sCol);
+                startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
+                eColByte = lastCl.getUtf8ByteOffset(eCol);
+                oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
+            }
             int startOffset = (int) bitQuery(startLine) + startColumn;
             int endOffset = (int) bitQuery(endLine) + endColumn;
             deletedLength = endOffset - startOffset;
@@ -203,7 +240,11 @@ public final class Content implements CharSequence {
         } finally {
             lock.writeLock().unlock();
         }
-        version.incrementAndGet();
+        long newVer = version.incrementAndGet();
+        if (hasListeners) {
+            notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, startByte,
+                    sLine, sColByte, eLine, eColByte, sLine, sColByte);
+        }
         notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
     }
 
@@ -214,19 +255,48 @@ public final class Content implements CharSequence {
     public void replace(int startLine, int startColumn, int endLine, int endColumn,
                         CharSequence newText) {
         int deletedLength;
+        CharSequence safeNewText = newText != null ? newText : "";
+        boolean hasListeners = !listeners.isEmpty();
+        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0;
         lock.writeLock().lock();
         try {
+            if (hasListeners && !lines.isEmpty()) {
+                sLine = Math.max(0, Math.min(startLine, lines.size() - 1));
+                eLine = Math.max(0, Math.min(endLine, lines.size() - 1));
+                int sCol = startColumn;
+                int eCol = endColumn;
+                if (sLine > eLine || (sLine == eLine && sCol > eCol)) {
+                    int tl = sLine; sLine = eLine; eLine = tl;
+                    int tc = sCol; sCol = eCol; eCol = tc;
+                }
+                ContentLine firstCl = lines.get(sLine);
+                ContentLine lastCl = lines.get(eLine);
+                sCol = Math.max(0, Math.min(sCol, firstCl.length()));
+                eCol = Math.max(0, Math.min(eCol, lastCl.length()));
+                sColByte = firstCl.getUtf8ByteOffset(sCol);
+                startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
+                eColByte = lastCl.getUtf8ByteOffset(eCol);
+                oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
+            }
             int startOffset = (int) bitQuery(startLine) + startColumn;
             int endOffset = (int) bitQuery(endLine) + endColumn;
             deletedLength = endOffset - startOffset;
             deleteInternal(startLine, startColumn, endLine, endColumn);
-            insertInternal(startLine, startColumn, newText != null ? newText : "");
+            insertInternal(startLine, startColumn, safeNewText);
             modCount++;
             cachedFullText = null;
         } finally {
             lock.writeLock().unlock();
         }
-        version.incrementAndGet();
+        long newVer = version.incrementAndGet();
+        if (hasListeners) {
+            long rc = computeUtf8RowColDelta(sLine, sColByte, safeNewText);
+            int newEndRow = (int) (rc >>> 32);
+            int newEndColByte = (int) (rc & 0xFFFFFFFFL);
+            int newEndByte = startByte + computeUtf8ByteCount(safeNewText);
+            notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, newEndByte,
+                    sLine, sColByte, eLine, eColByte, newEndRow, newEndColByte);
+        }
         // Notify as a delete followed by insert (simplest contract for listeners)
         notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
         if (newText != null && newText.length() > 0) {
@@ -300,6 +370,13 @@ public final class Content implements CharSequence {
      */
     public int lineLength(int line) {
         return lines.get(line).length();
+    }
+
+    /**
+     * Alias for {@link #lineLength(int)}.
+     */
+    public int getLineLength(int line) {
+        return lineLength(line);
     }
 
     /**
@@ -711,6 +788,8 @@ public final class Content implements CharSequence {
             // Truncate current line to `column`
             currentLine.delete(column, currentLine.length());
             currentLine.tokenizerEndState = 0;
+            currentLine.bracketEndDepth = 0;
+            currentLine.markTokensDirty();
 
             // Insert the part of text before the first '\n' into the current line
             char[] firstPart = toCharArray(text.subSequence(0, firstNewline));
@@ -768,6 +847,8 @@ public final class Content implements CharSequence {
             // Truncate first line
             first.delete(startColumn, first.length());
             first.tokenizerEndState = 0;
+            first.bracketEndDepth = 0;
+            first.markTokensDirty();
 
             // Append the tail of endLine to first
             if (endColumn < last.length()) {
@@ -834,12 +915,51 @@ public final class Content implements CharSequence {
         }
     }
 
+    private static int computeUtf8ByteCount(CharSequence s) {
+        if (s == null) return 0;
+        int len = s.length();
+        int bytes = 0;
+        for (int i = 0; i < len; i++) {
+            bytes += ContentLine.utf8BytesForChar(s.charAt(i));
+        }
+        return bytes;
+    }
+
+    private static long computeUtf8RowColDelta(int startRow, int startColByte, CharSequence s) {
+        int row = startRow;
+        int colByte = startColByte;
+        if (s != null) {
+            int len = s.length();
+            for (int i = 0; i < len; i++) {
+                char c = s.charAt(i);
+                if (c == '\n') {
+                    row++;
+                    colByte = 0;
+                } else {
+                    colByte += ContentLine.utf8BytesForChar(c);
+                }
+            }
+        }
+        return (((long) row) << 32) | (colByte & 0xFFFFFFFFL);
+    }
+
     private void notifyInsert(int line, int col, CharSequence text) {
         for (ContentChangeListener l : listeners) l.onInsert(line, col, text);
     }
 
     private void notifyDelete(int startLine, int startCol, int endLine, int endCol, int deletedLength) {
         for (ContentChangeListener l : listeners) l.onDelete(startLine, startCol, endLine, endCol, deletedLength);
+    }
+
+    private void notifyUtf8Edit(long fromVersion, long toVersion,
+                                int startByte, int oldEndByte, int newEndByte,
+                                int startRow, int startColByte,
+                                int oldEndRow, int oldEndColByte,
+                                int newEndRow, int newEndColByte) {
+        for (ContentChangeListener l : listeners) {
+            l.onUtf8Edit(fromVersion, toVersion, startByte, oldEndByte, newEndByte,
+                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte);
+        }
     }
 
     public static final class LoadedLines {

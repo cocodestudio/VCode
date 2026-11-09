@@ -188,12 +188,17 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
             int newTextByteLen = edit.newText != null ? countUtf8Bytes(edit.newText) : 0;
             int newEndByte = startByte + newTextByteLen;
 
-            long packedRowCol = computeRowColAfterEdit(startRow, startCol, edit.newText);
+            int startColByte = getUtf8ByteColumn(text, startRow, startCol);
+            int oldEndColByte = (oldEndRow == startRow)
+                    ? startColByte + Math.max(0, oldEndByte - startByte)
+                    : getUtf8ByteColumn(text, oldEndRow, oldEndCol);
+
+            long packedRowCol = computeRowColBytesAfterEdit(startRow, startColByte, edit.newText);
             int newEndRow = (int) (packedRowCol >>> 32);
-            int newEndCol = (int) (packedRowCol & 0xFFFFFFFFL);
+            int newEndColByte = (int) (packedRowCol & 0xFFFFFFFFL);
 
             NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
-                    startRow, startCol, oldEndRow, oldEndCol, newEndRow, newEndCol);
+                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte);
 
             long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, oldTree, cancelFlag);
             if (newTree == 0L) {
@@ -272,21 +277,23 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
 
             // Start byte in both old and new documents is identical because startCharOffset is before the edit
             int startByte = getUtf8ByteOffset(text, startCharOffset);
+            int startColByte = getUtf8ByteColumn(text, startRow, startCol);
 
-            // Compute oldEndByte accurately from startByte + deleted UTF-8 byte length
+            // Compute oldEndByte and oldEndColByte accurately from deleted text
             int oldDeletedByteLen = (editDiff.deletedText != null) ? countUtf8Bytes(editDiff.deletedText) : 0;
             int oldEndByte = startByte + oldDeletedByteLen;
+            int oldEndColByte = computeOldEndColByte(startColByte, editDiff.deletedText, oldEndCol);
 
             // Compute newEndByte accurately from startByte + inserted UTF-8 byte length
             int newTextByteLen = editDiff.text != null ? countUtf8Bytes(editDiff.text) : 0;
             int newEndByte = startByte + newTextByteLen;
 
-            long packedRowCol = computeRowColAfterEdit(startRow, startCol, editDiff.text);
+            long packedRowCol = computeRowColBytesAfterEdit(startRow, startColByte, editDiff.text);
             int newEndRow = (int) (packedRowCol >>> 32);
-            int newEndCol = (int) (packedRowCol & 0xFFFFFFFFL);
+            int newEndColByte = (int) (packedRowCol & 0xFFFFFFFFL);
 
             NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
-                    startRow, startCol, oldEndRow, oldEndCol, newEndRow, newEndCol);
+                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte);
 
             long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, source.getUtf8Bytes(), oldTree, cancelFlag);
             if (newTree == 0L) {
@@ -370,23 +377,199 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         return Math.min(len, index + col);
     }
 
-    private static long computeRowColAfterEdit(int startRow, int startCol, @Nullable CharSequence newText) {
+    private static int getUtf8ByteColumn(@Nullable CharSequence text, int row, int utf16Col) {
+        if (text == null || utf16Col <= 0) return 0;
+        int len = text.length();
+        int lineStart = 0;
+        int currentRow = 0;
+        while (lineStart < len && currentRow < row) {
+            if (text.charAt(lineStart) == '\n') {
+                currentRow++;
+            }
+            lineStart++;
+        }
+        int limit = Math.min(len, lineStart + utf16Col);
+        int byteCol = 0;
+        for (int i = lineStart; i < limit; i++) {
+            char c = text.charAt(i);
+            if (c <= 0x7F) {
+                byteCol++;
+            } else if (c <= 0x7FF) {
+                byteCol += 2;
+            } else if (Character.isHighSurrogate(c)) {
+                byteCol += 4;
+                if (i + 1 < limit && Character.isLowSurrogate(text.charAt(i + 1))) {
+                    i++;
+                }
+            } else {
+                byteCol += 3;
+            }
+        }
+        return byteCol;
+    }
+
+    private static int computeOldEndColByte(int startColByte, @Nullable CharSequence deletedText, int fallbackCol) {
+        if (deletedText == null || deletedText.length() == 0) {
+            return startColByte;
+        }
+        int lastNewline = -1;
+        int len = deletedText.length();
+        for (int i = len - 1; i >= 0; i--) {
+            if (deletedText.charAt(i) == '\n') {
+                lastNewline = i;
+                break;
+            }
+        }
+        int tailBytes = 0;
+        int start = lastNewline + 1;
+        for (int i = start; i < len; i++) {
+            char c = deletedText.charAt(i);
+            if (c <= 0x7F) {
+                tailBytes++;
+            } else if (c <= 0x7FF) {
+                tailBytes += 2;
+            } else if (Character.isHighSurrogate(c)) {
+                tailBytes += 4;
+                if (i + 1 < len && Character.isLowSurrogate(deletedText.charAt(i + 1))) {
+                    i++;
+                }
+            } else {
+                tailBytes += 3;
+            }
+        }
+        return (lastNewline < 0) ? (startColByte + tailBytes) : tailBytes;
+    }
+
+    private static long computeRowColBytesAfterEdit(int startRow, int startColByte, @Nullable CharSequence newText) {
         if (newText == null || newText.length() == 0) {
-            return (((long) startRow) << 32) | (startCol & 0xFFFFFFFFL);
+            return (((long) startRow) << 32) | (startColByte & 0xFFFFFFFFL);
         }
         int row = startRow;
-        int col = startCol;
+        int colByte = startColByte;
         int len = newText.length();
         for (int i = 0; i < len; i++) {
             char c = newText.charAt(i);
             if (c == '\n') {
                 row++;
-                col = 0;
+                colByte = 0;
+            } else if (c <= 0x7F) {
+                colByte++;
+            } else if (c <= 0x7FF) {
+                colByte += 2;
+            } else if (Character.isHighSurrogate(c)) {
+                colByte += 4;
+                if (i + 1 < len && Character.isLowSurrogate(newText.charAt(i + 1))) {
+                    i++;
+                }
             } else {
-                col++;
+                colByte += 3;
             }
         }
-        return (((long) row) << 32) | (col & 0xFFFFFFFFL);
+        return (((long) row) << 32) | (colByte & 0xFFFFFFFFL);
+    }
+
+    /**
+     * Immutable UTF-8 byte edit descriptor used to drive incremental Tree-sitter updates
+     * across one or more queued editor mutations.
+     */
+    public static final class Utf8EditRecord {
+        public final long fromVersion;
+        public final long toVersion;
+        public final int startByte;
+        public final int oldEndByte;
+        public final int newEndByte;
+        public final int startRow;
+        public final int startColByte;
+        public final int oldEndRow;
+        public final int oldEndColByte;
+        public final int newEndRow;
+        public final int newEndColByte;
+
+        public Utf8EditRecord(long fromVersion, long toVersion,
+                              int startByte, int oldEndByte, int newEndByte,
+                              int startRow, int startColByte,
+                              int oldEndRow, int oldEndColByte,
+                              int newEndRow, int newEndColByte) {
+            this.fromVersion = fromVersion;
+            this.toVersion = toVersion;
+            this.startByte = startByte;
+            this.oldEndByte = oldEndByte;
+            this.newEndByte = newEndByte;
+            this.startRow = startRow;
+            this.startColByte = startColByte;
+            this.oldEndRow = oldEndRow;
+            this.oldEndColByte = oldEndColByte;
+            this.newEndRow = newEndRow;
+            this.newEndColByte = newEndColByte;
+        }
+    }
+
+    /**
+     * Applies a chronologically ordered sequence of UTF-8 edits to {@code oldResult}'s
+     * native tree before incrementally re-parsing {@code source}.
+     */
+    @NonNull
+    public synchronized ParseResult parseIncrementalEdits(@NonNull TextSource source,
+                                                          @NonNull java.util.List<Utf8EditRecord> edits,
+                                                          @NonNull ParseResult oldResult,
+                                                          @Nullable CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            return parse(source, oldResult, token);
+        }
+        if (parserPtr == 0L || closed || oldResult == null || oldResult.getNativeTreeHandle() == 0L || edits.isEmpty()) {
+            return parse(source, oldResult, token);
+        }
+
+        long oldTree = oldResult.getNativeTreeHandle();
+        long cancelFlag = 0L;
+        if (token != null && NativeTreeSitterBridge.isAvailable()) {
+            try {
+                cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
+                final long flagRef = cancelFlag;
+                token.onCancelled(() -> {
+                    try {
+                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                    } catch (Throwable ignored) {
+                    }
+                });
+                if (token.isCancelled()) {
+                    NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                }
+            } catch (Throwable ignored) {
+                cancelFlag = 0L;
+            }
+        }
+
+        try {
+            for (int i = 0; i < edits.size(); i++) {
+                Utf8EditRecord e = edits.get(i);
+                NativeTreeSitterBridge.nativeEditTree(
+                        oldTree,
+                        e.startByte, e.oldEndByte, e.newEndByte,
+                        e.startRow, e.startColByte,
+                        e.oldEndRow, e.oldEndColByte,
+                        e.newEndRow, e.newEndColByte);
+            }
+
+            long newTree = NativeTreeSitterBridge.nativeParse(
+                    parserPtr, source, source.getUtf8Bytes(), oldTree, cancelFlag);
+            if (newTree == 0L) {
+                return parse(source, oldResult, token);
+            }
+
+            return new ParseResult(null, newTree, true, () -> {
+                NativeTreeSitterBridge.nativeDeleteTree(newTree);
+            });
+        } catch (Throwable t) {
+            return parse(source, oldResult, token);
+        } finally {
+            if (cancelFlag != 0L) {
+                try {
+                    NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     @Override
