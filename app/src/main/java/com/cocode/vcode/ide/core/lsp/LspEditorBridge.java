@@ -91,17 +91,11 @@ public final class LspEditorBridge {
     private volatile CancellationToken activeCompletionToken;
     private final Runnable diagnosticRunnable = this::performDiagnostics;
     private final Runnable updateProjectIndexRunnable = this::updateProjectIndex;
-    private static final long PROJECT_INDEX_DEBOUNCE_MS = 300L;
-    private static final long SILENT_INDEX_DEBOUNCE_MS = 600L;
+    private static final long PROJECT_INDEX_DEBOUNCE_MS = 150L;
     private static final long CHANGE_SYNC_DEBOUNCE_MS = 75L;
     private int lastSyncedVersion = -1;
     private volatile long lastFlushedContentVersion = -1L;
     private final Runnable changeSyncRunnable = this::performChangeSync;
-    private final Runnable silentIndexRunnable = () -> {
-        if (currentFile != null) {
-            com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().updateFileSilently(currentFile);
-        }
-    };
     /**
      * True from the moment {@link #setFile(File)} switches {@code currentFile} until
      * {@link #textLoadListener} reports the load complete. {@link CodeEditText#setText}
@@ -547,13 +541,9 @@ public final class LspEditorBridge {
         mainHandler.removeCallbacks(diagnosticRunnable);
         mainHandler.postDelayed(diagnosticRunnable, DIAGNOSTIC_DEBOUNCE_MS);
 
-        // Reschedule debounced ProjectIndex in-memory snapshot update (no per-keystroke full-text allocation)
+        // Reschedule debounced in-memory live-buffer symbol update (150ms, zero disk segment writes)
         mainHandler.removeCallbacks(updateProjectIndexRunnable);
         mainHandler.postDelayed(updateProjectIndexRunnable, PROJECT_INDEX_DEBOUNCE_MS);
-
-        // Reschedule debounced silent single-file indexing in the background
-        mainHandler.removeCallbacks(silentIndexRunnable);
-        mainHandler.postDelayed(silentIndexRunnable, SILENT_INDEX_DEBOUNCE_MS);
 
         // Suppress completion and signature popups during automated edits, undo/redo, or highlight passes
         if (editor.isProgrammaticChange() || editor.isUndoRedoActive() || editor.isApplyingHighlight()) {
@@ -684,8 +674,7 @@ public final class LspEditorBridge {
     public void setFile(File file) {
         File previousFile = this.currentFile;
 
-        // Flush the previous file's latest content asynchronously under its own URI, then
-        // re-derive its symbols from disk when closing/switching away.
+        // Flush the previous file's latest in-memory snapshot and persist its binary segment on tab switch
         if (previousFile != null) {
             final int prevVersion = docVersion.incrementAndGet();
             final File prevFile = previousFile;
@@ -696,7 +685,6 @@ public final class LspEditorBridge {
             if (isSwitchingFile) {
                 String prevPath = previousFile.getAbsolutePath();
                 LanguageServiceFacade.getInstance().didClose(prevPath);
-                com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().invalidateFile(prevPath);
             }
             if (prevSnap != null || isSwitchingFile) {
                 ExecutorProvider.getInstance().runOnCpu(() -> {
@@ -708,8 +696,7 @@ public final class LspEditorBridge {
                         }
                     }
                     if (isSwitchingFile) {
-                        ProjectIndex.getInstance().reindexFile(prevFile);
-                        com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().updateFileFromIndex(prevFile);
+                        WorkspaceIndexService.getInstance().flushFileSegmentToDisk(prevFile);
                     }
                 });
             }
@@ -1258,7 +1245,6 @@ public final class LspEditorBridge {
         mainHandler.removeCallbacks(diagnosticRunnable);
         mainHandler.removeCallbacks(signatureHelpRunnable);
         mainHandler.removeCallbacks(updateProjectIndexRunnable);
-        mainHandler.removeCallbacks(silentIndexRunnable);
         if (editor != null) {
             if (editor.getContent() != null) {
                 editor.getContent().removeChangeListener(rawContentListener);

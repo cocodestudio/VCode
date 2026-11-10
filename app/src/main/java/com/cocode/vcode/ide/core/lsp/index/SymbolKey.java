@@ -8,10 +8,12 @@ import java.util.Locale;
 public final class SymbolKey {
 
     public static final String PREFIX_CSS_CLASS = "css:cls:";
+    public static final String PREFIX_CSS_CLASS_SCOPED = "css:class:";
     public static final String PREFIX_CSS_ID = "css:id:";
     public static final String PREFIX_HTML_ID = "html:id:";
     public static final String PREFIX_HTML_TAG = "html:tag:";
     public static final String PREFIX_JS_EXPORT = "js:exp:";
+    public static final String PREFIX_JS_EXPORT_SCOPED = "js:export:";
     public static final String PREFIX_JS_CLASS = "js:cls:";
     public static final String PREFIX_JS_MODULE = "js:mod:";
     public static final String PREFIX_CSS_VARIABLE = "css:var:";
@@ -97,6 +99,28 @@ public final class SymbolKey {
         return PREFIX_JS_SYMBOL + cleanName + "#" + cleanPath;
     }
 
+    public static String jsExportScoped(String symbolName, String relativePath) {
+        String cleanName = symbolName != null ? symbolName.trim().toLowerCase(Locale.ROOT) : "";
+        String cleanPath = relativePath != null ? relativePath.replace('\\', '/') : "";
+        return PREFIX_JS_EXPORT_SCOPED + cleanName + "#" + cleanPath;
+    }
+
+    public static String jsGlobalSymbol(String symbolName, String relativePath) {
+        return jsSymbolGlobalLookup(symbolName, relativePath);
+    }
+
+    public static String htmlIdScoped(String idName, String relativePath) {
+        String cleanName = idName != null ? idName.trim().toLowerCase(Locale.ROOT) : "";
+        String cleanPath = relativePath != null ? relativePath.replace('\\', '/') : "";
+        return PREFIX_HTML_ID + cleanName + "#" + cleanPath;
+    }
+
+    public static String cssClassScoped(String className, String relativePath) {
+        String cleanName = className != null ? className.trim().toLowerCase(Locale.ROOT) : "";
+        String cleanPath = relativePath != null ? relativePath.replace('\\', '/') : "";
+        return PREFIX_CSS_CLASS_SCOPED + cleanName + "#" + cleanPath;
+    }
+
     public static String jsonKey(String relativePath, String keyPath) {
         String cleanPath = relativePath != null ? relativePath.replace('\\', '/') : "";
         String cleanKey = keyPath != null ? keyPath.trim() : "";
@@ -105,16 +129,23 @@ public final class SymbolKey {
 
     public static String extractName(String key) {
         if (key == null) return "";
-        if (key.startsWith(PREFIX_CSS_CLASS)) {
+        if (key.startsWith(PREFIX_CSS_CLASS_SCOPED)) {
+            int hashIdx = key.indexOf('#');
+            return hashIdx >= 0 ? key.substring(PREFIX_CSS_CLASS_SCOPED.length(), hashIdx) : key.substring(PREFIX_CSS_CLASS_SCOPED.length());
+        } else if (key.startsWith(PREFIX_CSS_CLASS)) {
             return key.substring(PREFIX_CSS_CLASS.length());
         } else if (key.startsWith(PREFIX_CSS_ID)) {
             return key.substring(PREFIX_CSS_ID.length());
         } else if (key.startsWith(PREFIX_CSS_VARIABLE)) {
             return key.substring(PREFIX_CSS_VARIABLE.length());
         } else if (key.startsWith(PREFIX_HTML_ID)) {
-            return key.substring(PREFIX_HTML_ID.length());
+            int hashIdx = key.indexOf('#');
+            return hashIdx >= 0 ? key.substring(PREFIX_HTML_ID.length(), hashIdx) : key.substring(PREFIX_HTML_ID.length());
         } else if (key.startsWith(PREFIX_HTML_TAG)) {
             return key.substring(PREFIX_HTML_TAG.length());
+        } else if (key.startsWith(PREFIX_JS_EXPORT_SCOPED)) {
+            int hashIdx = key.indexOf('#');
+            return hashIdx >= 0 ? key.substring(PREFIX_JS_EXPORT_SCOPED.length(), hashIdx) : key.substring(PREFIX_JS_EXPORT_SCOPED.length());
         } else if (key.startsWith(PREFIX_JS_EXPORT) || key.startsWith(PREFIX_JS_GLOBAL) || key.startsWith(PREFIX_TS_TYPE) || key.startsWith(PREFIX_JSON_KEY)) {
             int hashIdx = key.indexOf('#');
             return hashIdx >= 0 && hashIdx + 1 < key.length() ? key.substring(hashIdx + 1) : key;
@@ -133,7 +164,8 @@ public final class SymbolKey {
 
     public static String extractPath(String key) {
         if (key == null) return "";
-        if (key.startsWith(PREFIX_JS_SYMBOL)) {
+        if (key.startsWith(PREFIX_JS_SYMBOL) || key.startsWith(PREFIX_JS_EXPORT_SCOPED)
+                || key.startsWith(PREFIX_CSS_CLASS_SCOPED) || key.startsWith(PREFIX_HTML_ID)) {
             int hashIdx = key.indexOf('#');
             return hashIdx >= 0 && hashIdx + 1 < key.length() ? key.substring(hashIdx + 1) : "";
         } else if (key.startsWith(PREFIX_JS_EXPORT) || key.startsWith(PREFIX_JS_GLOBAL)

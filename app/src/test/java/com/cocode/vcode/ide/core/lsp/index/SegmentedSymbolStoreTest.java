@@ -653,4 +653,88 @@ public class SegmentedSymbolStoreTest {
         assertEquals("btn-primary", results.get(0).getName());
         reopened.close();
     }
+
+    @Test
+    public void testSegmentReferenceCountingAndZeroRefCleanup() throws IOException {
+        SegmentedSymbolStore store = new SegmentedSymbolStore(projectRoot);
+
+        File fileA = new File(projectRoot, "a.js");
+        try (FileWriter fw = new FileWriter(fileA)) {
+            fw.write("export function alpha() {}");
+        }
+        File fileB = new File(projectRoot, "b.js");
+        try (FileWriter fw = new FileWriter(fileB)) {
+            fw.write("export function beta() {}");
+        }
+
+        List<File> both = new ArrayList<>();
+        both.add(fileA);
+        both.add(fileB);
+
+        SegmentedSymbolStore.SymbolExtractor extractor = (file, relPath, fileId) ->
+                SymbolExtractor.extractIndexEntries(file.getName(), file.getName().startsWith("a")
+                        ? "export function alpha() {}" : "export function beta() {}", relPath, fileId);
+
+        store.indexFiles(projectRoot, both, extractor);
+        assertEquals(1, store.getActiveSegmentCount());
+
+        File seg1File = new File(cacheDir, "seg_0001.bin");
+        assertTrue("Initial segment seg_0001.bin must exist", seg1File.exists());
+
+        // Modify only fileA -> fileA moves to seg_0002.bin while fileB still references seg_0001.bin
+        try (FileWriter fw = new FileWriter(fileA)) {
+            fw.write("export function alphaV2() {}");
+        }
+        fileA.setLastModified(System.currentTimeMillis() + 2000L);
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(), (file, relPath, fileId) ->
+                SymbolExtractor.extractIndexEntries(file.getName(), "export function alphaV2() {}", relPath, fileId));
+
+        assertTrue("seg_0001.bin must remain alive while fileB still references it", seg1File.exists());
+        assertEquals(2, store.getActiveSegmentCount());
+
+        // Modify fileB -> seg_0001.bin now has 0 active files referencing it and must be deleted immediately
+        try (FileWriter fw = new FileWriter(fileB)) {
+            fw.write("export function betaV2() {}");
+        }
+        fileB.setLastModified(System.currentTimeMillis() + 4000L);
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileB), Collections.emptyList(), (file, relPath, fileId) ->
+                SymbolExtractor.extractIndexEntries(file.getName(), "export function betaV2() {}", relPath, fileId));
+
+        assertFalse("seg_0001.bin must be deleted immediately once refCount drops to 0", seg1File.exists());
+        assertEquals(2, store.getActiveSegmentCount());
+        store.close();
+    }
+
+    @Test
+    public void testCompactionTriggeredAbove16ActiveSegments() throws Exception {
+        SegmentedSymbolStore store = new SegmentedSymbolStore(projectRoot);
+        assertEquals(16, SegmentedSymbolStore.MAX_ACTIVE_SEGMENTS);
+
+        // Index 17 distinct files in separate delta passes so active segments exceed 16
+        for (int i = 1; i <= 17; i++) {
+            File f = new File(projectRoot, "mod_" + i + ".js");
+            String code = "export function fn_" + i + "() {}";
+            try (FileWriter fw = new FileWriter(f)) {
+                fw.write(code);
+            }
+            store.indexDirtyFiles(projectRoot, Collections.singletonList(f), Collections.emptyList(),
+                    (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), code, relPath, fileId));
+        }
+
+        // Wait for background compaction merge to consolidate segments into a single file
+        long deadline = System.currentTimeMillis() + 4000L;
+        while (System.currentTimeMillis() < deadline && store.getActiveSegmentCount() > 1) {
+            Thread.sleep(25);
+        }
+
+        assertEquals("Background compaction must merge >16 active segments into a single segment",
+                1, store.getActiveSegmentCount());
+        File[] diskSegments = cacheDir.listFiles((dir, name) -> name.startsWith("seg_") && name.endsWith(".bin"));
+        assertNotNull(diskSegments);
+        assertEquals("Only one consolidated seg_*.bin file should remain on disk", 1, diskSegments.length);
+
+        List<IndexSymbolEntry> allExports = store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_JS_EXPORT_SCOPED, 50));
+        assertEquals("All 17 symbols must remain queryable after compaction", 17, allExports.size());
+        store.close();
+    }
 }

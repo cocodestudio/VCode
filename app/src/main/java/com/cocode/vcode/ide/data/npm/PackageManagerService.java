@@ -157,31 +157,36 @@ public class PackageManagerService {
                                      boolean isDev,
                                      @NonNull BatchOperationCallback callback) {
         ExecutorProvider.getInstance().runOnPackage(() -> {
+            com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.pauseWatchingForRoot(projectRoot);
             int total = packagesToInstall.size();
             int successCount = 0;
             int failCount = 0;
             List<String> errors = new ArrayList<>();
 
-            for (int i = 0; i < total; i++) {
-                NpmPackageInfo pkg = packagesToInstall.get(i);
-                final int currentIdx = i + 1;
-                final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
+            try {
+                for (int i = 0; i < total; i++) {
+                    NpmPackageInfo pkg = packagesToInstall.get(i);
+                    final int currentIdx = i + 1;
+                    final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
 
-                ExecutorProvider.getInstance().runOnMain(() ->
-                        callback.onProgress(currentIdx, total, pkg.getName(),
-                                "Installing " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
+                    ExecutorProvider.getInstance().runOnMain(() ->
+                            callback.onProgress(currentIdx, total, pkg.getName(),
+                                    "Installing " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
 
-                try {
-                    installPackageSynchronously(projectRoot, pkg.getName(), pkg.getVersion(), isDev, (msg, pct) -> {
-                        int currentPackagePct = (int) (((currentIdx - 1) * 100.0 + pct) / total);
-                        ExecutorProvider.getInstance().runOnMain(() ->
-                                callback.onProgress(currentIdx, total, pkg.getName(), msg, currentPackagePct));
-                    });
-                    successCount++;
-                } catch (Exception e) {
-                    failCount++;
-                    errors.add(pkg.getName() + ": " + (e.getMessage() != null ? e.getMessage() : "Error"));
+                    try {
+                        installPackageSynchronously(projectRoot, pkg.getName(), pkg.getVersion(), isDev, (msg, pct) -> {
+                            int currentPackagePct = (int) (((currentIdx - 1) * 100.0 + pct) / total);
+                            ExecutorProvider.getInstance().runOnMain(() ->
+                                    callback.onProgress(currentIdx, total, pkg.getName(), msg, currentPackagePct));
+                        });
+                        successCount++;
+                    } catch (Exception e) {
+                        failCount++;
+                        errors.add(pkg.getName() + ": " + (e.getMessage() != null ? e.getMessage() : "Error"));
+                    }
                 }
+            } finally {
+                com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.resumeWatchingForRoot(projectRoot);
             }
 
             final int finalSuccess = successCount;
@@ -199,69 +204,74 @@ public class PackageManagerService {
                                               @Nullable String targetVersion,
                                               boolean isDev,
                                               @Nullable PackageProgressCallback progress) throws Exception {
-        notifyProgress(progress, "Applying storage safeguards…", 10);
-        StorageSafeguardManager.ensureSafeguards(projectRoot);
+        com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.pauseWatchingForRoot(projectRoot);
+        try {
+            notifyProgress(progress, "Applying storage safeguards…", 10);
+            StorageSafeguardManager.ensureSafeguards(projectRoot);
 
-        notifyProgress(progress, "Resolving metadata for " + packageName + "…", 20);
-        NpmPackageInfo metadata = NpmRegistryClient.fetchPackageMetadata(packageName);
-        String resolvedVersion = (targetVersion != null && !targetVersion.isEmpty())
-                ? targetVersion : metadata.getVersion();
-        String tarballUrl = metadata.getTarballUrl();
+            notifyProgress(progress, "Resolving metadata for " + packageName + "…", 20);
+            NpmPackageInfo metadata = NpmRegistryClient.fetchPackageMetadata(packageName);
+            String resolvedVersion = (targetVersion != null && !targetVersion.isEmpty())
+                    ? targetVersion : metadata.getVersion();
+            String tarballUrl = metadata.getTarballUrl();
 
-        if (tarballUrl == null || tarballUrl.isEmpty()) {
-            throw new Exception("Could not resolve download tarball for " + packageName);
-        }
-
-        notifyProgress(progress, "Downloading " + packageName + "@" + resolvedVersion + "…", 40);
-        File nodeModules = new File(projectRoot, StorageSafeguardManager.NODE_MODULES);
-        File pkgDest = new File(nodeModules, packageName);
-        if (pkgDest.exists()) {
-            deleteRecursively(pkgDest);
-        }
-        pkgDest.mkdirs();
-
-        NpmTarballExtractor.extractFromUrl(tarballUrl, pkgDest, (bytesRead, totalBytes) -> {
-            if (totalBytes > 0) {
-                int pct = 40 + (int) ((bytesRead * 40) / totalBytes);
-                notifyProgress(progress, "Extracting files (" + pct + "%)…", pct);
+            if (tarballUrl == null || tarballUrl.isEmpty()) {
+                throw new Exception("Could not resolve download tarball for " + packageName);
             }
-        });
 
-        StorageSafeguardManager.ensureNomediaShield(nodeModules);
+            notifyProgress(progress, "Downloading " + packageName + "@" + resolvedVersion + "…", 40);
+            File nodeModules = new File(projectRoot, StorageSafeguardManager.NODE_MODULES);
+            File pkgDest = new File(nodeModules, packageName);
+            if (pkgDest.exists()) {
+                deleteRecursively(pkgDest);
+            }
+            pkgDest.mkdirs();
 
-        notifyProgress(progress, "Updating package.json & lockfile…", 85);
-        PackageJsonSync.addDependency(projectRoot, packageName, resolvedVersion, isDev);
-        PackageLockJsonSync.recordPackage(projectRoot, packageName, resolvedVersion, tarballUrl, metadata.getIntegrity(), metadata.getLicense(), isDev);
-
-        // Automatic Type Acquisition (ATA): Check if package has bundled types.
-        File dtsFile = TypeDefinitionIndexer.resolveTypeDefinitionFile(projectRoot, packageName);
-        if (dtsFile == null && !packageName.startsWith("@types/")) {
-            try {
-                notifyProgress(progress, "Checking TypeScript definitions…", 90);
-                String typesPkgName = "@types/" + (packageName.startsWith("@") && packageName.contains("/") ?
-                        packageName.substring(1).replace("/", "__") : packageName);
-                NpmPackageInfo typesInfo = NpmRegistryClient.fetchPackageMetadata(typesPkgName);
-                if (typesInfo != null && typesInfo.getTarballUrl() != null && !typesInfo.getTarballUrl().isEmpty()) {
-                    notifyProgress(progress, "Downloading types for " + packageName + "…", 92);
-                    File atTypesDir = new File(nodeModules, typesPkgName);
-                    if (atTypesDir.exists()) {
-                        deleteRecursively(atTypesDir);
-                    }
-                    atTypesDir.mkdirs();
-                    NpmTarballExtractor.extractFromUrl(typesInfo.getTarballUrl(), atTypesDir, null);
-                    PackageLockJsonSync.recordPackage(projectRoot, typesPkgName, typesInfo.getVersion(), typesInfo.getTarballUrl(), typesInfo.getIntegrity(), typesInfo.getLicense(), true);
+            NpmTarballExtractor.extractFromUrl(tarballUrl, pkgDest, (bytesRead, totalBytes) -> {
+                if (totalBytes > 0) {
+                    int pct = 40 + (int) ((bytesRead * 40) / totalBytes);
+                    notifyProgress(progress, "Extracting files (" + pct + "%)…", pct);
                 }
-            } catch (Exception ignored) {
-                // ATA is best-effort; failure falls back to JS package indexing
+            });
+
+            StorageSafeguardManager.ensureNomediaShield(nodeModules);
+
+            notifyProgress(progress, "Updating package.json & lockfile…", 85);
+            PackageJsonSync.addDependency(projectRoot, packageName, resolvedVersion, isDev);
+            PackageLockJsonSync.recordPackage(projectRoot, packageName, resolvedVersion, tarballUrl, metadata.getIntegrity(), metadata.getLicense(), isDev);
+
+            // Automatic Type Acquisition (ATA): Check if package has bundled types.
+            File dtsFile = TypeDefinitionIndexer.resolveTypeDefinitionFile(projectRoot, packageName);
+            if (dtsFile == null && !packageName.startsWith("@types/")) {
+                try {
+                    notifyProgress(progress, "Checking TypeScript definitions…", 90);
+                    String typesPkgName = "@types/" + (packageName.startsWith("@") && packageName.contains("/") ?
+                            packageName.substring(1).replace("/", "__") : packageName);
+                    NpmPackageInfo typesInfo = NpmRegistryClient.fetchPackageMetadata(typesPkgName);
+                    if (typesInfo != null && typesInfo.getTarballUrl() != null && !typesInfo.getTarballUrl().isEmpty()) {
+                        notifyProgress(progress, "Downloading types for " + packageName + "…", 92);
+                        File atTypesDir = new File(nodeModules, typesPkgName);
+                        if (atTypesDir.exists()) {
+                            deleteRecursively(atTypesDir);
+                        }
+                        atTypesDir.mkdirs();
+                        NpmTarballExtractor.extractFromUrl(typesInfo.getTarballUrl(), atTypesDir, null);
+                        PackageLockJsonSync.recordPackage(projectRoot, typesPkgName, typesInfo.getVersion(), typesInfo.getTarballUrl(), typesInfo.getIntegrity(), typesInfo.getLicense(), true);
+                    }
+                } catch (Exception ignored) {
+                    // ATA is best-effort; failure falls back to JS package indexing
+                }
             }
+
+            notifyProgress(progress, "Indexing type declarations…", 95);
+            TypeDefinitionIndexer.indexDependency(projectRoot, packageName);
+            com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().invalidateProject(projectRoot);
+
+            notifyProgress(progress, "Complete!", 100);
+            return resolvedVersion;
+        } finally {
+            com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.resumeWatchingForRoot(projectRoot);
         }
-
-        notifyProgress(progress, "Indexing type declarations…", 95);
-        TypeDefinitionIndexer.indexDependency(projectRoot, packageName);
-        com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache.getInstance().invalidateProject(projectRoot);
-
-        notifyProgress(progress, "Complete!", 100);
-        return resolvedVersion;
     }
 
     /**

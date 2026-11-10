@@ -285,6 +285,7 @@ public final class LanguageServiceFacade {
      */
     public void didSave(@NonNull String uri, @Nullable String languageId) {
         final String langId = (languageId != null && !languageId.isEmpty()) ? languageId : resolveLanguageId(uri);
+        com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileSaved(uri);
         scheduler.runOnCpu(() -> {
             try {
                 TextSnapshot snapshot = resolveSnapshot(uri);

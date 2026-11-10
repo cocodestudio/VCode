@@ -221,4 +221,57 @@ public class WorkspaceIndexRealtimeTest {
             WorkspaceIndexService.getInstance().removeProgressListener(listener);
         }
     }
+
+    @Test
+    public void testKeystrokesPreserveSymbolsUntilDebounceAndDoNotFlushSegmentsUntilSave() throws Exception {
+        File liveFile = new File(projectDir, "debounce_live.js");
+        String v1 = "export function stableAlpha() { return 1; }";
+        FileUtils.writeFile(liveFile, v1);
+
+        // Save/index initial version so baseline segment is on disk
+        WorkspaceIndexService.getInstance().updateDocument(new LspDocument(liveFile.getAbsolutePath(), v1, "javascript", 1));
+        WorkspaceIndexService.getInstance().onFileSaved(liveFile.getAbsolutePath());
+        pumpEvents();
+
+        assertTrue("Baseline symbol must be present before edits",
+                WorkspaceIndexService.getInstance().getJsSymbolsForFile(liveFile).containsKey("stableAlpha"));
+
+        File cacheDir = new File(projectDir, ".vcode/cache/symbols");
+        File[] segmentsBeforeEdit = cacheDir.listFiles((dir, name) -> name.startsWith("seg_") && name.endsWith(".bin"));
+        int segCountBefore = segmentsBeforeEdit != null ? segmentsBeforeEdit.length : 0;
+
+        // Simulate keystroke edit: symbols must NOT disappear synchronously before the 150ms debounce runs
+        String v2 = "export function stableAlpha() { return 1; }\nexport function typedBeta() { return 2; }";
+        WorkspaceIndexService.getInstance().updateDocument(new LspDocument(liveFile.getAbsolutePath(), v2, "javascript", 2));
+
+        // Immediately at t=0ms, previous symbol must still be intact (no disappearing symbol flash)
+        assertTrue("Previous symbol must not be wiped synchronously on keystroke",
+                WorkspaceIndexService.getInstance().getJsSymbolsForFile(liveFile).containsKey("stableAlpha"));
+        assertFalse("Inverted index must retain previous symbol synchronously until background swap",
+                ProjectIndex.getInstance().findSymbolsByPrefix("stableAlpha").isEmpty());
+
+        // Wait > 150ms for debounced CPU symbol extraction and atomic swap
+        Thread.sleep(240);
+        pumpEvents();
+
+        assertTrue("Previous symbol must remain after atomic swap",
+                WorkspaceIndexService.getInstance().getJsSymbolsForFile(liveFile).containsKey("stableAlpha"));
+        assertTrue("Newly typed symbol must be available in memory after 150ms debounce",
+                WorkspaceIndexService.getInstance().getJsSymbolsForFile(liveFile).containsKey("typedBeta"));
+
+        // Verify no new .bin segment was flushed to disk during unsaved keystroke edits
+        File[] segmentsAfterEdit = cacheDir.listFiles((dir, name) -> name.startsWith("seg_") && name.endsWith(".bin"));
+        int segCountAfterEdit = segmentsAfterEdit != null ? segmentsAfterEdit.length : 0;
+        assertEquals("Keystroke edits must not flush new .bin segments to disk before file save",
+                segCountBefore, segCountAfterEdit);
+
+        // Now save the file to disk and verify onFileSaved flushes the updated segment
+        FileUtils.writeFile(liveFile, v2);
+        liveFile.setLastModified(System.currentTimeMillis() + 2000L);
+        WorkspaceIndexService.getInstance().onFileSaved(liveFile.getAbsolutePath());
+        pumpEvents();
+
+        List<SymbolEntry> persisted = ProjectIndex.getInstance().findSymbolsByPrefix("typedBeta");
+        assertFalse("Saved file symbols must be persisted and queryable after onFileSaved", persisted.isEmpty());
+    }
 }

@@ -44,6 +44,7 @@ public class IndexCatalog {
     private final Map<String, FileFingerprint> fileToFingerprint = new HashMap<>();
     private final Map<Integer, String> idToPath = new HashMap<>();
     private final Map<String, Integer> pathToId = new HashMap<>();
+    private final Map<Integer, Integer> segmentRefCounts = new HashMap<>();
     private int nextFileId = 1;
     private int nextSegmentId = 1;
 
@@ -81,25 +82,45 @@ public class IndexCatalog {
         return idToPath.get(fileId);
     }
 
-    public synchronized void recordFile(String relativePath, File file, int segmentId) {
-        if (relativePath == null || file == null) return;
-        int fileId = getOrAssignFileId(relativePath);
+    public synchronized int recordFile(String relativePath, File file, int segmentId) {
+        if (relativePath == null || file == null) return -1;
         String norm = relativePath.replace('\\', '/');
+        FileFingerprint prev = fileToFingerprint.get(relativePath);
+        if (prev == null) {
+            prev = fileToFingerprint.get(norm);
+        }
+        int prevSegmentId = prev != null ? prev.segmentId : -1;
+        if (prevSegmentId > 0 && prevSegmentId != segmentId) {
+            decrementSegmentRef(prevSegmentId);
+        }
+        if (segmentId > 0 && prevSegmentId != segmentId) {
+            incrementSegmentRef(segmentId);
+        }
+        if (!norm.equals(relativePath)) {
+            fileToFingerprint.remove(norm);
+        }
+        int fileId = getOrAssignFileId(relativePath);
         FileFingerprint fp = new FileFingerprint(fileId, file.lastModified(), file.length(), segmentId);
         fileToFingerprint.put(relativePath, fp);
         idToPath.put(fileId, relativePath);
         pathToId.put(relativePath, fileId);
         pathToId.put(norm, fileId);
+        return prevSegmentId;
     }
 
-    public synchronized void removeFile(String relativePath) {
-        if (relativePath == null) return;
+    public synchronized int removeFile(String relativePath) {
+        if (relativePath == null) return -1;
         String norm = relativePath.replace('\\', '/');
         FileFingerprint fp = fileToFingerprint.remove(relativePath);
         if (fp == null) {
             fp = fileToFingerprint.remove(norm);
+        } else if (!norm.equals(relativePath)) {
+            fileToFingerprint.remove(norm);
         }
+        int prevSegmentId = -1;
         if (fp != null) {
+            prevSegmentId = fp.segmentId;
+            decrementSegmentRef(prevSegmentId);
             idToPath.remove(fp.fileId);
         }
         Integer id1 = pathToId.remove(relativePath);
@@ -114,10 +135,11 @@ public class IndexCatalog {
             String p = e.getValue();
             return p != null && (p.equals(relativePath) || p.replace('\\', '/').equals(norm) || p.equalsIgnoreCase(relativePath));
         });
+        return prevSegmentId;
     }
 
-    public synchronized void removeDirectory(String relativePrefix) {
-        if (relativePrefix == null) return;
+    public synchronized Set<Integer> removeDirectory(String relativePrefix) {
+        if (relativePrefix == null) return Collections.emptySet();
         String prefix = relativePrefix.replace('\\', '/');
         if (!prefix.endsWith("/")) prefix += "/";
         List<String> toRemove = new ArrayList<>();
@@ -127,8 +149,48 @@ public class IndexCatalog {
                 toRemove.add(path);
             }
         }
+        Set<Integer> affectedSegments = new HashSet<>();
         for (String path : toRemove) {
+            int segId = removeFile(path);
+            if (segId > 0) {
+                affectedSegments.add(segId);
+            }
+        }
+        return affectedSegments;
+    }
+
+    public synchronized int getSegmentRefCount(int segmentId) {
+        return segmentRefCounts.getOrDefault(segmentId, 0);
+    }
+
+    public synchronized void removeSegment(int segmentId) {
+        if (segmentId <= 0) return;
+        segmentRefCounts.remove(segmentId);
+        List<String> stalePaths = new ArrayList<>();
+        for (Map.Entry<String, FileFingerprint> entry : fileToFingerprint.entrySet()) {
+            FileFingerprint fp = entry.getValue();
+            if (fp != null && fp.segmentId == segmentId) {
+                stalePaths.add(entry.getKey());
+            }
+        }
+        for (String path : stalePaths) {
             removeFile(path);
+        }
+    }
+
+    private void incrementSegmentRef(int segmentId) {
+        if (segmentId <= 0) return;
+        segmentRefCounts.put(segmentId, segmentRefCounts.getOrDefault(segmentId, 0) + 1);
+    }
+
+    private void decrementSegmentRef(int segmentId) {
+        if (segmentId <= 0) return;
+        Integer current = segmentRefCounts.get(segmentId);
+        if (current == null) return;
+        if (current <= 1) {
+            segmentRefCounts.remove(segmentId);
+        } else {
+            segmentRefCounts.put(segmentId, current - 1);
         }
     }
 
@@ -137,13 +199,7 @@ public class IndexCatalog {
     }
 
     public synchronized Set<Integer> getTrackedSegmentIds() {
-        Set<Integer> segIds = new HashSet<>();
-        for (FileFingerprint fp : fileToFingerprint.values()) {
-            if (fp != null && fp.segmentId > 0) {
-                segIds.add(fp.segmentId);
-            }
-        }
-        return segIds;
+        return new HashSet<>(segmentRefCounts.keySet());
     }
 
     public synchronized FileFingerprint getFingerprint(String relativePath) {
@@ -158,6 +214,7 @@ public class IndexCatalog {
         fileToFingerprint.clear();
         idToPath.clear();
         pathToId.clear();
+        segmentRefCounts.clear();
         nextFileId = 1;
         nextSegmentId = 1;
     }
@@ -236,6 +293,9 @@ public class IndexCatalog {
                 int segId = dis.readInt();
                 FileFingerprint fp = new FileFingerprint(fileId, mtime, length, segId);
                 catalog.fileToFingerprint.put(path, fp);
+                if (segId > 0) {
+                    catalog.incrementSegmentRef(segId);
+                }
                 catalog.idToPath.put(fileId, path);
                 catalog.pathToId.put(path, fileId);
                 catalog.pathToId.put(path.replace('\\', '/'), fileId);

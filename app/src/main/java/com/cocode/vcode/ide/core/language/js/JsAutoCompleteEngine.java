@@ -786,6 +786,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             if (symEntries != null && !symEntries.isEmpty()) {
                 Set<String> seenAutoImport = new HashSet<>();
                 for (IndexSymbolEntry entry : symEntries) {
+                    if (entry.getKind() != IndexSymbolEntry.KIND_JS_EXPORT
+                            && (entry.getFlags() & IndexSymbolEntry.FLAG_EXPORTED) == 0) {
+                        continue;
+                    }
                     String symName = entry.getName();
                     if (symName == null || symName.isEmpty()) continue;
                     if (added.contains(symName)) continue;

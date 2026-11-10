@@ -620,12 +620,15 @@ public class GitRepository {
      * Shifts active branch context scopes maps to match chosen local destination names markers.
      */
     public void checkoutBranch(String name) throws Exception {
+        com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.pauseWatchingForRoot(repoDir);
         try {
             git.checkout().setName(name).call();
             notifyPostCheckout(name);
         } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
             List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
             throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
+        } finally {
+            com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.resumeWatchingForRoot(repoDir);
         }
     }
 
@@ -638,6 +641,7 @@ public class GitRepository {
                 ? remoteName.substring(remoteName.indexOf('/') + 1)
                 : remoteName;
 
+        com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.pauseWatchingForRoot(repoDir);
         try {
             Ref existingLocal = git.getRepository().findRef("refs/heads/" + localName);
             if (existingLocal != null) {
@@ -654,6 +658,8 @@ public class GitRepository {
         } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
             List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
             throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
+        } finally {
+            com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.resumeWatchingForRoot(repoDir);
         }
     }
 

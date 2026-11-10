@@ -67,6 +67,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -83,6 +87,7 @@ public class WorkspaceIndexService {
     private static volatile WorkspaceIndexService sInstance;
 
     private static final int MAX_CACHED_AST_COUNT = 8;
+    public static final long LIVE_BUFFER_DEBOUNCE_MS = 150L;
 
     // Full text of every indexed file, keyed by canonical absolute file path.
     final ConcurrentHashMap<String, LspDocument> documents = new ConcurrentHashMap<>();
@@ -133,6 +138,13 @@ public class WorkspaceIndexService {
     private final AtomicBoolean isBuilding = new AtomicBoolean(false);
     private final AtomicBoolean isIncrementalScanRunning = new AtomicBoolean(false);
     private final AtomicBoolean needsIncrementalRescan = new AtomicBoolean(false);
+    private final ScheduledExecutorService liveBufferScheduler =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "vcode-live-buffer-indexer");
+                t.setDaemon(true);
+                return t;
+            });
+    private final ConcurrentHashMap<String, ScheduledFuture<?>> pendingLiveBufferTasks = new ConcurrentHashMap<>();
 
     private volatile String projectRoot = null;
     private volatile SegmentedSymbolStore segmentedStore = null;
@@ -190,40 +202,35 @@ public class WorkspaceIndexService {
     public List<IndexSymbolEntry> queryPrefix(String keyPrefix, int limit) {
         if (keyPrefix == null) return Collections.emptyList();
 
-        // Normalize common alias used by JS DOM completion callers ("css:class:" -> "css:cls:").
-        String effectivePrefix = keyPrefix.startsWith("css:class:")
-                ? SymbolKey.PREFIX_CSS_CLASS + keyPrefix.substring("css:class:".length())
+        boolean isCssClassQuery = keyPrefix.startsWith(SymbolKey.PREFIX_CSS_CLASS)
+                || keyPrefix.startsWith(SymbolKey.PREFIX_CSS_CLASS_SCOPED);
+        boolean isJsExportQuery = keyPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT)
+                || keyPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT_SCOPED);
+        boolean isJsGlobalQuery = keyPrefix.startsWith(SymbolKey.PREFIX_JS_GLOBAL);
+        boolean isJsSymQuery = keyPrefix.startsWith(SymbolKey.PREFIX_JS_SYMBOL);
+        boolean wantsHtmlIds = keyPrefix.startsWith(SymbolKey.PREFIX_HTML_ID);
+        boolean wantsCssIds = keyPrefix.startsWith(SymbolKey.PREFIX_CSS_ID);
+        boolean wantsCssVars = keyPrefix.startsWith(SymbolKey.PREFIX_CSS_VARIABLE);
+
+        String effectivePrefix = keyPrefix.startsWith(SymbolKey.PREFIX_CSS_CLASS_SCOPED)
+                ? SymbolKey.PREFIX_CSS_CLASS + keyPrefix.substring(SymbolKey.PREFIX_CSS_CLASS_SCOPED.length())
                 : keyPrefix;
         int maxLimit = limit > 0 ? limit : Integer.MAX_VALUE;
         Map<String, IndexSymbolEntry> merged = new LinkedHashMap<>();
 
-        if (segmentedStore != null) {
-            List<IndexSymbolEntry> storeEntries = segmentedStore.query(SegmentSearchQuery.prefix(effectivePrefix, limit));
-            if (storeEntries != null) {
-                for (IndexSymbolEntry entry : storeEntries) {
-                    if (entry != null) {
-                        merged.putIfAbsent(entry.getKey(), entry);
-                    }
-                }
-            }
-        }
+        String root = this.projectRoot;
+        String canonRoot = normalizeCanonicalRoot(root);
 
-        boolean wantsHtmlIds = effectivePrefix.startsWith(SymbolKey.PREFIX_HTML_ID);
-        boolean wantsCssClasses = effectivePrefix.startsWith(SymbolKey.PREFIX_CSS_CLASS);
-        boolean wantsCssIds = effectivePrefix.startsWith(SymbolKey.PREFIX_CSS_ID);
-        boolean wantsCssVars = effectivePrefix.startsWith(SymbolKey.PREFIX_CSS_VARIABLE);
-        boolean wantsJsGlobals = effectivePrefix.startsWith(SymbolKey.PREFIX_JS_GLOBAL);
-
-        if ((wantsHtmlIds || wantsCssClasses || wantsCssIds || wantsCssVars || wantsJsGlobals)
+        // 1. Merge live open-buffer symbols first so unsaved edits take immediate precedence
+        //    without invalidating on-disk segments on every keystroke.
+        if ((wantsHtmlIds || isCssClassQuery || wantsCssIds || wantsCssVars || isJsGlobalQuery || isJsSymQuery || isJsExportQuery)
                 && merged.size() < maxLimit) {
             refreshOpenDocumentsIfNeeded();
-            String root = this.projectRoot;
-            String canonRoot = normalizeCanonicalRoot(root);
 
             if (wantsHtmlIds) {
                 mergeLiveStringSet(merged, fileHtmlIds, SymbolKey.PREFIX_HTML_ID, effectivePrefix,
                         IndexSymbolEntry.KIND_HTML_ID, "HTML ID", maxLimit, root, canonRoot);
-            } else if (wantsCssClasses) {
+            } else if (isCssClassQuery) {
                 mergeLiveStringSet(merged, fileCssClasses, SymbolKey.PREFIX_CSS_CLASS, effectivePrefix,
                         IndexSymbolEntry.KIND_CSS_CLASS, "CSS Class", maxLimit, root, canonRoot);
                 mergeLiveStringSet(merged, fileHtmlClasses, SymbolKey.PREFIX_CSS_CLASS, effectivePrefix,
@@ -249,9 +256,13 @@ public class WorkspaceIndexService {
                         }
                     }
                 }
-            } else {
-                String filter = effectivePrefix.substring(SymbolKey.PREFIX_JS_GLOBAL.length());
-                boolean directSymbolFilter = !filter.isEmpty() && !filter.contains("/") && !filter.contains("#");
+            } else if (isJsGlobalQuery) {
+                String afterGlb = keyPrefix.substring(SymbolKey.PREFIX_JS_GLOBAL.length());
+                int hashIdx = afterGlb.indexOf('#');
+                String targetRel = hashIdx >= 0 ? afterGlb.substring(0, hashIdx) : null;
+                String symPrefix = hashIdx >= 0 ? afterGlb.substring(hashIdx + 1).toLowerCase(Locale.ROOT) : "";
+                String relPrefix = hashIdx >= 0 ? null : afterGlb;
+
                 for (Map.Entry<String, List<IndexSymbolEntry>> fileEntry : fileJsGlobals.entrySet()) {
                     if (merged.size() >= maxLimit) break;
                     String filePath = fileEntry.getKey();
@@ -260,22 +271,188 @@ public class WorkspaceIndexService {
                     if (globals == null) continue;
                     String relOverride = (root != null && !root.isEmpty())
                             ? SegmentedSymbolStore.getRelativePath(new File(root), new File(filePath)).replace('\\', '/')
-                            : null;
+                            : "";
+                    if (targetRel != null && !relOverride.equals(targetRel)) continue;
+                    if (relPrefix != null && !relPrefix.isEmpty() && !relOverride.startsWith(relPrefix)) continue;
+
                     for (IndexSymbolEntry entry : globals) {
                         if (merged.size() >= maxLimit) break;
-                        String key = (relOverride != null && !relOverride.isEmpty())
+                        if (!symPrefix.isEmpty() && !entry.getName().toLowerCase(Locale.ROOT).startsWith(symPrefix)) {
+                            continue;
+                        }
+                        String key = !relOverride.isEmpty()
                                 ? SymbolKey.jsGlobal(relOverride, entry.getName())
                                 : entry.getKey();
-                        if (key.startsWith(effectivePrefix)
-                                || (directSymbolFilter && entry.getName().startsWith(filter))) {
-                            if (key.equals(entry.getKey())) {
-                                merged.putIfAbsent(key, entry);
-                            } else {
-                                merged.putIfAbsent(key, new IndexSymbolEntry(
-                                        key, entry.getName(), entry.getKind(), entry.getFlags(),
-                                        entry.getFileId(), entry.getLine(), entry.getDetail(), entry.getDocSummary()));
+                        if (key.equals(entry.getKey())) {
+                            merged.putIfAbsent(key, entry);
+                        } else {
+                            merged.putIfAbsent(key, new IndexSymbolEntry(
+                                    key, entry.getName(), entry.getKind(), entry.getFlags(),
+                                    entry.getFileId(), entry.getLine(), entry.getDetail(), entry.getDocSummary()));
+                        }
+                    }
+                }
+            } else if (isJsSymQuery) {
+                String afterSym = keyPrefix.substring(SymbolKey.PREFIX_JS_SYMBOL.length());
+                int hashIdx = afterSym.indexOf('#');
+                String symFilter = (hashIdx >= 0 ? afterSym.substring(0, hashIdx) : afterSym).toLowerCase(Locale.ROOT);
+                String pathPrefix = hashIdx >= 0 ? afterSym.substring(hashIdx + 1) : "";
+
+                for (Map.Entry<String, List<CompletionItem>> fileEntry : jsFileExports.entrySet()) {
+                    if (merged.size() >= maxLimit) break;
+                    String filePath = fileEntry.getKey();
+                    if (!belongsToProject(filePath, root, canonRoot)) continue;
+                    List<CompletionItem> exports = fileEntry.getValue();
+                    if (exports == null) continue;
+                    String relOverride = (root != null && !root.isEmpty())
+                            ? SegmentedSymbolStore.getRelativePath(new File(root), new File(filePath)).replace('\\', '/')
+                            : new File(filePath).getName();
+                    if (!pathPrefix.isEmpty() && !relOverride.startsWith(pathPrefix)) continue;
+
+                    for (CompletionItem item : exports) {
+                        if (merged.size() >= maxLimit) break;
+                        String name = item.getEffectiveInsertText();
+                        if (name == null || name.isEmpty()) continue;
+                        String lowerName = name.toLowerCase(Locale.ROOT);
+                        if (hashIdx >= 0 ? !lowerName.equals(symFilter) : (!symFilter.isEmpty() && !lowerName.startsWith(symFilter))) {
+                            continue;
+                        }
+                        String key = SymbolKey.jsSymbolGlobalLookup(name, relOverride);
+                        merged.putIfAbsent(key, new IndexSymbolEntry(
+                                key, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED,
+                                0, 1, item.getDetail()));
+                    }
+                }
+
+                for (Map.Entry<String, List<IndexSymbolEntry>> fileEntry : fileJsGlobals.entrySet()) {
+                    if (merged.size() >= maxLimit) break;
+                    String filePath = fileEntry.getKey();
+                    if (!belongsToProject(filePath, root, canonRoot)) continue;
+                    List<IndexSymbolEntry> globals = fileEntry.getValue();
+                    if (globals == null) continue;
+                    String relOverride = (root != null && !root.isEmpty())
+                            ? SegmentedSymbolStore.getRelativePath(new File(root), new File(filePath)).replace('\\', '/')
+                            : new File(filePath).getName();
+                    if (!pathPrefix.isEmpty() && !relOverride.startsWith(pathPrefix)) continue;
+
+                    for (IndexSymbolEntry entry : globals) {
+                        if (merged.size() >= maxLimit) break;
+                        String lowerName = entry.getName().toLowerCase(Locale.ROOT);
+                        if (hashIdx >= 0 ? !lowerName.equals(symFilter) : (!symFilter.isEmpty() && !lowerName.startsWith(symFilter))) {
+                            continue;
+                        }
+                        String key = SymbolKey.jsSymbolGlobalLookup(entry.getName(), relOverride);
+                        merged.putIfAbsent(key, new IndexSymbolEntry(
+                                key, entry.getName(), entry.getKind(), entry.getFlags(),
+                                entry.getFileId(), entry.getLine(), entry.getDetail(), entry.getDocSummary()));
+                    }
+                }
+            } else if (isJsExportQuery) {
+                boolean scopedPrefix = keyPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT_SCOPED);
+                String afterPrefix = scopedPrefix
+                        ? keyPrefix.substring(SymbolKey.PREFIX_JS_EXPORT_SCOPED.length())
+                        : keyPrefix.substring(SymbolKey.PREFIX_JS_EXPORT.length());
+                int hashIdx = afterPrefix.indexOf('#');
+
+                for (Map.Entry<String, List<CompletionItem>> fileEntry : jsFileExports.entrySet()) {
+                    if (merged.size() >= maxLimit) break;
+                    String filePath = fileEntry.getKey();
+                    if (!belongsToProject(filePath, root, canonRoot)) continue;
+                    List<CompletionItem> exports = fileEntry.getValue();
+                    if (exports == null) continue;
+                    String relOverride = (root != null && !root.isEmpty())
+                            ? SegmentedSymbolStore.getRelativePath(new File(root), new File(filePath)).replace('\\', '/')
+                            : new File(filePath).getName();
+
+                    if (!scopedPrefix) {
+                        if (hashIdx >= 0) {
+                            String targetRel = afterPrefix.substring(0, hashIdx);
+                            if (!relOverride.equals(targetRel)) continue;
+                        } else if (!afterPrefix.isEmpty() && !relOverride.startsWith(afterPrefix)) {
+                            continue;
+                        }
+                    } else if (hashIdx >= 0) {
+                        String pathPrefix = afterPrefix.substring(hashIdx + 1);
+                        if (!pathPrefix.isEmpty() && !relOverride.startsWith(pathPrefix)) continue;
+                    }
+
+                    for (CompletionItem item : exports) {
+                        if (merged.size() >= maxLimit) break;
+                        String name = item.getEffectiveInsertText();
+                        if (name == null || name.isEmpty()) continue;
+                        String lowerName = name.toLowerCase(Locale.ROOT);
+                        if (!scopedPrefix) {
+                            if (hashIdx >= 0) {
+                                String symPrefix = afterPrefix.substring(hashIdx + 1).toLowerCase(Locale.ROOT);
+                                if (!symPrefix.isEmpty() && !lowerName.startsWith(symPrefix)) continue;
+                            }
+                        } else if (hashIdx >= 0) {
+                            String symLower = afterPrefix.substring(0, hashIdx).toLowerCase(Locale.ROOT);
+                            if (!lowerName.equals(symLower)) continue;
+                        } else if (!afterPrefix.isEmpty() && !lowerName.startsWith(afterPrefix.toLowerCase(Locale.ROOT))) {
+                            continue;
+                        }
+
+                        String key = scopedPrefix
+                                ? SymbolKey.jsExportScoped(name, relOverride)
+                                : SymbolKey.jsExport(relOverride, name);
+                        merged.putIfAbsent(key, new IndexSymbolEntry(
+                                key, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED,
+                                0, 1, item.getDetail()));
+                    }
+                }
+            }
+        }
+
+        // 2. Query on-disk segmented store, skipping entries for files with active live buffers
+        if (segmentedStore != null && merged.size() < maxLimit) {
+            Set<String> prefixesToQuery = new LinkedHashSet<>();
+            prefixesToQuery.add(keyPrefix);
+            if (!effectivePrefix.equals(keyPrefix)) {
+                prefixesToQuery.add(effectivePrefix);
+            }
+
+            if (isCssClassQuery) {
+                prefixesToQuery.add(SymbolKey.PREFIX_CSS_CLASS);
+                prefixesToQuery.add(SymbolKey.PREFIX_CSS_CLASS_SCOPED);
+            } else if (isJsGlobalQuery) {
+                prefixesToQuery.add(SymbolKey.PREFIX_JS_SYMBOL);
+            } else if (isJsSymQuery) {
+                String afterSym = keyPrefix.substring(SymbolKey.PREFIX_JS_SYMBOL.length());
+                prefixesToQuery.add(SymbolKey.PREFIX_JS_EXPORT_SCOPED + afterSym);
+            } else if (keyPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT)) {
+                String afterExp = keyPrefix.substring(SymbolKey.PREFIX_JS_EXPORT.length());
+                int hashIdx = afterExp.indexOf('#');
+                String symPrefix = hashIdx >= 0 ? afterExp.substring(hashIdx + 1).toLowerCase(Locale.ROOT) : "";
+                prefixesToQuery.add(SymbolKey.PREFIX_JS_EXPORT_SCOPED + symPrefix);
+            } else if (keyPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT_SCOPED)) {
+                String afterScoped = keyPrefix.substring(SymbolKey.PREFIX_JS_EXPORT_SCOPED.length());
+                int hashIdx = afterScoped.indexOf('#');
+                String pathPrefix = hashIdx >= 0 ? afterScoped.substring(hashIdx + 1) : "";
+                prefixesToQuery.add(SymbolKey.PREFIX_JS_EXPORT + pathPrefix);
+            }
+
+            IndexCatalog catalog = segmentedStore.getCatalog();
+            for (String qPrefix : prefixesToQuery) {
+                if (merged.size() >= maxLimit) break;
+                List<IndexSymbolEntry> storeEntries = segmentedStore.query(SegmentSearchQuery.prefix(qPrefix, limit));
+                if (storeEntries != null) {
+                    for (IndexSymbolEntry entry : storeEntries) {
+                        if (entry == null) continue;
+                        if (!matchesBroadenedQueryFilter(keyPrefix, entry)) {
+                            continue;
+                        }
+                        if (catalog != null && root != null && entry.getFileId() > 0) {
+                            String relPath = catalog.getPathForFileId(entry.getFileId());
+                            if (relPath != null) {
+                                File openCandidate = new File(root, relPath);
+                                if (hasLiveModifiedDocument(openCandidate)) {
+                                    continue; // Live buffer already merged above
+                                }
                             }
                         }
+                        merged.putIfAbsent(entry.getKey(), entry);
+                        if (merged.size() >= maxLimit) break;
                     }
                 }
             }
@@ -283,6 +460,88 @@ public class WorkspaceIndexService {
 
         if (merged.isEmpty()) return Collections.emptyList();
         return new ArrayList<>(merged.values());
+    }
+
+    private static boolean matchesBroadenedQueryFilter(@NonNull String requestedPrefix, @NonNull IndexSymbolEntry entry) {
+        String key = entry.getKey();
+        if (key == null) return false;
+
+        if (requestedPrefix.startsWith(SymbolKey.PREFIX_JS_GLOBAL)) {
+            if (entry.getKind() != IndexSymbolEntry.KIND_JS_GLOBAL) {
+                return false;
+            }
+            if (key.startsWith(requestedPrefix)) {
+                return true;
+            }
+            String afterGlb = requestedPrefix.substring(SymbolKey.PREFIX_JS_GLOBAL.length());
+            if (afterGlb.isEmpty()) {
+                return true;
+            }
+            String entryPath = SymbolKey.extractPath(key);
+            int hashIdx = afterGlb.indexOf('#');
+            if (hashIdx >= 0) {
+                String targetRel = afterGlb.substring(0, hashIdx);
+                String symPrefix = afterGlb.substring(hashIdx + 1).toLowerCase(Locale.ROOT);
+                return targetRel.equals(entryPath)
+                        && (symPrefix.isEmpty() || entry.getName().toLowerCase(Locale.ROOT).startsWith(symPrefix));
+            }
+            return entryPath.startsWith(afterGlb);
+        }
+
+        if (requestedPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT)) {
+            if (entry.getKind() != IndexSymbolEntry.KIND_JS_EXPORT) {
+                return false;
+            }
+            if (key.startsWith(requestedPrefix)) {
+                return true;
+            }
+            String afterExp = requestedPrefix.substring(SymbolKey.PREFIX_JS_EXPORT.length());
+            if (afterExp.isEmpty()) {
+                return true;
+            }
+            String entryPath = SymbolKey.extractPath(key);
+            int hashIdx = afterExp.indexOf('#');
+            if (hashIdx >= 0) {
+                String targetRel = afterExp.substring(0, hashIdx);
+                String symPrefix = afterExp.substring(hashIdx + 1).toLowerCase(Locale.ROOT);
+                return targetRel.equals(entryPath)
+                        && (symPrefix.isEmpty() || entry.getName().toLowerCase(Locale.ROOT).startsWith(symPrefix));
+            }
+            return entryPath.startsWith(afterExp);
+        }
+
+        if (requestedPrefix.startsWith(SymbolKey.PREFIX_JS_EXPORT_SCOPED)) {
+            if (entry.getKind() != IndexSymbolEntry.KIND_JS_EXPORT) {
+                return false;
+            }
+            if (key.startsWith(requestedPrefix)) {
+                return true;
+            }
+            String afterScoped = requestedPrefix.substring(SymbolKey.PREFIX_JS_EXPORT_SCOPED.length());
+            if (afterScoped.isEmpty()) {
+                return true;
+            }
+            int hashIdx = afterScoped.indexOf('#');
+            String lowerName = entry.getName().toLowerCase(Locale.ROOT);
+            if (hashIdx >= 0) {
+                String symLower = afterScoped.substring(0, hashIdx).toLowerCase(Locale.ROOT);
+                String pathPrefix = afterScoped.substring(hashIdx + 1);
+                return lowerName.equals(symLower) && SymbolKey.extractPath(key).startsWith(pathPrefix);
+            }
+            return lowerName.startsWith(afterScoped.toLowerCase(Locale.ROOT));
+        }
+
+        return true;
+    }
+
+    private boolean hasLiveModifiedDocument(File file) {
+        if (file == null) return false;
+        LspDocument doc = documents.get(file.getAbsolutePath());
+        if (doc == null) {
+            String canon = canonicalizeFilePath(file);
+            if (canon != null) doc = documents.get(canon);
+        }
+        return doc != null && doc.version > 0;
     }
 
     /**
@@ -766,9 +1025,7 @@ public class WorkspaceIndexService {
 
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                if (segmentedStore == null) {
-                    segmentedStore = new SegmentedSymbolStore(root);
-                }
+                ensureSegmentedStoreForRoot(root, false);
                 List<File> candidateFiles = new ArrayList<>();
                 collectCandidateFiles(root, candidateFiles);
                 pruneDeletedFiles(root, candidateFiles);
@@ -849,9 +1106,7 @@ public class WorkspaceIndexService {
 
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                if (segmentedStore == null) {
-                    segmentedStore = new SegmentedSymbolStore(root);
-                }
+                ensureSegmentedStoreForRoot(root, false);
 
                 // 1. Process deleted files first
                 if (deletedFiles != null && !deletedFiles.isEmpty()) {
@@ -920,6 +1175,25 @@ public class WorkspaceIndexService {
             } catch (Throwable ignored) {
             }
         });
+    }
+
+    private synchronized void ensureSegmentedStoreForRoot(@NonNull File rootDir, boolean clearMemoryOnSwitch) {
+        String newRootCanon = canonicalizeFilePath(rootDir);
+        File existingRoot = segmentedStore != null ? segmentedStore.getProjectRoot() : null;
+        String existingCanon = existingRoot != null ? canonicalizeFilePath(existingRoot) : null;
+        boolean sameStoreRoot = segmentedStore != null
+                && ((newRootCanon != null && newRootCanon.equals(existingCanon))
+                || (existingRoot != null && existingRoot.getAbsolutePath().equals(rootDir.getAbsolutePath())));
+        if (!sameStoreRoot) {
+            if (segmentedStore != null) {
+                segmentedStore.close();
+            }
+            if (clearMemoryOnSwitch) {
+                clearInMemorySymbols();
+            }
+            projectRoot = rootDir.getAbsolutePath();
+            segmentedStore = new SegmentedSymbolStore(rootDir);
+        }
     }
 
     private void collectCandidateFiles(File dir, List<File> candidateFiles) {
@@ -998,6 +1272,12 @@ public class WorkspaceIndexService {
         isBuilding.set(false);
         isIncrementalScanRunning.set(false);
         needsIncrementalRescan.set(false);
+        for (ScheduledFuture<?> future : pendingLiveBufferTasks.values()) {
+            if (future != null) {
+                future.cancel(false);
+            }
+        }
+        pendingLiveBufferTasks.clear();
         documents.clear();
         fileSymbols.clear();
         parseResults.clear();
@@ -1049,21 +1329,16 @@ public class WorkspaceIndexService {
             prev = documents.get(canon);
         }
         boolean textChanged = (prev != null && doc.text != null && !doc.text.equals(prev.text));
-        boolean clearMaps = textChanged || (prev == null && doc.version > 0);
         documents.put(doc.uri, doc);
         if (canon != null && !canon.equals(doc.uri)) {
             documents.put(canon, doc);
         }
-        if (clearMaps || prev == null) {
-            clearLiveHashesAndMaps(doc.uri, canon, clearMaps);
+        if (textChanged || prev == null) {
+            // Keep existing symbols in fileJsSymbols, jsFileExports, fileSymbols, and invertedIndex
+            // until the background live-buffer parser atomically swaps them with the new extraction.
+            markDocumentHashesStale(doc.uri, canon);
+            scheduleLiveBufferSymbolUpdate(doc);
         }
-        if (clearMaps) {
-            invalidateSegmentedFileIfPossible(doc.uri);
-        }
-        ExecutorProvider.getInstance().runOnCpu(() -> {
-            List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
-            updateFileSymbols(doc.uri, symbols);
-        });
     }
 
     public void updateDocument(File file) {
@@ -1086,8 +1361,8 @@ public class WorkspaceIndexService {
         }
         boolean changed = (oldDoc == null || !text.equals(oldDoc.text));
         if (changed) {
-            clearLiveHashesAndMaps(uri, canon, oldDoc != null);
-            invalidateSegmentedFileIfPossible(uri);
+            markDocumentHashesStale(uri, canon);
+            scheduleLiveBufferSymbolUpdate(doc);
         }
         if (canon != null) {
             ParseResult cachedPr = parseResults.get(canon);
@@ -1105,7 +1380,7 @@ public class WorkspaceIndexService {
         }
     }
 
-    private void clearLiveHashesAndMaps(@Nullable String uri, @Nullable String canon, boolean clearCachedMaps) {
+    private void markDocumentHashesStale(@Nullable String uri, @Nullable String canon) {
         String clean = (uri != null && uri.startsWith("file://")) ? uri.substring(7) : uri;
         String fileCanon = (clean != null && !clean.isEmpty()) ? canonicalizeFilePath(new File(clean)) : null;
 
@@ -1113,37 +1388,434 @@ public class WorkspaceIndexService {
         if (canon != null) docExtractedHashes.remove(canon);
         if (clean != null) docExtractedHashes.remove(clean);
         if (fileCanon != null) docExtractedHashes.remove(fileCanon);
+    }
 
-        if (!clearCachedMaps) {
-            return;
+    /**
+     * Schedules a 150ms debounced in-memory live-buffer symbol extraction on the CPU executor
+     * without touching on-disk {@code .bin} segments. When extraction completes, the previous
+     * symbols for the file are atomically swapped in a single {@code synchronized} block.
+     */
+    private void scheduleLiveBufferSymbolUpdate(@NonNull LspDocument doc) {
+        String canon = canonicalize(doc.uri);
+        String taskKey = (canon != null && !canon.isEmpty()) ? canon : doc.uri;
+        ScheduledFuture<?> prev = pendingLiveBufferTasks.remove(taskKey);
+        if (prev != null) {
+            prev.cancel(false);
+        }
+        ScheduledFuture<?> future = liveBufferScheduler.schedule(() -> {
+            pendingLiveBufferTasks.remove(taskKey);
+            ExecutorProvider.getInstance().runOnCpu(() -> extractAndSwapLiveDocumentSymbols(doc));
+        }, LIVE_BUFFER_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        pendingLiveBufferTasks.put(taskKey, future);
+    }
+
+    /**
+     * Parses a live editor buffer purely in memory on a CPU worker thread and atomically swaps
+     * the file's symbol entries across {@code fileSymbols}, {@code invertedIndex}, {@code fileJsSymbols},
+     * {@code jsFileExports}, {@code fileJsGlobals}, and selector maps without disk segment writes.
+     */
+    private void extractAndSwapLiveDocumentSymbols(@NonNull LspDocument doc) {
+        if (doc.uri == null || doc.text == null) return;
+        String canon = canonicalize(doc.uri);
+        LspDocument latest = documents.get(doc.uri);
+        if (latest == null && canon != null) {
+            latest = documents.get(canon);
+        }
+        if (latest != null && latest.text != null && !latest.text.equals(doc.text)) {
+            return; // Superseded by a newer keystroke
         }
 
-        boolean removedSelector = false;
-        String[] keys = new String[]{uri, canon, clean, fileCanon};
-        for (String key : keys) {
-            if (key == null || key.isEmpty()) continue;
-            fileJsSymbols.remove(key);
-            jsFileExports.remove(key);
-            fileSymbols.remove(key);
-            fileJsGlobals.remove(key);
-            if (fileHtmlIds.remove(key) != null) removedSelector = true;
-            if (fileHtmlClasses.remove(key) != null) removedSelector = true;
-            if (fileCssClasses.remove(key) != null) removedSelector = true;
-            if (fileCssIds.remove(key) != null) removedSelector = true;
-            if (fileCssVariables.remove(key) != null) removedSelector = true;
+        String cleanPath = doc.uri.startsWith("file://") ? doc.uri.substring(7) : doc.uri;
+        File file = new File(cleanPath);
+        String pathKey = canonicalizeFilePath(file);
+        String lowerName = file.getName().toLowerCase(Locale.US);
+
+        List<SymbolEntry> extractedSymbols = SymbolExtractor.extractSymbols(doc);
+
+        Map<String, CompletionItem> newJsSymbols = null;
+        List<CompletionItem> newExports = null;
+        List<IndexSymbolEntry> newGlobals = null;
+        Map<String, List<CompletionItem>> newClassMembers = null;
+
+        Set<String> newCssClasses = null;
+        Set<String> newCssIds = null;
+        Set<String> newHtmlClasses = null;
+        Set<String> newHtmlIds = null;
+        Map<String, String> newCssVars = null;
+
+        if (lowerName.endsWith(".js") || lowerName.endsWith(".ts") || lowerName.endsWith(".jsx")
+                || lowerName.endsWith(".tsx") || lowerName.endsWith(".mjs")
+                || "javascript".equals(doc.languageId) || "typescript".equals(doc.languageId)) {
+            JsLiveExtractionResult jsRes = extractJsLiveInMemory(file, doc.text);
+            newJsSymbols = jsRes.symbols;
+            newExports = jsRes.exports;
+            newGlobals = jsRes.globals;
+            newClassMembers = jsRes.classMembers;
+        } else if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(doc.languageId)) {
+            HtmlLiveExtractionResult htmlRes = extractHtmlLiveInMemory(file, doc.text);
+            newCssClasses = htmlRes.styleClasses;
+            newCssIds = htmlRes.styleIds;
+            newHtmlClasses = htmlRes.htmlClasses;
+            newHtmlIds = htmlRes.htmlIds;
+            newCssVars = htmlRes.cssVars;
+            newJsSymbols = htmlRes.scriptSymbols;
+            newGlobals = htmlRes.scriptGlobals;
+        } else if (lowerName.endsWith(".css") || lowerName.endsWith(".scss")
+                || "css".equals(doc.languageId) || "scss".equals(doc.languageId)) {
+            newCssClasses = new HashSet<>();
+            newCssIds = new HashSet<>();
+            newCssVars = new HashMap<>();
+            extractSelectorsFromCssText(doc.text, newCssClasses, newCssIds, newCssVars);
         }
-        if (removedSelector) {
-            rebuildInMemorySelectorLists();
+
+        synchronized (this) {
+            LspDocument currentDoc = documents.get(doc.uri);
+            if (currentDoc == null && canon != null) {
+                currentDoc = documents.get(canon);
+            }
+            if (currentDoc != null && currentDoc.text != null && !currentDoc.text.equals(doc.text)) {
+                return; // Newer edit arrived while parsing; keep current symbols until newer parse finishes
+            }
+
+            // Atomic swap of fileSymbols and invertedIndex
+            fileSymbols.put(doc.uri, extractedSymbols);
+            invertedIndex.indexFile(doc.uri, extractedSymbols);
+            if (canon != null && !canon.equals(doc.uri)) {
+                fileSymbols.put(canon, extractedSymbols);
+                invertedIndex.indexFile(canon, extractedSymbols);
+            }
+            if (pathKey != null && !pathKey.equals(doc.uri) && !pathKey.equals(canon)) {
+                fileSymbols.put(pathKey, extractedSymbols);
+                invertedIndex.indexFile(pathKey, extractedSymbols);
+            }
+
+            if (file.exists()) {
+                int segId = 0;
+                if (segmentedStore != null && projectRoot != null) {
+                    String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), file);
+                    IndexCatalog.FileFingerprint fp = segmentedStore.getCatalog().getFingerprint(rel);
+                    if (fp != null) {
+                        segId = fp.segmentId;
+                    }
+                }
+                persistentRecords.put(doc.uri, new FileSymbolRecord(file.lastModified(), file.length(), extractedSymbols, segId));
+            }
+
+            // Atomic swap of JS/TS symbols, exports, globals, and class members
+            if (newJsSymbols != null) {
+                putForAllPathKeys(fileJsSymbols, newJsSymbols, doc.uri, canon, cleanPath, pathKey);
+            }
+            if (newExports != null) {
+                putForAllPathKeys(jsFileExports, newExports, doc.uri, canon, cleanPath, pathKey);
+            }
+            if (newGlobals != null) {
+                List<IndexSymbolEntry> immutableGlobals = newGlobals.isEmpty()
+                        ? Collections.emptyList()
+                        : Collections.unmodifiableList(newGlobals);
+                putForAllPathKeys(fileJsGlobals, immutableGlobals, doc.uri, canon, cleanPath, pathKey);
+            }
+            if (newClassMembers != null && pathKey != null) {
+                fileClassMembers.put(pathKey, newClassMembers);
+                classMembers.putAll(newClassMembers);
+            }
+
+            // Atomic swap of CSS/HTML selector caches
+            boolean selectorsUpdated = false;
+            if (newCssClasses != null && pathKey != null) {
+                fileCssClasses.put(pathKey, newCssClasses);
+                selectorsUpdated = true;
+            }
+            if (newCssIds != null && pathKey != null) {
+                fileCssIds.put(pathKey, newCssIds);
+                selectorsUpdated = true;
+            }
+            if (newHtmlClasses != null && pathKey != null) {
+                fileHtmlClasses.put(pathKey, newHtmlClasses);
+                selectorsUpdated = true;
+            }
+            if (newHtmlIds != null && pathKey != null) {
+                fileHtmlIds.put(pathKey, newHtmlIds);
+                selectorsUpdated = true;
+            }
+            if (newCssVars != null && pathKey != null) {
+                fileCssVariables.put(pathKey, newCssVars);
+                selectorsUpdated = true;
+            }
+            if (selectorsUpdated) {
+                rebuildInMemorySelectorLists();
+            }
+
+            int hash = doc.text.hashCode();
+            docExtractedHashes.put(doc.uri, hash);
+            if (canon != null) docExtractedHashes.put(canon, hash);
+            if (pathKey != null) docExtractedHashes.put(pathKey, hash);
         }
     }
 
-    private void invalidateSegmentedFileIfPossible(@Nullable String uri) {
-        if (uri == null || segmentedStore == null || projectRoot == null) return;
-        String clean = uri.startsWith("file://") ? uri.substring(7) : uri;
-        String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), new File(clean));
-        if (rel != null && !rel.isEmpty()) {
-            segmentedStore.invalidateFileInMemory(rel);
+    private static <V> void putForAllPathKeys(Map<String, V> map, V value, String... keys) {
+        for (String key : keys) {
+            if (key != null && !key.isEmpty()) {
+                map.put(key, value);
+            }
         }
+    }
+
+    private static final class JsLiveExtractionResult {
+        final Map<String, CompletionItem> symbols;
+        final List<CompletionItem> exports;
+        final List<IndexSymbolEntry> globals;
+        final Map<String, List<CompletionItem>> classMembers;
+
+        JsLiveExtractionResult(Map<String, CompletionItem> symbols, List<CompletionItem> exports,
+                               List<IndexSymbolEntry> globals, Map<String, List<CompletionItem>> classMembers) {
+            this.symbols = symbols;
+            this.exports = exports;
+            this.globals = globals;
+            this.classMembers = classMembers;
+        }
+    }
+
+    private static final class HtmlLiveExtractionResult {
+        final Set<String> styleClasses;
+        final Set<String> styleIds;
+        final Set<String> htmlClasses;
+        final Set<String> htmlIds;
+        final Map<String, String> cssVars;
+        final Map<String, CompletionItem> scriptSymbols;
+        final List<IndexSymbolEntry> scriptGlobals;
+
+        HtmlLiveExtractionResult(Set<String> styleClasses, Set<String> styleIds, Set<String> htmlClasses,
+                                 Set<String> htmlIds, Map<String, String> cssVars,
+                                 Map<String, CompletionItem> scriptSymbols, List<IndexSymbolEntry> scriptGlobals) {
+            this.styleClasses = styleClasses;
+            this.styleIds = styleIds;
+            this.htmlClasses = htmlClasses;
+            this.htmlIds = htmlIds;
+            this.cssVars = cssVars;
+            this.scriptSymbols = scriptSymbols;
+            this.scriptGlobals = scriptGlobals;
+        }
+    }
+
+    private JsLiveExtractionResult extractJsLiveInMemory(File file, String content) {
+        Map<String, CompletionItem> symbolsMap = new LinkedHashMap<>();
+        List<CompletionItem> exports = new ArrayList<>();
+        List<IndexSymbolEntry> globals = new ArrayList<>();
+        Map<String, List<CompletionItem>> classesMap = new HashMap<>();
+        if (content == null || content.isEmpty()) {
+            return new JsLiveExtractionResult(symbolsMap, exports, globals, classesMap);
+        }
+
+        extractSymbolsFromJsText(content, symbolsMap, file.getName());
+        TokenStream stream = JsLexer.tokenize(content);
+        JsSyntaxTree tree = JsParser.parseTopLevel(content, stream);
+        if (tree == null) {
+            return new JsLiveExtractionResult(symbolsMap, exports, globals, classesMap);
+        }
+
+        Map<String, String> signatures = new HashMap<>();
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int type = tree.nodeType[i];
+            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC) {
+                String name = tree.nodeName[i];
+                if ((name == null || name.isEmpty()) && type == JsSyntaxTree.N_ARROW_FUNC
+                        && tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_VAR_DECL) {
+                    name = tree.nodeName[tree.nodeParent[i]];
+                }
+                if (name != null && !name.isEmpty() && isValidJsIdentifier(name)) {
+                    StringBuilder sig = new StringBuilder("(");
+                    boolean first = true;
+                    int child = tree.nodeChild[i];
+                    while (child != 0) {
+                        if (tree.nodeType[child] == JsSyntaxTree.N_PARAM) {
+                            if (!first) sig.append(", ");
+                            sig.append(tree.nodeName[child] != null ? tree.nodeName[child] : "arg");
+                            first = false;
+                        }
+                        child = tree.nodeSibling[child];
+                    }
+                    sig.append(")");
+                    signatures.put(name, sig.toString());
+                }
+            }
+        }
+
+        Set<String> seenExports = new HashSet<>();
+        JsExportTable exportTable = JsExportTable.build(tree, file.getAbsolutePath());
+        for (int e = 0; e < exportTable.count; e++) {
+            String name = exportTable.exportName[e];
+            if (name != null && !name.isEmpty() && isValidJsIdentifier(name) && seenExports.add(name)) {
+                String sig = signatures.getOrDefault(name, "");
+                exports.add(new CompletionItem(name + sig, name, "Export", CompletionItem.Type.VALUE, 0));
+            }
+        }
+        scanModuleExports(content, exports, signatures, seenExports, file);
+
+        Set<String> exportedNames = new HashSet<>();
+        for (CompletionItem ci : exports) {
+            String expName = ci.getEffectiveInsertText();
+            if (expName != null && !expName.isEmpty()) {
+                exportedNames.add(expName);
+            }
+        }
+
+        String effectiveRel = (projectRoot != null && !projectRoot.isEmpty())
+                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file)
+                : file.getName();
+
+        Set<String> seenGlobals = new HashSet<>();
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int parent = tree.nodeParent[i];
+            boolean isTopLevel = (parent == 0);
+            boolean isTopDestructuredVar = !isTopLevel && parent > 0 && parent < tree.nodeCount
+                    && tree.nodeType[parent] == JsSyntaxTree.N_VAR_DECL
+                    && "{destructure}".equals(tree.nodeName[parent])
+                    && tree.nodeParent[parent] == 0;
+            if (!isTopLevel && !isTopDestructuredVar) continue;
+
+            int type = tree.nodeType[i];
+            String name = tree.nodeName[i];
+            if (name == null || name.isEmpty() || !isValidJsIdentifier(name)) continue;
+            if (exportedNames.contains(name) || !seenGlobals.add(name)) continue;
+
+            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC
+                    || type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_CLASS_DECL) {
+                int line = computeLineNumber(content, tree.nodeStart[i]);
+                String detail = signatures.getOrDefault(name, type == JsSyntaxTree.N_CLASS_DECL ? "class" : "global");
+                String key = SymbolKey.jsGlobal(effectiveRel, name);
+                globals.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_GLOBAL,
+                        IndexSymbolEntry.FLAG_NONE, 0, line, detail));
+            }
+        }
+
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int nodeType = tree.nodeType[i];
+            if (nodeType == JsSyntaxTree.N_CLASS_DECL || nodeType == JsSyntaxTree.N_INTERFACE
+                    || nodeType == JsSyntaxTree.N_ENUM || nodeType == JsSyntaxTree.N_TYPE_ALIAS) {
+                String className = tree.nodeName[i];
+                if (className == null || className.isEmpty()) continue;
+                List<CompletionItem> members = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                int child = tree.nodeChild[i];
+                while (child != 0) {
+                    int cType = tree.nodeType[child];
+                    String name = tree.nodeName[child];
+                    if (name != null && !name.isEmpty() && !seen.contains(name) && !isIgnoredProp(name)
+                            && (isValidJsIdentifier(name) || "constructor".equals(name))) {
+                        if (cType == JsSyntaxTree.N_METHOD || cType == JsSyntaxTree.N_GETTER || cType == JsSyntaxTree.N_SETTER) {
+                            seen.add(name);
+                            members.add(new CompletionItem(name, name + "(|)", className + " method", CompletionItem.Type.FUNCTION, 0));
+                        } else if (cType == JsSyntaxTree.N_PROPERTY) {
+                            seen.add(name);
+                            members.add(new CompletionItem(name, name, className + " property", CompletionItem.Type.VALUE, 0));
+                        }
+                    }
+                    child = tree.nodeSibling[child];
+                }
+                classesMap.put(className, members);
+            }
+        }
+
+        return new JsLiveExtractionResult(symbolsMap, exports, globals, classesMap);
+    }
+
+    private HtmlLiveExtractionResult extractHtmlLiveInMemory(File file, String content) {
+        Set<String> htmlClasses = new HashSet<>();
+        Set<String> htmlIds = new HashSet<>();
+        Set<String> styleClasses = new HashSet<>();
+        Set<String> styleIds = new HashSet<>();
+        Map<String, String> cssVars = new HashMap<>();
+        Map<String, CompletionItem> scriptSymbols = new LinkedHashMap<>();
+        List<IndexSymbolEntry> scriptGlobals = new ArrayList<>();
+
+        if (content == null || content.isEmpty()) {
+            return new HtmlLiveExtractionResult(styleClasses, styleIds, htmlClasses, htmlIds, cssVars, scriptSymbols, scriptGlobals);
+        }
+
+        HtmlTokenStream stream = HtmlLexer.tokenize(content);
+        ParseResult result = HtmlParser.parse(content, stream);
+        HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
+        if (tree != null) {
+            for (int i = 1; i < tree.nodeCount; i++) {
+                if (tree.nodeType[i] == HtmlSyntaxTree.N_ATTRIBUTE) {
+                    String attrName = tree.nodeName[i];
+                    String attrValue = tree.nodeValue[i];
+                    if (attrName == null || attrValue == null) continue;
+                    if ("id".equalsIgnoreCase(attrName)) {
+                        String id = stripQuotes(attrValue).trim();
+                        if (id.startsWith("#")) id = id.substring(1).trim();
+                        if (!id.isEmpty() && isValidHtmlId(id)) {
+                            htmlIds.add(id);
+                        }
+                    } else if ("class".equalsIgnoreCase(attrName)) {
+                        String unquoted = stripQuotes(attrValue);
+                        int vLen = unquoted.length();
+                        int start = 0;
+                        for (int j = 0; j <= vLen; j++) {
+                            if (j == vLen || Character.isWhitespace(unquoted.charAt(j))) {
+                                if (j > start) {
+                                    String cls = unquoted.substring(start, j).trim();
+                                    if (!cls.isEmpty() && isValidCssClassName(cls)) {
+                                        htmlClasses.add(cls);
+                                    }
+                                }
+                                start = j + 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (content.contains("<style")) {
+            extractEmbeddedStyleSymbolsFromText(content, styleClasses, styleIds, cssVars);
+        }
+        htmlClasses.addAll(styleClasses);
+        htmlIds.addAll(styleIds);
+
+        if (result != null && result.embeddedResults != null) {
+            for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
+                if (emb.result != null && emb.result.tree != null) {
+                    extractSymbolsFromJsTree(emb.result.tree, scriptSymbols, "<script>");
+                }
+            }
+        }
+        if (scriptSymbols.isEmpty() && content.contains("<script")) {
+            extractEmbeddedScriptSymbolsFromText(content, scriptSymbols, "<script>");
+        }
+
+        String effectiveRel = (projectRoot != null && !projectRoot.isEmpty())
+                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file)
+                : file.getName();
+        for (CompletionItem ci : scriptSymbols.values()) {
+            String name = ci.getEffectiveInsertText();
+            if (name != null && isValidJsIdentifier(name)) {
+                scriptGlobals.add(new IndexSymbolEntry(
+                        SymbolKey.jsGlobal(effectiveRel, name), name,
+                        IndexSymbolEntry.KIND_JS_GLOBAL, IndexSymbolEntry.FLAG_NONE, 0, 1, "<script>"));
+            }
+        }
+
+        return new HtmlLiveExtractionResult(styleClasses, styleIds, htmlClasses, htmlIds, cssVars, scriptSymbols, scriptGlobals);
+    }
+
+    /**
+     * Flushes a single file's on-disk binary segment on the I/O executor.
+     * Invoked strictly on explicit file save ({@code didSave}) or editor tab switch.
+     */
+    public void onFileSaved(@Nullable String uriOrPath) {
+        if (uriOrPath == null || uriOrPath.isEmpty()) return;
+        String clean = uriOrPath.startsWith("file://") ? uriOrPath.substring(7) : uriOrPath;
+        flushFileSegmentToDisk(new File(clean));
+    }
+
+    /**
+     * Persists a single file's symbols into {@link SegmentedSymbolStore} on the background I/O thread.
+     * Never called per keystroke; called only on file save or tab switch.
+     */
+    public void flushFileSegmentToDisk(@Nullable File file) {
+        if (file == null || !file.exists() || !file.isFile() || !isSupportedFile(file)) return;
+        updateFileSilently(file);
     }
 
     public LspDocument getDocument(String uri) {
@@ -1187,7 +1859,12 @@ public class WorkspaceIndexService {
         if (canon != null) {
             documents.remove(canon);
         }
-        clearLiveHashesAndMaps(uri, canon, false);
+        String taskKey = (canon != null && !canon.isEmpty()) ? canon : uri;
+        ScheduledFuture<?> pending = pendingLiveBufferTasks.remove(taskKey);
+        if (pending != null) {
+            pending.cancel(false);
+        }
+        markDocumentHashesStale(uri, canon);
     }
 
     ConcurrentHashMap<String, LspDocument> getDocumentsMap() {
@@ -1226,8 +1903,11 @@ public class WorkspaceIndexService {
         if (canon != null) {
             documents.remove(canon);
         }
-        clearLiveHashesAndMaps(uri, canon, true);
-        ExecutorProvider.getInstance().runOnIo(() -> indexFile(file));
+        markDocumentHashesStale(uri, canon);
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            indexFile(file);
+            updateFileSilently(file);
+        });
     }
 
     public void reindexFile(File file) {
@@ -2355,8 +3035,12 @@ public class WorkspaceIndexService {
         }
 
         if (entries != null) {
+            String effectiveRel = (projectRoot != null && !projectRoot.isEmpty())
+                    ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file)
+                    : file.getName();
             for (String c : fileClasses) {
                 entries.add(new IndexSymbolEntry(SymbolKey.cssClass(c), c, IndexSymbolEntry.KIND_CSS_CLASS, IndexSymbolEntry.FLAG_NONE, fileId, 1, "CSS Class"));
+                entries.add(new IndexSymbolEntry(SymbolKey.cssClassScoped(c, effectiveRel), c, IndexSymbolEntry.KIND_CSS_CLASS, IndexSymbolEntry.FLAG_NONE, fileId, 1, "CSS Class"));
             }
             for (String id : fileIds) {
                 entries.add(new IndexSymbolEntry(SymbolKey.cssId(id), id, IndexSymbolEntry.KIND_CSS_ID, IndexSymbolEntry.FLAG_NONE, fileId, 1, "CSS ID"));
@@ -2488,17 +3172,29 @@ public class WorkspaceIndexService {
         classNames.addAll(fileClasses);
         htmlIds.addAll(extractedHtmlIds);
         if (entries != null) {
+            String effectiveRel = (projectRoot != null && !projectRoot.isEmpty())
+                    ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file)
+                    : file.getName();
             for (String c : fileClasses) {
                 entries.add(new IndexSymbolEntry(SymbolKey.cssClass(c), c, IndexSymbolEntry.KIND_CSS_CLASS, IndexSymbolEntry.FLAG_NONE, fileId, 1, "CSS Class"));
+                entries.add(new IndexSymbolEntry(SymbolKey.cssClassScoped(c, effectiveRel), c, IndexSymbolEntry.KIND_CSS_CLASS, IndexSymbolEntry.FLAG_NONE, fileId, 1, "CSS Class"));
             }
             for (String id : extractedHtmlIds) {
                 entries.add(new IndexSymbolEntry(SymbolKey.htmlId(id), id, IndexSymbolEntry.KIND_HTML_ID, IndexSymbolEntry.FLAG_NONE, fileId, 1, "HTML ID"));
+                entries.add(new IndexSymbolEntry(SymbolKey.htmlIdScoped(id, effectiveRel), id, IndexSymbolEntry.KIND_HTML_ID, IndexSymbolEntry.FLAG_NONE, fileId, 1, "HTML ID"));
             }
             for (Map.Entry<String, String> v : styleCssVars.entrySet()) {
                 String varName = v.getKey();
                 String val = v.getValue();
                 String detail = (val != null && !val.isEmpty()) ? val + " (" + file.getName() + ")" : "CSS Variable (" + file.getName() + ")";
                 entries.add(new IndexSymbolEntry(SymbolKey.cssVar(varName), varName, IndexSymbolEntry.KIND_CSS_VARIABLE, IndexSymbolEntry.FLAG_NONE, fileId, 1, detail));
+            }
+            for (CompletionItem ci : scriptSymbols.values()) {
+                String name = ci.getEffectiveInsertText();
+                if (name != null && isValidJsIdentifier(name)) {
+                    entries.add(new IndexSymbolEntry(SymbolKey.jsGlobalSymbol(name, effectiveRel), name,
+                            IndexSymbolEntry.KIND_JS_GLOBAL, IndexSymbolEntry.FLAG_NONE, fileId, 1, "<script>"));
+                }
             }
         }
     }
@@ -3113,7 +3809,11 @@ public class WorkspaceIndexService {
                 String key1 = SymbolKey.jsExport(relPath, name);
                 entries.add(new IndexSymbolEntry(key1, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, packedDetail, docSummary));
 
-                // Entry 2: js:sym:<lowerName>#<relPath>
+                // Entry 2: js:export:<lowerName>#<relPath>
+                String keyExportScoped = SymbolKey.jsExportScoped(name, relPath);
+                entries.add(new IndexSymbolEntry(keyExportScoped, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, packedDetail, docSummary));
+
+                // Entry 3: js:sym:<lowerName>#<relPath>
                 String key2 = SymbolKey.jsSymbolGlobalLookup(name, relPath);
                 entries.add(new IndexSymbolEntry(key2, name, IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, packedDetail, docSummary));
             }
@@ -3121,6 +3821,18 @@ public class WorkspaceIndexService {
 
         // 2. Top-level script globals (strictly parent == 0 or top-level destructured binding, never function locals)
         entries.addAll(globalEntries);
+        for (IndexSymbolEntry globalEntry : globalEntries) {
+            entries.add(new IndexSymbolEntry(
+                    SymbolKey.jsGlobalSymbol(globalEntry.getName(), relPath),
+                    globalEntry.getName(),
+                    globalEntry.getKind(),
+                    globalEntry.getFlags(),
+                    globalEntry.getFileId(),
+                    globalEntry.getLine(),
+                    globalEntry.getDetail(),
+                    globalEntry.getDocSummary()
+            ));
+        }
 
         // 3. Object literal shapes & function return shapes (capped at 500 KB)
         if (content.length() <= 500 * 1024) {

@@ -7,13 +7,19 @@ import android.os.Handler;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
+import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -63,9 +69,13 @@ public class ProjectFileWatcher {
             | FileObserver.DELETE_SELF | FileObserver.MOVED_FROM | FileObserver.MOVED_TO
             | FileObserver.CLOSE_WRITE | FileObserver.MODIFY;
 
-    private static final Set<String> IGNORED_DIR_NAMES = new HashSet<>(Arrays.asList(
-            ".git", ".vcode", "node_modules", "build", ".gradle", ".idea", ".vscode", ".android"
-    ));
+    private static final Set<String> IGNORED_DIR_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            ".git", ".vcode", "node_modules", "build", ".gradle", "dist", ".idea", ".vscode", ".android"
+    )));
+
+    private static final Set<ProjectFileWatcher> ACTIVE_WATCHERS = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Long> HEADLESS_PAUSE_TIMESTAMPS = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> HEADLESS_PAUSE_COUNTS = new ConcurrentHashMap<>();
 
     private static final int MAX_WATCHED_DIRS = 200;
     private static final long DEBOUNCE_DELAY_MS = 250L;
@@ -75,15 +85,21 @@ public class ProjectFileWatcher {
     private final Handler mainHandler;
     private final Map<String, FileObserver> activeObservers = new ConcurrentHashMap<>();
     private final Map<String, FileChangeEvent> pendingChanges = new ConcurrentHashMap<>();
+    private final Set<File> pausedDirtyFiles = ConcurrentHashMap.newKeySet();
+    private final Set<File> pausedDeletedFiles = ConcurrentHashMap.newKeySet();
+    private final Set<File> pausedNewDirs = ConcurrentHashMap.newKeySet();
     private final Runnable debounceRunnable;
     private volatile boolean isWatching = false;
+    private volatile boolean isPaused = false;
+    private int pauseDepth = 0;
+    private volatile long pausedAtTimestampMs = 0L;
 
     public ProjectFileWatcher(@NonNull File projectRoot, @NonNull Callback callback) {
         this.projectRoot = projectRoot;
         this.callback = callback;
         this.mainHandler = ExecutorProvider.getInstance().getMainHandler();
         this.debounceRunnable = () -> {
-            if (isWatching) {
+            if (isWatching && !isPaused) {
                 List<FileChangeEvent> batch = new ArrayList<>(pendingChanges.values());
                 pendingChanges.clear();
                 callback.onFileSystemChanged(batch);
@@ -91,9 +107,231 @@ public class ProjectFileWatcher {
         };
     }
 
+    public static boolean isIgnoredDirectoryName(@Nullable String name) {
+        return name != null && IGNORED_DIR_NAMES.contains(name);
+    }
+
+    public static boolean containsIgnoredDirectory(@Nullable File target, @Nullable File root) {
+        if (target == null) return false;
+        String rootPath = null;
+        if (root != null) {
+            try {
+                rootPath = root.getCanonicalPath();
+            } catch (Exception ignored) {
+                rootPath = root.getAbsolutePath();
+            }
+        }
+        File current = target;
+        while (current != null) {
+            if (rootPath != null) {
+                String curPath;
+                try {
+                    curPath = current.getCanonicalPath();
+                } catch (Exception ignored) {
+                    curPath = current.getAbsolutePath();
+                }
+                if (curPath.equals(rootPath)) {
+                    break;
+                }
+            }
+            if (IGNORED_DIR_NAMES.contains(current.getName())) {
+                return true;
+            }
+            current = current.getParentFile();
+        }
+        return false;
+    }
+
+    /**
+     * Suspends file system event delivery and per-file index updates during bulk disk operations
+     * such as {@code git checkout} or {@code npm install}.
+     */
+    public synchronized void pauseWatching() {
+        pauseDepth++;
+        if (pauseDepth > 1 && isPaused) return;
+        isPaused = true;
+        pausedAtTimestampMs = System.currentTimeMillis();
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(debounceRunnable);
+        }
+        pendingChanges.clear();
+        pausedDirtyFiles.clear();
+        pausedDeletedFiles.clear();
+        pausedNewDirs.clear();
+    }
+
+    /**
+     * Resumes file system watching after a bulk operation and triggers a single deterministic
+     * {@link WorkspaceIndexService#indexFilesDelta(File, java.util.Collection, java.util.Collection)}
+     * for all files modified, created, or deleted while paused.
+     */
+    public synchronized void resumeWatching() {
+        if (!isPaused && pauseDepth <= 0) return;
+        if (pauseDepth > 0) {
+            pauseDepth--;
+        }
+        if (pauseDepth > 0) return;
+        long sinceMs = pausedAtTimestampMs;
+        isPaused = false;
+        pausedAtTimestampMs = 0L;
+
+        Map<String, File> dirtyByPath = new LinkedHashMap<>();
+        Map<String, File> deletedByPath = new LinkedHashMap<>();
+
+        for (File f : pausedDirtyFiles) {
+            if (f != null && f.exists() && !containsIgnoredDirectory(f, projectRoot)) {
+                dirtyByPath.put(f.getAbsolutePath(), f);
+            }
+        }
+        for (File f : pausedDeletedFiles) {
+            if (f != null && !f.exists() && !containsIgnoredDirectory(f, projectRoot)) {
+                deletedByPath.put(f.getAbsolutePath(), f);
+            }
+        }
+        List<File> newDirs = new ArrayList<>(pausedNewDirs);
+        pausedDirtyFiles.clear();
+        pausedDeletedFiles.clear();
+        pausedNewDirs.clear();
+
+        if (isWatching && !newDirs.isEmpty()) {
+            ExecutorProvider.getInstance().runOnIo(() -> {
+                for (File dir : newDirs) {
+                    if (isWatching && dir.exists() && dir.isDirectory() && !containsIgnoredDirectory(dir, projectRoot)) {
+                        registerObserversRecursive(dir, 0);
+                    }
+                }
+            });
+        }
+
+        // Collect any files modified on disk during the paused window or removed from catalog
+        collectBulkDeltaChanges(projectRoot, sinceMs, dirtyByPath, deletedByPath);
+
+        List<File> dirtyList = new ArrayList<>(dirtyByPath.values());
+        List<File> deletedList = new ArrayList<>(deletedByPath.values());
+
+        if (!dirtyList.isEmpty() || !deletedList.isEmpty()) {
+            WorkspaceIndexService.getInstance().indexFilesDelta(projectRoot, dirtyList, deletedList);
+            if (callback != null) {
+                List<FileChangeEvent> batch = new ArrayList<>(dirtyList.size() + deletedList.size());
+                for (File d : dirtyList) {
+                    batch.add(new FileChangeEvent(d, ChangeType.MODIFIED));
+                }
+                for (File del : deletedList) {
+                    batch.add(new FileChangeEvent(del, ChangeType.DELETED));
+                }
+                ExecutorProvider.getInstance().runOnMain(() -> callback.onFileSystemChanged(batch));
+            }
+        }
+    }
+
+    public boolean isPaused() {
+        return isPaused;
+    }
+
+    /**
+     * Pauses all active {@link ProjectFileWatcher} instances watching {@code root}.
+     */
+    public static void pauseWatchingForRoot(@Nullable File root) {
+        if (root == null) return;
+        String targetCanon = canonicalPath(root);
+        boolean matched = false;
+        for (ProjectFileWatcher watcher : ACTIVE_WATCHERS) {
+            if (sameRoot(watcher.projectRoot, targetCanon)) {
+                watcher.pauseWatching();
+                matched = true;
+            }
+        }
+        if (!matched) {
+            HEADLESS_PAUSE_TIMESTAMPS.putIfAbsent(targetCanon, System.currentTimeMillis());
+            HEADLESS_PAUSE_COUNTS.merge(targetCanon, 1, Integer::sum);
+        }
+    }
+
+    /**
+     * Resumes all active {@link ProjectFileWatcher} instances watching {@code root} and triggers
+     * a single deterministic {@code indexFilesDelta}.
+     */
+    public static void resumeWatchingForRoot(@Nullable File root) {
+        if (root == null) return;
+        String targetCanon = canonicalPath(root);
+        boolean matched = false;
+        for (ProjectFileWatcher watcher : ACTIVE_WATCHERS) {
+            if (sameRoot(watcher.projectRoot, targetCanon)) {
+                watcher.resumeWatching();
+                matched = true;
+            }
+        }
+        Integer remaining = HEADLESS_PAUSE_COUNTS.computeIfPresent(targetCanon, (k, v) -> v > 1 ? v - 1 : null);
+        if (!matched && remaining == null) {
+            Long headlessSince = HEADLESS_PAUSE_TIMESTAMPS.remove(targetCanon);
+            if (headlessSince != null) {
+                Map<String, File> dirtyByPath = new LinkedHashMap<>();
+                Map<String, File> deletedByPath = new LinkedHashMap<>();
+                collectBulkDeltaChanges(root, headlessSince, dirtyByPath, deletedByPath);
+                if (!dirtyByPath.isEmpty() || !deletedByPath.isEmpty()) {
+                    WorkspaceIndexService.getInstance().indexFilesDelta(
+                            root, new ArrayList<>(dirtyByPath.values()), new ArrayList<>(deletedByPath.values()));
+                }
+            }
+        } else if (matched && remaining == null) {
+            HEADLESS_PAUSE_TIMESTAMPS.remove(targetCanon);
+        }
+    }
+
+    private static void collectBulkDeltaChanges(File root, long sinceMs,
+                                                Map<String, File> dirtyByPath,
+                                                Map<String, File> deletedByPath) {
+        if (root == null || !root.exists() || !root.isDirectory()) return;
+        long thresholdMs = sinceMs > 0 ? sinceMs - 1000L : 0L;
+        scanModifiedFilesRecursive(root, root, thresholdMs, dirtyByPath, 0);
+
+        IndexCatalog catalog = WorkspaceIndexService.getInstance().getCatalog();
+        if (catalog != null) {
+            for (String rel : new ArrayList<>(catalog.getTrackedFiles())) {
+                File f = new File(root, rel);
+                if (!f.exists() && !containsIgnoredDirectory(f, root)) {
+                    deletedByPath.putIfAbsent(f.getAbsolutePath(), f);
+                }
+            }
+        }
+    }
+
+    private static void scanModifiedFilesRecursive(File root, File dir, long thresholdMs,
+                                                   Map<String, File> dirtyByPath, int depth) {
+        if (dir == null || !dir.exists() || !dir.isDirectory() || depth > 8) return;
+        if (!dir.equals(root) && IGNORED_DIR_NAMES.contains(dir.getName())) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                if (!IGNORED_DIR_NAMES.contains(child.getName())) {
+                    scanModifiedFilesRecursive(root, child, thresholdMs, dirtyByPath, depth + 1);
+                }
+            } else if (child.isFile()) {
+                if (child.lastModified() >= thresholdMs) {
+                    dirtyByPath.putIfAbsent(child.getAbsolutePath(), child);
+                }
+            }
+        }
+    }
+
+    private static String canonicalPath(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (Exception ignored) {
+            return f.getAbsolutePath();
+        }
+    }
+
+    private static boolean sameRoot(File a, String bCanon) {
+        if (a == null || bCanon == null) return false;
+        return canonicalPath(a).equals(bCanon);
+    }
+
     public synchronized void startWatching() {
         if (isWatching) return;
         isWatching = true;
+        ACTIVE_WATCHERS.add(this);
         ExecutorProvider.getInstance().runOnIo(() -> {
             if (isWatching) {
                 registerObserversRecursive(projectRoot, 0);
@@ -103,8 +341,17 @@ public class ProjectFileWatcher {
 
     public synchronized void stopWatching() {
         isWatching = false;
-        mainHandler.removeCallbacks(debounceRunnable);
+        isPaused = false;
+        pauseDepth = 0;
+        pausedAtTimestampMs = 0L;
+        ACTIVE_WATCHERS.remove(this);
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(debounceRunnable);
+        }
         pendingChanges.clear();
+        pausedDirtyFiles.clear();
+        pausedDeletedFiles.clear();
+        pausedNewDirs.clear();
         for (FileObserver observer : activeObservers.values()) {
             try {
                 observer.stopWatching();
@@ -136,6 +383,9 @@ public class ProjectFileWatcher {
     }
 
     private void registerSingleDirectory(File dir) {
+        if (dir == null || IGNORED_DIR_NAMES.contains(dir.getName()) || containsIgnoredDirectory(dir, projectRoot)) {
+            return;
+        }
         String path = dir.getAbsolutePath();
         if (activeObservers.containsKey(path)) return;
 
@@ -216,9 +466,13 @@ public class ProjectFileWatcher {
             }
             if (dirPath != null) {
                 File dirFile = new File(dirPath);
+                if (isPaused) {
+                    pausedDeletedFiles.add(dirFile);
+                    return;
+                }
                 pendingChanges.put(dirFile.getAbsolutePath(), new FileChangeEvent(dirFile, ChangeType.DELETED));
                 ExecutorProvider.getInstance().runOnIo(() -> {
-                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(dirFile);
+                    WorkspaceIndexService.getInstance().onDirectoryDeleted(dirFile);
                 });
             }
         }
@@ -226,6 +480,7 @@ public class ProjectFileWatcher {
         // Handle file or subdirectory deletion / moved from
         if ((event & (FileObserver.DELETE | FileObserver.MOVED_FROM)) != 0 && path != null && dirPath != null) {
             File target = new File(dirPath, path);
+            if (containsIgnoredDirectory(target, projectRoot)) return;
             String targetPath = target.getAbsolutePath();
             FileObserver obs = activeObservers.remove(targetPath);
             if (obs != null) {
@@ -234,21 +489,34 @@ public class ProjectFileWatcher {
                 } catch (Exception ignored) {
                 }
             }
+            if (isPaused) {
+                pausedDeletedFiles.add(target);
+                return;
+            }
             pendingChanges.put(targetPath, new FileChangeEvent(target, ChangeType.DELETED));
             ExecutorProvider.getInstance().runOnIo(() -> {
-                com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(target);
+                WorkspaceIndexService.getInstance().removeFileFromIndex(target);
             });
         }
 
         // Handle newly created file or subdirectory
         if ((event & (FileObserver.CREATE | FileObserver.MOVED_TO)) != 0 && path != null && dirPath != null) {
             File child = new File(dirPath, path);
+            if (containsIgnoredDirectory(child, projectRoot)) return;
             if (child.isDirectory()) {
-                if (!IGNORED_DIR_NAMES.contains(path)) {
+                if (!IGNORED_DIR_NAMES.contains(child.getName())) {
+                    if (isPaused) {
+                        pausedNewDirs.add(child);
+                        return;
+                    }
                     pendingChanges.put(child.getAbsolutePath(), new FileChangeEvent(child, ChangeType.CREATED));
                     ExecutorProvider.getInstance().runOnIo(() -> registerObserversRecursive(child, 0));
                 }
             } else {
+                if (isPaused) {
+                    pausedDirtyFiles.add(child);
+                    return;
+                }
                 pendingChanges.put(child.getAbsolutePath(), new FileChangeEvent(child, ChangeType.CREATED));
             }
         }
@@ -256,7 +524,12 @@ public class ProjectFileWatcher {
         // Handle file modifications / close write
         if ((event & (FileObserver.CLOSE_WRITE | FileObserver.MODIFY)) != 0 && path != null && dirPath != null) {
             File target = new File(dirPath, path);
+            if (containsIgnoredDirectory(target, projectRoot)) return;
             if (!target.isDirectory()) {
+                if (isPaused) {
+                    pausedDirtyFiles.add(target);
+                    return;
+                }
                 FileChangeEvent existing = pendingChanges.get(target.getAbsolutePath());
                 if (existing == null || existing.type != ChangeType.CREATED) {
                     pendingChanges.put(target.getAbsolutePath(), new FileChangeEvent(target, ChangeType.MODIFIED));
@@ -264,8 +537,12 @@ public class ProjectFileWatcher {
             }
         }
 
+        if (isPaused) return;
+
         // Schedule debounced notification on main thread
-        mainHandler.removeCallbacks(debounceRunnable);
-        mainHandler.postDelayed(debounceRunnable, DEBOUNCE_DELAY_MS);
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(debounceRunnable);
+            mainHandler.postDelayed(debounceRunnable, DEBOUNCE_DELAY_MS);
+        }
     }
 }

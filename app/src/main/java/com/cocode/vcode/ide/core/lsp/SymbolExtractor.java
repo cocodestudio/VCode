@@ -9,13 +9,25 @@ import com.cocode.vcode.ide.core.language.html.HtmlLexer;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
+import com.cocode.vcode.ide.core.language.js.DocCommentParser;
+import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.model.FileType;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * AST-driven, language-aware symbol extractor.
@@ -360,7 +372,535 @@ public final class SymbolExtractor {
             }
         }
 
+        // Extract symbols from inline <script> blocks in HTML
+        boolean extractedEmbeddedScript = false;
+        if (result.embeddedResults != null) {
+            for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
+                if (emb != null && emb.result != null && emb.result.tree != null) {
+                    int baseLine = offsetToPosition(text, Math.max(0, emb.startOffset)).line;
+                    String scriptSnippet = (emb.startOffset >= 0 && emb.endOffset <= text.length() && emb.endOffset > emb.startOffset)
+                            ? text.substring(emb.startOffset, emb.endOffset)
+                            : text;
+                    List<SymbolEntry> scriptSyms = extractJsSymbolsFromTree(doc.uri, scriptSnippet, emb.result.tree);
+                    for (SymbolEntry s : scriptSyms) {
+                        LspPosition start = new LspPosition(s.range.start.line + baseLine, s.range.start.character);
+                        LspPosition end = new LspPosition(s.range.end.line + baseLine, s.range.end.character);
+                        results.add(new SymbolEntry(s.name, s.uri, new LspRange(start, end), s.kind, s.detail));
+                    }
+                    extractedEmbeddedScript = true;
+                }
+            }
+        }
+        if (!extractedEmbeddedScript && text.contains("<script")) {
+            for (ScriptBlock block : extractInlineScriptBlocks(text)) {
+                TokenStream jsStream = JsLexer.tokenize(block.content);
+                JsSyntaxTree jsTree = JsParser.parseTopLevel(block.content, jsStream);
+                if (jsTree != null) {
+                    List<SymbolEntry> scriptSyms = extractJsSymbolsFromTree(doc.uri, block.content, jsTree);
+                    for (SymbolEntry s : scriptSyms) {
+                        LspPosition start = new LspPosition(s.range.start.line + block.startLine, s.range.start.character);
+                        LspPosition end = new LspPosition(s.range.end.line + block.startLine, s.range.end.character);
+                        results.add(new SymbolEntry(s.name, s.uri, new LspRange(start, end), s.kind, s.detail));
+                    }
+                }
+            }
+        }
+
         return results;
+    }
+
+    // -------------------------------------------------------------------------
+    // Segmented Index Entry Extraction (js:export:, js:sym:, html:id:, css:class:)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Extracts structured {@link IndexSymbolEntry} records from a document for the segmented symbol store.
+     *
+     * @param doc          source document
+     * @param relativePath workspace-relative path (forward-slash normalized)
+     * @param fileId       catalog file identifier
+     * @return extracted index entries, never null
+     */
+    public static List<IndexSymbolEntry> extractIndexEntries(LspDocument doc, String relativePath, int fileId) {
+        if (doc == null || doc.text == null || doc.text.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
+        String langId = doc.languageId != null ? doc.languageId : "";
+        switch (langId) {
+            case "javascript":
+            case "typescript":
+                return extractJsIndexEntries(doc.text, rel, fileId, 0);
+            case "html":
+                return extractHtmlIndexEntries(doc.text, rel, fileId);
+            case "css":
+            case "scss":
+                return extractCssIndexEntries(doc.text, rel, fileId);
+            default:
+                return extractIndexEntries(doc.uri, doc.text, rel, fileId);
+        }
+    }
+
+    /**
+     * Extracts structured {@link IndexSymbolEntry} records from raw file text using its filename/path.
+     */
+    public static List<IndexSymbolEntry> extractIndexEntries(String fileNameOrPath, String text, String relativePath, int fileId) {
+        if (text == null || text.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
+        String langId = fileNameOrPath != null ? FileType.fromFileName(fileNameOrPath).getLspLanguageId() : "plaintext";
+        if ("javascript".equals(langId) || "typescript".equals(langId)) {
+            return extractJsIndexEntries(text, rel, fileId, 0);
+        } else if ("html".equals(langId)) {
+            return extractHtmlIndexEntries(text, rel, fileId);
+        } else if ("css".equals(langId) || "scss".equals(langId)) {
+            return extractCssIndexEntries(text, rel, fileId);
+        }
+        return Collections.emptyList();
+    }
+
+    /**
+     * Extracts exported symbols ({@code js:export:<lowerName>#<relPath>}) and top-level root-scope
+     * declarations ({@code js:sym:<lowerName>#<relPath>}) from JS/TS source text.
+     */
+    public static List<IndexSymbolEntry> extractJsIndexEntries(String text, String relativePath, int fileId, int lineOffset) {
+        List<IndexSymbolEntry> entries = new ArrayList<>();
+        if (text == null || text.isEmpty()) return entries;
+        String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
+
+        TokenStream stream = JsLexer.tokenize(text);
+        JsSyntaxTree tree = JsParser.parseTopLevel(text, stream);
+        if (tree == null) return entries;
+
+        Map<String, String> signatures = new HashMap<>();
+        Map<String, String> docSummaries = new HashMap<>();
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int type = tree.nodeType[i];
+            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC) {
+                String name = tree.nodeName[i];
+                int ownerNode = i;
+                if ((name == null || name.isEmpty())
+                        && type == JsSyntaxTree.N_ARROW_FUNC
+                        && tree.nodeParent[i] > 0
+                        && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_VAR_DECL) {
+                    ownerNode = tree.nodeParent[i];
+                    name = tree.nodeName[ownerNode];
+                }
+                if (name != null && !name.isEmpty() && WorkspaceIndexService.isValidJsIdentifier(name)) {
+                    String detail = extractParametersDetail(tree, i);
+                    signatures.put(name, detail != null ? "(" + detail + ")" : "()");
+                    int docOffset = (tree.nodeParent[ownerNode] > 0 && tree.nodeType[tree.nodeParent[ownerNode]] == JsSyntaxTree.N_EXPORT)
+                            ? tree.nodeStart[tree.nodeParent[ownerNode]]
+                            : tree.nodeStart[ownerNode];
+                    DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(text, docOffset);
+                    if (docInfo != null && !docInfo.isEmpty()) {
+                        String docMd = docInfo.toMarkdown("function " + name + signatures.get(name), "javascript");
+                        if (!docMd.isEmpty()) {
+                            docSummaries.put(name, docMd);
+                        }
+                    }
+                }
+            } else if (type == JsSyntaxTree.N_CLASS_DECL) {
+                String name = tree.nodeName[i];
+                if (name != null && !name.isEmpty() && WorkspaceIndexService.isValidJsIdentifier(name)) {
+                    int docOffset = (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_EXPORT)
+                            ? tree.nodeStart[tree.nodeParent[i]]
+                            : tree.nodeStart[i];
+                    DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(text, docOffset);
+                    if (docInfo != null && !docInfo.isEmpty()) {
+                        String docMd = docInfo.toMarkdown("class " + name, "javascript");
+                        if (!docMd.isEmpty()) {
+                            docSummaries.put(name, docMd);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. ES6 exports and CommonJS module.exports -> js:export:<lowerName>#<relPath>
+        Set<String> exportedNames = new HashSet<>();
+        JsExportTable exportTable = JsExportTable.build(tree, rel);
+        for (int e = 0; e < exportTable.count; e++) {
+            String name = exportTable.exportName[e];
+            if (name != null && !name.isEmpty() && WorkspaceIndexService.isValidJsIdentifier(name) && exportedNames.add(name)) {
+                int line = findDeclarationLine(text, tree, name) + lineOffset;
+                String sig = signatures.getOrDefault(name, "Export");
+                String docSummary = docSummaries.get(name);
+                String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                        ? IndexSymbolEntry.formatDetail(sig, null, docSummary)
+                        : sig;
+                entries.add(new IndexSymbolEntry(
+                        SymbolKey.jsExportScoped(name, rel),
+                        name,
+                        IndexSymbolEntry.KIND_JS_EXPORT,
+                        IndexSymbolEntry.FLAG_EXPORTED,
+                        fileId,
+                        line,
+                        packedDetail,
+                        docSummary
+                ));
+            }
+        }
+
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_EXPORT && "default".equals(tree.nodeName[i])) {
+                int child = tree.nodeChild[i];
+                String defName = (child != 0) ? tree.nodeName[child] : null;
+                if (defName != null && !defName.isEmpty() && !"default".equals(defName)
+                        && WorkspaceIndexService.isValidJsIdentifier(defName) && exportedNames.add(defName)) {
+                    int line = offsetToPosition(text, Math.max(0, tree.nodeStart[i])).line + 1 + lineOffset;
+                    String sig = signatures.getOrDefault(defName, "Default Export");
+                    String docSummary = docSummaries.get(defName);
+                    String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                            ? IndexSymbolEntry.formatDetail(sig, null, docSummary)
+                            : sig;
+                    entries.add(new IndexSymbolEntry(
+                            SymbolKey.jsExportScoped(defName, rel),
+                            defName,
+                            IndexSymbolEntry.KIND_JS_EXPORT,
+                            IndexSymbolEntry.FLAG_EXPORTED,
+                            fileId,
+                            line,
+                            packedDetail,
+                            docSummary
+                    ));
+                }
+            }
+        }
+
+        scanCommonJsExports(text, rel, fileId, lineOffset, signatures, docSummaries, exportedNames, entries);
+
+        // 2. Top-level (root scope) function, class, const, let, var declarations -> js:sym:<lowerName>#<relPath>
+        Set<String> seenGlobals = new HashSet<>();
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int parent = tree.nodeParent[i];
+            boolean isRootScope = (parent == 0);
+            boolean isRootDestructuredVar = !isRootScope
+                    && parent > 0
+                    && parent < tree.nodeCount
+                    && tree.nodeType[parent] == JsSyntaxTree.N_VAR_DECL
+                    && "{destructure}".equals(tree.nodeName[parent])
+                    && tree.nodeParent[parent] == 0;
+            if (!isRootScope && !isRootDestructuredVar) continue;
+
+            int type = tree.nodeType[i];
+            if (type != JsSyntaxTree.N_FUNC_DECL && type != JsSyntaxTree.N_ARROW_FUNC
+                    && type != JsSyntaxTree.N_CLASS_DECL && type != JsSyntaxTree.N_VAR_DECL) {
+                continue;
+            }
+            if (tree.nodeTypeAnn != null && tree.nodeTypeAnn[i] != null &&
+                    (tree.nodeTypeAnn[i].startsWith("@IMPORT:") || tree.nodeTypeAnn[i].startsWith("@REQUIRE:") || tree.nodeTypeAnn[i].startsWith("@REQUIRE_PROP:"))) {
+                continue;
+            }
+
+            String name = tree.nodeName[i];
+            if (name == null || name.isEmpty() || !WorkspaceIndexService.isValidJsIdentifier(name)) continue;
+            if (exportedNames.contains(name) || !seenGlobals.add(name)) continue;
+
+            int line = offsetToPosition(text, Math.max(0, tree.nodeStart[i])).line + 1 + lineOffset;
+            String defaultDetail;
+            if (type == JsSyntaxTree.N_CLASS_DECL) {
+                defaultDetail = "class";
+            } else if (type == JsSyntaxTree.N_VAR_DECL) {
+                int kindFlag = tree.nodeExtra[i] & 0x3;
+                if (kindFlag == JsSyntaxTree.FLAG_CONST) defaultDetail = "const";
+                else if (kindFlag == JsSyntaxTree.FLAG_LET) defaultDetail = "let";
+                else if (kindFlag == JsSyntaxTree.FLAG_VAR) defaultDetail = "var";
+                else defaultDetail = "global";
+            } else {
+                defaultDetail = "global";
+            }
+            String detail = signatures.getOrDefault(name, defaultDetail);
+            String docSummary = docSummaries.get(name);
+            String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                    ? IndexSymbolEntry.formatDetail(detail, null, docSummary)
+                    : detail;
+
+            entries.add(new IndexSymbolEntry(
+                    SymbolKey.jsGlobalSymbol(name, rel),
+                    name,
+                    IndexSymbolEntry.KIND_JS_GLOBAL,
+                    IndexSymbolEntry.FLAG_NONE,
+                    fileId,
+                    line,
+                    packedDetail,
+                    docSummary
+            ));
+        }
+
+        return entries;
+    }
+
+    private static List<IndexSymbolEntry> extractHtmlIndexEntries(String text, String relativePath, int fileId) {
+        List<IndexSymbolEntry> entries = new ArrayList<>();
+        if (text == null || text.isEmpty()) return entries;
+        String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
+
+        HtmlTokenStream stream = HtmlLexer.tokenize(text);
+        ParseResult result = HtmlParser.parse(text, stream);
+        HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
+        Set<String> seenIds = new HashSet<>();
+        Set<String> seenClasses = new HashSet<>();
+
+        if (tree != null) {
+            for (int i = 1; i < tree.nodeCount; i++) {
+                if (tree.nodeType[i] == HtmlSyntaxTree.N_ATTRIBUTE) {
+                    String attrName = tree.nodeName[i];
+                    String rawVal = tree.nodeValue[i];
+                    if (attrName == null || rawVal == null) continue;
+                    int line = offsetToPosition(text, Math.max(0, tree.nodeStart[i])).line + 1;
+
+                    if ("id".equalsIgnoreCase(attrName)) {
+                        String id = stripQuotes(rawVal).trim();
+                        if (id.startsWith("#")) id = id.substring(1).trim();
+                        if (!id.isEmpty() && WorkspaceIndexService.isValidHtmlId(id) && seenIds.add(id.toLowerCase(Locale.ROOT))) {
+                            entries.add(new IndexSymbolEntry(
+                                    SymbolKey.htmlIdScoped(id, rel),
+                                    id,
+                                    IndexSymbolEntry.KIND_HTML_ID,
+                                    IndexSymbolEntry.FLAG_NONE,
+                                    fileId,
+                                    line,
+                                    "HTML ID"
+                            ));
+                        }
+                    } else if ("class".equalsIgnoreCase(attrName)) {
+                        String unquoted = stripQuotes(rawVal);
+                        int vLen = unquoted.length();
+                        int start = 0;
+                        for (int j = 0; j <= vLen; j++) {
+                            if (j == vLen || Character.isWhitespace(unquoted.charAt(j))) {
+                                if (j > start) {
+                                    String cls = unquoted.substring(start, j).trim();
+                                    if (!cls.isEmpty() && WorkspaceIndexService.isValidCssClassName(cls)
+                                            && seenClasses.add(cls.toLowerCase(Locale.ROOT))) {
+                                        entries.add(new IndexSymbolEntry(
+                                                SymbolKey.cssClassScoped(cls, rel),
+                                                cls,
+                                                IndexSymbolEntry.KIND_CSS_CLASS,
+                                                IndexSymbolEntry.FLAG_NONE,
+                                                fileId,
+                                                line,
+                                                "CSS Class"
+                                        ));
+                                    }
+                                }
+                                start = j + 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Embedded <style> classes
+        if (text.contains("<style")) {
+            Set<String> styleClasses = new HashSet<>();
+            Set<String> styleIds = new HashSet<>();
+            WorkspaceIndexService.extractEmbeddedStyleSymbolsFromText(text, styleClasses, styleIds, null);
+            for (String cls : styleClasses) {
+                if (seenClasses.add(cls.toLowerCase(Locale.ROOT))) {
+                    entries.add(new IndexSymbolEntry(
+                            SymbolKey.cssClassScoped(cls, rel),
+                            cls,
+                            IndexSymbolEntry.KIND_CSS_CLASS,
+                            IndexSymbolEntry.FLAG_NONE,
+                            fileId,
+                            1,
+                            "CSS Class"
+                    ));
+                }
+            }
+        }
+
+        // Inline <script> blocks -> top-level & exported JS symbols
+        if (text.contains("<script")) {
+            for (ScriptBlock block : extractInlineScriptBlocks(text)) {
+                entries.addAll(extractJsIndexEntries(block.content, rel, fileId, block.startLine));
+            }
+        }
+
+        return entries;
+    }
+
+    private static List<IndexSymbolEntry> extractCssIndexEntries(String text, String relativePath, int fileId) {
+        List<IndexSymbolEntry> entries = new ArrayList<>();
+        if (text == null || text.isEmpty()) return entries;
+        String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
+
+        Set<String> classes = new HashSet<>();
+        Set<String> ids = new HashSet<>();
+        Map<String, String> vars = new HashMap<>();
+        WorkspaceIndexService.extractSelectorsFromCssText(text, classes, ids, vars);
+
+        for (String cls : classes) {
+            entries.add(new IndexSymbolEntry(
+                    SymbolKey.cssClassScoped(cls, rel),
+                    cls,
+                    IndexSymbolEntry.KIND_CSS_CLASS,
+                    IndexSymbolEntry.FLAG_NONE,
+                    fileId,
+                    1,
+                    "CSS Class"
+            ));
+        }
+        for (String id : ids) {
+            entries.add(new IndexSymbolEntry(
+                    SymbolKey.cssId(id),
+                    id,
+                    IndexSymbolEntry.KIND_CSS_ID,
+                    IndexSymbolEntry.FLAG_NONE,
+                    fileId,
+                    1,
+                    "CSS ID"
+            ));
+        }
+        for (Map.Entry<String, String> v : vars.entrySet()) {
+            entries.add(new IndexSymbolEntry(
+                    SymbolKey.cssVar(v.getKey()),
+                    v.getKey(),
+                    IndexSymbolEntry.KIND_CSS_VARIABLE,
+                    IndexSymbolEntry.FLAG_NONE,
+                    fileId,
+                    1,
+                    v.getValue() != null && !v.getValue().isEmpty() ? v.getValue() : "CSS Variable"
+            ));
+        }
+        return entries;
+    }
+
+    private static void scanCommonJsExports(String text, String relPath, int fileId, int lineOffset,
+                                            Map<String, String> signatures, Map<String, String> docSummaries,
+                                            Set<String> exportedNames, List<IndexSymbolEntry> out) {
+        int searchFrom = 0;
+        while (searchFrom < text.length()) {
+            int idx = text.indexOf("module.exports", searchFrom);
+            if (idx < 0) break;
+            int after = idx + 14;
+            int line = offsetToPosition(text, idx).line + 1 + lineOffset;
+            if (after < text.length() && text.charAt(after) == '.') {
+                // module.exports.foo = ...
+                int propStart = after + 1;
+                int p = propStart;
+                while (p < text.length() && (Character.isLetterOrDigit(text.charAt(p)) || text.charAt(p) == '_' || text.charAt(p) == '$')) {
+                    p++;
+                }
+                String propName = (p > propStart) ? text.substring(propStart, p) : "";
+                if (WorkspaceIndexService.isValidJsIdentifier(propName) && exportedNames.add(propName)) {
+                    String sig = signatures.getOrDefault(propName, "module.exports");
+                    String doc = docSummaries.get(propName);
+                    out.add(new IndexSymbolEntry(SymbolKey.jsExportScoped(propName, relPath), propName,
+                            IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, sig, doc));
+                }
+                searchFrom = p;
+                continue;
+            }
+
+            int eq = text.indexOf('=', after);
+            if (eq < 0) break;
+            int p = eq + 1;
+            while (p < text.length() && Character.isWhitespace(text.charAt(p))) p++;
+            if (p < text.length() && text.charAt(p) == '{') {
+                int close = text.indexOf('}', p + 1);
+                if (close > p) {
+                    String inner = text.substring(p + 1, close);
+                    for (String part : inner.split(",")) {
+                        String name = part.trim();
+                        int commentIdx = name.indexOf("//");
+                        if (commentIdx >= 0) name = name.substring(0, commentIdx).trim();
+                        if (name.isEmpty()) continue;
+                        int colon = name.indexOf(':');
+                        int paren = name.indexOf('(');
+                        if (colon > 0 && (paren < 0 || colon < paren)) {
+                            name = name.substring(0, colon).trim();
+                        } else if (paren > 0) {
+                            name = name.substring(0, paren).trim();
+                        }
+                        name = stripQuotes(name).trim();
+                        if (WorkspaceIndexService.isValidJsIdentifier(name) && exportedNames.add(name)) {
+                            String sig = signatures.getOrDefault(name, "module.exports");
+                            String doc = docSummaries.get(name);
+                            out.add(new IndexSymbolEntry(SymbolKey.jsExportScoped(name, relPath), name,
+                                    IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, sig, doc));
+                        }
+                    }
+                    searchFrom = close + 1;
+                    continue;
+                }
+            } else {
+                int start = p;
+                while (p < text.length() && (Character.isLetterOrDigit(text.charAt(p)) || text.charAt(p) == '_' || text.charAt(p) == '$')) {
+                    p++;
+                }
+                String name = (p > start) ? text.substring(start, p) : "";
+                if (WorkspaceIndexService.isValidJsIdentifier(name) && exportedNames.add(name)) {
+                    String sig = signatures.getOrDefault(name, "module.exports");
+                    String doc = docSummaries.get(name);
+                    out.add(new IndexSymbolEntry(SymbolKey.jsExportScoped(name, relPath), name,
+                            IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_EXPORTED, fileId, line, sig, doc));
+                }
+            }
+            searchFrom = Math.max(after, p);
+        }
+    }
+
+    private static int findDeclarationLine(String text, JsSyntaxTree tree, String name) {
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (name.equals(tree.nodeName[i])) {
+                return offsetToPosition(text, Math.max(0, tree.nodeStart[i])).line + 1;
+            }
+        }
+        return 1;
+    }
+
+    private static final class ScriptBlock {
+        final String content;
+        final int startLine;
+
+        ScriptBlock(String content, int startLine) {
+            this.content = content;
+            this.startLine = startLine;
+        }
+    }
+
+    private static List<ScriptBlock> extractInlineScriptBlocks(String html) {
+        List<ScriptBlock> blocks = new ArrayList<>();
+        if (html == null || !html.contains("<script")) return blocks;
+        int len = html.length();
+        int p = 0;
+        while (p < len) {
+            if (html.startsWith("<!--", p)) {
+                int end = html.indexOf("-->", p + 4);
+                p = (end == -1) ? len : end + 3;
+                continue;
+            }
+            if (p + 7 < len && html.charAt(p) == '<'
+                    && (html.charAt(p + 1) == 's' || html.charAt(p + 1) == 'S')
+                    && (html.charAt(p + 2) == 'c' || html.charAt(p + 2) == 'C')
+                    && (html.charAt(p + 3) == 'r' || html.charAt(p + 3) == 'R')
+                    && (html.charAt(p + 4) == 'i' || html.charAt(p + 4) == 'I')
+                    && (html.charAt(p + 5) == 'p' || html.charAt(p + 5) == 'P')
+                    && (html.charAt(p + 6) == 't' || html.charAt(p + 6) == 'T')
+                    && (Character.isWhitespace(html.charAt(p + 7)) || html.charAt(p + 7) == '/' || html.charAt(p + 7) == '>')) {
+                int tagEnd = html.indexOf('>', p + 7);
+                if (tagEnd == -1) break;
+                String tag = html.substring(p, tagEnd);
+                if (!tag.toLowerCase(Locale.US).contains("src=")) {
+                    int contentStart = tagEnd + 1;
+                    int closeIdx = WorkspaceIndexService.indexOfIgnoreCaseStatic(html, "</script", contentStart);
+                    if (closeIdx > contentStart) {
+                        String js = html.substring(contentStart, closeIdx);
+                        int startLine = offsetToPosition(html, contentStart).line;
+                        blocks.add(new ScriptBlock(js, startLine));
+                    }
+                }
+                p = tagEnd + 1;
+                continue;
+            }
+            p++;
+        }
+        return blocks;
     }
 
     private static String stripQuotes(String str) {
