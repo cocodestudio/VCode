@@ -30,14 +30,16 @@ public class JsSignatureParser {
         JsSyntaxTree tree = com.cocode.vcode.ide.core.language.js.JsParser.parseFull(text, tokens);
         com.cocode.vcode.ide.core.language.js.ScopeTree scopeTree = com.cocode.vcode.ide.core.language.js.ScopeTree.build(tree);
 
-        CallFrame innerCall = findInnermostCall(text, offset);
         int callNode = 0;
         int activeOpenParen = -1;
         String funcName = null;
+        int argIndex = 0;
 
-        if (innerCall != null && isCursorInsideCall(text, innerCall.openParen, offset)) {
-            activeOpenParen = innerCall.openParen;
-            funcName = innerCall.funcName;
+        BackwardCallScan backwardScan = scanBackwardFromCursor(text, offset);
+        if (backwardScan != null && isCursorInsideCall(text, backwardScan.openParen, offset)) {
+            activeOpenParen = backwardScan.openParen;
+            funcName = extractFunctionNameBeforeParen(text, activeOpenParen);
+            argIndex = backwardScan.activeParameterIndex;
             for (int j = 1; j < tree.nodeCount; j++) {
                 if (tree.nodeType[j] == JsSyntaxTree.N_CALL_EXPR) {
                     int p = findOpenParenForCall(text, tree, j);
@@ -49,7 +51,7 @@ public class JsSignatureParser {
             }
         }
 
-        // Fallback: search AST nodes if findInnermostCall found no enclosing call
+        // Fallback: search AST nodes if backward scan found no enclosing call
         if (activeOpenParen < 0) {
             for (int j = 1; j < tree.nodeCount; j++) {
                 if (tree.nodeType[j] == JsSyntaxTree.N_CALL_EXPR) {
@@ -65,16 +67,8 @@ public class JsSignatureParser {
             if (callNode > 0) {
                 funcName = tree.nodeName[callNode];
             }
-        }
-
-        // Secondary fallback: innermost unclosed '(' closest to cursor
-        int unclosedParen = findInnermostUnclosedParen(text, offset);
-        if (unclosedParen > activeOpenParen && isCursorInsideCall(text, unclosedParen, offset)) {
-            String extracted = extractFunctionNameBeforeParen(text, unclosedParen);
-            if (extracted != null && !extracted.isEmpty()) {
-                activeOpenParen = unclosedParen;
-                funcName = extracted;
-                callNode = 0;
+            if (activeOpenParen >= 0) {
+                argIndex = computeArgIndex(text, activeOpenParen, offset);
             }
         }
 
@@ -94,8 +88,6 @@ public class JsSignatureParser {
         if (funcName.isEmpty()) {
             return null;
         }
-
-        int argIndex = computeArgIndex(text, activeOpenParen, offset);
 
         String baseIdentifier = funcName;
         int dotIdx = funcName.lastIndexOf('.');
@@ -879,111 +871,446 @@ public class JsSignatureParser {
         return candidate.isEmpty() ? null : candidate;
     }
 
-    public static int computeArgIndex(String text, int openParenOffset, int cursorOffset) {
-        if (text == null || openParenOffset < 0 || cursorOffset <= openParenOffset) return 0;
-        int depth = 0;
+    /**
+     * Result of scanning backward from the cursor to find the active call's opening parenthesis
+     * and zero-based active parameter index.
+     */
+    public static final class BackwardCallScan {
+        public final int openParen;
+        public final int activeParameterIndex;
+
+        public BackwardCallScan(int openParen, int activeParameterIndex) {
+            this.openParen = openParen;
+            this.activeParameterIndex = activeParameterIndex;
+        }
+    }
+
+    /**
+     * Scans backward from {@code cursorOffset} to locate the enclosing function call's opening
+     * parenthesis and count depth-zero commas, skipping characters inside string literals
+     * ({@code '...'}, {@code "..."}, {@code `...`}) and comments ({@code //...}, {@code /*...*&#47;}).
+     */
+    public static BackwardCallScan scanBackwardFromCursor(String text, int cursorOffset) {
+        if (text == null || cursorOffset <= 0 || cursorOffset > text.length()) {
+            return null;
+        }
+        int parenDepth = 0;
         int bracketDepth = 0;
         int braceDepth = 0;
-        int tplDepth = 0;
-        int[] tplBraceStack = new int[32];
-        int argIndex = 0;
+        int commaCount = 0;
+        int i = cursorOffset - 1;
+        int cachedLineStart = -2;
+        int cachedLineCommentStart = -1;
+
+        while (i >= 0) {
+            int lineStart = findLineStart(text, i);
+            if (lineStart != cachedLineStart) {
+                cachedLineStart = lineStart;
+                cachedLineCommentStart = findLineCommentStartOnLine(text, lineStart, i);
+            }
+            if (cachedLineCommentStart >= 0 && i >= cachedLineCommentStart) {
+                i = cachedLineCommentStart - 1;
+                continue;
+            }
+
+            char c = text.charAt(i);
+
+            // Skip block comments /* ... */ when encountering closing */ backward.
+            if (c == '/' && i > 0 && text.charAt(i - 1) == '*') {
+                int blockOpen = findBlockCommentStartBackward(text, i - 2);
+                if (blockOpen < 0) {
+                    return null;
+                }
+                i = blockOpen - 1;
+                continue;
+            }
+
+            // Skip single- and double-quoted string literals ('...' and "...") when at an unescaped closing quote.
+            if ((c == '\'' || c == '"') && isUnescapedQuote(text, i)) {
+                int openingQuote = findMatchingSingleLineQuoteOpen(text, lineStart, i, c);
+                if (openingQuote >= 0) {
+                    i = openingQuote - 1;
+                    continue;
+                }
+                i--;
+                continue;
+            }
+
+            // Skip template literals (`...`) when at an unescaped closing backtick.
+            if (c == '`' && isUnescapedQuote(text, i)) {
+                int openingBacktick = findMatchingTemplateOpenBackward(text, i);
+                if (openingBacktick >= 0) {
+                    i = openingBacktick - 1;
+                    continue;
+                }
+                i--;
+                continue;
+            }
+
+            if (c == ')') {
+                parenDepth++;
+            } else if (c == '(') {
+                if (parenDepth == 0) {
+                    if (bracketDepth == 0 && braceDepth == 0) {
+                        String candidate = extractFunctionNameBeforeParen(text, i);
+                        if (candidate != null && !candidate.isEmpty()) {
+                            return new BackwardCallScan(i, commaCount);
+                        }
+                        // Parenthesized grouping expression rather than a function call; reset inner commas and keep scanning.
+                        commaCount = 0;
+                    }
+                } else {
+                    parenDepth--;
+                }
+            } else if (c == ']') {
+                bracketDepth++;
+            } else if (c == '[') {
+                if (bracketDepth > 0) {
+                    bracketDepth--;
+                }
+            } else if (c == '}') {
+                braceDepth++;
+            } else if (c == '{') {
+                if (braceDepth > 0) {
+                    braceDepth--;
+                } else if (parenDepth == 0 && bracketDepth == 0) {
+                    return null;
+                }
+            } else if (c == ';' && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
+                return null;
+            } else if (c == ',' && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
+                commaCount++;
+            }
+
+            i--;
+        }
+        return null;
+    }
+
+    public static int computeArgIndex(String text, int openParenOffset, int cursorOffset) {
+        if (text == null || openParenOffset < 0 || cursorOffset <= openParenOffset) {
+            return 0;
+        }
+        int limit = Math.min(cursorOffset, text.length());
+        int parenDepth = 0;
+        int bracketDepth = 0;
+        int braceDepth = 0;
+        int commaCount = 0;
+        int i = limit - 1;
+        int cachedLineStart = -2;
+        int cachedLineCommentStart = -1;
+
+        while (i > openParenOffset) {
+            int lineStart = findLineStart(text, i);
+            if (lineStart != cachedLineStart) {
+                cachedLineStart = lineStart;
+                cachedLineCommentStart = findLineCommentStartOnLine(text, lineStart, i);
+            }
+            if (cachedLineCommentStart >= 0 && i >= cachedLineCommentStart) {
+                i = cachedLineCommentStart - 1;
+                continue;
+            }
+
+            char c = text.charAt(i);
+
+            if (c == '/' && i - 1 > openParenOffset && text.charAt(i - 1) == '*') {
+                int blockOpen = findBlockCommentStartBackward(text, i - 2);
+                if (blockOpen <= openParenOffset) {
+                    break;
+                }
+                i = blockOpen - 1;
+                continue;
+            }
+
+            if ((c == '\'' || c == '"') && isUnescapedQuote(text, i)) {
+                int openingQuote = findMatchingSingleLineQuoteOpen(text, Math.max(lineStart, openParenOffset + 1), i, c);
+                if (openingQuote > openParenOffset) {
+                    i = openingQuote - 1;
+                    continue;
+                }
+                i--;
+                continue;
+            }
+
+            if (c == '`' && isUnescapedQuote(text, i)) {
+                int openingBacktick = findMatchingTemplateOpenBackward(text, i);
+                if (openingBacktick > openParenOffset) {
+                    i = openingBacktick - 1;
+                    continue;
+                }
+                i--;
+                continue;
+            }
+
+            if (c == ')') {
+                parenDepth++;
+            } else if (c == '(') {
+                if (parenDepth > 0) {
+                    parenDepth--;
+                }
+            } else if (c == ']') {
+                bracketDepth++;
+            } else if (c == '[') {
+                if (bracketDepth > 0) {
+                    bracketDepth--;
+                }
+            } else if (c == '}') {
+                braceDepth++;
+            } else if (c == '{') {
+                if (braceDepth > 0) {
+                    braceDepth--;
+                }
+            } else if (c == ',' && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
+                commaCount++;
+            }
+
+            i--;
+        }
+        return commaCount;
+    }
+
+    private static int findLineStart(String text, int offset) {
+        int p = Math.min(offset, text.length() - 1);
+        while (p >= 0 && text.charAt(p) != '\n') {
+            p--;
+        }
+        return p + 1;
+    }
+
+    private static boolean isUnescapedQuote(String text, int quoteOffset) {
+        int backslashes = 0;
+        int k = quoteOffset - 1;
+        while (k >= 0 && text.charAt(k) == '\\') {
+            backslashes++;
+            k--;
+        }
+        return (backslashes & 1) == 0;
+    }
+
+    private static int findBlockCommentStartBackward(String text, int searchFrom) {
+        for (int k = searchFrom; k >= 1; k--) {
+            if (text.charAt(k) == '*' && text.charAt(k - 1) == '/') {
+                return k - 1;
+            }
+        }
+        return -1;
+    }
+
+    private static int findLineCommentStartOnLine(String text, int lineStart, int maxOffset) {
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean inBacktick = false;
+        boolean inBlock = false;
+        int limit = Math.min(maxOffset, text.length() - 1);
+        for (int k = lineStart; k <= limit; k++) {
+            char ch = text.charAt(k);
+            if (inBlock) {
+                if (ch == '*' && k + 1 <= limit && text.charAt(k + 1) == '/') {
+                    inBlock = false;
+                    k++;
+                }
+                continue;
+            }
+            if (inSingle) {
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '\'') {
+                    inSingle = false;
+                }
+                continue;
+            }
+            if (inDouble) {
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '"') {
+                    inDouble = false;
+                }
+                continue;
+            }
+            if (inBacktick) {
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '`') {
+                    inBacktick = false;
+                }
+                continue;
+            }
+            if (ch == '\'') {
+                inSingle = true;
+            } else if (ch == '"') {
+                inDouble = true;
+            } else if (ch == '`') {
+                inBacktick = true;
+            } else if (ch == '/' && k + 1 < text.length()) {
+                char next = text.charAt(k + 1);
+                if (next == '*') {
+                    inBlock = true;
+                    k++;
+                } else if (next == '/') {
+                    if (!closesMultiLineBlockCommentLaterOnLine(text, k + 2)) {
+                        return k;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static boolean closesMultiLineBlockCommentLaterOnLine(String text, int from) {
+        for (int k = from; k < text.length(); k++) {
+            char ch = text.charAt(k);
+            if (ch == '\n' || ch == '\r') {
+                return false;
+            }
+            if (ch == '/' && k + 1 < text.length() && text.charAt(k + 1) == '*') {
+                return false;
+            }
+            if (ch == '*' && k + 1 < text.length() && text.charAt(k + 1) == '/') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int findMatchingSingleLineQuoteOpen(String text, int lineStart, int closeQuoteOffset, char quoteChar) {
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean inBlock = false;
+        int singleStart = -1;
+        int doubleStart = -1;
+        for (int k = lineStart; k <= closeQuoteOffset; k++) {
+            char ch = text.charAt(k);
+            if (inBlock) {
+                if (ch == '*' && k + 1 <= closeQuoteOffset && text.charAt(k + 1) == '/') {
+                    inBlock = false;
+                    k++;
+                }
+                continue;
+            }
+            if (inSingle) {
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '\'') {
+                    if (k == closeQuoteOffset && quoteChar == '\'') {
+                        return singleStart;
+                    }
+                    inSingle = false;
+                    singleStart = -1;
+                }
+                continue;
+            }
+            if (inDouble) {
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '"') {
+                    if (k == closeQuoteOffset && quoteChar == '"') {
+                        return doubleStart;
+                    }
+                    inDouble = false;
+                    doubleStart = -1;
+                }
+                continue;
+            }
+            if (ch == '/' && k + 1 <= closeQuoteOffset && text.charAt(k + 1) == '*') {
+                inBlock = true;
+                k++;
+            } else if (ch == '\'') {
+                inSingle = true;
+                singleStart = k;
+            } else if (ch == '"') {
+                inDouble = true;
+                doubleStart = k;
+            }
+        }
+        return -1;
+    }
+
+    private static int findMatchingTemplateOpenBackward(String text, int closeBacktickOffset) {
+        // Verify backtick parity from the start of the document so an unclosed opening backtick
+        // does not falsely pair with an earlier closed template literal.
+        int tickCount = 0;
         boolean inSingle = false;
         boolean inDouble = false;
         boolean inLineComment = false;
         boolean inBlockComment = false;
-        int limit = Math.min(cursorOffset, text.length());
-
-        for (int i = openParenOffset + 1; i < limit; i++) {
-            char c = text.charAt(i);
-            char prev = (i > openParenOffset + 1) ? text.charAt(i - 1) : 0;
-
+        for (int k = 0; k <= closeBacktickOffset; k++) {
+            char ch = text.charAt(k);
             if (inLineComment) {
-                if (c == '\n') inLineComment = false;
+                if (ch == '\n') {
+                    inLineComment = false;
+                }
                 continue;
             }
             if (inBlockComment) {
-                if (prev == '*' && c == '/') inBlockComment = false;
+                if (ch == '*' && k + 1 <= closeBacktickOffset && text.charAt(k + 1) == '/') {
+                    inBlockComment = false;
+                    k++;
+                }
                 continue;
             }
             if (inSingle) {
-                if (c == '\'' && prev != '\\') inSingle = false;
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '\'') {
+                    inSingle = false;
+                }
                 continue;
             }
             if (inDouble) {
-                if (c == '"' && prev != '\\') inDouble = false;
-                continue;
-            }
-
-            boolean inTplText = (tplDepth > 0 && tplBraceStack[tplDepth - 1] == -1);
-            if (inTplText) {
-                if (c == '`' && prev != '\\') {
-                    tplDepth--;
-                    continue;
-                }
-                if (c == '$' && i + 1 < limit && text.charAt(i + 1) == '{') {
-                    tplBraceStack[tplDepth - 1] = 1;
-                    i++;
-                    continue;
+                if (ch == '\\') {
+                    k++;
+                } else if (ch == '"') {
+                    inDouble = false;
                 }
                 continue;
             }
-
-            if (c == '/' && i + 1 < limit) {
-                char next = text.charAt(i + 1);
+            if (ch == '/' && k + 1 <= closeBacktickOffset) {
+                char next = text.charAt(k + 1);
                 if (next == '/') {
                     inLineComment = true;
-                    i++;
+                    k++;
                     continue;
-                } else if (next == '*') {
+                }
+                if (next == '*') {
                     inBlockComment = true;
-                    i++;
+                    k++;
                     continue;
                 }
             }
-
-            if (c == '\'') {
+            if (ch == '\'') {
                 inSingle = true;
-                continue;
-            }
-            if (c == '"') {
+            } else if (ch == '"') {
                 inDouble = true;
-                continue;
-            }
-            if (c == '`') {
-                if (tplDepth < tplBraceStack.length) {
-                    tplBraceStack[tplDepth++] = -1;
-                }
-                continue;
-            }
-            if (tplDepth > 0 && tplBraceStack[tplDepth - 1] > 0) {
-                if (c == '{') {
-                    tplBraceStack[tplDepth - 1]++;
-                } else if (c == '}') {
-                    tplBraceStack[tplDepth - 1]--;
-                    if (tplBraceStack[tplDepth - 1] == 0) {
-                        tplBraceStack[tplDepth - 1] = -1;
-                        continue;
-                    }
-                }
-            }
-
-            if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                if (depth > 0) depth--;
-            } else if (c == '[') {
-                bracketDepth++;
-            } else if (c == ']') {
-                if (bracketDepth > 0) bracketDepth--;
-            } else if (c == '{') {
-                braceDepth++;
-            } else if (c == '}') {
-                if (braceDepth > 0) braceDepth--;
-            } else if (c == ',' && depth == 0 && bracketDepth == 0 && braceDepth == 0 && tplDepth == 0) {
-                argIndex++;
+            } else if (ch == '`') {
+                tickCount++;
             }
         }
-        return argIndex;
+        if ((tickCount & 1) != 0) {
+            return -1;
+        }
+
+        int braceDepth = 0;
+        for (int k = closeBacktickOffset - 1; k >= 0; k--) {
+            char ch = text.charAt(k);
+            if (ch == '/' && k > 0 && text.charAt(k - 1) == '*') {
+                int blockOpen = findBlockCommentStartBackward(text, k - 2);
+                if (blockOpen < 0) {
+                    return -1;
+                }
+                k = blockOpen;
+                continue;
+            }
+            if (ch == '}') {
+                braceDepth++;
+            } else if (ch == '{') {
+                if (braceDepth > 0) {
+                    braceDepth--;
+                }
+            } else if (ch == '`' && braceDepth == 0 && isUnescapedQuote(text, k)) {
+                return k;
+            }
+        }
+        return -1;
     }
 
     public static int findMatchingParen(String text, int openParenOffset) {

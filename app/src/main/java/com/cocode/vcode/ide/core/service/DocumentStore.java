@@ -4,10 +4,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 
-import java.io.File;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -42,25 +42,11 @@ public final class DocumentStore {
     }
 
     /**
-     * Canonicalizes a file URI into a standard absolute file path identifier.
+     * Canonicalizes a file URI or path into a single normalized absolute path identifier.
      */
     @Nullable
     public static String canonicalize(@Nullable String uri) {
-        if (uri == null) return null;
-        String clean = uri;
-        if (clean.startsWith("file://")) {
-            clean = clean.substring(7);
-        } else if (clean.startsWith("file:/")) {
-            clean = clean.substring(6);
-        }
-        if (clean.startsWith("/") && clean.length() > 2 && clean.charAt(2) == ':') {
-            clean = clean.substring(1);
-        }
-        try {
-            return new File(clean).getAbsolutePath();
-        } catch (Exception e) {
-            return clean;
-        }
+        return UriNormalizer.normalize(uri);
     }
 
     /**
@@ -77,7 +63,7 @@ public final class DocumentStore {
                                      @Nullable String languageId,
                                      int version,
                                      @Nullable CharSequence initialText) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) {
             throw new IllegalArgumentException("uri must not be null");
         }
@@ -107,7 +93,7 @@ public final class DocumentStore {
                                 @Nullable LspRange range,
                                 int rangeLength,
                                 @Nullable String newText) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) {
             throw new IllegalArgumentException("uri must not be null");
         }
@@ -138,7 +124,7 @@ public final class DocumentStore {
      * @return true if the document was active and removed, false otherwise
      */
     public boolean closeDocument(@Nullable String uri) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) return false;
 
         DocumentEntry removed = documents.remove(canonicalUri);
@@ -158,7 +144,7 @@ public final class DocumentStore {
      */
     @Nullable
     public TextSnapshot getSnapshot(@Nullable String uri) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) return null;
 
         DocumentEntry entry = documents.get(canonicalUri);
@@ -173,7 +159,7 @@ public final class DocumentStore {
      * Checks if the document is currently tracked as active.
      */
     public boolean isDocumentOpen(@Nullable String uri) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         return canonicalUri != null && documents.containsKey(canonicalUri);
     }
 
@@ -181,7 +167,7 @@ public final class DocumentStore {
      * Returns the current version counter of the document, or -1 if not tracked.
      */
     public int getDocumentVersion(@Nullable String uri) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) return -1;
         DocumentEntry entry = documents.get(canonicalUri);
         return entry != null ? entry.getVersion() : -1;
@@ -192,7 +178,7 @@ public final class DocumentStore {
      */
     @NonNull
     public String getLanguageId(@Nullable String uri) {
-        String canonicalUri = canonicalize(uri);
+        String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) return "plaintext";
         DocumentEntry entry = documents.get(canonicalUri);
         return entry != null ? entry.getLanguageId() : "plaintext";

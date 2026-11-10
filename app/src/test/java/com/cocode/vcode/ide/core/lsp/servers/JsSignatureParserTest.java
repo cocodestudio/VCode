@@ -628,5 +628,42 @@ public class JsSignatureParserTest {
         assertFalse(help.signatures.isEmpty());
         assertTrue("Signature should contain toFixed", help.signatures.get(0).label.contains("toFixed"));
     }
+
+    @Test
+    public void testBackwardScanSkipsStringsAndCommentsWhenCountingCommas() {
+        // Double-quoted, single-quoted, template literals, and escaped quotes containing commas
+        String[] callForms = new String[]{
+                "function fn(a, b, c) {}\nfn(\"a, b\", ",
+                "function fn(a, b, c) {}\nfn('a, b', ",
+                "function fn(a, b, c) {}\nfn(`a, b`, ",
+                "function fn(a, b, c) {}\nfn(\"a\\\", b\", ",
+                "function fn(a, b, c) {}\nfn(/* a, b, ( */ x, ",
+                "function fn(a, b, c) {}\nfn(x, // a, b, (\n   "
+        };
+
+        for (String code : callForms) {
+            int line = 0;
+            for (int k = 0; k < code.length(); k++) {
+                if (code.charAt(k) == '\n') {
+                    line++;
+                }
+            }
+            int lastNewline = code.lastIndexOf('\n');
+            int col = code.length() - lastNewline - 1;
+            LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+            LspPosition pos = new LspPosition(line, col);
+
+            LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+            assertNotNull("Expected signature help for: " + code, help);
+            assertEquals("Expected activeParameter == 1 (not 2) for: " + code, 1, help.activeParameter);
+        }
+
+        // Direct backward scan verification on fn("a, b", |)
+        String snippet = "fn(\"a, b\", ";
+        JsSignatureParser.BackwardCallScan scan = JsSignatureParser.scanBackwardFromCursor(snippet, snippet.length());
+        assertNotNull(scan);
+        assertEquals(2, scan.openParen);
+        assertEquals(1, scan.activeParameterIndex);
+    }
 }
 

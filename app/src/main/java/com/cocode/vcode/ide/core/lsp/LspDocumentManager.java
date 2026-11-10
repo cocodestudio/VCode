@@ -1,26 +1,41 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
-import java.io.File;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Tracks active open documents and provides O(1) position ↔ flat offset mapping
- * across the editor and language servers using {@link OffsetIndexCache}.
+ * Facade over {@link DocumentStore} providing {@link LspDocument} views and O(1)
+ * position ↔ flat offset mapping without duplicating document text buffers.
  */
 public final class LspDocumentManager {
 
     private static volatile LspDocumentManager sInstance;
 
-    private final ConcurrentHashMap<String, LspDocument> documents = new ConcurrentHashMap<>();
+    private static final class SnapshotView {
+        final TextSnapshot snapshot;
+        final LspDocument document;
+
+        SnapshotView(TextSnapshot snapshot, LspDocument document) {
+            this.snapshot = snapshot;
+            this.document = document;
+        }
+    }
+
+    // Lightweight view cache mapping canonical URIs to the LspDocument bound to the latest TextSnapshot.
+    private final ConcurrentHashMap<String, SnapshotView> viewCache = new ConcurrentHashMap<>();
 
     private LspDocumentManager() {
     }
@@ -36,26 +51,13 @@ public final class LspDocumentManager {
         return sInstance;
     }
 
-    public static String canonicalize(String uri) {
-        if (uri == null) return null;
-        String clean = uri;
-        if (clean.startsWith("file://")) {
-            clean = clean.substring(7);
-        } else if (clean.startsWith("file:/")) {
-            clean = clean.substring(6);
-        }
-        if (clean.startsWith("/") && clean.length() > 2 && clean.charAt(2) == ':') {
-            clean = clean.substring(1);
-        }
-        try {
-            return new File(clean).getAbsolutePath();
-        } catch (Exception e) {
-            return clean;
-        }
+    @Nullable
+    public static String canonicalize(@Nullable String uri) {
+        return UriNormalizer.normalize(uri);
     }
 
     /**
-     * Registers an opened document snapshot.
+     * Registers an opened document snapshot in {@link DocumentStore}.
      */
     public LspDocument openDocument(TextDocumentItem item) {
         if (item == null) return null;
@@ -63,57 +65,57 @@ public final class LspDocumentManager {
     }
 
     /**
-     * Registers an opened document snapshot with precomputed {@link OffsetIndexCache}.
+     * Registers an opened document snapshot in {@link DocumentStore} and caches its view.
      */
     public LspDocument openDocument(String uri, String text, String languageId, int version) {
-        if (uri == null) return null;
-        String canonicalUri = canonicalize(uri);
-        LspDocument doc = new LspDocument(canonicalUri, text, languageId, version);
-        documents.put(canonicalUri, doc);
+        String normalizedUri = UriNormalizer.normalize(uri);
+        if (normalizedUri == null) return null;
+        TextSnapshot snapshot = DocumentStore.getInstance().openDocument(normalizedUri, languageId, version, text);
+        LspDocument doc = snapshot.toLspDocument();
+        viewCache.put(normalizedUri, new SnapshotView(snapshot, doc));
         return doc;
     }
 
     /**
-     * Updates an active document with new full text and increments version.
+     * Updates an active document in {@link DocumentStore} with new full text and version.
      */
     public LspDocument updateDocument(String uri, String newText, int newVersion) {
-        if (uri == null) return null;
-        String canonicalUri = canonicalize(uri);
-        LspDocument old = documents.get(canonicalUri);
-        if (old != null && old.version > newVersion) {
-            return old;
+        String normalizedUri = UriNormalizer.normalize(uri);
+        if (normalizedUri == null) return null;
+        DocumentStore store = DocumentStore.getInstance();
+        TextSnapshot existing = store.getSnapshot(normalizedUri);
+        if (existing != null && existing.getVersion() > newVersion) {
+            return getDocument(normalizedUri);
         }
-        String lang = (old != null) ? old.languageId : "plaintext";
-        LspDocument doc = new LspDocument(canonicalUri, newText, lang, newVersion);
-        documents.put(canonicalUri, doc);
-        return doc;
+        if (existing == null) {
+            TextSnapshot opened = store.openDocument(normalizedUri, "plaintext", newVersion, newText);
+            LspDocument doc = opened.toLspDocument();
+            viewCache.put(normalizedUri, new SnapshotView(opened, doc));
+            return doc;
+        }
+        store.applyChange(normalizedUri, newVersion, null, 0, newText);
+        return getDocument(normalizedUri);
     }
 
     /**
-     * Updates an active document from LSP change events.
+     * Updates an active document in {@link DocumentStore} from LSP change events.
      */
     public LspDocument updateDocument(VersionedTextDocumentIdentifier docId, List<TextDocumentContentChangeEvent> changes, String fullText) {
         if (docId == null) return null;
-        String canonicalUri = canonicalize(docId.uri);
-        LspDocument old = documents.get(canonicalUri);
-        String lang = (old != null) ? old.languageId : "plaintext";
-
-        String textToUse = fullText;
-        if (textToUse == null && changes != null && !changes.isEmpty()) {
+        String normalizedUri = UriNormalizer.normalize(docId.uri);
+        if (normalizedUri == null) return null;
+        if (fullText != null) {
+            return updateDocument(normalizedUri, fullText, docId.version);
+        }
+        DocumentStore store = DocumentStore.getInstance();
+        if (changes != null && !changes.isEmpty()) {
             for (TextDocumentContentChangeEvent change : changes) {
-                if (change != null && change.range == null && change.text != null) {
-                    textToUse = change.text;
-                    break;
-                }
+                if (change == null) continue;
+                store.applyChange(normalizedUri, docId.version, change.range, change.rangeLength, change.text);
             }
+            return getDocument(normalizedUri);
         }
-        if (textToUse == null) {
-            textToUse = (old != null) ? old.text : "";
-        }
-
-        LspDocument doc = new LspDocument(canonicalUri, textToUse, lang, docId.version);
-        documents.put(canonicalUri, doc);
-        return doc;
+        return updateDocument(normalizedUri, "", docId.version);
     }
 
     /**
@@ -125,27 +127,44 @@ public final class LspDocumentManager {
     }
 
     /**
-     * Closes an active document.
+     * Closes an active document in {@link DocumentStore} and evicts its cached view.
      */
     public LspDocument closeDocument(String uri) {
-        if (uri == null) return null;
-        return documents.remove(canonicalize(uri));
+        String normalizedUri = UriNormalizer.normalize(uri);
+        if (normalizedUri == null) return null;
+        LspDocument previous = getDocument(normalizedUri);
+        viewCache.remove(normalizedUri);
+        DocumentStore.getInstance().closeDocument(normalizedUri);
+        return previous;
     }
 
     /**
-     * Retrieves the current snapshot of an active document.
+     * Retrieves the {@link LspDocument} view bound to the current {@link TextSnapshot}
+     * in {@link DocumentStore}, rebuilding the view only when the snapshot revision changes.
      */
     public LspDocument getDocument(String uri) {
-        if (uri == null) return null;
-        return documents.get(canonicalize(uri));
+        String normalizedUri = UriNormalizer.normalize(uri);
+        if (normalizedUri == null) return null;
+        TextSnapshot snapshot = DocumentStore.getInstance().getSnapshot(normalizedUri);
+        if (snapshot == null) {
+            viewCache.remove(normalizedUri);
+            return null;
+        }
+        SnapshotView cached = viewCache.get(normalizedUri);
+        if (cached != null && cached.snapshot == snapshot) {
+            return cached.document;
+        }
+        LspDocument doc = snapshot.toLspDocument();
+        viewCache.put(normalizedUri, new SnapshotView(snapshot, doc));
+        return doc;
     }
 
     /**
-     * Returns true if the document is currently tracked as active.
+     * Returns true if the document is currently tracked as active in {@link DocumentStore}.
      */
     public boolean isDocumentOpen(String uri) {
-        if (uri == null) return false;
-        return documents.containsKey(canonicalize(uri));
+        String normalizedUri = UriNormalizer.normalize(uri);
+        return normalizedUri != null && DocumentStore.getInstance().isDocumentOpen(normalizedUri);
     }
 
     /**
@@ -173,16 +192,28 @@ public final class LspDocumentManager {
     }
 
     /**
-     * Returns an unmodifiable collection of all active open documents.
+     * Returns an unmodifiable collection of all active open documents backed by {@link DocumentStore}.
      */
     public Collection<LspDocument> getOpenDocuments() {
-        return Collections.unmodifiableCollection(documents.values());
+        Collection<String> openUris = DocumentStore.getInstance().getOpenUris();
+        if (openUris.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<LspDocument> docs = new ArrayList<>(openUris.size());
+        for (String uri : openUris) {
+            LspDocument doc = getDocument(uri);
+            if (doc != null) {
+                docs.add(doc);
+            }
+        }
+        return Collections.unmodifiableList(docs);
     }
 
     /**
      * Clears all open document state.
      */
     public void clear() {
-        documents.clear();
+        viewCache.clear();
+        DocumentStore.getInstance().clear();
     }
 }

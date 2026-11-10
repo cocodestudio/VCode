@@ -188,7 +188,6 @@ public final class LanguageServiceFacade {
                         int version,
                         @Nullable CharSequence text) {
         TextSnapshot snapshot = documentStore.openDocument(uri, languageId, version, text);
-        LspDocumentManager.getInstance().openDocument(uri, snapshot.getText(), snapshot.getLanguageId(), version);
 
         scheduler.runOnCpu(() -> {
             try {
@@ -227,7 +226,6 @@ public final class LanguageServiceFacade {
 
         scheduler.runOnCpu(() -> {
             try {
-                LspDocumentManager.getInstance().updateDocument(uri, snapshot.getText(), version);
                 LanguageServiceProviderRegistry.DocumentSyncProvider sync =
                         extensionRegistry.getProviderRegistry().getDocumentSyncProvider(snapshot.getLanguageId());
                 if (sync != null) {
@@ -263,7 +261,6 @@ public final class LanguageServiceFacade {
                 }
             }
         }
-        LspDocumentManager.getInstance().closeDocument(new TextDocumentIdentifier(uri));
         WorkspaceIndexService.getInstance().closeDocument(uri);
         scheduler.runOnCpu(() -> {
             try {
@@ -1917,19 +1914,6 @@ public final class LanguageServiceFacade {
     @Nullable
     public TextSnapshot resolveSnapshot(@NonNull String uri) {
         TextSnapshot snapshot = documentStore.getSnapshot(uri);
-        LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
-        if (doc != null) {
-            boolean upgradeLang = snapshot != null
-                    && "plaintext".equals(snapshot.getLanguageId())
-                    && doc.languageId != null && !"plaintext".equals(doc.languageId);
-            boolean sameVersionChanged = snapshot != null
-                    && doc.version == snapshot.getVersion()
-                    && doc.text != null
-                    && (doc.text.length() != snapshot.length() || !doc.text.equals(snapshot.getText()));
-            if (snapshot == null || doc.version > snapshot.getVersion() || upgradeLang || sameVersionChanged) {
-                snapshot = documentStore.openDocument(doc.uri, doc.languageId, doc.version, doc.text);
-            }
-        }
         if (snapshot == null) {
             try {
                 DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();

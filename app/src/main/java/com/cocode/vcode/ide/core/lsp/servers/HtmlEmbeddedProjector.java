@@ -323,12 +323,6 @@ public final class HtmlEmbeddedProjector {
                     if (s <= e) {
                         hasRegion = true;
                     }
-                    // Virtual Document Trailing Semicolon Isolation for JS:
-                    // Place a ';' at r.endOffset (the '<' of the closing tag) if mask has ' ' there,
-                    // guaranteeing clean statement separation between disjoint scripts without shifting offsets.
-                    if (s < e && targetType == EmbeddedRegion.TYPE_JS && e < mask.length && mask[e] == ' ') {
-                        mask[e] = ';';
-                    }
                 }
             }
         }

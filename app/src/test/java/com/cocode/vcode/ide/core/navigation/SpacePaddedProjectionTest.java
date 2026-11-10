@@ -142,4 +142,74 @@ public class SpacePaddedProjectionTest {
         assertTrue(jsSnapshot.getText().contains("const second = 20;"));
         assertFalse("HTML elements must be blanked out in projected JS", jsSnapshot.getText().contains("<p>Separator</p>"));
     }
+
+    @Test
+    public void testInlineSingleLineScriptAndStyle_oneToOneCoordinatePreservation() {
+        String html = "<div><style>.btn { color: red; }</style><script>let a = 1;</script></div>";
+
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(html);
+        assertEquals(2, regions.size());
+
+        HtmlEmbeddedProjector.EmbeddedRegion styleRegion = regions.get(0);
+        HtmlEmbeddedProjector.EmbeddedRegion scriptRegion = regions.get(1);
+
+        String projectedCss = HtmlEmbeddedProjector.projectVirtualText(html, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
+        String projectedJs = HtmlEmbeddedProjector.projectVirtualText(html, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+        assertNotNull(projectedCss);
+        assertNotNull(projectedJs);
+        assertEquals(html.length(), projectedCss.length());
+        assertEquals(html.length(), projectedJs.length());
+
+        // Every single character outside the active <script> body must be whitespace (' ', '\n', or '\r')
+        for (int i = 0; i < html.length(); i++) {
+            char c = projectedJs.charAt(i);
+            if (i >= scriptRegion.startOffset && i < scriptRegion.endOffset) {
+                assertEquals(html.charAt(i), c);
+            } else {
+                assertTrue("Expected whitespace outside <script> body at index " + i + " but found '" + c + "'",
+                        c == ' ' || c == '\n' || c == '\r');
+            }
+        }
+
+        // Every single character outside the active <style> body must be whitespace (' ', '\n', or '\r')
+        for (int i = 0; i < html.length(); i++) {
+            char c = projectedCss.charAt(i);
+            if (i >= styleRegion.startOffset && i < styleRegion.endOffset) {
+                assertEquals(html.charAt(i), c);
+            } else {
+                assertTrue("Expected whitespace outside <style> body at index " + i + " but found '" + c + "'",
+                        c == ' ' || c == '\n' || c == '\r');
+            }
+        }
+
+        // Verify JsLspServer and CssLspServer resolve exact host line/column/UTF-16 coordinates with zero drift
+        com.cocode.vcode.ide.core.lsp.LspDocument hostDoc =
+                new com.cocode.vcode.ide.core.lsp.LspDocument("file:///workspace/inline.html", html, "html", 1);
+        com.cocode.vcode.ide.core.lsp.LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(hostDoc, regions);
+        com.cocode.vcode.ide.core.lsp.LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(hostDoc, regions);
+        assertNotNull(vJs);
+        assertNotNull(vCss);
+
+        int letOffset = html.indexOf("let");
+        com.cocode.vcode.ide.core.lsp.LspPosition letPos = hostDoc.toPosition(letOffset);
+        assertEquals(0, letPos.line);
+        assertEquals(letOffset, letPos.character);
+
+        com.cocode.vcode.ide.core.lsp.servers.JsLspServer jsServer = new com.cocode.vcode.ide.core.lsp.servers.JsLspServer();
+        com.cocode.vcode.ide.core.lsp.HoverInfo jsHover = jsServer.hover(vJs, letPos);
+        assertNotNull("JsLspServer must resolve keyword hover at exact inline <script> host position", jsHover);
+        assertEquals(letPos.line, jsHover.getRange().start.line);
+        assertEquals(letPos.character, jsHover.getRange().start.character);
+
+        int colorOffset = html.indexOf("color");
+        com.cocode.vcode.ide.core.lsp.LspPosition colorPos = hostDoc.toPosition(colorOffset);
+        assertEquals(0, colorPos.line);
+        assertEquals(colorOffset, colorPos.character);
+
+        com.cocode.vcode.ide.core.lsp.servers.CssLspServer cssServer = new com.cocode.vcode.ide.core.lsp.servers.CssLspServer();
+        com.cocode.vcode.ide.core.lsp.HoverInfo cssHover = cssServer.hover(vCss, colorPos);
+        assertNotNull("CssLspServer must resolve property hover at exact inline <style> host position", cssHover);
+        assertEquals(colorPos.line, cssHover.getRange().start.line);
+        assertEquals(colorPos.character, cssHover.getRange().start.character);
+    }
 }
