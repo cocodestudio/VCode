@@ -240,7 +240,9 @@ public final class CssLspServer implements LspServer {
                             .setInsertText(insert)
                             .setKind(CompletionItemKind.VARIABLE)
                             .setDetail(detail)
-                            .setDocumentation(docContent);
+                            .setDocumentation(docContent)
+                            .setData(new LspCompletionConverter.CompletionMetadata(
+                                    0, replaceLen, 0, 100, 0, null, null, false));
                     if (replaceLen > 0) {
                         int startOff = Math.max(0, flatOffset - replaceLen);
                         vb.setTextEdit(new TextEdit(new LspRange(doc.toModelPosition(startOff), doc.toModelPosition(flatOffset)), insert));
@@ -264,18 +266,8 @@ public final class CssLspServer implements LspServer {
             for (com.cocode.vcode.ide.core.model.CompletionItem leg : legacy) {
                 if (token != null && token.isCancelled()) return Collections.emptyList();
                 if (leg != null && leg.getLabel() != null && seenLabels.add(leg.getLabel())) {
-                    CompletionItem.Builder b = CompletionItem.builder(leg.getLabel())
-                            .setInsertText(leg.getEffectiveInsertText())
-                            .setKind(mapLegacyCompletionKind(leg.getType()))
-                            .setDetail(leg.getDetail());
-                    if (leg.getReplaceLength() >= 0) {
-                        int startOff = Math.max(0, flatOffset - leg.getReplaceLength());
-                        b.setTextEdit(new TextEdit(
-                                new LspRange(doc.toModelPosition(startOff), doc.toModelPosition(flatOffset)),
-                                leg.getEffectiveInsertText()
-                        ));
-                    }
-                    items.add(b.build());
+                    items.add(LspCompletionConverter.toModelItem(
+                            leg, doc, flatOffset, mapLegacyCompletionKind(leg.getType())));
                 }
             }
         }
@@ -308,7 +300,18 @@ public final class CssLspServer implements LspServer {
                             LspCompletionItem.KIND_VARIABLE,
                             sym.detail != null ? sym.detail : "CSS Variable",
                             null,
-                            replaceLen
+                            sym.name,
+                            replaceLen,
+                            0,
+                            0,
+                            100,
+                            0,
+                            sym.name,
+                            null,
+                            null,
+                            null,
+                            null,
+                            false
                     ));
                 }
             }

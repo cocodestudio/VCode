@@ -281,25 +281,9 @@ public final class HtmlLspServer implements LspServer {
 
         List<LspCompletionItem> items = completion(doc, legacyPos);
         if (items == null || items.isEmpty()) return Collections.emptyList();
+        if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> out = new ArrayList<>(items.size());
-        for (LspCompletionItem item : items) {
-            if (token != null && token.isCancelled()) break;
-            com.cocode.vcode.ide.core.lsp.model.CompletionItem.Builder b =
-                    com.cocode.vcode.ide.core.lsp.model.CompletionItem.builder(item.label)
-                            .setInsertText(item.insertText != null ? item.insertText : item.label)
-                            .setDetail(item.detail)
-                            .setKind(mapCompletionKind(item.kind));
-            if (item.replaceLength >= 0) {
-                int startOff = Math.max(0, flatOffset - item.replaceLength);
-                b.setTextEdit(new TextEdit(
-                        new com.cocode.vcode.ide.core.lsp.model.LspRange(doc.toModelPosition(startOff), doc.toModelPosition(flatOffset)),
-                        item.insertText != null ? item.insertText : item.label
-                ));
-            }
-            out.add(b.build());
-        }
-        return out;
+        return LspCompletionConverter.modelFromLspItems(items, doc, flatOffset);
     }
 
     @Override

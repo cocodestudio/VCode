@@ -76,7 +76,6 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     private final List<CompletionItem> cachedGenericSymbols = new ArrayList<>();
     private final Map<String, String> varTypeMap = new HashMap<>();
     private int lastTextHash = 0;
-    private File currentFile;
     private JsSyntaxTree cachedTree;
     private com.cocode.vcode.ide.core.diagnostic.util.TokenStream cachedTokens;
     private ScopeTree cachedScopeTree;
@@ -86,6 +85,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     private List<CompletionItem> scopedHtmlSymbols;
     private List<CompletionItem> scopedHtmlIds;
     private List<CompletionItem> scopedHtmlClasses;
+    private boolean classicScriptMode = false;
 
     public void setScopedHtmlSymbols(List<CompletionItem> symbols) {
         this.scopedHtmlSymbols = symbols;
@@ -94,6 +94,18 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     public void setScopedHtmlIdsAndClasses(List<CompletionItem> ids, List<CompletionItem> classes) {
         this.scopedHtmlIds = ids;
         this.scopedHtmlClasses = classes;
+    }
+
+    /**
+     * Enables classic (non-module) script mode, e.g. for inline {@code <script>} tags
+     * or JS files loaded without {@code type="module"}, suppressing ES6 import edits.
+     */
+    public void setClassicScriptMode(boolean classicScriptMode) {
+        this.classicScriptMode = classicScriptMode;
+    }
+
+    public boolean isClassicScriptMode() {
+        return classicScriptMode;
     }
 
     private boolean isScopedHtmlId(String token) {
@@ -115,7 +127,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
     @Override
     public String getTriggerCharacters() {
-        return ".'\"`/@({*";
+        return ".'\"`/@({*:<$";
     }
 
     /**
@@ -402,8 +414,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         return pathEngine;
     }
 
+    @Override
     public void setCurrentFile(File file) {
-        this.currentFile = file;
+        super.setCurrentFile(file);
+        this.scopedHtmlSymbols = null;
+        this.scopedHtmlIds = null;
+        this.scopedHtmlClasses = null;
+        this.classicScriptMode = false;
         if (pathEngine != null) {
             pathEngine.setCurrentFile(file);
         }
@@ -466,7 +483,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         ensureDocumentIndexed(fullText);
         if (cursorPos < 0 || cursorPos > fullText.length()) return new ArrayList<>();
 
-        JsContextScanner.JsContext ctx = CstContextResolver.resolveJsContext(getActiveParseResult(fullText, "javascript"), fullText, cursorPos, false);
+        String langId = getLanguageId();
+        boolean isTs = "typescript".equals(langId);
+        JsContextScanner.JsContext ctx = CstContextResolver.resolveJsContext(getActiveParseResult(fullText, langId), fullText, cursorPos, isTs);
 
         // 1. Suppress inside regular string literals and comments
         if (ctx.type == JsContextScanner.ContextType.STRING_OR_COMMENT) {
@@ -507,20 +526,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 5. DOM getElementById ID string completions
         if (ctx.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID) {
-            List<CompletionItem> ids;
-            if (scopedHtmlIds != null && !scopedHtmlIds.isEmpty()) {
-                ids = scopedHtmlIds;
-            } else {
-                ids = new ArrayList<>(ProjectSymbolIndex.getInstance().getHtmlIdItems());
-                Set<String> seen = new HashSet<>();
-                for (CompletionItem ci : ids) {
-                    seen.add(ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel());
-                }
-                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
-                    String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
-                    if (seen.add(clean)) ids.add(ci);
-                }
-            }
+            List<CompletionItem> ids = collectDomIdCandidates();
             List<CompletionItem> filtered = fuzzyFilter(ids, ctx.word);
             List<CompletionItem> out = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {
@@ -535,20 +541,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // DOM getElementsByClassName and classList string completions
         if (ctx.type == JsContextScanner.ContextType.DOM_CLASS_NAME) {
-            List<CompletionItem> classes;
-            if (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty()) {
-                classes = scopedHtmlClasses;
-            } else {
-                classes = new ArrayList<>(ProjectSymbolIndex.getInstance().getCssClassItems());
-                Set<String> seen = new HashSet<>();
-                for (CompletionItem ci : classes) {
-                    seen.add(ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel());
-                }
-                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
-                    String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
-                    if (seen.add(clean)) classes.add(ci);
-                }
-            }
+            List<CompletionItem> classes = collectDomClassCandidates();
             List<CompletionItem> filtered = fuzzyFilter(classes, ctx.word);
             List<CompletionItem> out = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {
@@ -729,25 +722,68 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        // Auto-import suggestions from workspace binary index for typed identifiers
-        if (word != null && word.length() >= 2) {
-            WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+        WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+        boolean isClassicScript = classicScriptMode || indexService.isClassicScriptFile(currentFile);
+        boolean isExplicitModule = !isClassicScript && indexService.isExplicitModuleScriptFile(currentFile);
+
+        String currentRelPath = null;
+        String projectRootStr = null;
+        if (scopedHtmlSymbols == null || !isClassicScript) {
+            projectRootStr = indexService.getProjectRoot();
+            if (currentFile != null) {
+                File root = ProjectRepository.findProjectRoot(currentFile);
+                if (root == null && projectRootStr != null && !projectRootStr.isEmpty()) {
+                    root = new File(projectRootStr);
+                }
+                if (root != null) {
+                    currentRelPath = normalizeRelPath(SegmentedSymbolStore.getRelativePath(root, currentFile));
+                    projectRootStr = root.getAbsolutePath();
+                }
+            }
+        }
+
+        // Sibling classic-script workspace globals (top-level function/var/let/const/class) at Tier 3, no ES6 import edits
+        if (scopedHtmlSymbols == null && !"typescript".equals(langId) && !isExplicitModule) {
+            List<IndexSymbolEntry> globalEntries = indexService.queryPrefix(SymbolKey.PREFIX_JS_GLOBAL, 500);
+            if (globalEntries != null && !globalEntries.isEmpty()) {
+                for (IndexSymbolEntry entry : globalEntries) {
+                    if (entry == null) continue;
+                    String symName = entry.getName();
+                    if (symName == null || symName.isEmpty() || added.contains(symName)) continue;
+
+                    String normRelPath = normalizeRelPath(SymbolKey.extractPath(entry.getKey()));
+                    if (!normRelPath.isEmpty()) {
+                        String lowerRel = normRelPath.toLowerCase(Locale.ROOT);
+                        if (lowerRel.endsWith(".mjs") || lowerRel.endsWith(".ts") || lowerRel.endsWith(".tsx")) {
+                            continue;
+                        }
+                        if (isSameAsCurrentFile(normRelPath, currentRelPath, projectRootStr)) {
+                            continue;
+                        }
+                        if (projectRootStr != null && indexService.isExplicitModuleScriptFile(new File(projectRootStr, normRelPath))) {
+                            continue;
+                        }
+                    }
+
+                    if (!added.add(symName)) continue;
+                    CompletionItem globalItem = entry.toCompletionItem(null);
+                    if (!normRelPath.isEmpty()) {
+                        String baseDetail = globalItem.getDetail();
+                        String origin = new File(normRelPath).getName();
+                        globalItem.setDetail((baseDetail != null && !baseDetail.isEmpty()) ? baseDetail + " · " + origin : origin);
+                    }
+                    globalItem.setAutoImportPath(null);
+                    globalItem.setProximityBoost(100); // Tier 3: Workspace classic-script globals
+                    all.add(globalItem);
+                }
+            }
+        }
+
+        // Auto-import suggestions from workspace binary index for typed identifiers (never in classic <script> buffers)
+        if (!isClassicScript && word != null && word.length() >= 2) {
             List<IndexSymbolEntry> symEntries =
                     indexService.queryPrefix("js:sym:" + word.toLowerCase(Locale.ROOT), 20);
             if (symEntries != null && !symEntries.isEmpty()) {
-                String currentRelPath = null;
-                String projectRootStr = indexService.getProjectRoot();
-                if (currentFile != null) {
-                    File root = ProjectRepository.findProjectRoot(currentFile);
-                    if (root == null && projectRootStr != null) {
-                        root = new File(projectRootStr);
-                    }
-                    if (root != null) {
-                        currentRelPath = SegmentedSymbolStore.getRelativePath(root, currentFile).replace('\\', '/');
-                        projectRootStr = root.getAbsolutePath();
-                    }
-                }
-
                 Set<String> seenAutoImport = new HashSet<>();
                 for (IndexSymbolEntry entry : symEntries) {
                     String symName = entry.getName();
@@ -763,41 +799,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                         }
                     }
 
-                    if (relPath == null || relPath.isEmpty()) continue;
-                    String normRelPath = relPath.replace('\\', '/');
-                    while (normRelPath.startsWith("./")) {
-                        normRelPath = normRelPath.substring(2);
-                    }
-                    while (normRelPath.startsWith("/")) {
-                        normRelPath = normRelPath.substring(1);
-                    }
-
-                    // Never offer symbols from the active file as external auto-imports
-                    if (currentFile != null) {
-                        String currentName = currentFile.getName();
-                        if (normRelPath.equalsIgnoreCase(currentName) || normRelPath.endsWith("/" + currentName)) {
-                            if (currentRelPath == null) {
-                                continue;
-                            }
-                        }
-                        try {
-                            String targetAbs = projectRootStr != null
-                                    ? new File(projectRootStr, normRelPath).getCanonicalPath()
-                                    : new File(normRelPath).getCanonicalPath();
-                            if (targetAbs.equalsIgnoreCase(currentFile.getCanonicalPath())) {
-                                continue;
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    }
-
-                    String normCurrentRel = currentRelPath != null ? currentRelPath.replace('\\', '/') : null;
-                    if (normCurrentRel != null) {
-                        while (normCurrentRel.startsWith("./")) normCurrentRel = normCurrentRel.substring(2);
-                        while (normCurrentRel.startsWith("/")) normCurrentRel = normCurrentRel.substring(1);
-                        if (normCurrentRel.equalsIgnoreCase(normRelPath)) {
-                            continue;
-                        }
+                    String normRelPath = normalizeRelPath(relPath);
+                    if (normRelPath.isEmpty()) continue;
+                    if (isSameAsCurrentFile(normRelPath, currentRelPath, projectRootStr)) {
+                        continue;
                     }
 
                     if (!seenAutoImport.add(symName.toLowerCase(Locale.ROOT) + "#" + normRelPath.toLowerCase(Locale.ROOT))) {
@@ -835,6 +840,38 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         return out;
     }
 
+    private static String normalizeRelPath(@Nullable String path) {
+        if (path == null || path.isEmpty()) return "";
+        String norm = path.replace('\\', '/');
+        while (norm.startsWith("./")) {
+            norm = norm.substring(2);
+        }
+        while (norm.startsWith("/")) {
+            norm = norm.substring(1);
+        }
+        return norm;
+    }
+
+    private boolean isSameAsCurrentFile(String normRelPath, @Nullable String currentRelPath, @Nullable String projectRootStr) {
+        if (currentFile != null) {
+            String currentName = currentFile.getName();
+            if ((normRelPath.equalsIgnoreCase(currentName) || normRelPath.endsWith("/" + currentName))
+                    && currentRelPath == null) {
+                return true;
+            }
+            try {
+                String targetAbs = projectRootStr != null
+                        ? new File(projectRootStr, normRelPath).getCanonicalPath()
+                        : new File(normRelPath).getCanonicalPath();
+                if (targetAbs.equalsIgnoreCase(currentFile.getCanonicalPath())) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return currentRelPath != null && currentRelPath.equalsIgnoreCase(normRelPath);
+    }
+
     private CompletionItem.Type mapKindToCompletionType(int kind) {
         switch (kind) {
             case JsSyntaxTree.N_CLASS_DECL:
@@ -863,12 +900,80 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
     }
 
+    private List<CompletionItem> collectDomIdCandidates() {
+        // Keep active HTML buffer isolation intact when HtmlAutoCompleteEngine scopes IDs explicitly.
+        if (scopedHtmlIds != null) {
+            return scopedHtmlIds;
+        }
+        Map<String, CompletionItem> byCleanName = new LinkedHashMap<>();
+        List<IndexSymbolEntry> liveIds = WorkspaceIndexService.getInstance().queryPrefix("html:id:");
+        if (liveIds != null) {
+            for (IndexSymbolEntry entry : liveIds) {
+                if (entry == null) continue;
+                String name = entry.getName();
+                if (name == null || name.isEmpty()) continue;
+                String clean = name.startsWith("#") ? name.substring(1) : name;
+                if (!clean.isEmpty()) {
+                    byCleanName.putIfAbsent(clean, entry.toCompletionItem(null));
+                }
+            }
+        }
+        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlIdItems()) {
+            String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+            if (!clean.isEmpty()) {
+                byCleanName.putIfAbsent(clean, ci);
+            }
+        }
+        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+            String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
+            if (!clean.isEmpty()) {
+                byCleanName.putIfAbsent(clean, ci);
+            }
+        }
+        return new ArrayList<>(byCleanName.values());
+    }
+
+    private List<CompletionItem> collectDomClassCandidates() {
+        if (scopedHtmlClasses != null) {
+            return scopedHtmlClasses;
+        }
+        Map<String, CompletionItem> byCleanName = new LinkedHashMap<>();
+        List<IndexSymbolEntry> liveClasses = WorkspaceIndexService.getInstance().queryPrefix("css:class:");
+        if (liveClasses != null) {
+            for (IndexSymbolEntry entry : liveClasses) {
+                if (entry == null) continue;
+                String name = entry.getName();
+                if (name == null || name.isEmpty()) continue;
+                String clean = name.startsWith(".") ? name.substring(1) : name;
+                if (!clean.isEmpty()) {
+                    byCleanName.putIfAbsent(clean, entry.toCompletionItem(null));
+                }
+            }
+        }
+        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssClassItems()) {
+            String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+            if (!clean.isEmpty()) {
+                byCleanName.putIfAbsent(clean, ci);
+            }
+        }
+        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
+            String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
+            if (!clean.isEmpty()) {
+                byCleanName.putIfAbsent(clean, ci);
+            }
+        }
+        return new ArrayList<>(byCleanName.values());
+    }
+
     private static int findSelectorTokenStart(String text) {
         if (text == null || text.isEmpty()) return 0;
         for (int i = text.length() - 1; i >= 0; i--) {
             char c = text.charAt(i);
             if (c == ' ' || c == '\t' || c == '>' || c == '+' || c == '~' || c == ',') {
                 return i + 1;
+            }
+            if (c == '.' || c == '#') {
+                return i;
             }
         }
         return 0;
@@ -882,20 +987,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 1. If prefix starts with '#', suggest only HTML/CSS IDs with '#' prefix
         if (query.startsWith("#")) {
-            List<CompletionItem> ids;
-            if (scopedHtmlIds != null && !scopedHtmlIds.isEmpty()) {
-                ids = scopedHtmlIds;
-            } else {
-                ids = new ArrayList<>(ProjectSymbolIndex.getInstance().getHtmlIdItems());
-                Set<String> seen = new HashSet<>();
-                for (CompletionItem ci : ids) {
-                    seen.add(ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel());
-                }
-                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
-                    String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
-                    if (seen.add(clean)) ids.add(ci);
-                }
-            }
+            List<CompletionItem> ids = collectDomIdCandidates();
             Set<String> seenIds = new HashSet<>();
             for (CompletionItem ci : ids) {
                 String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
@@ -909,20 +1001,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         // 2. If prefix starts with '.', suggest only CSS/HTML classes with '.' prefix
         if (query.startsWith(".")) {
-            List<CompletionItem> classes;
-            if (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty()) {
-                classes = scopedHtmlClasses;
-            } else {
-                classes = new ArrayList<>(ProjectSymbolIndex.getInstance().getCssClassItems());
-                Set<String> seen = new HashSet<>();
-                for (CompletionItem ci : classes) {
-                    seen.add(ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel());
-                }
-                for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
-                    String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
-                    if (seen.add(clean)) classes.add(ci);
-                }
-            }
+            List<CompletionItem> classes = collectDomClassCandidates();
             Set<String> seenClasses = new HashSet<>();
             for (CompletionItem ci : classes) {
                 String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
@@ -945,20 +1024,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        List<CompletionItem> ids;
-        if (scopedHtmlIds != null && !scopedHtmlIds.isEmpty()) {
-            ids = scopedHtmlIds;
-        } else {
-            ids = new ArrayList<>(ProjectSymbolIndex.getInstance().getHtmlIdItems());
-            Set<String> seen = new HashSet<>();
-            for (CompletionItem ci : ids) {
-                seen.add(ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel());
-            }
-            for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
-                String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
-                if (seen.add(clean)) ids.add(ci);
-            }
-        }
+        List<CompletionItem> ids = collectDomIdCandidates();
         Set<String> seenIds = new HashSet<>();
         for (CompletionItem ci : ids) {
             String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
@@ -969,20 +1035,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             results.add(item);
         }
 
-        List<CompletionItem> classes;
-        if (scopedHtmlClasses != null && !scopedHtmlClasses.isEmpty()) {
-            classes = scopedHtmlClasses;
-        } else {
-            classes = new ArrayList<>(ProjectSymbolIndex.getInstance().getCssClassItems());
-            Set<String> seen = new HashSet<>();
-            for (CompletionItem ci : classes) {
-                seen.add(ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel());
-            }
-            for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
-                String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
-                if (seen.add(clean)) classes.add(ci);
-            }
-        }
+        List<CompletionItem> classes = collectDomClassCandidates();
         Set<String> seenClasses = new HashSet<>();
         for (CompletionItem ci : classes) {
             String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
@@ -2189,6 +2242,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
     private List<CompletionItem> getMemberCompletions(String text, int dotPos, String word, @Nullable String receiverExpression) {
         List<String> chain = extractChainBeforeDot(text, dotPos);
+        if (receiverExpression != null && !receiverExpression.trim().isEmpty()) {
+            String trimmedReceiver = receiverExpression.trim();
+            List<String> receiverChain = extractChainBeforeDot(trimmedReceiver + ".", trimmedReceiver.length());
+            if (!receiverChain.isEmpty() && (chain.isEmpty() || receiverChain.size() > chain.size())) {
+                chain = receiverChain;
+            }
+        }
         if (chain.isEmpty()) return new ArrayList<>();
 
         boolean isChained = chain.size() > 1;
@@ -2411,6 +2471,17 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 inferredType = "@NODE_LIST";
             } else if (baseToken.startsWith("@OBJECT_LITERAL:")) {
                 inferredType = "@INLINE_SHAPE:" + baseToken.substring(16);
+            } else if (baseToken.startsWith("@UNION_TYPES:")
+                    || baseToken.startsWith("@INLINE_SHAPE:")
+                    || baseToken.startsWith("@INLINE_SHAPE_NODE:")
+                    || baseToken.startsWith("@INLINE_TS_OBJECT:")
+                    || baseToken.equals("@ERROR")
+                    || baseToken.equals("@OBJECT")
+                    || baseToken.equals("@PROMISE")
+                    || baseToken.startsWith("@PROMISE<")
+                    || baseToken.equals("@NULL")
+                    || baseToken.equals("@UNDEFINED")) {
+                inferredType = baseToken;
             } else if ("document".equals(baseToken)) {
                 inferredType = "@DOCUMENT";
             } else if ("window".equals(baseToken)) {
@@ -2450,8 +2521,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 if (inferredType == null && cachedTree != null && cachedScopeTree != null) {
                     int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
                     int[] resolved = cachedScopeTree.lookupSymbol(baseToken, currentScope, dotPos, cachedTree);
-                    if (resolved != null && resolved[1] > 0 && resolved[1] < cachedTree.nodeCount) {
-                        inferVariableType(text, cachedTree.nodeStart[resolved[1]], baseToken, text.length());
+                    if (resolved != null && resolved[1] > 0 && resolved[1] < cachedTree.nodeCount
+                            && cachedTree.nodeType[resolved[1]] == JsSyntaxTree.N_VAR_DECL) {
+                        int declAfterName = Math.min(text.length(), cachedTree.nodeStart[resolved[1]] + baseToken.length());
+                        inferVariableType(text, declAfterName, baseToken, text.length());
                         inferredType = varTypeMap.get(baseToken);
                     }
                 }
@@ -2619,6 +2692,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             // resolve the chain
             for (int k = 1; k < chain.size(); k++) {
                 String member = chain.get(k);
+
+                if (inferredType != null && inferredType.startsWith("@UNION_TYPES:")) {
+                    inferredType = resolveUnionStepType(inferredType, member, activeTree, dotPos);
+                    continue;
+                }
 
                 if (member.equals("!AWAIT")) {
                     if (inferredType != null && inferredType.startsWith("@PROMISE<") && inferredType.endsWith(">")) {
@@ -3005,12 +3083,21 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     } else if (inferredType.equals("@ARRAY_OF_STRING")) {
                         lookupType = "@ARRAY";
                         elementType = "@STRING";
+                    } else if (inferredType.equals("@ARRAY_OF_BOOLEAN")) {
+                        lookupType = "@ARRAY";
+                        elementType = "@BOOLEAN";
+                    } else if (inferredType.equals("@ARRAY_OF_PROMISE")) {
+                        lookupType = "@ARRAY";
+                        elementType = "@PROMISE";
+                    } else if (inferredType.startsWith("@ARRAY_OF_PROMISE_OF:")) {
+                        lookupType = "@ARRAY";
+                        elementType = inferredType.substring(21);
                     }
                     String nextType = getBuiltinType(lookupType, memberName);
                     if (nextType != null) {
-                        if (nextType.equals("@ANY") && elementType != null && memberName.equals("find")) {
+                        if (nextType.equals("@ANY") && elementType != null && (memberName.equals("find") || memberName.equals("pop") || memberName.equals("shift") || memberName.equals("at"))) {
                             inferredType = elementType;
-                        } else if (nextType.equals("@ARRAY") && elementType != null && (memberName.equals("map") || memberName.equals("filter") || memberName.equals("slice"))) {
+                        } else if (nextType.equals("@ARRAY") && elementType != null && (memberName.equals("map") || memberName.equals("filter") || memberName.equals("slice") || memberName.equals("concat") || memberName.equals("toReversed") || memberName.equals("toSorted"))) {
                             inferredType = inferredType.startsWith("@ARRAY_OF_") ? inferredType : "@ARRAY";
                         } else {
                             inferredType = nextType;
@@ -3061,60 +3148,18 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
             if (inferredType != null) {
                 List<CompletionItem> typeItems = getTypeMembers(activeTree, inferredType, word);
-                if (!typeItems.isEmpty()) return fuzzyFilter(typeItems, word);
+                if (!typeItems.isEmpty()) {
+                    // Return the full merged union surface when no filter prefix is typed yet
+                    // so members from secondary branches are not dropped before typing begins.
+                    if (inferredType.startsWith("@UNION_TYPES:") && (word == null || word.isEmpty())) {
+                        return typeItems;
+                    }
+                    return fuzzyFilter(typeItems, word);
+                }
             }
 
-            if (inferredType != null && (inferredType.startsWith("@") || inferredType.equals("string") || inferredType.equals("array") || inferredType.equals("number") || inferredType.equals("boolean") || inferredType.equals("promise"))) {
-                if (inferredType.startsWith("@UNION_TYPES:")) {
-                    String[] unionTypes = inferredType.substring(13).split(",");
-                    Map<String, CompletionItem> merged = new LinkedHashMap<>();
-                    for (String uType : unionTypes) {
-                        uType = uType.trim();
-                        if (uType.isEmpty()) continue;
-                        List<CompletionItem> subItems = null;
-                        if (uType.startsWith("@INLINE_SHAPE_NODE:") && activeTree != null) {
-                            try {
-                                int targetNode = Integer.parseInt(uType.substring(19));
-                                subItems = getMembersForNode(activeTree, targetNode, word);
-                            } catch (NumberFormatException ignored) {}
-                        } else if (uType.startsWith("@INLINE_SHAPE:")) {
-                            String[] keys = uType.substring(14).split(",");
-                            subItems = new ArrayList<>();
-                            for (String key : keys) {
-                                if (!key.isEmpty()) {
-                                    CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
-                                    ci.setReplaceLength(word.length());
-                                    subItems.add(ci);
-                                }
-                            }
-                        } else if (uType.startsWith("@")) {
-                            String tName = (uType.startsWith("@ARRAY_OF_") || uType.startsWith("@TUPLE_OF_")) ? "array" : uType.substring(1).toLowerCase();
-                            String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(tName);
-                            if (methods != null) {
-                                subItems = buildMemberList(tName, methods, word, CompletionItem.Type.FUNCTION);
-                            }
-                        } else {
-                            String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(uType.toLowerCase());
-                            if (methods != null) {
-                                subItems = buildMemberList(uType, methods, word, CompletionItem.Type.FUNCTION);
-                            }
-                        }
-                        if (subItems != null) {
-                            for (CompletionItem ci : subItems) {
-                                String baseName = getBaseMemberName(ci.getLabel());
-                                if (!baseName.isEmpty() && !merged.containsKey(baseName)) {
-                                    merged.put(baseName, ci);
-                                }
-                            }
-                        }
-                    }
-                    if (!merged.isEmpty()) {
-                        if (word == null || word.isEmpty()) {
-                            return new ArrayList<>(merged.values());
-                        }
-                        return fuzzyFilter(new ArrayList<>(merged.values()), word);
-                    }
-                } else if (inferredType.startsWith("module:")) {
+            if (inferredType != null && (inferredType.startsWith("@") || inferredType.equals("string") || inferredType.equals("array") || inferredType.equals("number") || inferredType.equals("boolean") || inferredType.equals("promise") || inferredType.startsWith("module:"))) {
+                if (inferredType.startsWith("module:")) {
                     String modName = inferredType.substring(7);
                     List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, modName);
                     if (depExports != null && !depExports.isEmpty()) {
@@ -3441,6 +3486,44 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         return -1;
     }
 
+    private static int skipQuotedBackward(String text, int quotePos) {
+        char quote = text.charAt(quotePos);
+        int i = quotePos - 1;
+        while (i >= 0) {
+            if (text.charAt(i) == quote) {
+                int escCount = 0;
+                int e = i - 1;
+                while (e >= 0 && text.charAt(e) == '\\') {
+                    escCount++;
+                    e--;
+                }
+                if (escCount % 2 == 0) {
+                    return i - 1;
+                }
+            }
+            i--;
+        }
+        return -1;
+    }
+
+    private static boolean endsWithAwaitKeyword(String text, int idx) {
+        if (idx < 4 || text == null || idx >= text.length()) return false;
+        return text.charAt(idx) == 't'
+                && text.charAt(idx - 1) == 'i'
+                && text.charAt(idx - 2) == 'a'
+                && text.charAt(idx - 3) == 'w'
+                && text.charAt(idx - 4) == 'a'
+                && (idx == 4 || !(Character.isLetterOrDigit(text.charAt(idx - 5)) || text.charAt(idx - 5) == '_' || text.charAt(idx - 5) == '$'));
+    }
+
+    private static boolean isPrefixKeywordBeforeParen(String word) {
+        return "await".equals(word) || "return".equals(word) || "typeof".equals(word)
+                || "void".equals(word) || "delete".equals(word) || "yield".equals(word)
+                || "throw".equals(word) || "new".equals(word) || "if".equals(word)
+                || "while".equals(word) || "for".equals(word) || "switch".equals(word)
+                || "catch".equals(word);
+    }
+
     private List<String> extractChainBeforeDot(String text, int dotPos) {
         List<String> chain = new ArrayList<>();
         int i = dotPos - 1;
@@ -3455,23 +3538,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
             // String literal: "...", '...', `...`
             if (c == '"' || c == '\'' || c == '`') {
-                char quote = c;
-                i--;
-                while (i >= 0) {
-                    if (text.charAt(i) == quote) {
-                        int escCount = 0;
-                        int e = i - 1;
-                        while (e >= 0 && text.charAt(e) == '\\') {
-                            escCount++;
-                            e--;
-                        }
-                        if (escCount % 2 == 0) {
-                            i--;
-                            break;
-                        }
-                    }
-                    i--;
-                }
+                i = skipQuotedBackward(text, i);
                 chain.add(0, "@STRING_LITERAL");
                 break;
             }
@@ -3482,6 +3549,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 int endBrace = i;
                 while (i >= 0) {
                     char ch = text.charAt(i);
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        i = skipQuotedBackward(text, i);
+                        continue;
+                    }
                     if (ch == '}') depth++;
                     else if (ch == '{') {
                         depth--;
@@ -3504,6 +3575,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 int endBracket = i;
                 while (i >= 0) {
                     char ch = text.charAt(i);
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        i = skipQuotedBackward(text, i);
+                        continue;
+                    }
                     if (ch == ']') depth++;
                     else if (ch == '[') {
                         depth--;
@@ -3516,12 +3591,15 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                                 chain.add(0, "[" + inner + "]");
                             } else {
                                 chain.add(0, "@ARRAY_LITERAL");
-                                return chain;
+                                break;
                             }
                             break;
                         }
                     }
                     i--;
+                }
+                if (!chain.isEmpty() && "@ARRAY_LITERAL".equals(chain.get(0))) {
+                    break;
                 }
                 if (i < 0) break;
                 continue;
@@ -3549,6 +3627,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 int depth = 0;
                 while (i >= 0) {
                     char ch = text.charAt(i);
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        i = skipQuotedBackward(text, i);
+                        continue;
+                    }
                     if (ch == ')') depth++;
                     else if (ch == '(') {
                         depth--;
@@ -3560,18 +3642,30 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                     i--;
                 }
                 parenStart = i + 1;
-                i = skipWhitespaceAndCommentsBack(text, i);
+                int beforeParen = skipWhitespaceAndCommentsBack(text, i);
 
-                if (i >= 0 && isWordChar(text.charAt(i))) {
-                    isMethodCall = true;
-                } else {
+                boolean parenIsGrouping = true;
+                if (beforeParen >= 0 && isWordChar(text.charAt(beforeParen))) {
+                    int wEnd = beforeParen + 1;
+                    int wStart = beforeParen;
+                    while (wStart >= 0 && isWordChar(text.charAt(wStart))) wStart--;
+                    String wordBeforeParen = text.substring(wStart + 1, wEnd);
+                    if (!isPrefixKeywordBeforeParen(wordBeforeParen)) {
+                        isMethodCall = true;
+                        parenIsGrouping = false;
+                        i = beforeParen;
+                    }
+                }
+
+                if (parenIsGrouping) {
+                    i = parenStart - 1;
                     String inner = text.substring(parenStart + 1, parenEnd).trim();
-                    boolean hasAwait = false;
+                    boolean hasInnerAwait = false;
                     if (inner.startsWith("await ")) {
-                        hasAwait = true;
+                        hasInnerAwait = true;
                         inner = inner.substring(6).trim();
                     }
-                    if (hasAwait) {
+                    if (hasInnerAwait) {
                         List<String> innerChain = extractChainBeforeDot(inner + ".", inner.length());
                         if (!innerChain.isEmpty()) {
                             innerChain.add("!AWAIT");
@@ -3648,6 +3742,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 }
             } else {
                 break;
+            }
+        }
+
+        if (!chain.isEmpty() && i >= 0) {
+            int kwIdx = skipWhitespaceAndCommentsBack(text, i);
+            if (endsWithAwaitKeyword(text, kwIdx)) {
+                chain.add("!AWAIT");
             }
         }
         return chain;
@@ -4315,6 +4416,14 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             cachedScopeTree = ScopeTree.build(cachedTree);
         }
 
+        CstContextResolver.populateScopeAndTypesFromCst(
+                parsedViaCst ? activePr : null,
+                text,
+                cachedScopeTree,
+                varTypeMap,
+                cachedTree
+        );
+
         Set<String> builtinNames = new HashSet<>();
         for (CompletionItem item : builtinItems) builtinNames.add(item.getLabel());
 
@@ -4657,53 +4766,161 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
     private void inferVariableType(String text, int afterDeclEnd, String varName, int scanLimit) {
         if (afterDeclEnd >= scanLimit) return;
-        int end = Math.min(afterDeclEnd + 120, scanLimit);
-        String snippet = text.substring(afterDeclEnd, end);
+        int maxEnd = Math.min(afterDeclEnd + 500, scanLimit);
+        int eqPos = findDeclarationInitializerEquals(text, afterDeclEnd, maxEnd);
+        if (eqPos == -1) return;
 
-        int stop = snippet.indexOf(';');
-        if (stop != -1) snippet = snippet.substring(0, stop);
-        stop = snippet.indexOf('\n');
-        if (stop != -1) snippet = snippet.substring(0, stop);
-        snippet = snippet.trim();
-
-        if (!snippet.startsWith("=")) {
-            int eqIdx = snippet.indexOf('=');
-            while (eqIdx != -1) {
-                if (eqIdx + 1 < snippet.length() && (snippet.charAt(eqIdx + 1) == '>' || snippet.charAt(eqIdx + 1) == '=')) {
-                    eqIdx = snippet.indexOf('=', eqIdx + 2);
-                } else {
-                    snippet = snippet.substring(eqIdx).trim();
-                    break;
-                }
-            }
-            if (eqIdx == -1) return;
+        int exprStart = eqPos + 1;
+        while (exprStart < maxEnd && Character.isWhitespace(text.charAt(exprStart))) {
+            exprStart++;
         }
+        if (exprStart >= maxEnd) return;
 
-        if (snippet.startsWith("=")) {
-            if (snippet.startsWith("=>") || snippet.startsWith("==")) {
-                return;
-            }
-            snippet = snippet.substring(1).trim();
-            String inferred = JsTypeInference.inferFromText(snippet, cachedTree, cachedScopeTree, varTypeMap);
-            if (inferred != null) {
+        String snippet = extractInitializerStatement(text, exprStart, maxEnd);
+        if (snippet.isEmpty()) return;
+
+        String inferred = JsTypeInference.inferFromText(snippet, cachedTree, cachedScopeTree, varTypeMap);
+        if (inferred != null) {
+            if (inferred.startsWith("@ARRAY_OF_")
+                    || inferred.startsWith("@TUPLE_OF_")
+                    || inferred.startsWith("@UNION_TYPES:")
+                    || inferred.startsWith("@PROMISE")) {
+                varTypeMap.put(varName, inferred);
+            } else {
                 String normalized = inferred.startsWith("@") ? inferred.substring(1).toLowerCase() : inferred.toLowerCase();
-                if (normalized.startsWith("array_of_") || normalized.startsWith("tuple_of_")) normalized = "array";
                 varTypeMap.put(varName, normalized);
-            } else if (snippet.startsWith("new ")) {
-                String afterNew = snippet.substring(4).trim();
-                int paren = afterNew.indexOf('(');
-                String cls = paren != -1 ? afterNew.substring(0, paren).trim() : afterNew;
-                if (!cls.isEmpty() && isWordChar(cls.charAt(0))) {
-                    varTypeMap.put(varName, cls);
+            }
+        } else if (snippet.startsWith("new ")) {
+            String afterNew = snippet.substring(4).trim();
+            int paren = afterNew.indexOf('(');
+            String cls = paren != -1 ? afterNew.substring(0, paren).trim() : afterNew;
+            if (!cls.isEmpty() && isWordChar(cls.charAt(0))) {
+                varTypeMap.put(varName, cls);
+            }
+        } else if (snippet.contains("getContext('2d')") || snippet.contains("getContext(\"2d\")")) {
+            varTypeMap.put(varName, "canvascontext");
+        } else if (snippet.startsWith("document.querySelector") || snippet.startsWith("document.getElementById") || snippet.startsWith("document.createElement")) {
+            varTypeMap.put(varName, "element");
+        } else if (snippet.startsWith("document.querySelectorAll") || snippet.startsWith("document.getElementsBy")) {
+            varTypeMap.put(varName, "nodelist");
+        }
+    }
+
+    /**
+     * Locates the declaration's own assignment {@code =} before any statement boundary or
+     * block body starts, skipping TypeScript type annotations after {@code :}.
+     */
+    private static int findDeclarationInitializerEquals(String text, int start, int maxEnd) {
+        int angleDepth = 0;
+        int parenDepth = 0;
+        int bracketDepth = 0;
+        int braceDepth = 0;
+        boolean inTypeAnnotation = false;
+        char inQuote = 0;
+
+        for (int i = start; i < maxEnd; i++) {
+            char c = text.charAt(i);
+            if (inQuote != 0) {
+                if (c == '\\') {
+                    i++;
+                    continue;
                 }
-            } else if (snippet.contains("getContext('2d')") || snippet.contains("getContext(\"2d\")")) {
-                varTypeMap.put(varName, "canvascontext");
-            } else if (snippet.startsWith("document.querySelector") || snippet.startsWith("document.getElementById") || snippet.startsWith("document.createElement")) {
-                varTypeMap.put(varName, "element");
-            } else if (snippet.startsWith("document.querySelectorAll") || snippet.startsWith("document.getElementsBy")) {
-                varTypeMap.put(varName, "nodelist");
+                if (c == inQuote) {
+                    inQuote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                if (!inTypeAnnotation) {
+                    return -1;
+                }
+                inQuote = c;
+                continue;
+            }
+
+            if (inTypeAnnotation) {
+                if (c == '<') angleDepth++;
+                else if (c == '>' && angleDepth > 0) angleDepth--;
+                else if (c == '(') parenDepth++;
+                else if (c == ')' && parenDepth > 0) parenDepth--;
+                else if (c == ')' && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 && angleDepth == 0) {
+                    return -1;
+                } else if (c == '[') bracketDepth++;
+                else if (c == ']' && bracketDepth > 0) bracketDepth--;
+                else if (c == '{') braceDepth++;
+                else if (c == '}' && braceDepth > 0) braceDepth--;
+                else if (angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
+                    if (c == '=') {
+                        if (i + 1 < maxEnd && (text.charAt(i + 1) == '>' || text.charAt(i + 1) == '=')) {
+                            i++;
+                            continue;
+                        }
+                        return i;
+                    }
+                    if (c == ';' || c == '\n' || c == ',') {
+                        return -1;
+                    }
+                }
+                continue;
+            }
+
+            if (c == ':') {
+                inTypeAnnotation = true;
+                continue;
+            }
+            if (c == '=') {
+                if (i + 1 < maxEnd && (text.charAt(i + 1) == '>' || text.charAt(i + 1) == '=')) {
+                    return -1;
+                }
+                return i;
+            }
+            if (c == ';' || c == '\n' || c == ',' || c == ')' || c == '{' || c == '}') {
+                return -1;
             }
         }
+        return -1;
+    }
+
+    /**
+     * Reads an initializer expression starting at {@code start}, allowing newlines inside
+     * balanced braces, brackets, parentheses, and template strings.
+     */
+    private static String extractInitializerStatement(String text, int start, int maxEnd) {
+        int braceDepth = 0;
+        int bracketDepth = 0;
+        int parenDepth = 0;
+        char inQuote = 0;
+        for (int i = start; i < maxEnd; i++) {
+            char c = text.charAt(i);
+            if (inQuote != 0) {
+                if (c == '\\') {
+                    i++;
+                    continue;
+                }
+                if (c == inQuote) {
+                    inQuote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                inQuote = c;
+            } else if (c == '{') {
+                braceDepth++;
+            } else if (c == '}' && braceDepth > 0) {
+                braceDepth--;
+            } else if (c == '[') {
+                bracketDepth++;
+            } else if (c == ']' && bracketDepth > 0) {
+                bracketDepth--;
+            } else if (c == '(') {
+                parenDepth++;
+            } else if (c == ')' && parenDepth > 0) {
+                parenDepth--;
+            } else if (braceDepth == 0 && bracketDepth == 0 && parenDepth == 0 && (c == ';' || c == '\n')) {
+                return text.substring(start, i).trim();
+            }
+        }
+        return text.substring(start, maxEnd).trim();
     }
 
     public JsSyntaxTree getCachedTree() {
@@ -5088,8 +5305,152 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
     }
 
+    private static List<String> splitUnionTypes(String payload) {
+        List<String> branches = new ArrayList<>();
+        if (payload == null || payload.isEmpty()) return branches;
+        for (String raw : payload.split(",")) {
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty()) continue;
+            if (!trimmed.startsWith("@") && !branches.isEmpty()) {
+                String last = branches.get(branches.size() - 1);
+                if (last.startsWith("@INLINE_SHAPE:") || last.startsWith("@ARRAY_OF_INLINE_SHAPE:")
+                        || last.startsWith("@PROMISE_INLINE_SHAPE:")) {
+                    branches.set(branches.size() - 1, last + "," + trimmed);
+                    continue;
+                }
+            }
+            branches.add(trimmed);
+        }
+        return branches;
+    }
+
+    private String resolveUnionStepType(String unionType, String member, JsSyntaxTree activeTree, int dotPos) {
+        List<String> branches = splitUnionTypes(unionType.substring(13));
+        Set<String> resolved = new LinkedHashSet<>();
+        boolean isMethod = member.endsWith("()");
+        String memberName = isMethod ? member.substring(0, member.length() - 2) : member;
+
+        for (String branch : branches) {
+            if ("!AWAIT".equals(member)) {
+                if (branch.startsWith("@PROMISE<") && branch.endsWith(">")) {
+                    resolved.add(branch.substring(9, branch.length() - 1));
+                } else if (branch.startsWith("@PROMISE_OF_TS:")) {
+                    resolved.add(normalizeTypeScriptType(branch.substring(15)));
+                } else if (branch.startsWith("@PROMISE_INLINE_SHAPE:")) {
+                    resolved.add("@INLINE_SHAPE:" + branch.substring(22));
+                }
+                continue;
+            }
+            if (memberName.startsWith("[")) {
+                if (branch.startsWith("@ARRAY_OF_TS:")) {
+                    resolved.add(normalizeTypeScriptType(branch.substring(13)));
+                } else if (branch.startsWith("@ARRAY_OF_INLINE_SHAPE:")) {
+                    resolved.add("@INLINE_SHAPE:" + branch.substring(23));
+                } else if ("@ARRAY_OF_NUMBER".equals(branch)) {
+                    resolved.add("@NUMBER");
+                } else if ("@ARRAY_OF_STRING".equals(branch)) {
+                    resolved.add("@STRING");
+                } else if ("@ARRAY_OF_BOOLEAN".equals(branch)) {
+                    resolved.add("@BOOLEAN");
+                } else if ("@NODE_LIST".equals(branch) || "nodelist".equalsIgnoreCase(branch)) {
+                    resolved.add("@DOM_ELEMENT");
+                }
+                continue;
+            }
+            if (branch.startsWith("@INLINE_SHAPE_NODE:") && activeTree != null) {
+                try {
+                    int nodeId = Integer.parseInt(branch.substring(19));
+                    int nested = findPropertyNodeId(activeTree, nodeId, memberName);
+                    if (nested > 0 && activeTree.nodeTypeAnn[nested] != null) {
+                        resolved.add(activeTree.nodeTypeAnn[nested]);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+                continue;
+            }
+            if (!branch.startsWith("@") && activeTree != null) {
+                String memberType = resolveMemberTypeFromAst(activeTree, branch, memberName);
+                if (memberType != null) {
+                    resolved.add(normalizeTypeScriptType(memberType));
+                }
+                continue;
+            }
+            String lookupType = branch.startsWith("@") ? branch : "@" + branch.toUpperCase();
+            if (lookupType.startsWith("@ARRAY_OF_") || lookupType.startsWith("@TUPLE_OF_")) {
+                lookupType = "@ARRAY";
+            } else if (lookupType.startsWith("@DOM_ELEMENT:")) {
+                lookupType = "@DOM_ELEMENT";
+            }
+            String next = getBuiltinType(lookupType, memberName);
+            if (next != null && !"@ANY".equals(next)) {
+                resolved.add(next);
+            }
+        }
+        if (resolved.size() == 1) {
+            return resolved.iterator().next();
+        }
+        if (resolved.size() > 1) {
+            return "@UNION_TYPES:" + String.join(",", resolved);
+        }
+        return "@ANY";
+    }
+
     public List<CompletionItem> getTypeMembers(JsSyntaxTree tree, String typeName, String word) {
         if (typeName == null || typeName.isEmpty()) return Collections.emptyList();
+
+        if (typeName.startsWith("@UNION_TYPES:")) {
+            List<String> unionBranches = splitUnionTypes(typeName.substring(13));
+            List<List<CompletionItem>> branchLists = new ArrayList<>();
+            int maxLen = 0;
+            for (String uType : unionBranches) {
+                List<CompletionItem> subItems = getTypeMembers(tree, uType, word);
+                if (subItems != null && !subItems.isEmpty()) {
+                    branchLists.add(subItems);
+                    if (subItems.size() > maxLen) {
+                        maxLen = subItems.size();
+                    }
+                }
+            }
+            Map<String, CompletionItem> merged = new LinkedHashMap<>();
+            // Interleave union branches round-robin so every constituent type keeps top-ranked entries.
+            for (int idx = 0; idx < maxLen; idx++) {
+                for (List<CompletionItem> list : branchLists) {
+                    if (idx < list.size()) {
+                        CompletionItem ci = list.get(idx);
+                        String baseName = getBaseMemberName(ci.getLabel());
+                        if (!baseName.isEmpty() && !merged.containsKey(baseName)) {
+                            merged.put(baseName, ci);
+                        }
+                    }
+                }
+            }
+            return merged.isEmpty() ? Collections.emptyList() : new ArrayList<>(merged.values());
+        }
+
+        if (typeName.startsWith("@INLINE_SHAPE:")) {
+            String[] keys = typeName.substring(14).split(",");
+            List<CompletionItem> shapeMembers = new ArrayList<>();
+            int rLen = word != null ? word.length() : 0;
+            for (String key : keys) {
+                String trimmed = key.trim();
+                if (!trimmed.isEmpty()) {
+                    CompletionItem ci = new CompletionItem(trimmed, trimmed, "Property", CompletionItem.Type.VALUE, 0);
+                    ci.setProximityBoost(140);
+                    ci.setReplaceLength(rLen);
+                    shapeMembers.add(ci);
+                }
+            }
+            return shapeMembers;
+        }
+
+        if (typeName.startsWith("@INLINE_SHAPE_NODE:") && tree != null) {
+            try {
+                int targetNode = Integer.parseInt(typeName.substring(19));
+                return getMembersForNode(tree, targetNode, word);
+            } catch (NumberFormatException ignored) {
+                return Collections.emptyList();
+            }
+        }
 
         if (typeName.startsWith("@INLINE_TS_OBJECT:")) {
             Map<String, String> propMap = extractObjectTypePropertyMap(typeName.substring(18));
@@ -5171,7 +5532,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             return buildMemberList("Promise", promMethods, word, CompletionItem.Type.FUNCTION);
         }
 
-        if (typeName.equals("@ARRAY") || "array".equalsIgnoreCase(typeName) || typeName.startsWith("@ARRAY_OF_")) {
+        if (typeName.equals("@ARRAY") || "array".equalsIgnoreCase(typeName)
+                || typeName.startsWith("@ARRAY_OF_") || typeName.startsWith("@TUPLE_OF_")) {
             String[] arrMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("array");
             return buildMemberList("Array", arrMethods, word, CompletionItem.Type.FUNCTION);
         }

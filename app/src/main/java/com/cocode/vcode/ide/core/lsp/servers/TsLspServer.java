@@ -8,10 +8,8 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
-import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
-import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
@@ -80,12 +78,8 @@ import com.cocode.vcode.ide.utils.FileUtils;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -175,7 +169,7 @@ public final class TsLspServer implements LspServer {
 
     @Override
     public String getTriggerCharacters() {
-        return ".'\"`/@({*:<";
+        return ".'\"`/@({*:<$";
     }
 
     @Override
@@ -284,6 +278,7 @@ public final class TsLspServer implements LspServer {
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
         int offset = doc.toOffset(params.position);
+        if (offset < 0) offset = doc.text.length();
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
         List<com.cocode.vcode.ide.core.model.CompletionItem> rawItems = autoCompleteEngine.getSuggestions(doc.text, offset);
         if (rawItems == null || rawItems.isEmpty()) return Collections.emptyList();
@@ -292,19 +287,8 @@ public final class TsLspServer implements LspServer {
 
         for (com.cocode.vcode.ide.core.model.CompletionItem ri : rawItems) {
             if (token != null && token.isCancelled()) break;
-            com.cocode.vcode.ide.core.lsp.model.CompletionItem.Builder b =
-                    com.cocode.vcode.ide.core.lsp.model.CompletionItem.builder(ri.getLabel())
-                            .setInsertText(ri.getInsertText() != null ? ri.getInsertText() : ri.getLabel())
-                            .setDetail(ri.getDetail())
-                            .setKind(mapCompletionKind(ri.getType()));
-            if (ri.getReplaceLength() >= 0) {
-                int startOff = Math.max(0, offset - ri.getReplaceLength());
-                b.setTextEdit(new TextEdit(
-                        new com.cocode.vcode.ide.core.lsp.model.LspRange(doc.toModelPosition(startOff), doc.toModelPosition(offset)),
-                        ri.getEffectiveInsertText()
-                ));
-            }
-            result.add(b.build());
+            if (ri == null) continue;
+            result.add(LspCompletionConverter.toModelItem(ri, doc, offset, mapCompletionKind(ri.getType())));
         }
 
         return result;

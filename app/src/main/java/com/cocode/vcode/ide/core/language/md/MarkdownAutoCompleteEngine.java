@@ -80,6 +80,11 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     @Override
+    protected String getLanguageId() {
+        return "markdown";
+    }
+
+    @Override
     public String getTriggerCharacters() {
         return "[(#*`!|-/.\"<";
     }

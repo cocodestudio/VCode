@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -91,6 +92,29 @@ public abstract class AutoCompleteEngine {
         this.currentFile = file;
     }
 
+    /**
+     * Returns the canonical language identifier used when querying Tree-sitter
+     * for CST-backed context checks. Subclasses should override this directly.
+     */
+    @NonNull
+    protected String getLanguageId() {
+        if (currentFile != null) {
+            FileType ft = FileType.fromFile(currentFile);
+            if (ft != null) {
+                switch (ft) {
+                    case JAVASCRIPT: return "javascript";
+                    case TYPESCRIPT: return "typescript";
+                    case HTML: return "html";
+                    case CSS: return "css";
+                    case JSON: return "json";
+                    case MARKDOWN: return "markdown";
+                    default: break;
+                }
+            }
+        }
+        return "plaintext";
+    }
+
     @Nullable
     protected ParseResult getActiveParseResult(@NonNull String fullText, @NonNull String languageId) {
         if (!NativeTreeSitterBridge.isAvailable()) {
@@ -135,13 +159,13 @@ public abstract class AutoCompleteEngine {
         if (fileType == null) return ".";
         switch (fileType) {
             case CSS:
-                return ".#:@-(!&/\"'";
+                return ".#:@-(!&/\"'$";
             case HTML:
-                return "<'/\"!=:@-.*+^#&";
+                return "<'/\"!=:@-.*+^#&$";
             case JAVASCRIPT:
-                return ".'\"`/@({*";
+                return ".'\"`/@({*:<$";
             case TYPESCRIPT:
-                return ".'\"`/@({*:<";
+                return ".'\"`/@({*:<$";
             case JSON:
                 return "\"':{[/\\.";
             case MARKDOWN:
@@ -283,102 +307,224 @@ public abstract class AutoCompleteEngine {
 
     // Fuzzy filtering and scoring
 
+    private static final int LEX_NORMAL = 0;
+    private static final int LEX_SINGLE_QUOTE = 1;
+    private static final int LEX_DOUBLE_QUOTE = 2;
+    private static final int LEX_BACKTICK = 3;
+    private static final int LEX_TEMPLATE_EXPR = 4;
+
+    private static final int COMMENT_NONE = 0;
+    private static final int COMMENT_LINE = 1;
+    private static final int COMMENT_BLOCK = 2;
+    private static final int COMMENT_HTML = 3;
+
+    private static final int FLAG_IN_STRING = 1;
+    private static final int FLAG_IN_COMMENT = 2;
+
     /**
-     * Checks if the cursor is inside a string literal on the current line.
-     * Handles single quotes, double quotes, and backticks.
+     * Checks if the cursor is inside a string or template literal segment.
+     * Queries Tree-sitter first so incomplete or multiline template interpolations
+     * ({@code `${|}`}) exit string context accurately while nested strings ({@code `${"|"}`}) stay suppressed.
      */
     protected boolean isInsideStringLiteral(String fullText, int cursorPos) {
-        String line = getLineBeforeCursor(fullText, cursorPos);
-        boolean inDouble = false;
-        boolean inSingle = false;
-        boolean inBacktick = false;
-        int templateBraceDepth = 0;
+        if (fullText == null || cursorPos <= 0) return false;
+        int limit = Math.min(cursorPos, fullText.length());
 
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            boolean escaped = (i > 0 && line.charAt(i - 1) == '\\');
-            // If the backslash itself is escaped (e.g. \\"), it doesn't escape the quote.
-            // Simple heuristic for single-line check:
-            if (escaped) {
-                int slashes = 0;
-                for (int j = i - 1; j >= 0 && line.charAt(j) == '\\'; j--) slashes++;
-                escaped = slashes % 2 != 0;
-            }
-
-            if (!escaped) {
-                if (c == '"' && !inSingle && (!inBacktick || templateBraceDepth > 0))
-                    inDouble = !inDouble;
-                else if (c == '\'' && !inDouble && (!inBacktick || templateBraceDepth > 0))
-                    inSingle = !inSingle;
-                else if (c == '`' && !inDouble && !inSingle) {
-                    if (!inBacktick) {
-                        inBacktick = true;
-                        templateBraceDepth = 0;
-                    } else if (templateBraceDepth == 0) {
-                        inBacktick = false;
-                    }
-                } else if (inBacktick && !inSingle && !inDouble) {
-                    if (templateBraceDepth == 0) {
-                        if (c == '$' && i + 1 < line.length() && line.charAt(i + 1) == '{') {
-                            templateBraceDepth = 1;
-                            i++;
-                        }
-                    } else {
-                        if (c == '{') templateBraceDepth++;
-                        else if (c == '}') templateBraceDepth--;
-                    }
-                }
+        String langId = getLanguageId();
+        if (!"plaintext".equals(langId) && !"markdown".equals(langId)) {
+            ParseResult pr = getActiveParseResult(fullText, langId);
+            Boolean cstResult = CstContextResolver.isInsideStringLiteralCst(pr, fullText, limit);
+            if (cstResult != null) {
+                return cstResult;
             }
         }
 
-        return inDouble || inSingle || (inBacktick && templateBraceDepth == 0);
+        return (computeLexicalStateFlags(fullText, limit, langId) & FLAG_IN_STRING) != 0;
     }
 
     /**
-     * Checks if the cursor is inside a line comment or block comment.
-     * Supports //, /* ... * / and <!-- ... --> without regex.
+     * Checks if the cursor is inside a line comment, block comment, or HTML comment.
+     * Prefers Tree-sitter CST node checks when available, falling back to a comment- and
+     * template-aware lexical scan across the enclosing window.
      */
     protected boolean isInsideComment(String fullText, int cursorPos) {
         if (fullText == null || cursorPos <= 0) return false;
         int limit = Math.min(cursorPos, fullText.length());
 
-        // Check for single-line comments on the current line
-        String line = getLineBeforeCursor(fullText, limit);
-        boolean inStr = false;
-        char quote = 0;
-        for (int i = 0; i < line.length() - 1; i++) {
-            char c = line.charAt(i);
-            if (inStr) {
-                if (c == quote && (i == 0 || line.charAt(i - 1) != '\\')) inStr = false;
-                continue;
+        String langId = getLanguageId();
+        if (!"plaintext".equals(langId) && !"markdown".equals(langId)) {
+            ParseResult pr = getActiveParseResult(fullText, langId);
+            Boolean cstResult = CstContextResolver.isInsideCommentCst(pr, fullText, limit);
+            if (cstResult != null) {
+                return cstResult;
             }
-            if (c == '"' || c == '\'' || c == '`') {
-                inStr = true;
-                quote = c;
-                continue;
-            }
-            if (c == '/' && line.charAt(i + 1) == '/') return true;
         }
 
-        // Check for multi-line block comments
+        return (computeLexicalStateFlags(fullText, limit, langId) & FLAG_IN_COMMENT) != 0;
+    }
+
+    /**
+     * Unified bounded lexical scanner shared by string and comment boundary fallback checks.
+     * Keeps comment tracking orthogonal to the quote/template stack so apostrophes inside
+     * comments never taint code lines and nested quotes inside {@code ${...}} remain strings.
+     */
+    private static int computeLexicalStateFlags(@NonNull String text, int limit, @NonNull String langId) {
         int scanStart = Math.max(0, limit - 50000);
-        for (int i = limit - 2; i >= scanStart; i--) {
-            if (fullText.charAt(i) == '/' && fullText.charAt(i + 1) == '*') return true;
-            if (fullText.charAt(i) == '*' && fullText.charAt(i + 1) == '/') break;
-        }
-
-        // Check for HTML comment blocks
-        for (int i = limit - 4; i >= scanStart; i--) {
-            if (fullText.charAt(i) == '<' && fullText.charAt(i + 1) == '!'
-                    && fullText.charAt(i + 2) == '-' && fullText.charAt(i + 3) == '-') {
-                return true;
-            }
-            if (fullText.charAt(i) == '-' && fullText.charAt(i + 1) == '-' && fullText.charAt(i + 2) == '>') {
-                break;
+        if (scanStart > 0) {
+            int nextNl = text.indexOf('\n', scanStart);
+            if (nextNl != -1 && nextNl + 1 < limit) {
+                scanStart = nextNl + 1;
             }
         }
 
-        return false;
+        boolean isHtml = "html".equals(langId);
+        boolean checkSlashComments = !isHtml;
+        boolean checkHtmlComments = isHtml || "plaintext".equals(langId);
+        boolean inHtmlTag = false;
+
+        int capacity = 32;
+        int[] stack = new int[capacity];
+        int[] braceDepth = new int[capacity];
+        int sp = 0; // stack size; empty => top is LEX_NORMAL
+        int comment = COMMENT_NONE;
+
+        for (int i = scanStart; i < limit; i++) {
+            char c = text.charAt(i);
+
+            if (comment == COMMENT_LINE) {
+                if (c == '\n') {
+                    comment = COMMENT_NONE;
+                }
+                continue;
+            }
+            if (comment == COMMENT_BLOCK) {
+                if (c == '*' && i + 1 < limit && text.charAt(i + 1) == '/') {
+                    comment = COMMENT_NONE;
+                    i++;
+                }
+                continue;
+            }
+            if (comment == COMMENT_HTML) {
+                if (c == '-' && i + 2 < limit && text.charAt(i + 1) == '-' && text.charAt(i + 2) == '>') {
+                    comment = COMMENT_NONE;
+                    i += 2;
+                }
+                continue;
+            }
+
+            int top = sp > 0 ? stack[sp - 1] : LEX_NORMAL;
+
+            if (top == LEX_SINGLE_QUOTE || top == LEX_DOUBLE_QUOTE) {
+                if (c == '\\' && i + 1 < limit) {
+                    i++;
+                    continue;
+                }
+                if (c == '\n' && !isHtml) {
+                    // Unescaped single/double quotes terminate at EOL in JS-family languages so one broken quote doesn't poison subsequent lines.
+                    sp--;
+                    continue;
+                }
+                if ((top == LEX_SINGLE_QUOTE && c == '\'') || (top == LEX_DOUBLE_QUOTE && c == '"')) {
+                    sp--;
+                }
+                continue;
+            }
+
+            if (top == LEX_BACKTICK) {
+                if (c == '\\' && i + 1 < limit) {
+                    i++;
+                    continue;
+                }
+                if (c == '`') {
+                    sp--;
+                    continue;
+                }
+                if (c == '$' && i + 1 < limit && text.charAt(i + 1) == '{') {
+                    if (sp == stack.length) {
+                        int[] ns = new int[stack.length * 2];
+                        int[] nb = new int[braceDepth.length * 2];
+                        System.arraycopy(stack, 0, ns, 0, sp);
+                        System.arraycopy(braceDepth, 0, nb, 0, sp);
+                        stack = ns;
+                        braceDepth = nb;
+                    }
+                    stack[sp] = LEX_TEMPLATE_EXPR;
+                    braceDepth[sp] = 1;
+                    sp++;
+                    i++;
+                }
+                continue;
+            }
+
+            // Code state: either LEX_NORMAL or LEX_TEMPLATE_EXPR
+            if (checkHtmlComments && c == '<' && i + 3 < limit
+                    && text.charAt(i + 1) == '!' && text.charAt(i + 2) == '-' && text.charAt(i + 3) == '-') {
+                comment = COMMENT_HTML;
+                i += 3;
+                continue;
+            }
+            if (isHtml) {
+                if (c == '<') {
+                    inHtmlTag = true;
+                    continue;
+                }
+                if (c == '>') {
+                    inHtmlTag = false;
+                    continue;
+                }
+                if (!inHtmlTag) {
+                    continue;
+                }
+            }
+            if (checkSlashComments && c == '/' && i + 1 < limit) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    comment = COMMENT_LINE;
+                    i++;
+                    continue;
+                }
+                if (next == '*') {
+                    comment = COMMENT_BLOCK;
+                    i++;
+                    continue;
+                }
+            }
+
+            if (c == '\'' || c == '"' || c == '`') {
+                if (sp == stack.length) {
+                    int[] ns = new int[stack.length * 2];
+                    int[] nb = new int[braceDepth.length * 2];
+                    System.arraycopy(stack, 0, ns, 0, sp);
+                    System.arraycopy(braceDepth, 0, nb, 0, sp);
+                    stack = ns;
+                    braceDepth = nb;
+                }
+                stack[sp] = (c == '\'') ? LEX_SINGLE_QUOTE : (c == '"' ? LEX_DOUBLE_QUOTE : LEX_BACKTICK);
+                braceDepth[sp] = 0;
+                sp++;
+                continue;
+            }
+
+            if (top == LEX_TEMPLATE_EXPR) {
+                if (c == '{') {
+                    braceDepth[sp - 1]++;
+                } else if (c == '}') {
+                    braceDepth[sp - 1]--;
+                    if (braceDepth[sp - 1] == 0) {
+                        sp--;
+                    }
+                }
+            }
+        }
+
+        if (comment != COMMENT_NONE) {
+            return FLAG_IN_COMMENT;
+        }
+        int finalTop = sp > 0 ? stack[sp - 1] : LEX_NORMAL;
+        if (finalTop == LEX_SINGLE_QUOTE || finalTop == LEX_DOUBLE_QUOTE || finalTop == LEX_BACKTICK) {
+            return FLAG_IN_STRING;
+        }
+        return 0;
     }
 
     /**

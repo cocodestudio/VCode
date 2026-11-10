@@ -7,12 +7,18 @@ import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
 import com.cocode.vcode.ide.core.language.html.HtmlTagParser;
 import com.cocode.vcode.ide.core.language.js.JsContextScanner;
+import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.JsTypeInference;
+import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.json.JsonContextScanner;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -151,24 +157,37 @@ public final class CstContextResolver {
         // 1. Check for member access (e.g. obj. or obj.foo or a.b().c.)
         String receiver = NativeTreeSitterBridge.nativeGetJsReceiver(treePtr, byteOffset);
         if (receiver != null && !receiver.isEmpty()) {
-            int dotOffset = cursorPos - word.length() - 1;
+            int dotOffset = findDotOffsetBeforeWord(fullText, cursorPos, word.length());
             return new JsCstContext(JsContextKind.DOT_ACCESS, word, receiver, dotOffset, null, false, null, 0);
         }
 
         // 2. Query spatial node ancestry
         String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(treePtr, byteOffset);
+        boolean insideTemplateSubstitution = false;
         if (types != null && types.length > 0) {
+            int skipTemplateStrings = 0;
             for (String t : types) {
                 if (t == null) continue;
-                if (t.contains("comment") || "regex".equals(t)) {
-                    return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0);
+                if ("template_substitution".equals(t)) {
+                    skipTemplateStrings++;
+                    insideTemplateSubstitution = true;
+                    continue;
                 }
-                if (t.contains("string") && !t.contains("template_substitution")) {
+                if ("template_string".equals(t) && skipTemplateStrings > 0) {
+                    skipTemplateStrings--;
+                    continue;
+                }
+                if (t.contains("comment") || "regex".equals(t)) {
+                    return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0,
+                            JsContextScanner.ContextType.STRING_OR_COMMENT, insideTemplateSubstitution, true, false);
+                }
+                if (t.contains("string") || "template_chars".equals(t)) {
                     // Check if inside import path
                     if (containsType(types, "import_statement") || containsType(types, "import_clause")) {
                         String rawPath = extractWordInsideQuotes(fullText, cursorPos);
                         boolean isRelative = rawPath.startsWith(".") || rawPath.startsWith("/");
-                        return new JsCstContext(JsContextKind.IMPORT_PATH, word, null, -1, rawPath, isRelative, null, 0);
+                        return new JsCstContext(JsContextKind.IMPORT_PATH, word, null, -1, rawPath, isRelative, null, 0,
+                                JsContextScanner.ContextType.IMPORT_PATH, insideTemplateSubstitution, false, true);
                     }
                     // Retain specialized string contexts (e.g. getElementById, addEventListener, querySelector, classList)
                     JsContextScanner.JsContext legacy = JsContextScanner.scan(fullText, cursorPos, isTypeScript);
@@ -178,7 +197,8 @@ public final class CstContextResolver {
                             legacy.type == JsContextScanner.ContextType.DOM_SELECTOR) {
                         return fromLegacyJs(legacy);
                     }
-                    return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0);
+                    return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0,
+                            JsContextScanner.ContextType.STRING_OR_COMMENT, insideTemplateSubstitution, false, true);
                 }
                 if (t.equals("import_specifier") || t.equals("named_imports") || t.equals("export_specifier")) {
                     return new JsCstContext(JsContextKind.IMPORT_SPECIFIER, word, null, -1, null, false, null, 0);
@@ -191,6 +211,11 @@ public final class CstContextResolver {
 
         // 3. Fallback to lexical scope or legacy scanner
         JsContextScanner.JsContext legacy = JsContextScanner.scan(fullText, cursorPos, isTypeScript);
+        if (insideTemplateSubstitution && legacy.type == JsContextScanner.ContextType.STRING_OR_COMMENT
+                && !legacy.isInsideComment) {
+            return new JsCstContext(JsContextKind.SCOPE, word, null, -1, null, false, null, 0,
+                    JsContextScanner.ContextType.SCOPE, true, false, false);
+        }
         return fromLegacyJs(legacy);
     }
 
@@ -483,7 +508,64 @@ public final class CstContextResolver {
         if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return HtmlTagParser.parseContext(fullText, cursorPos);
         }
-        return resolveHtml(pr, fullText, cursorPos).toLegacyHtmlContext();
+        HtmlCstContext cst = resolveHtml(pr, fullText, cursorPos);
+        HtmlTagParser.HtmlContext ctx = cst.toLegacyHtmlContext();
+
+        // Populate attribute value text, unclosed open-tag stack, and close-tag state
+        // because nativeGetHtmlContext only reports the enclosing node category.
+        if (cst.kind == HtmlContextKind.ATTRIBUTE_VALUE || cst.kind == HtmlContextKind.ATTRIBUTE_NAME || cst.kind == HtmlContextKind.TEXT) {
+            HtmlTagParser.HtmlContext parsed = HtmlTagParser.parseContext(fullText, cursorPos);
+            if (cst.kind == HtmlContextKind.ATTRIBUTE_VALUE) {
+                ctx.currentAttributeValue = parsed.currentAttributeValue != null
+                        ? parsed.currentAttributeValue
+                        : extractWordInsideQuotes(fullText, cursorPos);
+                ctx.isQuotedAttributeValue = parsed.isQuotedAttributeValue;
+                ctx.quoteChar = parsed.quoteChar;
+            } else if (parsed.isInsideAttributeValue) {
+                // Recover attribute value context inside unclosed quotes where Tree-sitter produces ERROR nodes.
+                return parsed;
+            }
+            if (parsed.isInsideCloseTag) {
+                ctx.isInsideCloseTag = true;
+                ctx.currentTagName = parsed.currentTagName;
+            }
+            if (!parsed.openTags.isEmpty()) {
+                ctx.openTags = parsed.openTags;
+                ctx.unclosedTag = parsed.unclosedTag;
+            }
+        }
+        return ctx;
+    }
+
+    /**
+     * Checks Tree-sitter CST ancestry to determine whether the cursor lies inside the body
+     * of a {@code script_element} or {@code style_element} (and not inside its opening/closing tags).
+     */
+    @Nullable
+    public static String findEmbeddedElementTagAt(@Nullable ParseResult pr,
+                                                  @NonNull String fullText,
+                                                  int cursorPos) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return null;
+        }
+        int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
+        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(pr.getNativeTreeHandle(), byteOffset);
+        if (types == null) {
+            return null;
+        }
+        for (String t : types) {
+            if (t == null) continue;
+            if ("start_tag".equals(t) || "end_tag".equals(t) || "self_closing_tag".equals(t) || "comment".equals(t)) {
+                return null;
+            }
+            if ("script_element".equals(t)) {
+                return "script";
+            }
+            if ("style_element".equals(t)) {
+                return "style";
+            }
+        }
+        return null;
     }
 
     private static HtmlCstContext fromLegacyHtml(HtmlTagParser.HtmlContext legacy, String word) {
@@ -617,6 +699,954 @@ public final class CstContextResolver {
     // =========================================================================
     // Utilities
     // =========================================================================
+
+    // =========================================================================
+    // CST Boundary Checks & Scope/Type Recovery
+    // =========================================================================
+
+    /**
+     * Queries the native Tree-sitter CST ancestry at {@code cursorPos} to determine whether the
+     * cursor resides inside a string or template literal segment.
+     *
+     * @return {@code Boolean.TRUE} inside a literal string segment, {@code Boolean.FALSE} inside
+     * {@code template_substitution} or non-string code nodes, or {@code null} when CST data is
+     * unavailable or ambiguous under an {@code ERROR} node so callers fall back lexically.
+     */
+    @Nullable
+    public static Boolean isInsideStringLiteralCst(@Nullable ParseResult pr,
+                                                   @NonNull String fullText,
+                                                   int cursorPos) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return null;
+        }
+        int clamped = Math.max(0, Math.min(cursorPos, fullText.length()));
+        int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, clamped);
+        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(pr.getNativeTreeHandle(), byteOffset);
+        if (types == null || types.length == 0) {
+            return null;
+        }
+
+        int skipTemplateStrings = 0;
+        for (String t : types) {
+            if (t == null) continue;
+            if ("template_substitution".equals(t)) {
+                skipTemplateStrings++;
+                continue;
+            }
+            if ("template_string".equals(t) && skipTemplateStrings > 0) {
+                skipTemplateStrings--;
+                continue;
+            }
+            if ("ERROR".equals(t)) {
+                return null;
+            }
+            if ("string".equals(t)
+                    || "template_string".equals(t)
+                    || "string_fragment".equals(t)
+                    || "template_chars".equals(t)
+                    || "string_value".equals(t)
+                    || "quoted_attribute_value".equals(t)
+                    || "attribute_value".equals(t)) {
+                return Boolean.TRUE;
+            }
+        }
+        return Boolean.FALSE;
+    }
+
+    /**
+     * Queries the native Tree-sitter CST ancestry at {@code cursorPos} to determine whether the
+     * cursor sits inside a comment node.
+     */
+    @Nullable
+    public static Boolean isInsideCommentCst(@Nullable ParseResult pr,
+                                             @NonNull String fullText,
+                                             int cursorPos) {
+        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return null;
+        }
+        int clamped = Math.max(0, Math.min(cursorPos, fullText.length()));
+        int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, clamped);
+        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(pr.getNativeTreeHandle(), byteOffset);
+        if (types == null || types.length == 0) {
+            return null;
+        }
+
+        for (String t : types) {
+            if (t == null) continue;
+            if (t.contains("comment")) {
+                return Boolean.TRUE;
+            }
+            if ("ERROR".equals(t)) {
+                return null;
+            }
+        }
+        return Boolean.FALSE;
+    }
+
+    /**
+     * Walks the Tree-sitter CST (including partial declarations and unclosed function blocks
+     * wrapped in {@code ERROR} nodes) and merges any missing scopes, parameters, variable
+     * declarations, and inferred types into {@code scopeTree}, {@code tree}, and {@code varTypeMap}.
+     */
+    public static void populateScopeAndTypesFromCst(@Nullable ParseResult pr,
+                                                    @NonNull String source,
+                                                    @Nullable ScopeTree scopeTree,
+                                                    @Nullable Map<String, String> varTypeMap,
+                                                    @Nullable JsSyntaxTree tree) {
+        if (source == null || source.isEmpty() || scopeTree == null) {
+            return;
+        }
+
+        JsSyntaxTree activeTree = tree;
+        if ((activeTree == null || activeTree.nodeCount <= 1)
+                && pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
+            activeTree = pr.getSyntaxTree();
+        }
+
+        boolean treeModified = false;
+
+        // First transfer type annotations already present on flattened CST nodes.
+        if (activeTree != null && varTypeMap != null) {
+            for (int id = 1; id < activeTree.nodeCount; id++) {
+                int type = activeTree.nodeType[id];
+                if (type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_PARAM) {
+                    String name = activeTree.nodeName[id];
+                    String ann = activeTree.nodeTypeAnn[id];
+                    if (name != null && !name.isEmpty() && ann != null && !ann.isEmpty()) {
+                        varTypeMap.putIfAbsent(name, ann);
+                    }
+                }
+            }
+        }
+
+        // Second, run an error-resilient forward scan to recover unclosed blocks and incomplete
+        // variable/function/parameter nodes that parser error recovery may have dropped.
+        int len = source.length();
+        Deque<ScopeFrame> scopeStack = new ArrayDeque<>();
+        int rootBlockId = 0;
+        scopeStack.push(new ScopeFrame(0, rootBlockId, 0));
+
+        int parenDepth = 0;
+        int bracketDepth = 0;
+        boolean statementStart = true;
+
+        for (int i = 0; i < len; ) {
+            char c = source.charAt(i);
+
+            // Skip comments safely
+            if (c == '/' && i + 1 < len) {
+                char next = source.charAt(i + 1);
+                if (next == '/') {
+                    int nl = source.indexOf('\n', i + 2);
+                    i = (nl < 0) ? len : nl + 1;
+                    statementStart = true;
+                    continue;
+                }
+                if (next == '*') {
+                    int endComment = source.indexOf("*/", i + 2);
+                    i = (endComment < 0) ? len : endComment + 2;
+                    continue;
+                }
+            }
+
+            // Skip strings and template literals (descending into ${...} braces cleanly)
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringOrTemplateHeader(source, i, scopeStack, activeTree);
+                statementStart = false;
+                continue;
+            }
+
+            if (c == '(') {
+                parenDepth++;
+                statementStart = false;
+                i++;
+                continue;
+            }
+            if (c == ')') {
+                if (parenDepth > 0) parenDepth--;
+                statementStart = false;
+                i++;
+                continue;
+            }
+            if (c == '[') {
+                bracketDepth++;
+                statementStart = false;
+                i++;
+                continue;
+            }
+            if (c == ']') {
+                if (bracketDepth > 0) bracketDepth--;
+                statementStart = false;
+                i++;
+                continue;
+            }
+
+            if (c == '{') {
+                ScopeFrame top = scopeStack.peek();
+                int existingScope = findScopeStartingNear(scopeTree, activeTree, i);
+                int blockNodeId = findBlockNodeNear(activeTree, i);
+                if (existingScope > 0) {
+                    scopeStack.push(new ScopeFrame(existingScope, blockNodeId, i));
+                } else if (isLikelyObjectLiteralBrace(source, i)) {
+                    scopeStack.push(new ScopeFrame(top.scopeId, top.nodeId, i));
+                } else if (activeTree != null) {
+                    int parentAstNode = top.nodeId;
+                    blockNodeId = activeTree.addNode(JsSyntaxTree.N_BLOCK, i, len, parentAstNode, null, null, 0);
+                    int newScope = scopeTree.addScope(top.scopeId, blockNodeId);
+                    scopeTree.setNodeScope(blockNodeId, newScope);
+                    scopeStack.push(new ScopeFrame(newScope, blockNodeId, i));
+                    treeModified = true;
+                } else {
+                    int newScope = scopeTree.addScope(top.scopeId, 0);
+                    scopeStack.push(new ScopeFrame(newScope, 0, i));
+                }
+                statementStart = true;
+                i++;
+                continue;
+            }
+
+            if (c == '}') {
+                if (scopeStack.size() > 1) {
+                    scopeStack.pop();
+                }
+                statementStart = true;
+                i++;
+                continue;
+            }
+
+            if (c == ';' || c == '\n') {
+                if (parenDepth == 0 && bracketDepth == 0) {
+                    statementStart = true;
+                }
+                i++;
+                continue;
+            }
+
+            if (Character.isWhitespace(c)) {
+                i++;
+                continue;
+            }
+
+            if (parenDepth == 0 && bracketDepth == 0 && statementStart && isJsWordStart(c)) {
+                int wordEnd = i + 1;
+                while (wordEnd < len && isJsWordPart(source.charAt(wordEnd))) {
+                    wordEnd++;
+                }
+                String kw = source.substring(i, wordEnd);
+
+                if ("async".equals(kw)) {
+                    int afterAsync = skipHorizontalWs(source, wordEnd);
+                    if (matchesWordAt(source, afterAsync, "function")) {
+                        i = afterAsync;
+                        continue;
+                    }
+                }
+
+                if ("function".equals(kw)) {
+                    FunctionHeaderResult fnRes = parseFunctionHeader(source, i, wordEnd, len, scopeStack.peek(),
+                            scopeTree, activeTree, varTypeMap);
+                    if (fnRes != null) {
+                        if (fnRes.treeModified) treeModified = true;
+                        if (fnRes.pushedScope != null) {
+                            scopeStack.push(fnRes.pushedScope);
+                        }
+                        statementStart = true;
+                        i = fnRes.nextIndex;
+                        continue;
+                    }
+                }
+
+                if ("const".equals(kw) || "let".equals(kw) || "var".equals(kw)) {
+                    VarDeclResult varRes = parsePartialVarDeclarations(source, kw, i, wordEnd, len,
+                            scopeStack.peek(), scopeTree, activeTree, varTypeMap);
+                    if (varRes != null) {
+                        if (varRes.treeModified) treeModified = true;
+                        statementStart = varRes.nextEndsStatement;
+                        i = varRes.nextIndex;
+                        continue;
+                    }
+                }
+
+                statementStart = false;
+                i = wordEnd;
+                continue;
+            }
+
+            statementStart = false;
+            i++;
+        }
+
+        // Extend unclosed open scopes at EOF so cursor queries at source.length() resolve inside them.
+        for (ScopeFrame frame : scopeStack) {
+            if (frame.scopeId > 0) {
+                scopeTree.markScopeUnclosed(frame.scopeId);
+                if (activeTree != null && frame.nodeId > 0 && frame.nodeId < activeTree.nodeCount) {
+                    if (activeTree.nodeEnd[frame.nodeId] < len) {
+                        activeTree.nodeEnd[frame.nodeId] = len;
+                        treeModified = true;
+                    }
+                }
+            }
+        }
+
+        if (treeModified && activeTree != null) {
+            activeTree.buildNodesByOffset();
+        }
+    }
+
+    private static final class ScopeFrame {
+        final int scopeId;
+        final int nodeId;
+        final int openOffset;
+
+        ScopeFrame(int scopeId, int nodeId, int openOffset) {
+            this.scopeId = scopeId;
+            this.nodeId = nodeId;
+            this.openOffset = openOffset;
+        }
+    }
+
+    private static final class FunctionHeaderResult {
+        final ScopeFrame pushedScope;
+        final int nextIndex;
+        final boolean treeModified;
+
+        FunctionHeaderResult(ScopeFrame pushedScope, int nextIndex, boolean treeModified) {
+            this.pushedScope = pushedScope;
+            this.nextIndex = nextIndex;
+            this.treeModified = treeModified;
+        }
+    }
+
+    private static final class VarDeclResult {
+        final int nextIndex;
+        final boolean nextEndsStatement;
+        final boolean treeModified;
+
+        VarDeclResult(int nextIndex, boolean nextEndsStatement, boolean treeModified) {
+            this.nextIndex = nextIndex;
+            this.nextEndsStatement = nextEndsStatement;
+            this.treeModified = treeModified;
+        }
+    }
+
+    private static FunctionHeaderResult parseFunctionHeader(String source,
+                                                              int fnStart,
+                                                              int afterFn,
+                                                              int len,
+                                                              ScopeFrame outerFrame,
+                                                              ScopeTree scopeTree,
+                                                              JsSyntaxTree tree,
+                                                              Map<String, String> varTypeMap) {
+        int p = skipWsAndCommentsForward(source, afterFn, len);
+        if (p < len && source.charAt(p) == '*') {
+            p = skipWsAndCommentsForward(source, p + 1, len);
+        }
+
+        String fnName = null;
+        int nameStart = p;
+        if (p < len && isJsWordStart(source.charAt(p))) {
+            int ne = p + 1;
+            while (ne < len && isJsWordPart(source.charAt(ne))) ne++;
+            fnName = source.substring(p, ne);
+            p = skipWsAndCommentsForward(source, ne, len);
+        }
+
+        if (p >= len || source.charAt(p) != '(') {
+            return null;
+        }
+        int paramsStart = p + 1;
+        int paramsEnd = findMatchingDelimForward(source, p, '(', ')', len);
+        if (paramsEnd < 0) {
+            paramsEnd = len;
+        }
+        String rawParams = (paramsEnd > paramsStart) ? source.substring(paramsStart, paramsEnd) : "";
+
+        int afterParams = (paramsEnd < len) ? skipWsAndCommentsForward(source, paramsEnd + 1, len) : len;
+        // Skip TypeScript return type annotation `: Type` before '{'
+        if (afterParams < len && source.charAt(afterParams) == ':') {
+            int scan = afterParams + 1;
+            int angle = 0;
+            int paren = 0;
+            int brack = 0;
+            while (scan < len) {
+                char sc = source.charAt(scan);
+                if (sc == '<') angle++;
+                else if (sc == '>' && angle > 0) angle--;
+                else if (sc == '(') paren++;
+                else if (sc == ')' && paren > 0) paren--;
+                else if (sc == '[') brack++;
+                else if (sc == ']' && brack > 0) brack--;
+                else if ((sc == '{' || sc == '\n') && angle == 0 && paren == 0 && brack == 0) {
+                    break;
+                }
+                scan++;
+            }
+            afterParams = skipWsAndCommentsForward(source, scan, len);
+        }
+
+        if (afterParams >= len || source.charAt(afterParams) != '{') {
+            return null;
+        }
+
+        boolean modified = false;
+        int funcNodeId = findFuncNodeNear(tree, fnStart, nameStart);
+        int funcScope = 0;
+
+        if (funcNodeId > 0 && scopeTree.nodeToScope != null && funcNodeId < scopeTree.nodeToScope.length) {
+            // Find child scope owned by this function or its immediate N_BLOCK
+            funcScope = findScopeForFunction(scopeTree, tree, funcNodeId, afterParams);
+        }
+
+        if (funcNodeId <= 0 && tree != null) {
+            funcNodeId = tree.addNode(JsSyntaxTree.N_FUNC_DECL, fnStart, len, outerFrame.nodeId, fnName, null, 0);
+            modified = true;
+        }
+        if (fnName != null && !fnName.isEmpty() && !hasSymbolInScope(scopeTree, fnName, outerFrame.scopeId)) {
+            int declId = funcNodeId > 0 ? funcNodeId : 0;
+            scopeTree.setNodeScope(declId, outerFrame.scopeId);
+            scopeTree.addSymbol(fnName, outerFrame.scopeId, declId, JsSyntaxTree.N_FUNC_DECL);
+        }
+
+        if (funcScope <= 0) {
+            funcScope = scopeTree.addScope(outerFrame.scopeId, funcNodeId);
+        }
+
+        // Ensure all parameters are recorded in funcScope with inferred default types
+        if (!rawParams.isEmpty()) {
+            List<String> paramParts = splitTopLevelCommaSegments(rawParams);
+            int paramCursor = paramsStart;
+            for (String rawParam : paramParts) {
+                String trimmed = rawParam.trim();
+                if (!trimmed.isEmpty()) {
+                    boolean isRest = trimmed.startsWith("...");
+                    if (isRest) trimmed = trimmed.substring(3).trim();
+                    String defaultExpr = null;
+                    int eqIdx = findTopLevelChar(trimmed, '=');
+                    if (eqIdx > 0) {
+                        defaultExpr = trimmed.substring(eqIdx + 1).trim();
+                        trimmed = trimmed.substring(0, eqIdx).trim();
+                    }
+                    String tsType = null;
+                    int colonIdx = findTopLevelChar(trimmed, ':');
+                    if (colonIdx > 0) {
+                        tsType = trimmed.substring(colonIdx + 1).trim();
+                        trimmed = trimmed.substring(0, colonIdx).trim();
+                    }
+                    if (trimmed.endsWith("?")) {
+                        trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+                    }
+                    if (!trimmed.isEmpty() && isJsIdentifier(trimmed)) {
+                        String pType = (tsType != null && !tsType.isEmpty())
+                                ? tsType
+                                : (defaultExpr != null ? inferExprTypeSafe(defaultExpr, tree, scopeTree, varTypeMap) : null);
+                        if (!hasSymbolInScope(scopeTree, trimmed, funcScope)) {
+                            int extra = isRest ? JsSyntaxTree.FLAG_REST : (defaultExpr != null ? JsSyntaxTree.FLAG_DEFAULT : 0);
+                            int pId = (tree != null)
+                                    ? tree.addNode(JsSyntaxTree.N_PARAM, paramCursor, Math.min(len, paramCursor + trimmed.length()),
+                                    funcNodeId, trimmed, pType, extra)
+                                    : 0;
+                            if (pId > 0) {
+                                scopeTree.setNodeScope(pId, funcScope);
+                                modified = true;
+                            }
+                            scopeTree.addSymbol(trimmed, funcScope, pId, JsSyntaxTree.N_PARAM);
+                        }
+                        if (pType != null && !pType.isEmpty() && varTypeMap != null) {
+                            varTypeMap.putIfAbsent(trimmed, pType);
+                        }
+                    }
+                }
+                paramCursor += rawParam.length() + 1;
+            }
+        }
+
+        return new FunctionHeaderResult(new ScopeFrame(funcScope, funcNodeId, afterParams), afterParams + 1, modified);
+    }
+
+    private static VarDeclResult parsePartialVarDeclarations(String source,
+                                                             String kw,
+                                                             int declStart,
+                                                             int afterKw,
+                                                             int len,
+                                                             ScopeFrame activeFrame,
+                                                             ScopeTree scopeTree,
+                                                             JsSyntaxTree tree,
+                                                             Map<String, String> varTypeMap) {
+        int extraFlag = "const".equals(kw) ? JsSyntaxTree.FLAG_CONST
+                : ("let".equals(kw) ? JsSyntaxTree.FLAG_LET : JsSyntaxTree.FLAG_VAR);
+        int p = skipWsAndCommentsForward(source, afterKw, len);
+        if (p >= len || !isJsWordStart(source.charAt(p))) {
+            return null;
+        }
+        int nameStart = p;
+        int nameEnd = p + 1;
+        while (nameEnd < len && isJsWordPart(source.charAt(nameEnd))) nameEnd++;
+        String varName = source.substring(nameStart, nameEnd);
+        if (varName.isEmpty()) return null;
+
+        int cursor = skipWsAndCommentsForward(source, nameEnd, len);
+        String explicitType = null;
+        if (cursor < len && source.charAt(cursor) == ':') {
+            int tStart = skipWsAndCommentsForward(source, cursor + 1, len);
+            int scan = tStart;
+            int angle = 0;
+            int paren = 0;
+            int brack = 0;
+            int brace = 0;
+            while (scan < len) {
+                char sc = source.charAt(scan);
+                if (sc == '<') angle++;
+                else if (sc == '>' && angle > 0) angle--;
+                else if (sc == '(') paren++;
+                else if (sc == ')' && paren > 0) paren--;
+                else if (sc == '[') brack++;
+                else if (sc == ']' && brack > 0) brack--;
+                else if (sc == '{') brace++;
+                else if (sc == '}' && brace > 0) brace--;
+                else if (angle == 0 && paren == 0 && brack == 0 && brace == 0
+                        && (sc == '=' || sc == ';' || sc == '\n')) {
+                    break;
+                }
+                scan++;
+            }
+            if (scan > tStart) {
+                explicitType = source.substring(tStart, scan).trim();
+            }
+            cursor = skipWsAndCommentsForward(source, scan, len);
+        }
+
+        String rhsExpr = null;
+        int declEnd = nameEnd;
+        boolean endedStatement = false;
+        if (cursor < len && source.charAt(cursor) == '=' && (cursor + 1 >= len || (source.charAt(cursor + 1) != '>' && source.charAt(cursor + 1) != '='))) {
+            int rhsStart = skipWsAndCommentsForward(source, cursor + 1, len);
+            int rhsEnd = findInitializerEndForward(source, rhsStart, len);
+            if (rhsEnd > rhsStart) {
+                rhsExpr = source.substring(rhsStart, rhsEnd).trim();
+            }
+            declEnd = rhsEnd;
+            if (rhsEnd < len && (source.charAt(rhsEnd) == ';' || source.charAt(rhsEnd) == '\n')) {
+                endedStatement = true;
+            }
+        } else if (cursor < len && (source.charAt(cursor) == ';' || source.charAt(cursor) == '\n')) {
+            declEnd = cursor;
+            endedStatement = true;
+        }
+
+        String inferredType = (explicitType != null && !explicitType.isEmpty())
+                ? explicitType
+                : (rhsExpr != null && !rhsExpr.isEmpty() ? inferExprTypeSafe(rhsExpr, tree, scopeTree, varTypeMap) : null);
+
+        boolean modified = false;
+        int declNodeId = findVarDeclNodeInScope(scopeTree, tree, varName, activeFrame.scopeId);
+        if (declNodeId <= 0 && tree != null) {
+            declNodeId = tree.addNode(JsSyntaxTree.N_VAR_DECL, declStart, Math.max(nameEnd, declEnd),
+                    activeFrame.nodeId, varName, inferredType, extraFlag);
+            scopeTree.setNodeScope(declNodeId, activeFrame.scopeId);
+            scopeTree.addSymbol(varName, activeFrame.scopeId, declNodeId, JsSyntaxTree.N_VAR_DECL);
+            modified = true;
+        } else if (!hasSymbolInScope(scopeTree, varName, activeFrame.scopeId)) {
+            scopeTree.addSymbol(varName, activeFrame.scopeId, Math.max(0, declNodeId), JsSyntaxTree.N_VAR_DECL);
+        }
+
+        if (inferredType != null && !inferredType.isEmpty()) {
+            if (tree != null && declNodeId > 0 && declNodeId < tree.nodeCount
+                    && (tree.nodeTypeAnn[declNodeId] == null || tree.nodeTypeAnn[declNodeId].isEmpty())) {
+                tree.nodeTypeAnn[declNodeId] = inferredType;
+            }
+            if (varTypeMap != null) {
+                String normalized = inferredType.startsWith("@") || inferredType.contains("SHAPE")
+                        ? inferredType
+                        : normalizeRecoveredType(inferredType);
+                varTypeMap.putIfAbsent(varName, normalized);
+            }
+        }
+
+        int advanceTo = Math.max(nameEnd, declEnd);
+        if (advanceTo < len && source.charAt(advanceTo) == ';') {
+            advanceTo++;
+            endedStatement = true;
+        }
+        return new VarDeclResult(advanceTo, endedStatement, modified);
+    }
+
+    private static String normalizeRecoveredType(String type) {
+        if (type == null || type.isEmpty()) return type;
+        switch (type) {
+            case "string":
+            case "String":
+                return "@STRING";
+            case "number":
+            case "Number":
+                return "@NUMBER";
+            case "boolean":
+            case "Boolean":
+                return "@BOOLEAN";
+            case "Date":
+                return "@DATE";
+            case "Map":
+                return "@MAP";
+            case "Set":
+                return "@SET";
+            case "RegExp":
+                return "@REGEXP";
+            case "Promise":
+                return "@PROMISE";
+            default:
+                return type;
+        }
+    }
+
+    private static String inferExprTypeSafe(String rhs,
+                                            JsSyntaxTree tree,
+                                            ScopeTree scopeTree,
+                                            Map<String, String> varTypeMap) {
+        if (rhs == null || rhs.isEmpty()) return null;
+        try {
+            String t = JsTypeInference.inferFromText(rhs, tree, scopeTree, varTypeMap);
+            if (t != null && !t.isEmpty()) {
+                return t;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (rhs.startsWith("\"") || rhs.startsWith("'") || rhs.startsWith("`")) {
+            return "@STRING";
+        }
+        if (rhs.startsWith("document.getElementById") || rhs.startsWith("document.querySelector(")
+                || rhs.startsWith("document.createElement")) {
+            return "@DOM_ELEMENT";
+        }
+        if (rhs.startsWith("document.querySelectorAll") || rhs.startsWith("document.getElementsBy")) {
+            return "@NODE_LIST";
+        }
+        return null;
+    }
+
+    private static int findInitializerEndForward(String source, int start, int len) {
+        int paren = 0;
+        int brack = 0;
+        int brace = 0;
+        int i = start;
+        while (i < len) {
+            char c = source.charAt(i);
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteralForward(source, i, len);
+                continue;
+            }
+            if (c == '/' && i + 1 < len) {
+                char n = source.charAt(i + 1);
+                if (n == '/') {
+                    int nl = source.indexOf('\n', i + 2);
+                    i = (nl < 0) ? len : nl;
+                    continue;
+                }
+                if (n == '*') {
+                    int ce = source.indexOf("*/", i + 2);
+                    i = (ce < 0) ? len : ce + 2;
+                    continue;
+                }
+            }
+            if (c == '(') paren++;
+            else if (c == ')' && paren > 0) paren--;
+            else if (c == '[') brack++;
+            else if (c == ']' && brack > 0) brack--;
+            else if (c == '{') brace++;
+            else if (c == '}') {
+                if (brace > 0) {
+                    brace--;
+                } else if (paren == 0 && brack == 0) {
+                    return i;
+                }
+            } else if (paren == 0 && brack == 0 && brace == 0) {
+                if (c == ';') return i;
+                if (c == '\n') {
+                    int nextNonWs = skipWsAndCommentsForward(source, i + 1, len);
+                    if (nextNonWs < len) {
+                        char nc = source.charAt(nextNonWs);
+                        if (nc == '.' || nc == '?' || nc == '+' || nc == '-' || nc == '*'
+                                || nc == '/' || nc == '|' || nc == '&') {
+                            i = nextNonWs;
+                            continue;
+                        }
+                    }
+                    return i;
+                }
+            }
+            i++;
+        }
+        return len;
+    }
+
+    private static int skipStringOrTemplateHeader(String source,
+                                                int start,
+                                                Deque<ScopeFrame> scopeStack,
+                                                JsSyntaxTree tree) {
+        char quote = source.charAt(start);
+        int len = source.length();
+        if (quote != '`') {
+            return skipStringLiteralForward(source, start, len);
+        }
+        int i = start + 1;
+        int braceDepth = 0;
+        while (i < len) {
+            char c = source.charAt(i);
+            if (c == '\\' && i + 1 < len) {
+                i += 2;
+                continue;
+            }
+            if (braceDepth == 0) {
+                if (c == '`') {
+                    return i + 1;
+                }
+                if (c == '$' && i + 1 < len && source.charAt(i + 1) == '{') {
+                    braceDepth = 1;
+                    i += 2;
+                    continue;
+                }
+            } else {
+                if (c == '\'' || c == '"') {
+                    i = skipStringLiteralForward(source, i, len);
+                    continue;
+                }
+                if (c == '`') {
+                    i = skipStringOrTemplateHeader(source, i, scopeStack, tree);
+                    continue;
+                }
+                if (c == '{') braceDepth++;
+                else if (c == '}') braceDepth--;
+            }
+            i++;
+        }
+        return len;
+    }
+
+    private static int skipStringLiteralForward(String source, int start, int len) {
+        char quote = source.charAt(start);
+        int i = start + 1;
+        while (i < len) {
+            char c = source.charAt(i);
+            if (c == '\\' && i + 1 < len) {
+                i += 2;
+                continue;
+            }
+            if (c == quote) {
+                return i + 1;
+            }
+            if (quote != '`' && c == '\n') {
+                return i;
+            }
+            i++;
+        }
+        return len;
+    }
+
+    private static int findDotOffsetBeforeWord(String text, int cursorPos, int wordLen) {
+        if (text == null || cursorPos <= 0) return -1;
+        int idx = Math.min(cursorPos - wordLen - 1, text.length() - 1);
+        while (idx >= 0 && Character.isWhitespace(text.charAt(idx))) {
+            idx--;
+        }
+        return (idx >= 0 && text.charAt(idx) == '.') ? idx : Math.max(-1, cursorPos - wordLen - 1);
+    }
+
+    private static int findScopeStartingNear(ScopeTree scopeTree, JsSyntaxTree tree, int braceOffset) {
+        if (tree == null || scopeTree == null) return 0;
+        for (int s = 1; s < scopeTree.scopeCount; s++) {
+            int nid = scopeTree.scopeNode[s];
+            if (nid > 0 && nid < tree.nodeCount && Math.abs(tree.nodeStart[nid] - braceOffset) <= 2) {
+                return s;
+            }
+        }
+        return 0;
+    }
+
+    private static boolean isLikelyObjectLiteralBrace(String source, int braceOffset) {
+        int i = braceOffset - 1;
+        while (i >= 0 && Character.isWhitespace(source.charAt(i))) {
+            i--;
+        }
+        if (i < 0) return false;
+        char prev = source.charAt(i);
+        if (prev == ',' || prev == '(' || prev == '[' || prev == '?' || prev == ':') {
+            return true;
+        }
+        if (prev == '=' && !(i > 0 && source.charAt(i - 1) == '>')) {
+            return true;
+        }
+        if (i >= 5 && source.regionMatches(i - 5, "return", 0, 6)) {
+            return i == 5 || !isJsWordPart(source.charAt(i - 6));
+        }
+        return false;
+    }
+
+    private static int findBlockNodeNear(JsSyntaxTree tree, int braceOffset) {
+        if (tree == null) return 0;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_BLOCK && Math.abs(tree.nodeStart[i] - braceOffset) <= 2) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int findFuncNodeNear(JsSyntaxTree tree, int fnStart, int nameStart) {
+        if (tree == null) return 0;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_FUNC_DECL
+                    && (Math.abs(tree.nodeStart[i] - fnStart) <= 2 || Math.abs(tree.nodeStart[i] - nameStart) <= 2)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int findScopeForFunction(ScopeTree scopeTree, JsSyntaxTree tree, int funcNodeId, int braceOffset) {
+        for (int s = 1; s < scopeTree.scopeCount; s++) {
+            if (scopeTree.scopeNode[s] == funcNodeId) {
+                return s;
+            }
+        }
+        return findScopeStartingNear(scopeTree, tree, braceOffset);
+    }
+
+    private static boolean hasSymbolInScope(ScopeTree scopeTree, String name, int scopeId) {
+        int[] tuples = scopeTree.symbols.get(name);
+        if (tuples == null) return false;
+        for (int i = 0; i <= tuples.length - 3; i += 3) {
+            if (tuples[i] == scopeId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int findVarDeclNodeInScope(ScopeTree scopeTree, JsSyntaxTree tree, String name, int scopeId) {
+        int[] tuples = scopeTree.symbols.get(name);
+        if (tuples == null || tree == null) return 0;
+        for (int i = tuples.length - 3; i >= 0; i -= 3) {
+            if (tuples[i] == scopeId) {
+                return tuples[i + 1];
+            }
+        }
+        return 0;
+    }
+
+    private static boolean isJsWordStart(char c) {
+        return Character.isLetter(c) || c == '_' || c == '$';
+    }
+
+    private static boolean isJsWordPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
+    private static boolean isJsIdentifier(String s) {
+        if (s == null || s.isEmpty() || !isJsWordStart(s.charAt(0))) return false;
+        for (int i = 1; i < s.length(); i++) {
+            if (!isJsWordPart(s.charAt(i))) return false;
+        }
+        return true;
+    }
+
+    private static int skipHorizontalWs(String s, int i) {
+        int len = s.length();
+        while (i < len && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) i++;
+        return i;
+    }
+
+    private static int skipWsAndCommentsForward(String s, int i, int len) {
+        while (i < len) {
+            char c = s.charAt(i);
+            if (Character.isWhitespace(c)) {
+                i++;
+            } else if (c == '/' && i + 1 < len && s.charAt(i + 1) == '/') {
+                int nl = s.indexOf('\n', i + 2);
+                i = (nl < 0) ? len : nl + 1;
+            } else if (c == '/' && i + 1 < len && s.charAt(i + 1) == '*') {
+                int end = s.indexOf("*/", i + 2);
+                i = (end < 0) ? len : end + 2;
+            } else {
+                break;
+            }
+        }
+        return i;
+    }
+
+    private static boolean matchesWordAt(String s, int pos, String word) {
+        int end = pos + word.length();
+        if (pos < 0 || end > s.length()) return false;
+        if (!s.regionMatches(pos, word, 0, word.length())) return false;
+        return end == s.length() || !isJsWordPart(s.charAt(end));
+    }
+
+    private static int findMatchingDelimForward(String s, int openIdx, char openCh, char closeCh, int len) {
+        int depth = 0;
+        for (int i = openIdx; i < len; i++) {
+            char c = s.charAt(i);
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteralForward(s, i, len) - 1;
+                continue;
+            }
+            if (c == openCh) depth++;
+            else if (c == closeCh) {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static List<String> splitTopLevelCommaSegments(String input) {
+        List<String> parts = new ArrayList<>();
+        int paren = 0;
+        int brack = 0;
+        int brace = 0;
+        int start = 0;
+        int len = input.length();
+        for (int i = 0; i < len; i++) {
+            char c = input.charAt(i);
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteralForward(input, i, len) - 1;
+                continue;
+            }
+            if (c == '(') paren++;
+            else if (c == ')' && paren > 0) paren--;
+            else if (c == '[') brack++;
+            else if (c == ']' && brack > 0) brack--;
+            else if (c == '{') brace++;
+            else if (c == '}' && brace > 0) brace--;
+            else if (c == ',' && paren == 0 && brack == 0 && brace == 0) {
+                parts.add(input.substring(start, i));
+                start = i + 1;
+            }
+        }
+        parts.add(input.substring(start));
+        return parts;
+    }
+
+    private static int findTopLevelChar(String input, char target) {
+        int paren = 0;
+        int brack = 0;
+        int brace = 0;
+        int len = input.length();
+        for (int i = 0; i < len; i++) {
+            char c = input.charAt(i);
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteralForward(input, i, len) - 1;
+                continue;
+            }
+            if (c == '(') paren++;
+            else if (c == ')' && paren > 0) paren--;
+            else if (c == '[') brack++;
+            else if (c == ']' && brack > 0) brack--;
+            else if (c == '{') brace++;
+            else if (c == '}' && brace > 0) brace--;
+            else if (c == target && paren == 0 && brack == 0 && brace == 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     public static String extractWordBeforeCursor(@Nullable String text, int cursorPos) {
         if (text == null || cursorPos <= 0 || cursorPos > text.length()) {

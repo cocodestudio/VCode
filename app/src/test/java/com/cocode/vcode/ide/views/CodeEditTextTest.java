@@ -975,4 +975,99 @@ public class CodeEditTextTest {
         assertTrue("Async re-highlight must finish once released", secondPassDone.await(3, TimeUnit.SECONDS));
         assertFalse("Fresh background tokens must clear dirty flag", line0.isTokensDirty());
     }
+
+    @Test
+    public void testInsertCompletion_dollarIdentifierNotTreatedAsSnippet() {
+        editor.setFileType(FileType.JAVASCRIPT);
+        editor.setText("$e");
+        editor.setSelection(2);
+
+        CompletionItem dollarIdent = new CompletionItem("$el", "$el", "HTMLElement", CompletionItem.Type.VALUE, 0);
+        dollarIdent.setReplaceLength(2);
+        editor.insertCompletion(dollarIdent);
+        ShadowLooper.runUiThreadTasks();
+
+        assertEquals("$el", editor.getText().toString());
+        assertEquals(3, editor.getSelectionStart());
+
+        editor.setText("jq");
+        editor.setSelection(2);
+        CompletionItem trailingDollar = new CompletionItem("jquery$", "jquery$", "Variable", CompletionItem.Type.VALUE, 0);
+        trailingDollar.setReplaceLength(2);
+        editor.insertCompletion(trailingDollar);
+        ShadowLooper.runUiThreadTasks();
+
+        assertEquals("jquery$", editor.getText().toString());
+    }
+
+    @Test
+    public void testInsertCompletion_logicalOrPreservedAndSinglePipeMovesCursor() {
+        editor.setFileType(FileType.JAVASCRIPT);
+        editor.setText("const x = fa");
+        editor.setSelection(12);
+
+        CompletionItem fallbackExpr = new CompletionItem("fallback || defaultVal", "fallback || defaultVal", "Expression", CompletionItem.Type.VALUE, 0);
+        fallbackExpr.setReplaceLength(2);
+        editor.insertCompletion(fallbackExpr);
+        ShadowLooper.runUiThreadTasks();
+
+        assertEquals("const x = fallback || defaultVal", editor.getText().toString());
+
+        editor.setText("deb");
+        editor.setSelection(3);
+        CompletionItem singlePipe = new CompletionItem("debounce", "debounce(|)", "Function", CompletionItem.Type.FUNCTION, 0);
+        singlePipe.setReplaceLength(3);
+        editor.insertCompletion(singlePipe);
+        ShadowLooper.runUiThreadTasks();
+
+        assertEquals("debounce()", editor.getText().toString());
+        assertEquals(9, editor.getSelectionStart());
+    }
+
+    @Test
+    public void testInsertCompletion_immutableAdditionalTextEditsWithAutoImportDoesNotThrow() {
+        editor.setFileType(FileType.JAVASCRIPT);
+        editor.setText("\ndeb");
+        editor.setSelection(4);
+
+        com.cocode.vcode.ide.core.lsp.model.TextEdit extraEdit =
+                new com.cocode.vcode.ide.core.lsp.model.TextEdit(
+                        new com.cocode.vcode.ide.core.lsp.model.LspRange(0, 0, 0, 0),
+                        "// auto\n");
+
+        CompletionItem item = new CompletionItem("debounce", "debounce()", "lodash", CompletionItem.Type.FUNCTION, -1);
+        item.setReplaceLength(3);
+        item.setAutoImportPath("./utils/debounce");
+        item.setAdditionalTextEdits(Collections.singletonList(extraEdit));
+
+        editor.insertCompletion(item);
+        ShadowLooper.runUiThreadTasks();
+
+        String text = editor.getText().toString();
+        assertTrue("Expected auto-import statement to be inserted cleanly: " + text,
+                text.contains("import { debounce } from './utils/debounce';"));
+        assertTrue("Expected existing additional edit to be preserved: " + text,
+                text.contains("// auto"));
+        assertTrue("Expected completion text to be inserted: " + text,
+                text.contains("debounce()"));
+    }
+
+    @Test
+    public void testCommitAndFinishComposingText_cancelsCompletionOnTerminators() {
+        editor.setFileType(FileType.JAVASCRIPT);
+        editor.setText("let a");
+        editor.setSelection(5);
+
+        inputConnection.setComposingText("alpha", 1);
+        inputConnection.commitText(";", 1);
+        ShadowLooper.idleMainLooper();
+
+        assertFalse("Terminator commit must not open autocomplete popup", editor.isAutoCompleteVisible());
+
+        inputConnection.setComposingText("beta ", 1);
+        inputConnection.finishComposingText();
+        ShadowLooper.idleMainLooper();
+
+        assertFalse("Finishing composing text with whitespace must keep autocomplete closed", editor.isAutoCompleteVisible());
+    }
 }

@@ -57,7 +57,6 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
             "mp3", "wav", "ogg", "mp4", "webm", "json", "wasm"
     ));
 
-    private File currentFile;
     private File workspaceRoot;
 
     public PathAutoCompleteEngine() {
@@ -69,12 +68,18 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     @Override
+    protected String getLanguageId() {
+        return "plaintext";
+    }
+
+    @Override
     public String getTriggerCharacters() {
         return "/\\.\"'(=";
     }
 
+    @Override
     public void setCurrentFile(File file) {
-        this.currentFile = file;
+        super.setCurrentFile(file);
         if (workspaceRoot != null && !isWithinDirectory(file, workspaceRoot)) {
             this.workspaceRoot = null;
         }

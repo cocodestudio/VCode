@@ -513,6 +513,17 @@ public class SegmentedSymbolStore {
         }
     }
 
+    /**
+     * Evicts a file from the active catalog in memory so unsaved live edits
+     * immediately supersede stale binary segments without forcing disk fsync per keystroke.
+     */
+    public void invalidateFileInMemory(String relativePath) {
+        if (relativePath == null) return;
+        synchronized (indexLock) {
+            catalog.removeFile(relativePath);
+        }
+    }
+
     public void invalidateDirectory(String relativePath) {
         if (relativePath == null) return;
         synchronized (indexLock) {

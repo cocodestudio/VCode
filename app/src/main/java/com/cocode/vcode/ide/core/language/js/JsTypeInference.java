@@ -146,6 +146,8 @@ public final class JsTypeInference {
         if (firstType == TokenStream.TK_KEYWORD) {
             String kw = getWord(source, stream, start);
             if ("true".equals(kw) || "false".equals(kw)) return "@BOOLEAN";
+            if ("null".equals(kw)) return "@NULL";
+            if ("undefined".equals(kw)) return "@UNDEFINED";
             if ("async".equals(kw)) return "@PROMISE";
         }
 
@@ -237,6 +239,10 @@ public final class JsTypeInference {
                 return "Error";
             case "@OBJECT":
                 return "object";
+            case "@NULL":
+                return "null";
+            case "@UNDEFINED":
+                return "undefined";
             case "@ARRAY_OF_NUMBER":
                 return "number[]";
             case "@ARRAY_OF_STRING":
@@ -258,6 +264,18 @@ public final class JsTypeInference {
                 }
                 if (internal.startsWith("@INLINE_SHAPE:")) {
                     return "{ " + internal.substring(14).replace(",", ", ") + " }";
+                }
+                if (internal.startsWith("@UNION_TYPES:")) {
+                    String[] parts = internal.substring(13).split(",");
+                    StringBuilder sb = new StringBuilder();
+                    for (String part : parts) {
+                        String disp = toDisplayType(part.trim());
+                        if (disp != null && !disp.isEmpty()) {
+                            if (sb.length() > 0) sb.append(" | ");
+                            sb.append(disp);
+                        }
+                    }
+                    return sb.length() > 0 ? sb.toString() : "any";
                 }
                 if (internal.startsWith("@REQUIRE:")) {
                     return "any";
@@ -295,6 +313,10 @@ public final class JsTypeInference {
                 return "@ERROR";
             case "object":
                 return "@OBJECT";
+            case "null":
+                return "@NULL";
+            case "undefined":
+                return "@UNDEFINED";
             default:
                 return type;
         }
@@ -354,7 +376,137 @@ public final class JsTypeInference {
         return null;
     }
 
+    private static String mergeBranchTypes(java.util.List<String> branchTypes) {
+        java.util.LinkedHashSet<String> concrete = new java.util.LinkedHashSet<>();
+        boolean sawNull = false;
+        boolean sawUndefined = false;
+        for (String t : branchTypes) {
+            if (t == null || t.isEmpty() || "@ANY".equals(t) || "@UNKNOWN".equals(t)) {
+                continue;
+            }
+            if ("@NULL".equals(t)) {
+                sawNull = true;
+                continue;
+            }
+            if ("@UNDEFINED".equals(t)) {
+                sawUndefined = true;
+                continue;
+            }
+            if (t.startsWith("@UNION_TYPES:")) {
+                for (String sub : t.substring(13).split(",")) {
+                    String trimmed = sub.trim();
+                    if (!trimmed.isEmpty() && !"@NULL".equals(trimmed) && !"@UNDEFINED".equals(trimmed)) {
+                        concrete.add(trimmed);
+                    }
+                }
+            } else {
+                concrete.add(t);
+            }
+        }
+        if (concrete.size() == 1) {
+            return concrete.iterator().next();
+        }
+        if (concrete.size() > 1) {
+            return "@UNION_TYPES:" + String.join(",", concrete);
+        }
+        if (sawNull && !sawUndefined) return "@NULL";
+        if (sawUndefined && !sawNull) return "@UNDEFINED";
+        return null;
+    }
+
+    private static String evaluateConditionalOrUnion(String source, TokenStream stream, int start, int end, JsSyntaxTree tree, ScopeTree scopeTree, Map<String, String> varTypeMap) {
+        // 1. Check top-level ternary `? :` first (lowest precedence among expressions here)
+        int curr = start;
+        int depth = 0;
+        int questionTok = -1;
+        int colonTok = -1;
+        int ternaryDepth = 0;
+        while (curr < end) {
+            byte t = stream.types[curr];
+            char c = source.charAt(stream.tokenStart[curr]);
+            if (t == TokenStream.TK_PUNCT && (c == '(' || c == '[' || c == '{')) {
+                depth++;
+            } else if (t == TokenStream.TK_PUNCT && (c == ')' || c == ']' || c == '}')) {
+                if (depth > 0) depth--;
+            } else if (depth == 0) {
+                String tok = getWord(source, stream, curr);
+                if ("?".equals(tok)) {
+                    int nextRaw = skipToken(stream, curr);
+                    boolean isOptOrNullish = (nextRaw < end && (source.charAt(stream.tokenStart[nextRaw]) == '.' || source.charAt(stream.tokenStart[nextRaw]) == '?'));
+                    if (!isOptOrNullish) {
+                        if (questionTok == -1) {
+                            questionTok = curr;
+                        } else {
+                            ternaryDepth++;
+                        }
+                    }
+                } else if (":".equals(tok) && questionTok != -1) {
+                    if (ternaryDepth == 0) {
+                        colonTok = curr;
+                        break;
+                    }
+                    ternaryDepth--;
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        if (questionTok != -1 && colonTok != -1) {
+            String trueType = inferFromTokens(source, stream, skipToken(stream, questionTok), colonTok, tree, scopeTree, varTypeMap);
+            String falseType = inferFromTokens(source, stream, skipToken(stream, colonTok), end, tree, scopeTree, varTypeMap);
+            java.util.List<String> branches = new java.util.ArrayList<>(2);
+            branches.add(trueType);
+            branches.add(falseType);
+            String merged = mergeBranchTypes(branches);
+            if (merged != null) return merged;
+        }
+
+        // 2. Check top-level fallback unions: `a || b` and `a ?? b`
+        curr = start;
+        depth = 0;
+        java.util.List<int[]> slices = new java.util.ArrayList<>();
+        int sliceStart = start;
+        while (curr < end) {
+            byte t = stream.types[curr];
+            char c = source.charAt(stream.tokenStart[curr]);
+            if (t == TokenStream.TK_PUNCT && (c == '(' || c == '[' || c == '{')) {
+                depth++;
+            } else if (t == TokenStream.TK_PUNCT && (c == ')' || c == ']' || c == '}')) {
+                if (depth > 0) depth--;
+            } else if (depth == 0 && (t == TokenStream.TK_OPERATOR || t == TokenStream.TK_PUNCT)) {
+                String op = getWord(source, stream, curr);
+                int nextRaw = skipToken(stream, curr);
+                boolean isDoublePipe = "||".equals(op)
+                        || ("|".equals(op) && nextRaw < end && source.charAt(stream.tokenStart[nextRaw]) == '|');
+                boolean isNullish = "??".equals(op)
+                        || ("?".equals(op) && nextRaw < end && source.charAt(stream.tokenStart[nextRaw]) == '?');
+                if (isDoublePipe || isNullish) {
+                    int afterOp = ("|".equals(op) || "?".equals(op)) ? skipToken(stream, nextRaw) : nextRaw;
+                    slices.add(new int[]{sliceStart, curr});
+                    sliceStart = afterOp;
+                    curr = afterOp;
+                    continue;
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        if (!slices.isEmpty()) {
+            slices.add(new int[]{sliceStart, end});
+            java.util.List<String> inferred = new java.util.ArrayList<>(slices.size());
+            for (int[] slice : slices) {
+                inferred.add(inferFromTokens(source, stream, slice[0], slice[1], tree, scopeTree, varTypeMap));
+            }
+            String merged = mergeBranchTypes(inferred);
+            if (merged != null) return merged;
+        }
+        return null;
+    }
+
     private static String scanTopLevelOperators(String source, TokenStream stream, int start, int end, JsSyntaxTree tree, ScopeTree scopeTree, Map<String, String> varTypeMap) {
+        String unionOrCond = evaluateConditionalOrUnion(source, stream, start, end, tree, scopeTree, varTypeMap);
+        if (unionOrCond != null) {
+            return unionOrCond;
+        }
+
         int curr = start;
         int depth = 0;
         boolean hasPrecedingOperand = false;

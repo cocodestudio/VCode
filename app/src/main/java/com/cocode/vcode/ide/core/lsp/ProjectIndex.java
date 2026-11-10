@@ -168,6 +168,10 @@ public final class ProjectIndex {
         return WorkspaceIndexService.getInstance().getCatalog();
     }
 
+    public List<IndexSymbolEntry> queryPrefix(String keyPrefix) {
+        return WorkspaceIndexService.getInstance().queryPrefix(keyPrefix);
+    }
+
     public List<IndexSymbolEntry> queryPrefix(String keyPrefix, int limit) {
         return WorkspaceIndexService.getInstance().queryPrefix(keyPrefix, limit);
     }

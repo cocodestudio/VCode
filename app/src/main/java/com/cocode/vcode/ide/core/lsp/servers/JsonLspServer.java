@@ -54,9 +54,7 @@ import com.cocode.vcode.ide.core.model.Problem;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -232,29 +230,10 @@ public final class JsonLspServer implements LspServer {
         List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> result = new ArrayList<>(suggestions.size());
         for (CompletionItem ci : suggestions) {
             if (token != null && token.isCancelled()) return Collections.emptyList();
-            result.add(convertToModelItem(ci, doc, flatOffset));
+            if (ci == null) continue;
+            result.add(LspCompletionConverter.toModelItem(ci, doc, flatOffset, mapModelKind(ci.getType())));
         }
         return result;
-    }
-
-    private com.cocode.vcode.ide.core.lsp.model.CompletionItem convertToModelItem(CompletionItem ci, LspDocument doc, int flatOffset) {
-        String label = ci.getLabel();
-        String insertText = ci.getEffectiveInsertText();
-        CompletionItemKind kind = mapModelKind(ci.getType());
-        String detail = ci.getDetail();
-        com.cocode.vcode.ide.core.lsp.model.CompletionItem.Builder b =
-                com.cocode.vcode.ide.core.lsp.model.CompletionItem.builder(label)
-                        .setInsertText(insertText)
-                        .setDetail(detail)
-                        .setKind(kind);
-        if (ci.getReplaceLength() >= 0 && doc != null) {
-            int startOff = Math.max(0, flatOffset - ci.getReplaceLength());
-            b.setTextEdit(new TextEdit(
-                    new com.cocode.vcode.ide.core.lsp.model.LspRange(doc.toModelPosition(startOff), doc.toModelPosition(flatOffset)),
-                    insertText
-            ));
-        }
-        return b.build();
     }
 
     private CompletionItemKind mapModelKind(CompletionItem.Type type) {

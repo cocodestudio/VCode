@@ -56,6 +56,7 @@ public class AutoImportCompletionTest {
     @After
     public void tearDown() {
         if (indexService != null) {
+            indexService.clearInMemorySymbols();
             indexService.setSegmentedStoreForTesting(null, null);
         }
     }
@@ -404,5 +405,95 @@ public class AutoImportCompletionTest {
         }
 
         assertEquals("Same symbol from same file must be deduplicated to exactly 1 item", 1, count);
+    }
+
+    @Test
+    public void testClassicScriptIncludesSiblingGlobalsAtTier3WithoutAutoImport() throws IOException {
+        writeFile("index.html",
+                "<!DOCTYPE html><html><head>\n"
+                        + "<script src=\"globals.js\"></script>\n"
+                        + "<script src=\"app.js\"></script>\n"
+                        + "<script type=\"module\" src=\"moduleEntry.js\"></script>\n"
+                        + "</head><body></body></html>");
+        String globalsCode =
+                "function sharedHelper(x) { const innerSecret = 1; return x; }\n"
+                        + "var legacyMode = 'classic';\n"
+                        + "let activeCounter = 0;\n"
+                        + "const SHARED_TOKEN = 'abc';\n";
+        writeFile("globals.js", globalsCode);
+        writeFile("app.js", "shared");
+        writeFile("moduleEntry.js", "const x = shared;\n");
+        writeFile("exportMod.js", "export function sharedExported() {}\n");
+
+        File globalsFile = new File(projectRoot, "globals.js");
+        File appFile = new File(projectRoot, "app.js");
+        File modFile = new File(projectRoot, "moduleEntry.js");
+        File exportModFile = new File(projectRoot, "exportMod.js");
+
+        // Live snapshot also works without waiting on full project disk index
+        indexService.updateDocumentSnapshot(globalsFile.getAbsolutePath(), globalsCode, "javascript");
+        store.indexFiles(projectRoot, java.util.Collections.singletonList(exportModFile), (f, rel, id) -> {
+            java.util.List<IndexSymbolEntry> list = new java.util.ArrayList<>();
+            list.add(new IndexSymbolEntry(
+                    SymbolKey.jsSymbolGlobalLookup("sharedexported", rel),
+                    "sharedExported",
+                    IndexSymbolEntry.KIND_JS_EXPORT,
+                    IndexSymbolEntry.FLAG_EXPORTED,
+                    id, 1, "() => void"));
+            return list;
+        });
+
+        JsAutoCompleteEngine classicEngine = new JsAutoCompleteEngine(null);
+        classicEngine.setCurrentFile(appFile);
+
+        // Verify function / var / let / const globals appear at Tier 3 (+100) without ES6 import edits
+        List<CompletionItem> fnItems = classicEngine.getSuggestions("shared", 6);
+        CompletionItem helperItem = findByLabel(fnItems, "sharedHelper");
+        assertNotNull("Top-level function from sibling JS must be suggested in classic script", helperItem);
+        assertEquals("Sibling classic-script globals must use Tier 3 (+100) boost", 100, helperItem.getProximityBoost());
+        assertNull("Classic script must not attach ES6 autoImportPath", helperItem.getAutoImportPath());
+
+        // Exported symbol from a module should NOT trigger ES6 auto-import in classic script
+        assertNull("Classic script must suppress ES6 auto-import suggestions", findByLabel(fnItems, "sharedExported"));
+
+        // Local variables inside globals.js functions must NOT leak into sibling scope
+        assertNull("Inner function local must not leak as workspace global",
+                findByLabel(classicEngine.getSuggestions("inner", 5), "innerSecret"));
+
+        // Verify var / let / const top-level declarations
+        CompletionItem varItem = findByLabel(classicEngine.getSuggestions("legacy", 6), "legacyMode");
+        assertNotNull("Top-level var from sibling JS must be suggested", varItem);
+        assertEquals(100, varItem.getProximityBoost());
+        assertNull(varItem.getAutoImportPath());
+
+        CompletionItem letItem = findByLabel(classicEngine.getSuggestions("activeC", 7), "activeCounter");
+        assertNotNull("Top-level let from sibling JS must be suggested", letItem);
+        assertEquals(100, letItem.getProximityBoost());
+        assertNull(letItem.getAutoImportPath());
+
+        CompletionItem constItem = findByLabel(classicEngine.getSuggestions("SHARED_T", 8), "SHARED_TOKEN");
+        assertNotNull("Top-level const from sibling JS must be suggested", constItem);
+        assertEquals(100, constItem.getProximityBoost());
+        assertNull(constItem.getAutoImportPath());
+
+        // Conversely, an explicit <script type="module"> file keeps ES6 auto-import and does not pull classic script globals
+        JsAutoCompleteEngine moduleEngine = new JsAutoCompleteEngine(null);
+        moduleEngine.setCurrentFile(modFile);
+        List<CompletionItem> modItems = moduleEngine.getSuggestions("shared", 6);
+        assertNull("Explicit <script type=\"module\"> must not inherit classic globals implicitly",
+                findByLabel(modItems, "sharedHelper"));
+        CompletionItem autoImportItem = findByLabel(modItems, "sharedExported");
+        assertNotNull("Explicit <script type=\"module\"> must retain ES6 auto-import", autoImportItem);
+        assertNotNull(autoImportItem.getAutoImportPath());
+    }
+
+    private static CompletionItem findByLabel(List<CompletionItem> items, String label) {
+        if (items == null) return null;
+        for (CompletionItem item : items) {
+            if (label.equals(item.getLabel())) {
+                return item;
+            }
+        }
+        return null;
     }
 }

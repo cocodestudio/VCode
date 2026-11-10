@@ -297,5 +297,65 @@ public class BidirectionalCompletionTest {
         }
         assertTrue("Expected '.container' with correct replaceLength in compound selector", found);
     }
+
+    @Test
+    public void testDomQueriesReadLiveUnsavedWorkspaceIdsAndClasses() {
+        WorkspaceIndexService index = WorkspaceIndexService.getInstance();
+        try {
+            index.updateDocumentSnapshot(
+                    "/workspace/live_page.html",
+                    "<main id=\"live-hero-banner\" class=\"live-grid-shell\"></main>",
+                    "html"
+            );
+            index.updateDocumentSnapshot(
+                    "/workspace/live_theme.css",
+                    ".live-flex-card { display: flex; } #live-css-panel { color: red; }",
+                    "css"
+            );
+
+            // queryPrefix returns normalized live entries directly
+            assertFalse("queryPrefix('html:id:') must include live HTML IDs",
+                    index.queryPrefix("html:id:live-hero").isEmpty());
+            assertFalse("queryPrefix('css:class:') must normalize and include live CSS classes",
+                    index.queryPrefix("css:class:live-flex").isEmpty());
+
+            // 1. document.getElementById('|')
+            String getByIdCode = "document.getElementById('live-hero')";
+            int getByIdCursor = getByIdCode.indexOf("live-hero") + "live-hero".length();
+            List<CompletionItem> byIdItems = jsEngine.getSuggestions(getByIdCode, getByIdCursor);
+            assertTrue("getElementById must include live unsaved HTML id",
+                    containsLabel(byIdItems, "live-hero-banner"));
+
+            // 2. document.querySelector('|') with #id and .class
+            String qsIdCode = "document.querySelector('#live-hero')";
+            int qsIdCursor = qsIdCode.indexOf("#live-hero") + "#live-hero".length();
+            assertTrue("querySelector('#...') must include live HTML id",
+                    containsLabel(jsEngine.getSuggestions(qsIdCode, qsIdCursor), "#live-hero-banner"));
+
+            String qsClassCode = "document.querySelector('.live-flex')";
+            int qsClassCursor = qsClassCode.indexOf(".live-flex") + ".live-flex".length();
+            assertTrue("querySelector('. ...') must include live CSS class",
+                    containsLabel(jsEngine.getSuggestions(qsClassCode, qsClassCursor), ".live-flex-card"));
+
+            // 3. document.querySelectorAll('|') with compound class & HTML class
+            String qsaCode = "document.querySelectorAll('main > .live-grid')";
+            int qsaCursor = qsaCode.indexOf(".live-grid") + ".live-grid".length();
+            assertTrue("querySelectorAll('. ...') must include live HTML class",
+                    containsLabel(jsEngine.getSuggestions(qsaCode, qsaCursor), ".live-grid-shell"));
+        } finally {
+            index.removeDocument("/workspace/live_page.html");
+            index.removeDocument("/workspace/live_theme.css");
+        }
+    }
+
+    private static boolean containsLabel(List<CompletionItem> items, String target) {
+        if (items == null) return false;
+        for (CompletionItem ci : items) {
+            if (target.equals(ci.getLabel())) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 

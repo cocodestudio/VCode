@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.HoverInfo;
 import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.LspClientManager;
+import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
 import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
@@ -21,7 +22,6 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.ClientCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
-import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -535,22 +535,11 @@ public final class LanguageServiceFacade {
                     cb.onResult(Collections.emptyList());
                     return;
                 }
-                List<LspCompletionItem> converted = new ArrayList<>(result.size());
-                for (CompletionItem ci : result) {
-                    int kind = ci.kind != null ? ci.kind.getValue() : LspCompletionItem.KIND_TEXT;
-                    String docStr = ci.documentation != null ? ci.documentation.value : null;
-                    String insert = ci.insertText != null ? ci.insertText : ci.label;
-                    converted.add(new LspCompletionItem(
-                            ci.label,
-                            insert,
-                            kind,
-                            ci.detail,
-                            docStr,
-                            -1,
-                            ci.additionalTextEdits
-                    ));
-                }
-                cb.onResult(converted);
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                LspDocument doc = snapshot != null ? snapshot.toLspDocument() : null;
+                com.cocode.vcode.ide.core.lsp.LspPosition legPos =
+                        new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
+                cb.onResult(LspCompletionConverter.fromModelItems(result, doc, legPos, false));
             }
 
             @Override
@@ -1930,8 +1919,14 @@ public final class LanguageServiceFacade {
         TextSnapshot snapshot = documentStore.getSnapshot(uri);
         LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
         if (doc != null) {
-            if (snapshot == null || doc.version > snapshot.getVersion()
-                    || (snapshot.getText().length() == 0 && doc.text != null && doc.text.length() > 0)) {
+            boolean upgradeLang = snapshot != null
+                    && "plaintext".equals(snapshot.getLanguageId())
+                    && doc.languageId != null && !"plaintext".equals(doc.languageId);
+            boolean sameVersionChanged = snapshot != null
+                    && doc.version == snapshot.getVersion()
+                    && doc.text != null
+                    && (doc.text.length() != snapshot.length() || !doc.text.equals(snapshot.getText()));
+            if (snapshot == null || doc.version > snapshot.getVersion() || upgradeLang || sameVersionChanged) {
                 snapshot = documentStore.openDocument(doc.uri, doc.languageId, doc.version, doc.text);
             }
         }
@@ -1946,7 +1941,8 @@ public final class LanguageServiceFacade {
                     CharSequence text = vfs.readText(vFile);
                     FileType ft = FileType.fromFileName(new File(uri).getName());
                     String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
-                    snapshot = documentStore.openDocument(uri, langId, 1, text);
+                    // Use version 0 so disk fallbacks never shadow unsaved edits tracked at version >= 1.
+                    snapshot = documentStore.openDocument(uri, langId, 0, text);
                 }
             } catch (Throwable ignored) {
             }

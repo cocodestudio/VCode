@@ -84,6 +84,11 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         return ".#:@-(!&/\"'";
     }
 
+    @Override
+    protected String getLanguageId() {
+        return "css";
+    }
+
     public CssAutoCompleteEngine() {
         this(null);
     }

@@ -123,138 +123,223 @@ public final class JsContextScanner {
         return text.substring(start, pos);
     }
 
-    private static boolean isInsideComment(String text, int pos) {
-        if (pos <= 0) return false;
+    private static final int LEX_NORMAL = 0;
+    private static final int LEX_SINGLE_QUOTE = 1;
+    private static final int LEX_DOUBLE_QUOTE = 2;
+    private static final int LEX_BACKTICK = 3;
+    private static final int LEX_TEMPLATE_EXPR = 4;
 
-        // Line comment check: scan back to start of line
-        int lineStart = pos - 1;
-        while (lineStart >= 0 && text.charAt(lineStart) != '\n') {
-            lineStart--;
+    private static final int COMMENT_NONE = 0;
+    private static final int COMMENT_LINE = 1;
+    private static final int COMMENT_BLOCK = 2;
+
+    private static final class LexicalAnalysis {
+        final boolean inComment;
+        final char openQuote;
+        final int quoteStart;
+        final boolean insideTemplateExpr;
+
+        LexicalAnalysis(boolean inComment, char openQuote, int quoteStart, boolean insideTemplateExpr) {
+            this.inComment = inComment;
+            this.openQuote = openQuote;
+            this.quoteStart = quoteStart;
+            this.insideTemplateExpr = insideTemplateExpr;
         }
-        lineStart++; // index of first char on this line
-
-        boolean inSingleQuote = false;
-        boolean inDoubleQuote = false;
-        boolean inBacktick = false;
-
-        for (int i = lineStart; i < pos; i++) {
-            char c = text.charAt(i);
-            if (c == '\\' && (inSingleQuote || inDoubleQuote || inBacktick) && i + 1 < pos) {
-                i++; // skip escaped char
-                continue;
-            }
-            if (c == '\'' && !inDoubleQuote && !inBacktick) {
-                inSingleQuote = !inSingleQuote;
-            } else if (c == '"' && !inSingleQuote && !inBacktick) {
-                inDoubleQuote = !inDoubleQuote;
-            } else if (c == '`' && !inSingleQuote && !inDoubleQuote) {
-                inBacktick = !inBacktick;
-            } else if (c == '/' && i + 1 < pos && !inSingleQuote && !inDoubleQuote && !inBacktick) {
-                if (text.charAt(i + 1) == '/') {
-                    return true; // inside single-line comment
-                }
-            }
-        }
-
-        // Multi-line block comment check: look backwards for /* without matching */
-        int lastBlockOpen = text.lastIndexOf("/*", pos - 1);
-        if (lastBlockOpen != -1) {
-            int lastBlockClose = text.indexOf("*/", lastBlockOpen + 2);
-            if (lastBlockClose == -1 || lastBlockClose >= pos) {
-                return true; // inside block comment
-            }
-        }
-
-        return false;
     }
 
-    private static JsContext checkStringContext(String text, int pos, String word) {
-        if (pos <= 0) return null;
-
-        // Find start of current line
-        int lineStart = pos - 1;
-        while (lineStart >= 0 && text.charAt(lineStart) != '\n') {
-            lineStart--;
+    /**
+     * Scans forward across the active window while maintaining nested comment, quote, and template
+     * interpolation states so line/block comments never leak quotes and {@code `${...}`} nests properly.
+     */
+    private static LexicalAnalysis analyzeLexicalState(String text, int pos) {
+        if (pos <= 0) {
+            return new LexicalAnalysis(false, (char) 0, -1, false);
         }
-        lineStart++;
 
-        // Scan characters on this line to detect unclosed string literals
-        char openQuote = 0;
-        int quoteStart = -1;
-        int limit = Math.max(0, pos - 5000);
+        int scanStart = Math.max(0, pos - 50000);
+        if (scanStart > 0) {
+            int nextNl = text.indexOf('\n', scanStart);
+            if (nextNl != -1 && nextNl + 1 < pos) {
+                scanStart = nextNl + 1;
+            }
+        }
 
-        // Check for template literals across multiple lines if needed
-        int templateDepth = 0;
-        int exprDepth = 0;
-        boolean insideTemplateExpr = false;
+        int[] stack = new int[32];
+        int[] startStack = new int[32];
+        int[] braceDepth = new int[32];
+        int sp = 0;
+        int comment = COMMENT_NONE;
 
-        for (int i = limit; i < pos; i++) {
+        for (int i = scanStart; i < pos; i++) {
             char c = text.charAt(i);
-            if (c == '\\' && openQuote != 0 && i + 1 < pos) {
-                i++; // skip escaped character
+
+            if (comment == COMMENT_LINE) {
+                if (c == '\n') {
+                    comment = COMMENT_NONE;
+                }
+                continue;
+            }
+            if (comment == COMMENT_BLOCK) {
+                if (c == '*' && i + 1 < pos && text.charAt(i + 1) == '/') {
+                    comment = COMMENT_NONE;
+                    i++;
+                }
                 continue;
             }
 
-            if (openQuote == 0) {
-                if (c == '\'' || c == '"') {
-                    openQuote = c;
-                    quoteStart = i;
-                } else if (c == '`') {
-                    openQuote = '`';
-                    quoteStart = i;
-                    templateDepth++;
+            int top = sp > 0 ? stack[sp - 1] : LEX_NORMAL;
+            if (top == LEX_SINGLE_QUOTE || top == LEX_DOUBLE_QUOTE) {
+                if (c == '\\' && i + 1 < pos) {
+                    i++;
+                    continue;
                 }
-            } else if (openQuote == c && (c == '\'' || c == '"')) {
-                openQuote = 0;
-                quoteStart = -1;
-            } else if (openQuote == '`') {
+                if (c == '\n') {
+                    sp--;
+                    continue;
+                }
+                if ((top == LEX_SINGLE_QUOTE && c == '\'') || (top == LEX_DOUBLE_QUOTE && c == '"')) {
+                    sp--;
+                }
+                continue;
+            }
+
+            if (top == LEX_BACKTICK) {
+                if (c == '\\' && i + 1 < pos) {
+                    i++;
+                    continue;
+                }
                 if (c == '`') {
-                    openQuote = 0;
-                    quoteStart = -1;
-                    templateDepth--;
-                } else if (c == '$' && i + 1 < pos && text.charAt(i + 1) == '{') {
-                    insideTemplateExpr = true;
-                    exprDepth++;
-                    i++; // skip '{'
-                } else if (c == '}' && insideTemplateExpr) {
-                    exprDepth--;
-                    if (exprDepth == 0) {
-                        insideTemplateExpr = false;
+                    sp--;
+                    continue;
+                }
+                if (c == '$' && i + 1 < pos && text.charAt(i + 1) == '{') {
+                    if (sp == stack.length) {
+                        int[] ns = new int[stack.length * 2];
+                        int[] nss = new int[startStack.length * 2];
+                        int[] nb = new int[braceDepth.length * 2];
+                        System.arraycopy(stack, 0, ns, 0, sp);
+                        System.arraycopy(startStack, 0, nss, 0, sp);
+                        System.arraycopy(braceDepth, 0, nb, 0, sp);
+                        stack = ns;
+                        startStack = nss;
+                        braceDepth = nb;
+                    }
+                    stack[sp] = LEX_TEMPLATE_EXPR;
+                    startStack[sp] = i + 1;
+                    braceDepth[sp] = 1;
+                    sp++;
+                    i++;
+                }
+                continue;
+            }
+
+            if (c == '/' && i + 1 < pos) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    comment = COMMENT_LINE;
+                    i++;
+                    continue;
+                }
+                if (next == '*') {
+                    comment = COMMENT_BLOCK;
+                    i++;
+                    continue;
+                }
+            }
+
+            if (c == '\'' || c == '"' || c == '`') {
+                if (sp == stack.length) {
+                    int[] ns = new int[stack.length * 2];
+                    int[] nss = new int[startStack.length * 2];
+                    int[] nb = new int[braceDepth.length * 2];
+                    System.arraycopy(stack, 0, ns, 0, sp);
+                    System.arraycopy(startStack, 0, nss, 0, sp);
+                    System.arraycopy(braceDepth, 0, nb, 0, sp);
+                    stack = ns;
+                    startStack = nss;
+                    braceDepth = nb;
+                }
+                stack[sp] = (c == '\'') ? LEX_SINGLE_QUOTE : (c == '"' ? LEX_DOUBLE_QUOTE : LEX_BACKTICK);
+                startStack[sp] = i;
+                braceDepth[sp] = 0;
+                sp++;
+                continue;
+            }
+
+            if (top == LEX_TEMPLATE_EXPR) {
+                if (c == '{') {
+                    braceDepth[sp - 1]++;
+                } else if (c == '}') {
+                    braceDepth[sp - 1]--;
+                    if (braceDepth[sp - 1] == 0) {
+                        sp--;
                     }
                 }
             }
         }
 
-        if (openQuote == '`') {
-            if (insideTemplateExpr) {
-                // Active JS expression inside ${ ... } - not a suppressed string
-                return null;
-            }
+        if (comment != COMMENT_NONE) {
+            return new LexicalAnalysis(true, (char) 0, -1, false);
+        }
+
+        int finalTop = sp > 0 ? stack[sp - 1] : LEX_NORMAL;
+        if (finalTop == LEX_SINGLE_QUOTE) {
+            return new LexicalAnalysis(false, '\'', startStack[sp - 1], false);
+        }
+        if (finalTop == LEX_DOUBLE_QUOTE) {
+            return new LexicalAnalysis(false, '"', startStack[sp - 1], false);
+        }
+        if (finalTop == LEX_BACKTICK) {
+            return new LexicalAnalysis(false, '`', startStack[sp - 1], false);
+        }
+        return new LexicalAnalysis(false, (char) 0, -1, finalTop == LEX_TEMPLATE_EXPR);
+    }
+
+    private static boolean isInsideComment(String text, int pos) {
+        return analyzeLexicalState(text, pos).inComment;
+    }
+
+    private static JsContext checkStringContext(String text, int pos, String word) {
+        if (pos <= 0) return null;
+
+        LexicalAnalysis state = analyzeLexicalState(text, pos);
+        if (state.openQuote == '`') {
             return new JsContext(ContextType.STRING_OR_COMMENT, word, -1, null, null, false, null, true, false, true);
         }
-
-        if (openQuote != '\'' && openQuote != '"') {
-            return null; // not inside quotes
+        if (state.insideTemplateExpr) {
+            return null;
+        }
+        if (state.openQuote != '\'' && state.openQuote != '"') {
+            return null;
         }
 
-        // Inside a single or double quoted string literal
+        int quoteStart = state.quoteStart;
+        int lineStart = Math.max(0, quoteStart);
+        while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') {
+            lineStart--;
+        }
+
+        // Include a short multi-line window before the opening quote so calls split across lines still resolve.
+        int contextWindowStart = Math.max(0, quoteStart - 200);
         String lineBeforeQuote = text.substring(lineStart, quoteStart).trim();
+        String windowBeforeQuote = text.substring(contextWindowStart, quoteStart).trim();
         String typedInsideQuote = text.substring(quoteStart + 1, pos);
 
         // 1. Import / Require path context
         if (lineBeforeQuote.endsWith("from") ||
-                lineBeforeQuote.endsWith("require(") ||
-                lineBeforeQuote.endsWith("import(")) {
+                windowBeforeQuote.endsWith("require(") ||
+                windowBeforeQuote.endsWith("import(")) {
             boolean isRel = typedInsideQuote.isEmpty()
                     || typedInsideQuote.startsWith(".")
                     || typedInsideQuote.startsWith("/");
             return new JsContext(ContextType.IMPORT_PATH, word, -1, null, typedInsideQuote, isRel, null, false, false, true);
         }
 
-        int lastParen = lineBeforeQuote.lastIndexOf('(');
+        int lastParen = windowBeforeQuote.lastIndexOf('(');
         if (lastParen != -1) {
-            String callee = lineBeforeQuote.substring(0, lastParen).trim();
-            if (lineBeforeQuote.indexOf(')', lastParen) == -1) {
+            String between = windowBeforeQuote.substring(lastParen);
+            if (between.indexOf(')') == -1 && between.indexOf(';') == -1 && between.indexOf('{') == -1 && between.indexOf('}') == -1) {
+                String callee = windowBeforeQuote.substring(0, lastParen).trim();
                 if (callee.endsWith("require") || callee.endsWith("import")) {
                     boolean isRel = typedInsideQuote.isEmpty()
                             || typedInsideQuote.startsWith(".")
@@ -329,18 +414,44 @@ public final class JsContextScanner {
 
         while (i >= 0) {
             char c = text.charAt(i);
-            if (c == ')') depthParen++;
+            if ((c == '"' || c == '\'' || c == '`') && (depthParen > 0 || depthBracket > 0 || depthBrace > 0)) {
+                char quote = c;
+                i--;
+                while (i >= 0) {
+                    if (text.charAt(i) == quote) {
+                        int slashes = 0;
+                        int s = i - 1;
+                        while (s >= 0 && text.charAt(s) == '\\') {
+                            slashes++;
+                            s--;
+                        }
+                        if (slashes % 2 == 0) {
+                            break;
+                        }
+                    }
+                    i--;
+                }
+            } else if (c == ')') depthParen++;
             else if (c == '(') {
                 if (depthParen > 0) depthParen--;
-                else break;
+                else {
+                    i++;
+                    break;
+                }
             } else if (c == ']') depthBracket++;
             else if (c == '[') {
                 if (depthBracket > 0) depthBracket--;
-                else break;
+                else {
+                    i++;
+                    break;
+                }
             } else if (c == '}') depthBrace++;
             else if (c == '{') {
                 if (depthBrace > 0) depthBrace--;
-                else break;
+                else {
+                    i++;
+                    break;
+                }
             } else if (depthParen == 0 && depthBracket == 0 && depthBrace == 0) {
                 if (Character.isWhitespace(c) || c == '/') {
                     int prev = JsAutoCompleteEngine.skipWhitespaceAndCommentsBack(text, i);
@@ -350,10 +461,18 @@ public final class JsContextScanner {
                     }
                     boolean precededByDot = (prev >= 0 && (text.charAt(prev) == '.' || (text.charAt(prev) == '?' && prev > 0 && text.charAt(prev - 1) == '.')));
                     boolean followedByDot = (next < end && (text.charAt(next) == '.' || (text.charAt(next) == '?' && next + 1 < end && text.charAt(next + 1) == '.')));
+                    boolean precededByAwait = prev >= 4
+                            && text.charAt(prev) == 't' && text.charAt(prev - 1) == 'i'
+                            && text.charAt(prev - 2) == 'a' && text.charAt(prev - 3) == 'w'
+                            && text.charAt(prev - 4) == 'a'
+                            && (prev == 4 || !Character.isJavaIdentifierPart(text.charAt(prev - 5)));
 
-                    // Permitted when adjacent to a dot in a multiline dot chain; terminates at statement boundaries
+                    // Permitted when adjacent to a dot or leading 'await' keyword; terminates at statement boundaries
                     if (precededByDot || followedByDot) {
                         i = prev + 1;
+                    } else if (precededByAwait) {
+                        i = prev - 4;
+                        break;
                     } else {
                         i++;
                         break;

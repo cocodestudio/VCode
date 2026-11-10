@@ -71,6 +71,11 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     @Override
+    protected String getLanguageId() {
+        return "html";
+    }
+
+    @Override
     public String getTriggerCharacters() {
         return "<'/\"!=:@-.*+^#&";
     }
@@ -86,6 +91,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         if (pathEngine != null) pathEngine.setCurrentFile(file);
         cssEngine.setScopedHtmlSelectors(null, null);
         cssEngine.setScopedCustomProperties(null);
+        jsEngine.setScopedHtmlSymbols(null);
+        jsEngine.setScopedHtmlIdsAndClasses(null, null);
+        jsEngine.setClassicScriptMode(false);
     }
 
     // Tag loading
@@ -120,14 +128,99 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         String trimmed = lineBefore.trim();
         String word = getWordBeforeCursor(fullText, cursorPos);
 
-        // Tag closure '>': directly after typing '>', suppress completion popup
-        if (lineBefore.endsWith(">")) {
+        // 1. Embedded <script>...</script> and <style>...</style> delegation MUST run first,
+        // before HTML '>', comment, DOCTYPE, or entity checks can intercept embedded syntax.
+        com.cocode.vcode.ide.core.language.ParseResult pr = getActiveParseResult(fullText, "html");
+        List<HtmlEmbeddedProjector.EmbeddedRegion> embeddedRegions = HtmlEmbeddedProjector.findEmbeddedRegions(fullText);
+        HtmlEmbeddedProjector.EmbeddedRegion activeRegion = HtmlEmbeddedProjector.getRegionAt(embeddedRegions, cursorPos);
+        if (activeRegion == null && pr != null) {
+            String cstTag = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.findEmbeddedElementTagAt(pr, fullText, cursorPos);
+            if ("style".equals(cstTag)) {
+                activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "style", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
+            } else if ("script".equals(cstTag)) {
+                activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "script", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+            }
+        }
+        if (activeRegion != null && !isTypingRawBlockCloseTag(lineBefore, activeRegion.tag)) {
+            ensureHtmlSelectorsResolved(fullText);
+            ensureHtmlJsSymbolsResolved(fullText);
+            if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
+                String vCss = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
+                if (vCss == null) {
+                    vCss = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
+                }
+                if (vCss != null) {
+                    cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
+                    if (!cachedHtmlCssVariables.isEmpty()) {
+                        cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
+                    }
+                    return cssEngine.getSuggestions(vCss, cursorPos);
+                }
+            } else if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
+                String vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+                if (vJs == null) {
+                    vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
+                }
+                if (vJs != null) {
+                    jsEngine.setClassicScriptMode(!activeRegion.isModule);
+                    return jsEngine.getSuggestions(vJs, cursorPos);
+                }
+            }
+        }
+
+        // 2. Suppress inside HTML comments (checked before inline attributes and other HTML triggers)
+        if (isInsideComment(fullText, cursorPos)) {
+            return new ArrayList<>();
+        }
+        HtmlTagParser.HtmlContext ctx = (pr != null && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
+                ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(pr, fullText, cursorPos)
+                : HtmlTagParser.parseContext(fullText, cursorPos);
+        if (ctx.isInsideComment) {
             return Collections.emptyList();
         }
 
-        // Suppress completions inside HTML comments
-        if (isInsideComment(fullText, cursorPos)) {
-            return new ArrayList<>();
+        // 3. Inline style="..." and on*="..." attributes delegate immediately before '>' or '&' checks
+        if (ctx.isInsideOpenTag && ctx.isInsideAttributeValue && ctx.currentAttributeName != null) {
+            String attrName = ctx.currentAttributeName;
+            if ("style".equals(attrName)) {
+                String typedValue = ctx.currentAttributeValue != null ? ctx.currentAttributeValue : "";
+                ensureHtmlSelectorsResolved(fullText);
+                cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
+                if (!cachedHtmlCssVariables.isEmpty()) {
+                    cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
+                }
+                return cssEngine.getSuggestions(typedValue, typedValue.length(), true);
+            }
+            if (attrName.startsWith("on")) {
+                String typedValue = ctx.currentAttributeValue != null ? ctx.currentAttributeValue : "";
+                ensureHtmlSelectorsResolved(fullText);
+                ensureHtmlJsSymbolsResolved(fullText);
+                jsEngine.setClassicScriptMode(true);
+                List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length()));
+                String eventWord = getWordBeforeCursor(typedValue, typedValue.length());
+                Set<String> seen = new HashSet<>();
+                for (CompletionItem ci : jsItems) {
+                    seen.add(ci.getLabel());
+                }
+                List<CompletionItem> idCandidates = new ArrayList<>();
+                for (CompletionItem idItem : cachedHtmlIdItems) {
+                    if (seen.add(idItem.getLabel())) {
+                        CompletionItem copy = new CompletionItem(idItem.getLabel(), idItem.getEffectiveInsertText(), "HTML Element #" + idItem.getLabel(), CompletionItem.Type.VALUE, 0);
+                        copy.setReplaceLength(eventWord.length());
+                        copy.setProximityBoost(95);
+                        idCandidates.add(copy);
+                    }
+                }
+                if (!idCandidates.isEmpty()) {
+                    jsItems.addAll(fuzzyFilter(idCandidates, eventWord));
+                }
+                return jsItems;
+            }
+        }
+
+        // Tag closure '>': directly after typing '>', suppress completion popup for HTML tags
+        if (lineBefore.endsWith(">")) {
+            return Collections.emptyList();
         }
 
         // DOCTYPE completions (e.g. <!DOCTYPE html> or comment boilerplate)
@@ -152,10 +245,6 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             if (ampIdx >= 0) {
                 String afterAmp = lineBefore.substring(ampIdx + 1);
                 if (!afterAmp.contains(";") && !afterAmp.contains(" ") && afterAmp.length() <= 10) {
-                    com.cocode.vcode.ide.core.language.ParseResult pr = getActiveParseResult(fullText, "html");
-                    HtmlTagParser.HtmlContext ctx = (pr != null && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
-                            ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(pr, fullText, cursorPos)
-                            : HtmlTagParser.parseContext(fullText, cursorPos);
                     boolean insideCode = (("script".equalsIgnoreCase(ctx.unclosedTag) || "style".equalsIgnoreCase(ctx.unclosedTag)))
                             || (ctx.isInsideAttributeValue && ctx.currentAttributeName != null &&
                             (ctx.currentAttributeName.startsWith("on") || "style".equalsIgnoreCase(ctx.currentAttributeName)));
@@ -174,39 +263,6 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     }
                 }
             }
-        }
-
-        // Delegate to CSS/JS completion engines for embedded <style> and <script> blocks
-        // Projects all embedded blocks simultaneously into a unified virtual document with 1:1 coordinates
-        List<HtmlEmbeddedProjector.EmbeddedRegion> embeddedRegions = HtmlEmbeddedProjector.findEmbeddedRegions(fullText);
-        HtmlEmbeddedProjector.EmbeddedRegion activeRegion = HtmlEmbeddedProjector.getRegionAt(embeddedRegions, cursorPos);
-        if (activeRegion != null) {
-            ensureHtmlSelectorsResolved(fullText);
-            ensureHtmlJsSymbolsResolved(fullText);
-            if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
-                String vCss = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
-                if (vCss != null) {
-                    cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
-                    if (!cachedHtmlCssVariables.isEmpty()) {
-                        cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
-                    }
-                    return cssEngine.getSuggestions(vCss, cursorPos);
-                }
-            } else if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                String vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
-                if (vJs != null) {
-                    return jsEngine.getSuggestions(vJs, cursorPos);
-                }
-            }
-        }
-
-        // 6. Context Scanning via Lexical State Machine
-        com.cocode.vcode.ide.core.language.ParseResult pr = getActiveParseResult(fullText, "html");
-        HtmlTagParser.HtmlContext ctx = (pr != null && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
-                ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(pr, fullText, cursorPos)
-                : HtmlTagParser.parseContext(fullText, cursorPos);
-        if (ctx.isInsideComment) {
-            return Collections.emptyList();
         }
 
         // 7. Closing Tag Context (Explicitly typing "</")
@@ -274,41 +330,6 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             if (ctx.isInsideAttributeValue && ctx.currentAttributeName != null) {
                 String attrName = ctx.currentAttributeName;
                 String typedValue = ctx.currentAttributeValue != null ? ctx.currentAttributeValue : "";
-
-                // style="..." -> forward to cssEngine inline
-                if ("style".equals(attrName)) {
-                    ensureHtmlSelectorsResolved(fullText);
-                    cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
-                    if (!cachedHtmlCssVariables.isEmpty()) {
-                        cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
-                    }
-                    return cssEngine.getSuggestions(typedValue, typedValue.length(), true);
-                }
-
-                // on*="..." -> forward to jsEngine
-                if (attrName.startsWith("on")) {
-                    ensureHtmlSelectorsResolved(fullText);
-                    ensureHtmlJsSymbolsResolved(fullText);
-                    List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length()));
-                    String eventWord = getWordBeforeCursor(typedValue, typedValue.length());
-                    Set<String> seen = new HashSet<>();
-                    for (CompletionItem ci : jsItems) {
-                        seen.add(ci.getLabel());
-                    }
-                    List<CompletionItem> idCandidates = new ArrayList<>();
-                    for (CompletionItem idItem : cachedHtmlIdItems) {
-                        if (seen.add(idItem.getLabel())) {
-                            CompletionItem copy = new CompletionItem(idItem.getLabel(), idItem.getEffectiveInsertText(), "HTML Element #" + idItem.getLabel(), CompletionItem.Type.VALUE, 0);
-                            copy.setReplaceLength(eventWord.length());
-                            copy.setProximityBoost(95);
-                            idCandidates.add(copy);
-                        }
-                    }
-                    if (!idCandidates.isEmpty()) {
-                        jsItems.addAll(fuzzyFilter(idCandidates, eventWord));
-                    }
-                    return jsItems;
-                }
 
                 // File path attributes
                 if (attrName.equals("src") || attrName.equals("href") || attrName.equals("action") ||
@@ -935,6 +956,19 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         }
     }
 
+    /**
+     * Metadata for a linked script tag extracted from HTML, tracking its target file and module mode.
+     */
+    public static final class LinkedJsScript {
+        public final File file;
+        public final boolean isModule;
+
+        public LinkedJsScript(File file, boolean isModule) {
+            this.file = file;
+            this.isModule = isModule;
+        }
+    }
+
     public static List<File> extractLinkedCssFiles(String html, File currentHtmlFile) {
         if (html == null || html.isEmpty()) return Collections.emptyList();
         List<File> files = new ArrayList<>();
@@ -1155,9 +1189,27 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     public static List<File> extractLinkedJsFiles(String html, File currentHtmlFile) {
-        if (html == null || html.isEmpty()) return Collections.emptyList();
-        List<File> files = new ArrayList<>();
+        List<LinkedJsScript> scripts = extractLinkedJsScripts(html, currentHtmlFile);
+        if (scripts.isEmpty()) return Collections.emptyList();
+        List<File> files = new ArrayList<>(scripts.size());
         Set<String> seenPaths = new HashSet<>();
+        for (LinkedJsScript script : scripts) {
+            String canonical = script.file.getAbsolutePath();
+            if (seenPaths.add(canonical)) {
+                files.add(script.file);
+            }
+        }
+        return files;
+    }
+
+    /**
+     * Scans {@code <script src="...">} tags in HTML while skipping comments and non-JS script types,
+     * preserving whether each reference uses {@code type="module"}.
+     */
+    public static List<LinkedJsScript> extractLinkedJsScripts(String html, File currentHtmlFile) {
+        if (html == null || html.isEmpty()) return Collections.emptyList();
+        List<LinkedJsScript> scripts = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         File parentDir = currentHtmlFile != null ? currentHtmlFile.getParentFile() : null;
 
         int len = html.length();
@@ -1189,6 +1241,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     String type = extractAttributeValue(tagContent, "type");
                     boolean isJs = isJavaScriptType(type);
                     if (isJs) {
+                        boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
                         int q = src.indexOf('?');
                         if (q != -1) src = src.substring(0, q);
                         int h = src.indexOf('#');
@@ -1215,9 +1268,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                                 } catch (Exception e) {
                                     resolved = resolved.getAbsoluteFile();
                                 }
-                                String canonical = resolved.getAbsolutePath();
-                                if (seenPaths.add(canonical)) {
-                                    files.add(resolved);
+                                String key = resolved.getAbsolutePath() + "#" + isModule;
+                                if (seen.add(key)) {
+                                    scripts.add(new LinkedJsScript(resolved, isModule));
                                 }
                             }
                         }
@@ -1228,7 +1281,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             }
             p++;
         }
-        return files;
+        return scripts;
     }
 
     public static boolean isJavaScriptType(String type) {
@@ -1279,5 +1332,107 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             }
             p++;
         }
+    }
+
+    /**
+     * Checks whether the cursor line is currently typing the closing tag (e.g. {@code </} or {@code </scri})
+     * of an unclosed {@code <script>} or {@code <style>} block outside string literals.
+     */
+    private boolean isTypingRawBlockCloseTag(String lineBefore, String rawTag) {
+        if (lineBefore == null || rawTag == null) {
+            return false;
+        }
+        int closeIdx = lineBefore.lastIndexOf("</");
+        if (closeIdx < 0) {
+            return false;
+        }
+        String afterSlash = lineBefore.substring(closeIdx + 2);
+        if (!afterSlash.isEmpty() && !rawTag.toLowerCase(Locale.ROOT).startsWith(afterSlash.toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        // Ignore "</" inside a quoted JS/CSS string literal on the same line
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean inBacktick = false;
+        boolean escaped = false;
+        for (int i = 0; i < closeIdx; i++) {
+            char c = lineBefore.charAt(i);
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (c == '\\') {
+                escaped = true;
+                continue;
+            }
+            if (c == '\'' && !inDouble && !inBacktick) {
+                inSingle = !inSingle;
+            } else if (c == '"' && !inSingle && !inBacktick) {
+                inDouble = !inDouble;
+            } else if (c == '`' && !inSingle && !inDouble) {
+                inBacktick = !inBacktick;
+            }
+        }
+        return !inSingle && !inDouble && !inBacktick;
+    }
+
+    /**
+     * Builds a fallback embedded region when Tree-sitter identifies a {@code script_element}
+     * or {@code style_element} body whose bounds were missed by the attribute-sensitive scanner.
+     */
+    private HtmlEmbeddedProjector.EmbeddedRegion findFallbackEmbeddedRegion(
+            String html, int cursorPos, String tag, int regionType) {
+        if (html == null || cursorPos < 0) {
+            return null;
+        }
+        String needle = "<" + tag;
+        String lowerHtml = html.toLowerCase(Locale.ROOT);
+        int openStart = -1;
+        int searchFrom = cursorPos;
+        while (searchFrom >= 0) {
+            int candidate = lowerHtml.lastIndexOf(needle, searchFrom);
+            if (candidate < 0) {
+                return null;
+            }
+            int afterName = candidate + needle.length();
+            if (afterName == html.length()
+                    || Character.isWhitespace(html.charAt(afterName))
+                    || html.charAt(afterName) == '>') {
+                openStart = candidate;
+                break;
+            }
+            searchFrom = candidate - 1;
+        }
+        if (openStart < 0) {
+            return null;
+        }
+        int openEnd = html.indexOf('>', openStart + needle.length());
+        if (openEnd < 0 || cursorPos <= openEnd) {
+            return null;
+        }
+        String openTag = html.substring(openStart, openEnd + 1);
+        if ("script".equals(tag)) {
+            String src = extractAttributeValue(openTag, "src");
+            if (src != null) {
+                return null;
+            }
+            String type = extractAttributeValue(openTag, "type");
+            if (!isJavaScriptType(type)) {
+                return null;
+            }
+            boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
+            int closeIdx = indexOfIgnoreCase(html, "</script", openEnd + 1);
+            int endOffset = (closeIdx != -1) ? closeIdx : html.length();
+            if (cursorPos <= endOffset) {
+                return new HtmlEmbeddedProjector.EmbeddedRegion(regionType, openEnd + 1, endOffset, tag, isModule);
+            }
+            return null;
+        }
+        int closeIdx = indexOfIgnoreCase(html, "</style", openEnd + 1);
+        int endOffset = (closeIdx != -1) ? closeIdx : html.length();
+        if (cursorPos <= endOffset) {
+            return new HtmlEmbeddedProjector.EmbeddedRegion(regionType, openEnd + 1, endOffset, tag, false);
+        }
+        return null;
     }
 }

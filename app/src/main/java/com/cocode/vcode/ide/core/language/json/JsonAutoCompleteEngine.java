@@ -68,10 +68,15 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
      * Cache for keys extracted from the document itself.
      */
     private int lastTextHash = 0;
-    private File currentFile;
+
     public JsonAutoCompleteEngine(Context context) {
         super(context);
         loadSnippets();
+    }
+
+    @Override
+    protected String getLanguageId() {
+        return "json";
     }
 
     @Override
@@ -94,8 +99,9 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
 
     private PathAutoCompleteEngine pathEngine;
 
+    @Override
     public void setCurrentFile(File file) {
-        this.currentFile = file;
+        super.setCurrentFile(file);
         if (pathEngine != null) {
             pathEngine.setCurrentFile(file);
         }

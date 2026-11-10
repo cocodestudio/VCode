@@ -113,45 +113,7 @@ public final class LspClientManager {
                 if (cancellationToken != null && cancellationToken.isCancelled()) return;
 
                 if (modelItems != null && !modelItems.isEmpty()) {
-                    List<LspCompletionItem> converted = new ArrayList<>(modelItems.size());
-                    for (com.cocode.vcode.ide.core.lsp.model.CompletionItem mi : modelItems) {
-                        int kind = mi.kind != null ? mi.kind.getValue() : LspCompletionItem.KIND_TEXT;
-                        String docStr = mi.documentation != null ? mi.documentation.value : null;
-                        String insert = mi.insertText != null ? mi.insertText : mi.label;
-                        int replaceLength = -1;
-                        if (mi.textEdit != null && mi.textEdit.range != null) {
-                            int startOffset = doc.toOffset(mi.textEdit.range.start);
-                            int endOffset = doc.toOffset(mi.textEdit.range.end);
-                            if (startOffset >= 0 && endOffset >= startOffset) {
-                                replaceLength = endOffset - startOffset;
-                            }
-                        }
-                        if (replaceLength < 0 && doc.text != null) {
-                            int flatCursor = doc.toOffset(pos);
-                            if (flatCursor > 0 && flatCursor <= doc.text.length()) {
-                                int wordStart = flatCursor;
-                                while (wordStart > 0) {
-                                    char c = doc.text.charAt(wordStart - 1);
-                                    if (Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '-') {
-                                        wordStart--;
-                                    } else {
-                                        break;
-                                    }
-                                }
-                                replaceLength = flatCursor - wordStart;
-                            }
-                        }
-                        converted.add(new LspCompletionItem(
-                                mi.label,
-                                insert,
-                                kind,
-                                mi.detail,
-                                docStr,
-                                replaceLength,
-                                mi.additionalTextEdits
-                        ));
-                    }
-                    deliverResult(callback, converted);
+                    deliverResult(callback, LspCompletionConverter.fromModelItems(modelItems, doc, pos, true));
                     return;
                 }
 
@@ -174,19 +136,7 @@ public final class LspClientManager {
                     int defaultReplaceLen = flatCursor - wordStart;
                     List<LspCompletionItem> withReplace = new ArrayList<>(items.size());
                     for (LspCompletionItem item : items) {
-                        if (item.replaceLength >= 0) {
-                            withReplace.add(item);
-                        } else {
-                            withReplace.add(new LspCompletionItem(
-                                    item.label,
-                                    item.insertText,
-                                    item.kind,
-                                    item.detail,
-                                    item.documentation,
-                                    defaultReplaceLen,
-                                    item.additionalTextEdits
-                            ));
-                        }
+                        withReplace.add(item.replaceLength >= 0 ? item : item.withReplaceLength(defaultReplaceLen));
                     }
                     items = withReplace;
                 }

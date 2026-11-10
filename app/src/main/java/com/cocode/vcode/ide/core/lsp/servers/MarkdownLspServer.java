@@ -41,7 +41,6 @@ import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.InitializeParams;
 import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
-import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
@@ -247,41 +246,25 @@ public final class MarkdownLspServer implements LspServer {
         List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> results = new ArrayList<>(legacy.size());
         for (CompletionItem ci : legacy) {
             if (token != null && token.isCancelled()) return Collections.emptyList();
-            results.add(convertToModelItem(ci, doc, flatOffset));
+            if (ci == null) continue;
+            String label = ci.getLabel();
+            String insertText = ci.getEffectiveInsertText();
+            // Align filter text so typing after '#' matches the slug query directly without mismatching.
+            String filterText = (insertText != null && !insertText.isEmpty())
+                    ? insertText.replaceFirst("^#", "")
+                    : (label != null ? label.replaceFirst("^#", "") : "");
+            String editInsertText = insertText;
+            if (ci.getReplaceLength() >= 0 && doc != null) {
+                int startOff = Math.max(0, flatOffset - ci.getReplaceLength());
+                if (editInsertText != null && editInsertText.startsWith("#")
+                        && startOff > 0 && doc.text.charAt(startOff - 1) == '#') {
+                    editInsertText = editInsertText.substring(1);
+                }
+            }
+            results.add(LspCompletionConverter.toModelItem(
+                    ci, doc, flatOffset, mapModelKind(ci.getType()), filterText, editInsertText));
         }
         return results;
-    }
-
-    private com.cocode.vcode.ide.core.lsp.model.CompletionItem convertToModelItem(CompletionItem ci, LspDocument doc, int flatOffset) {
-        String label = ci.getLabel();
-        String insertText = ci.getEffectiveInsertText();
-        CompletionItemKind kind = mapModelKind(ci.getType());
-        String detail = ci.getDetail();
-        com.cocode.vcode.ide.core.lsp.model.CompletionItem.Builder b =
-                com.cocode.vcode.ide.core.lsp.model.CompletionItem.builder(label)
-                        .setInsertText(insertText)
-                        .setDetail(detail)
-                        .setKind(kind);
-
-        // Align filter text so typing after '#' matches the slug query directly without mismatching
-        String filterText = (insertText != null && !insertText.isEmpty())
-                ? insertText.replaceFirst("^#", "")
-                : (label != null ? label.replaceFirst("^#", "") : "");
-        b.setFilterText(filterText);
-
-        if (ci.getReplaceLength() >= 0 && doc != null) {
-            int startOff = Math.max(0, flatOffset - ci.getReplaceLength());
-            String editInsertText = insertText;
-            if (editInsertText != null && editInsertText.startsWith("#")
-                    && startOff > 0 && doc.text.charAt(startOff - 1) == '#') {
-                editInsertText = editInsertText.substring(1);
-            }
-            b.setTextEdit(new TextEdit(
-                    new com.cocode.vcode.ide.core.lsp.model.LspRange(doc.toModelPosition(startOff), doc.toModelPosition(flatOffset)),
-                    editInsertText
-            ));
-        }
-        return b.build();
     }
 
     private CompletionItemKind mapModelKind(CompletionItem.Type type) {

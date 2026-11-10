@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 
 import java.util.ArrayList;
@@ -79,6 +80,31 @@ public final class LspCompletionItem {
     public final int replaceLength;
 
     /**
+     * Length of text to replace after cursor (e.g. closing delimiter cleanup).
+     */
+    public final int replaceAfterLength;
+
+    /**
+     * Relative cursor offset into {@link #insertText} when pipe markers aren't used.
+     */
+    public final int cursorOffset;
+
+    /**
+     * Tiered semantic proximity boost used for ranking.
+     */
+    public final int proximityBoost;
+
+    /**
+     * Fine-grained fuzzy/match score preserved across transport layers.
+     */
+    public final int sortScore;
+
+    /**
+     * Dedicated filter prefix when the popup matches differently from {@link #label}.
+     */
+    public final String filterText;
+
+    /**
      * Optional additional text edits to apply (e.g. auto-imports).
      */
     public final List<TextEdit> additionalTextEdits;
@@ -87,6 +113,16 @@ public final class LspCompletionItem {
      * Relative module specifier for cross-file auto-import insertion (e.g. "./utils/math").
      */
     public final String autoImportPath;
+
+    /**
+     * Absolute URI of the originating symbol file for cross-file completions.
+     */
+    public final String sourceUri;
+
+    /**
+     * Format of {@link #insertText} (plain text vs TextMate snippet).
+     */
+    public final InsertTextFormat insertTextFormat;
 
     public LspCompletionItem(String label, String insertText, int kind, String detail, String documentation) {
         this(label, insertText, kind, detail, documentation, -1, Collections.emptyList(), null);
@@ -101,18 +137,8 @@ public final class LspCompletionItem {
     }
 
     public LspCompletionItem(String label, String insertText, int kind, String detail, String documentation, int replaceLength, List<TextEdit> additionalTextEdits, String autoImportPath) {
-        this.label = label;
-        this.insertText = insertText != null ? insertText : label;
-        this.kind = kind;
-        this.detail = detail;
-        this.documentation = documentation;
-        this.sortText = label;
-        this.commitTriggerReRequest = false;
-        this.replaceLength = replaceLength;
-        this.additionalTextEdits = additionalTextEdits != null
-                ? Collections.unmodifiableList(new ArrayList<>(additionalTextEdits))
-                : Collections.emptyList();
-        this.autoImportPath = autoImportPath;
+        this(label, insertText, kind, detail, documentation, label, replaceLength, 0, 0, 0, 0,
+                label, additionalTextEdits, autoImportPath, null, InsertTextFormat.PLAIN_TEXT, false);
     }
 
     public LspCompletionItem(String label, int kind) {
@@ -121,6 +147,57 @@ public final class LspCompletionItem {
 
     public LspCompletionItem(String label, String insertText, int kind) {
         this(label, insertText, kind, null, null, -1, Collections.emptyList(), null);
+    }
+
+    public LspCompletionItem(String label,
+                             String insertText,
+                             int kind,
+                             String detail,
+                             String documentation,
+                             String sortText,
+                             int replaceLength,
+                             int replaceAfterLength,
+                             int cursorOffset,
+                             int proximityBoost,
+                             int sortScore,
+                             String filterText,
+                             List<TextEdit> additionalTextEdits,
+                             String autoImportPath,
+                             String sourceUri,
+                             InsertTextFormat insertTextFormat,
+                             boolean commitTriggerReRequest) {
+        this.label = label;
+        this.insertText = insertText != null ? insertText : label;
+        this.kind = kind;
+        this.detail = detail;
+        this.documentation = documentation;
+        this.sortText = sortText != null ? sortText : label;
+        this.commitTriggerReRequest = commitTriggerReRequest;
+        this.replaceLength = replaceLength;
+        this.replaceAfterLength = Math.max(0, replaceAfterLength);
+        this.cursorOffset = cursorOffset;
+        this.proximityBoost = proximityBoost;
+        this.sortScore = sortScore;
+        this.filterText = (filterText != null && !filterText.isEmpty()) ? filterText : label;
+        this.additionalTextEdits = additionalTextEdits != null
+                ? Collections.unmodifiableList(new ArrayList<>(additionalTextEdits))
+                : Collections.emptyList();
+        this.autoImportPath = autoImportPath;
+        this.sourceUri = sourceUri;
+        this.insertTextFormat = insertTextFormat != null ? insertTextFormat : InsertTextFormat.PLAIN_TEXT;
+    }
+
+    /**
+     * Returns a copy of this item with an updated {@link #replaceLength}, preserving all metadata.
+     */
+    public LspCompletionItem withReplaceLength(int newReplaceLength) {
+        if (this.replaceLength == newReplaceLength) return this;
+        return new LspCompletionItem(
+                label, insertText, kind, detail, documentation, sortText,
+                newReplaceLength, replaceAfterLength, cursorOffset, proximityBoost, sortScore,
+                filterText, additionalTextEdits, autoImportPath, sourceUri, insertTextFormat,
+                commitTriggerReRequest
+        );
     }
 
     /**
@@ -136,5 +213,33 @@ public final class LspCompletionItem {
 
     public String getAutoImportPath() {
         return autoImportPath;
+    }
+
+    public int getCursorOffset() {
+        return cursorOffset;
+    }
+
+    public int getReplaceAfterLength() {
+        return replaceAfterLength;
+    }
+
+    public int getProximityBoost() {
+        return proximityBoost;
+    }
+
+    public int getSortScore() {
+        return sortScore;
+    }
+
+    public String getFilterText() {
+        return filterText;
+    }
+
+    public String getSourceUri() {
+        return sourceUri;
+    }
+
+    public InsertTextFormat getInsertTextFormat() {
+        return insertTextFormat;
     }
 }

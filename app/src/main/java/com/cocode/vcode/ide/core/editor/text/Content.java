@@ -1,7 +1,9 @@
 package com.cocode.vcode.ide.core.editor.text;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -584,6 +586,31 @@ public final class Content implements CharSequence {
     }
 
     /**
+     * Captures a consistent, immutable line-array snapshot of this document under the read lock
+     * without concatenating all lines into a full-document {@link String} on the calling thread.
+     */
+    @NonNull
+    public ContentSnapshot snapshot() {
+        lock.readLock().lock();
+        try {
+            int n = lines.size();
+            String[] lineTexts = new String[n];
+            int[] lineStarts = new int[n];
+            int offset = 0;
+            for (int i = 0; i < n; i++) {
+                lineStarts[i] = offset;
+                String s = lines.get(i).toLineString();
+                lineTexts[i] = s;
+                offset += s.length() + (i < n - 1 ? 1 : 0);
+            }
+            String existingFull = (cachedTextModCount == modCount) ? cachedFullText : null;
+            return new ContentSnapshot(lineTexts, lineStarts, offset, version.get(), existingFull);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /**
      * Converts a (line, column) coordinate into an absolute UTF-8 byte offset across the document,
      * accounting for incremental UTF-8 byte lengths and 1-byte newline delimiters.
      *
@@ -975,6 +1002,145 @@ public final class Content implements CharSequence {
             this.utf8Bit = utf8Bit;
             this.bitCapacity = bitCapacity;
             this.longestLineLength = longestLineLength;
+        }
+    }
+
+    /**
+     * Immutable point-in-time snapshot of {@link Content} suitable for passing to background
+     * workers without blocking or allocating a full-document {@link String} on the UI thread.
+     */
+    public static final class ContentSnapshot implements CharSequence {
+        private final String[] lineTexts;
+        private final int[] lineStarts;
+        private final int totalLength;
+        private final long version;
+        private volatile String materializedText;
+
+        private ContentSnapshot(String[] lineTexts,
+                                int[] lineStarts,
+                                int totalLength,
+                                long version,
+                                @Nullable String existingFullText) {
+            this.lineTexts = lineTexts;
+            this.lineStarts = lineStarts;
+            this.totalLength = Math.max(0, totalLength);
+            this.version = version;
+            this.materializedText = existingFullText;
+        }
+
+        public long getVersion() {
+            return version;
+        }
+
+        public int lineCount() {
+            return lineTexts.length;
+        }
+
+        @NonNull
+        public String getLine(int line) {
+            if (line < 0 || line >= lineTexts.length) return "";
+            return lineTexts[line];
+        }
+
+        public int lineLength(int line) {
+            return (line >= 0 && line < lineTexts.length) ? lineTexts[line].length() : 0;
+        }
+
+        public int flatOffset(int line, int col) {
+            if (lineTexts.length == 0) return 0;
+            int clampedLine = Math.max(0, Math.min(line, lineTexts.length - 1));
+            int clampedCol = Math.max(0, Math.min(col, lineTexts[clampedLine].length()));
+            return lineStarts[clampedLine] + clampedCol;
+        }
+
+        @NonNull
+        public ContentPosition positionAt(int offset) {
+            if (offset <= 0 || lineTexts.length == 0) return ContentPosition.ZERO;
+            if (offset >= totalLength) {
+                int last = lineTexts.length - 1;
+                return new ContentPosition(last, lineTexts[last].length());
+            }
+            int idx = Arrays.binarySearch(lineStarts, offset);
+            int line = (idx >= 0) ? idx : Math.max(0, -idx - 2);
+            int col = Math.min(offset - lineStarts[line], lineTexts[line].length());
+            return new ContentPosition(line, col);
+        }
+
+        @NonNull
+        public com.cocode.vcode.ide.core.lsp.OffsetIndexCache toOffsetIndexCache() {
+            return new com.cocode.vcode.ide.core.lsp.OffsetIndexCache(lineStarts, totalLength);
+        }
+
+        /**
+         * Joins the snapshotted lines into a contiguous String on first demand.
+         * Intended to run on background threads rather than the UI thread.
+         */
+        @NonNull
+        public String toText() {
+            String cached = materializedText;
+            if (cached != null) return cached;
+            StringBuilder sb = new StringBuilder(totalLength);
+            for (int i = 0; i < lineTexts.length; i++) {
+                sb.append(lineTexts[i]);
+                if (i < lineTexts.length - 1) sb.append('\n');
+            }
+            String built = sb.toString();
+            materializedText = built;
+            return built;
+        }
+
+        @Override
+        public int length() {
+            return totalLength;
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (index < 0 || index >= totalLength) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", length: " + totalLength);
+            }
+            String cached = materializedText;
+            if (cached != null) {
+                return cached.charAt(index);
+            }
+            int idx = Arrays.binarySearch(lineStarts, index);
+            int line = (idx >= 0) ? idx : Math.max(0, -idx - 2);
+            int col = index - lineStarts[line];
+            String lineStr = lineTexts[line];
+            return (col < lineStr.length()) ? lineStr.charAt(col) : '\n';
+        }
+
+        @NonNull
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            if (start < 0 || end < start || end > totalLength) {
+                throw new IndexOutOfBoundsException("start: " + start + ", end: " + end + ", length: " + totalLength);
+            }
+            if (start == end) return "";
+            String cached = materializedText;
+            if (cached != null) {
+                return cached.substring(start, end);
+            }
+            ContentPosition startPos = positionAt(start);
+            ContentPosition endPos = positionAt(end);
+            if (startPos.line == endPos.line) {
+                return lineTexts[startPos.line].substring(startPos.column, endPos.column);
+            }
+            StringBuilder sb = new StringBuilder(end - start);
+            String first = lineTexts[startPos.line];
+            sb.append(first, startPos.column, first.length()).append('\n');
+            for (int i = startPos.line + 1; i < endPos.line; i++) {
+                sb.append(lineTexts[i]).append('\n');
+            }
+            String last = lineTexts[endPos.line];
+            sb.append(last, 0, Math.min(endPos.column, last.length()));
+            return sb.toString();
+        }
+
+        @NonNull
+        @Override
+        public String toString() {
+            return toText();
         }
     }
 }

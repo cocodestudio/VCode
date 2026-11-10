@@ -77,7 +77,6 @@ import com.cocode.vcode.ide.utils.FileUtils;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -159,7 +158,7 @@ public final class JsLspServer implements LspServer {
 
     @Override
     public String getTriggerCharacters() {
-        return ".'\"`/@({*";
+        return ".'\"`/@({*:<$";
     }
 
     @Override
@@ -286,24 +285,11 @@ public final class JsLspServer implements LspServer {
         List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset);
         if (suggestions == null || suggestions.isEmpty()) return Collections.emptyList();
 
-        List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> out = new ArrayList<>();
+        List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> out = new ArrayList<>(suggestions.size());
         for (CompletionItem item : suggestions) {
             if (token != null && token.isCancelled()) break;
-            com.cocode.vcode.ide.core.lsp.model.CompletionItem.Builder b =
-                    com.cocode.vcode.ide.core.lsp.model.CompletionItem.builder(item.getLabel())
-                            .setInsertText(item.getInsertText() != null ? item.getInsertText() : item.getLabel())
-                            .setDetail(item.getDetail())
-                            .setKind(mapCompletionKind(item.getType()));
-
-            if (item.getReplaceLength() >= 0) {
-                int startOff = Math.max(0, offset - item.getReplaceLength());
-                b.setTextEdit(new TextEdit(
-                        new com.cocode.vcode.ide.core.lsp.model.LspRange(doc.toModelPosition(startOff), doc.toModelPosition(offset)),
-                        item.getEffectiveInsertText()
-                ));
-            }
-
-            out.add(b.build());
+            if (item == null) continue;
+            out.add(LspCompletionConverter.toModelItem(item, doc, offset, mapCompletionKind(item.getType())));
         }
         return out;
     }

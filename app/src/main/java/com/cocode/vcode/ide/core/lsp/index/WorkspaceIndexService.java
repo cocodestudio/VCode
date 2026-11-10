@@ -13,6 +13,7 @@ import com.cocode.vcode.ide.core.language.css.CssLexer;
 import com.cocode.vcode.ide.core.language.css.CssParser;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
 import com.cocode.vcode.ide.core.language.css.CssTokenStream;
+import com.cocode.vcode.ide.core.language.html.HtmlAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.html.HtmlLexer;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
@@ -121,6 +122,8 @@ public class WorkspaceIndexService {
     private final ConcurrentHashMap<String, Set<String>> fileHtmlIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Map<String, String>> fileCssVariables = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Map<String, CompletionItem>> fileJsSymbols = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<IndexSymbolEntry>> fileJsGlobals = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Integer> docExtractedHashes = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CompletionItem>> jsFileExports = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CompletionItem>> dependencyExports = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CompletionItem>> dependencyMembers = new ConcurrentHashMap<>();
@@ -180,11 +183,337 @@ public class WorkspaceIndexService {
         return segmentedStore != null ? segmentedStore.getCatalog() : null;
     }
 
+    public List<IndexSymbolEntry> queryPrefix(String keyPrefix) {
+        return queryPrefix(keyPrefix, 200);
+    }
+
     public List<IndexSymbolEntry> queryPrefix(String keyPrefix, int limit) {
-        if (segmentedStore != null && keyPrefix != null) {
-            return segmentedStore.query(SegmentSearchQuery.prefix(keyPrefix, limit));
+        if (keyPrefix == null) return Collections.emptyList();
+
+        // Normalize common alias used by JS DOM completion callers ("css:class:" -> "css:cls:").
+        String effectivePrefix = keyPrefix.startsWith("css:class:")
+                ? SymbolKey.PREFIX_CSS_CLASS + keyPrefix.substring("css:class:".length())
+                : keyPrefix;
+        int maxLimit = limit > 0 ? limit : Integer.MAX_VALUE;
+        Map<String, IndexSymbolEntry> merged = new LinkedHashMap<>();
+
+        if (segmentedStore != null) {
+            List<IndexSymbolEntry> storeEntries = segmentedStore.query(SegmentSearchQuery.prefix(effectivePrefix, limit));
+            if (storeEntries != null) {
+                for (IndexSymbolEntry entry : storeEntries) {
+                    if (entry != null) {
+                        merged.putIfAbsent(entry.getKey(), entry);
+                    }
+                }
+            }
         }
-        return Collections.emptyList();
+
+        boolean wantsHtmlIds = effectivePrefix.startsWith(SymbolKey.PREFIX_HTML_ID);
+        boolean wantsCssClasses = effectivePrefix.startsWith(SymbolKey.PREFIX_CSS_CLASS);
+        boolean wantsCssIds = effectivePrefix.startsWith(SymbolKey.PREFIX_CSS_ID);
+        boolean wantsCssVars = effectivePrefix.startsWith(SymbolKey.PREFIX_CSS_VARIABLE);
+        boolean wantsJsGlobals = effectivePrefix.startsWith(SymbolKey.PREFIX_JS_GLOBAL);
+
+        if ((wantsHtmlIds || wantsCssClasses || wantsCssIds || wantsCssVars || wantsJsGlobals)
+                && merged.size() < maxLimit) {
+            refreshOpenDocumentsIfNeeded();
+            String root = this.projectRoot;
+            String canonRoot = normalizeCanonicalRoot(root);
+
+            if (wantsHtmlIds) {
+                mergeLiveStringSet(merged, fileHtmlIds, SymbolKey.PREFIX_HTML_ID, effectivePrefix,
+                        IndexSymbolEntry.KIND_HTML_ID, "HTML ID", maxLimit, root, canonRoot);
+            } else if (wantsCssClasses) {
+                mergeLiveStringSet(merged, fileCssClasses, SymbolKey.PREFIX_CSS_CLASS, effectivePrefix,
+                        IndexSymbolEntry.KIND_CSS_CLASS, "CSS Class", maxLimit, root, canonRoot);
+                mergeLiveStringSet(merged, fileHtmlClasses, SymbolKey.PREFIX_CSS_CLASS, effectivePrefix,
+                        IndexSymbolEntry.KIND_CSS_CLASS, "HTML Class", maxLimit, root, canonRoot);
+            } else if (wantsCssIds) {
+                mergeLiveStringSet(merged, fileCssIds, SymbolKey.PREFIX_CSS_ID, effectivePrefix,
+                        IndexSymbolEntry.KIND_CSS_ID, "CSS ID", maxLimit, root, canonRoot);
+            } else if (wantsCssVars) {
+                for (Map.Entry<String, Map<String, String>> fileEntry : fileCssVariables.entrySet()) {
+                    if (merged.size() >= maxLimit) break;
+                    if (!belongsToProject(fileEntry.getKey(), root, canonRoot)) continue;
+                    Map<String, String> vars = fileEntry.getValue();
+                    if (vars == null) continue;
+                    for (Map.Entry<String, String> v : vars.entrySet()) {
+                        if (merged.size() >= maxLimit) break;
+                        String key = SymbolKey.cssVar(v.getKey());
+                        if (key.startsWith(effectivePrefix)) {
+                            String detail = (v.getValue() != null && !v.getValue().isEmpty())
+                                    ? v.getValue() : "CSS Variable";
+                            merged.putIfAbsent(key, new IndexSymbolEntry(
+                                    key, v.getKey(), IndexSymbolEntry.KIND_CSS_VARIABLE,
+                                    IndexSymbolEntry.FLAG_NONE, 0, 1, detail));
+                        }
+                    }
+                }
+            } else {
+                String filter = effectivePrefix.substring(SymbolKey.PREFIX_JS_GLOBAL.length());
+                boolean directSymbolFilter = !filter.isEmpty() && !filter.contains("/") && !filter.contains("#");
+                for (Map.Entry<String, List<IndexSymbolEntry>> fileEntry : fileJsGlobals.entrySet()) {
+                    if (merged.size() >= maxLimit) break;
+                    String filePath = fileEntry.getKey();
+                    if (!belongsToProject(filePath, root, canonRoot)) continue;
+                    List<IndexSymbolEntry> globals = fileEntry.getValue();
+                    if (globals == null) continue;
+                    String relOverride = (root != null && !root.isEmpty())
+                            ? SegmentedSymbolStore.getRelativePath(new File(root), new File(filePath)).replace('\\', '/')
+                            : null;
+                    for (IndexSymbolEntry entry : globals) {
+                        if (merged.size() >= maxLimit) break;
+                        String key = (relOverride != null && !relOverride.isEmpty())
+                                ? SymbolKey.jsGlobal(relOverride, entry.getName())
+                                : entry.getKey();
+                        if (key.startsWith(effectivePrefix)
+                                || (directSymbolFilter && entry.getName().startsWith(filter))) {
+                            if (key.equals(entry.getKey())) {
+                                merged.putIfAbsent(key, entry);
+                            } else {
+                                merged.putIfAbsent(key, new IndexSymbolEntry(
+                                        key, entry.getName(), entry.getKind(), entry.getFlags(),
+                                        entry.getFileId(), entry.getLine(), entry.getDetail(), entry.getDocSummary()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (merged.isEmpty()) return Collections.emptyList();
+        return new ArrayList<>(merged.values());
+    }
+
+    /**
+     * Checks whether {@code jsFile} is loaded via a classic {@code <script src="...">} tag rather than
+     * {@code <script type="module">} across workspace HTML files without caching closed files in RAM.
+     */
+    public boolean isClassicScriptFile(@Nullable File jsFile) {
+        if (jsFile == null) return false;
+        String lowerName = jsFile.getName().toLowerCase(Locale.US);
+        if (lowerName.endsWith(".mjs") || lowerName.endsWith(".ts") || lowerName.endsWith(".tsx")) {
+            return false;
+        }
+        int flags = getHtmlScriptRefFlags(jsFile);
+        return (flags & 2) == 0 && (flags & 1) != 0;
+    }
+
+    /**
+     * Checks whether {@code jsFile} is explicitly an ES/TS module via file extension or a
+     * {@code <script type="module" src="...">} tag in a workspace HTML file.
+     */
+    public boolean isExplicitModuleScriptFile(@Nullable File jsFile) {
+        if (jsFile == null) return false;
+        String lowerName = jsFile.getName().toLowerCase(Locale.US);
+        if (lowerName.endsWith(".mjs") || lowerName.endsWith(".ts") || lowerName.endsWith(".tsx")) {
+            return true;
+        }
+        return (getHtmlScriptRefFlags(jsFile) & 2) != 0;
+    }
+
+    /** Returns bitmask of HTML script references targeting {@code jsFile}: bit 1 = classic, bit 2 = module. */
+    private int getHtmlScriptRefFlags(@NonNull File jsFile) {
+        String targetCanon = canonicalizeFilePath(jsFile);
+        if (targetCanon == null) return 0;
+
+        int flags = 0;
+        String root = this.projectRoot;
+        String canonRoot = normalizeCanonicalRoot(root);
+        Set<String> checkedHtmlPaths = new HashSet<>();
+
+        // Inspect open HTML buffers first so unsaved edits take precedence over disk.
+        for (LspDocument doc : new ArrayList<>(documents.values())) {
+            if (doc == null || doc.uri == null || doc.text == null) continue;
+            String cleanPath = doc.uri.startsWith("file://") ? doc.uri.substring(7) : doc.uri;
+            if (!isHtmlFileName(cleanPath)) continue;
+            if (!belongsToProject(cleanPath, root, canonRoot)) continue;
+
+            File htmlFile = new File(cleanPath);
+            String htmlCanon = canonicalizeFilePath(htmlFile);
+            if (htmlCanon != null && !checkedHtmlPaths.add(htmlCanon)) continue;
+
+            flags |= inspectHtmlScriptRefs(doc.text, htmlFile, targetCanon);
+            if ((flags & 2) != 0) return flags;
+        }
+
+        // Fall back to tracked HTML files and nearby directories on disk without retaining closed files in documents.
+        List<File> diskCandidates = new ArrayList<>();
+        if (segmentedStore != null && root != null && segmentedStore.getCatalog() != null) {
+            for (String rel : segmentedStore.getCatalog().getTrackedFiles()) {
+                if (isHtmlFileName(rel)) {
+                    diskCandidates.add(new File(root, rel));
+                }
+            }
+        }
+        collectHtmlKeysIfInProject(fileHtmlIds.keySet(), root, canonRoot, diskCandidates);
+        collectHtmlKeysIfInProject(fileHtmlClasses.keySet(), root, canonRoot, diskCandidates);
+        collectHtmlKeysIfInProject(fileSymbols.keySet(), root, canonRoot, diskCandidates);
+
+        File parentDir = jsFile.getParentFile();
+        addHtmlFilesInDirectory(parentDir, diskCandidates);
+        if (parentDir != null) {
+            addHtmlFilesInDirectory(parentDir.getParentFile(), diskCandidates);
+        }
+        File detectedRoot = (root != null && !root.isEmpty()) ? new File(root) : getProjectRoot(jsFile);
+        addHtmlFilesInDirectory(detectedRoot, diskCandidates);
+
+        for (File htmlFile : diskCandidates) {
+            if (htmlFile == null || !htmlFile.exists() || !htmlFile.isFile() || htmlFile.length() > 512 * 1024) {
+                continue;
+            }
+            String htmlCanon = canonicalizeFilePath(htmlFile);
+            if (htmlCanon == null || !checkedHtmlPaths.add(htmlCanon)) continue;
+            String htmlText = readFile(htmlFile);
+            if (htmlText == null || !htmlText.contains("<script")) continue;
+
+            flags |= inspectHtmlScriptRefs(htmlText, htmlFile, targetCanon);
+            if ((flags & 2) != 0) return flags;
+        }
+
+        return flags;
+    }
+
+    private static int inspectHtmlScriptRefs(String html, File htmlFile, String targetCanon) {
+        int flags = 0;
+        List<HtmlAutoCompleteEngine.LinkedJsScript> scripts =
+                HtmlAutoCompleteEngine.extractLinkedJsScripts(html, htmlFile);
+        for (HtmlAutoCompleteEngine.LinkedJsScript script : scripts) {
+            String scriptCanon = canonicalizeFilePath(script.file);
+            if (scriptCanon != null && scriptCanon.equalsIgnoreCase(targetCanon)) {
+                flags |= script.isModule ? 2 : 1;
+            }
+        }
+        return flags;
+    }
+
+    private static boolean isHtmlFileName(@Nullable String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(Locale.US);
+        return lower.endsWith(".html") || lower.endsWith(".htm");
+    }
+
+    private void collectHtmlKeysIfInProject(Set<String> keys, String root, String canonRoot, List<File> out) {
+        for (String key : keys) {
+            if (!isHtmlFileName(key)) continue;
+            String clean = key.startsWith("file://") ? key.substring(7) : key;
+            if (belongsToProject(clean, root, canonRoot)) {
+                out.add(new File(clean));
+            }
+        }
+    }
+
+    private static void addHtmlFilesInDirectory(@Nullable File dir, List<File> out) {
+        if (dir == null || !dir.isDirectory()) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isFile() && isHtmlFileName(f.getName())) {
+                out.add(f);
+            }
+        }
+    }
+
+    @Nullable
+    private static String canonicalizeFilePath(@Nullable File file) {
+        if (file == null) return null;
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception ignored) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    @Nullable
+    private static String normalizeCanonicalRoot(@Nullable String root) {
+        if (root == null || root.isEmpty()) return null;
+        try {
+            return new File(root).getCanonicalPath();
+        } catch (Exception ignored) {
+            return root;
+        }
+    }
+
+    private static boolean belongsToProject(@Nullable String pathKey, @Nullable String root, @Nullable String canonRoot) {
+        if (root == null || root.isEmpty()) return true;
+        if (pathKey == null || pathKey.isEmpty()) return false;
+        return pathBelongsToDirectory(pathKey, root, canonRoot, null);
+    }
+
+    private static void mergeLiveStringSet(
+            Map<String, IndexSymbolEntry> merged,
+            Map<String, Set<String>> perFileMap,
+            String keyPrefix,
+            String effectivePrefix,
+            byte kind,
+            String detail,
+            int maxLimit,
+            @Nullable String root,
+            @Nullable String canonRoot) {
+        if (merged.size() >= maxLimit || perFileMap.isEmpty()) return;
+        String filter = effectivePrefix.substring(keyPrefix.length());
+        for (Map.Entry<String, Set<String>> entry : perFileMap.entrySet()) {
+            if (merged.size() >= maxLimit) break;
+            if (!belongsToProject(entry.getKey(), root, canonRoot)) continue;
+            Set<String> names = entry.getValue();
+            if (names == null || names.isEmpty()) continue;
+            for (String name : names) {
+                if (merged.size() >= maxLimit) break;
+                if (name == null || name.isEmpty()) continue;
+                if (!filter.isEmpty() && !name.startsWith(filter)) continue;
+                String fullKey = keyPrefix + name;
+                merged.putIfAbsent(fullKey, new IndexSymbolEntry(
+                        fullKey, name, kind, IndexSymbolEntry.FLAG_NONE, 0, 1, detail));
+            }
+        }
+    }
+
+    /**
+     * Re-extracts selectors and top-level globals from currently open documents whose text changed,
+     * keeping queries consistent with unsaved editor buffers without ever caching closed files in RAM.
+     */
+    private void refreshOpenDocumentsIfNeeded() {
+        if (documents.isEmpty()) return;
+        String root = this.projectRoot;
+        String canonRoot = normalizeCanonicalRoot(root);
+        Set<String> visitedInPass = new HashSet<>();
+        boolean selectorChanged = false;
+
+        for (LspDocument doc : new ArrayList<>(documents.values())) {
+            if (doc == null || doc.uri == null || doc.text == null) continue;
+            String cleanPath = doc.uri.startsWith("file://") ? doc.uri.substring(7) : doc.uri;
+            if (!belongsToProject(cleanPath, root, canonRoot)) continue;
+
+            File file = new File(cleanPath);
+            String pathKey = canonicalizeFilePath(file);
+            if (pathKey == null || !visitedInPass.add(pathKey)) continue;
+
+            int contentHash = doc.text.hashCode();
+            Integer prevHash = docExtractedHashes.get(pathKey);
+            if (prevHash != null && prevHash == contentHash) {
+                continue;
+            }
+            docExtractedHashes.put(pathKey, contentHash);
+
+            String lower = file.getName().toLowerCase(Locale.US);
+            if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+                indexHtmlText(file, doc.text, new HashSet<>(), new HashSet<>(), null, 0);
+                selectorChanged = true;
+            } else if (lower.endsWith(".css") || lower.endsWith(".scss")) {
+                indexCssText(file, doc.text, new HashSet<>(), new HashSet<>(), null, 0);
+                selectorChanged = true;
+            } else if (lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".jsx")
+                    || lower.endsWith(".tsx") || lower.endsWith(".mjs")) {
+                String rel = (root != null && !root.isEmpty())
+                        ? SegmentedSymbolStore.getRelativePath(new File(root), file).replace('\\', '/')
+                        : null;
+                indexJsText(file, doc.text, rel, null, 0);
+            }
+        }
+
+        if (selectorChanged) {
+            rebuildInMemorySelectorLists();
+        }
     }
 
     public InvertedSymbolIndex getInvertedIndex() {
@@ -694,7 +1023,10 @@ public class WorkspaceIndexService {
         fileCssIds.clear();
         fileHtmlClasses.clear();
         fileHtmlIds.clear();
+        fileCssVariables.clear();
         fileJsSymbols.clear();
+        fileJsGlobals.clear();
+        docExtractedHashes.clear();
         cssClassItems = Collections.emptyList();
         cssIdItems = Collections.emptyList();
         htmlIdItems = Collections.emptyList();
@@ -711,10 +1043,22 @@ public class WorkspaceIndexService {
 
     public void updateDocument(LspDocument doc) {
         if (doc == null || doc.uri == null) return;
-        documents.put(doc.uri, doc);
         String canon = canonicalize(doc.uri);
+        LspDocument prev = documents.get(doc.uri);
+        if (prev == null && canon != null) {
+            prev = documents.get(canon);
+        }
+        boolean textChanged = (prev != null && doc.text != null && !doc.text.equals(prev.text));
+        boolean clearMaps = textChanged || (prev == null && doc.version > 0);
+        documents.put(doc.uri, doc);
         if (canon != null && !canon.equals(doc.uri)) {
             documents.put(canon, doc);
+        }
+        if (clearMaps || prev == null) {
+            clearLiveHashesAndMaps(doc.uri, canon, clearMaps);
+        }
+        if (clearMaps) {
+            invalidateSegmentedFileIfPossible(doc.uri);
         }
         ExecutorProvider.getInstance().runOnCpu(() -> {
             List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
@@ -740,25 +1084,10 @@ public class WorkspaceIndexService {
         if (canon != null && !canon.equals(uri)) {
             documents.put(canon, doc);
         }
-        if (oldDoc != null && !text.equals(oldDoc.text)) {
-            fileJsSymbols.remove(uri);
-            jsFileExports.remove(uri);
-            fileSymbols.remove(uri);
-            if (canon != null) {
-                fileJsSymbols.remove(canon);
-                jsFileExports.remove(canon);
-                fileSymbols.remove(canon);
-            }
-            if (segmentedStore != null && projectRoot != null) {
-                try {
-                    String cleanPath = uri.startsWith("file://") ? uri.substring(7) : uri;
-                    String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), new File(cleanPath));
-                    if (rel != null && !rel.isEmpty()) {
-                        segmentedStore.invalidateFile(rel);
-                    }
-                } catch (Exception ignored) {
-                }
-            }
+        boolean changed = (oldDoc == null || !text.equals(oldDoc.text));
+        if (changed) {
+            clearLiveHashesAndMaps(uri, canon, oldDoc != null);
+            invalidateSegmentedFileIfPossible(uri);
         }
         if (canon != null) {
             ParseResult cachedPr = parseResults.get(canon);
@@ -773,6 +1102,47 @@ public class WorkspaceIndexService {
                 parseResults.remove(uri);
                 exportTables.remove(uri);
             }
+        }
+    }
+
+    private void clearLiveHashesAndMaps(@Nullable String uri, @Nullable String canon, boolean clearCachedMaps) {
+        String clean = (uri != null && uri.startsWith("file://")) ? uri.substring(7) : uri;
+        String fileCanon = (clean != null && !clean.isEmpty()) ? canonicalizeFilePath(new File(clean)) : null;
+
+        if (uri != null) docExtractedHashes.remove(uri);
+        if (canon != null) docExtractedHashes.remove(canon);
+        if (clean != null) docExtractedHashes.remove(clean);
+        if (fileCanon != null) docExtractedHashes.remove(fileCanon);
+
+        if (!clearCachedMaps) {
+            return;
+        }
+
+        boolean removedSelector = false;
+        String[] keys = new String[]{uri, canon, clean, fileCanon};
+        for (String key : keys) {
+            if (key == null || key.isEmpty()) continue;
+            fileJsSymbols.remove(key);
+            jsFileExports.remove(key);
+            fileSymbols.remove(key);
+            fileJsGlobals.remove(key);
+            if (fileHtmlIds.remove(key) != null) removedSelector = true;
+            if (fileHtmlClasses.remove(key) != null) removedSelector = true;
+            if (fileCssClasses.remove(key) != null) removedSelector = true;
+            if (fileCssIds.remove(key) != null) removedSelector = true;
+            if (fileCssVariables.remove(key) != null) removedSelector = true;
+        }
+        if (removedSelector) {
+            rebuildInMemorySelectorLists();
+        }
+    }
+
+    private void invalidateSegmentedFileIfPossible(@Nullable String uri) {
+        if (uri == null || segmentedStore == null || projectRoot == null) return;
+        String clean = uri.startsWith("file://") ? uri.substring(7) : uri;
+        String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), new File(clean));
+        if (rel != null && !rel.isEmpty()) {
+            segmentedStore.invalidateFileInMemory(rel);
         }
     }
 
@@ -817,6 +1187,7 @@ public class WorkspaceIndexService {
         if (canon != null) {
             documents.remove(canon);
         }
+        clearLiveHashesAndMaps(uri, canon, false);
     }
 
     ConcurrentHashMap<String, LspDocument> getDocumentsMap() {
@@ -855,6 +1226,7 @@ public class WorkspaceIndexService {
         if (canon != null) {
             documents.remove(canon);
         }
+        clearLiveHashesAndMaps(uri, canon, true);
         ExecutorProvider.getInstance().runOnIo(() -> indexFile(file));
     }
 
@@ -908,22 +1280,38 @@ public class WorkspaceIndexService {
         documents.remove(uri);
         fileSymbols.remove(uri);
         persistentRecords.remove(uri);
+        fileJsGlobals.remove(uri);
+        docExtractedHashes.remove(uri);
         String canon = canonicalize(uri);
         if (canon != null) {
             documents.remove(canon);
             fileSymbols.remove(canon);
             persistentRecords.remove(canon);
+            fileJsGlobals.remove(canon);
+            docExtractedHashes.remove(canon);
+        }
+        String clean = uri.startsWith("file://") ? uri.substring(7) : uri;
+        String fileCanon = !clean.isEmpty() ? canonicalizeFilePath(new File(clean)) : null;
+        if (fileCanon != null) {
+            fileJsGlobals.remove(fileCanon);
+            docExtractedHashes.remove(fileCanon);
         }
     }
 
     public synchronized void invalidateFile(String absolutePath) {
         if (absolutePath == null) return;
-        try {
-            String canonical = new File(absolutePath).getCanonicalPath();
+        String canonical = canonicalizeFilePath(new File(absolutePath));
+        if (canonical != null) {
             jsFileExports.remove(canonical);
             fileClassMembers.remove(canonical);
-        } catch (Exception e) {
-            // fall back to absolute
+            fileCssClasses.remove(canonical);
+            fileCssIds.remove(canonical);
+            fileHtmlClasses.remove(canonical);
+            fileHtmlIds.remove(canonical);
+            fileCssVariables.remove(canonical);
+            fileJsSymbols.remove(canonical);
+            fileJsGlobals.remove(canonical);
+            docExtractedHashes.remove(canonical);
         }
         jsFileExports.remove(absolutePath);
         fileClassMembers.remove(absolutePath);
@@ -931,7 +1319,10 @@ public class WorkspaceIndexService {
         fileCssIds.remove(absolutePath);
         fileHtmlClasses.remove(absolutePath);
         fileHtmlIds.remove(absolutePath);
+        fileCssVariables.remove(absolutePath);
         fileJsSymbols.remove(absolutePath);
+        fileJsGlobals.remove(absolutePath);
+        docExtractedHashes.remove(absolutePath);
         rebuildInMemorySelectorLists();
         if (segmentedStore != null && projectRoot != null) {
             String rel = SegmentedSymbolStore.getRelativePath(new File(projectRoot), new File(absolutePath));
@@ -1029,6 +1420,8 @@ public class WorkspaceIndexService {
             fileHtmlIds.remove(canonPath);
             fileCssVariables.remove(canonPath);
             fileJsSymbols.remove(canonPath);
+            fileJsGlobals.remove(canonPath);
+            docExtractedHashes.remove(canonPath);
         }
         jsFileExports.remove(absPath);
         fileClassMembers.remove(absPath);
@@ -1038,6 +1431,8 @@ public class WorkspaceIndexService {
         fileHtmlIds.remove(absPath);
         fileCssVariables.remove(absPath);
         fileJsSymbols.remove(absPath);
+        fileJsGlobals.remove(absPath);
+        docExtractedHashes.remove(absPath);
 
         // 6. Scoped symbols
         for (Map<String, List<CompletionItem>> map : scopedSymbols.values()) {
@@ -1110,6 +1505,8 @@ public class WorkspaceIndexService {
         purgeMapDirectoryEntries(fileHtmlIds, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(fileCssVariables, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(fileJsSymbols, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileJsGlobals, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(docExtractedHashes, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(jsFileExports, dirPath, dirCanon, dirUriPrefix);
 
         for (Map<String, List<CompletionItem>> map : scopedSymbols.values()) {
@@ -1651,6 +2048,8 @@ public class WorkspaceIndexService {
             fileHtmlClasses.clear();
             fileCssVariables.clear();
             fileJsSymbols.clear();
+            fileJsGlobals.clear();
+            docExtractedHashes.clear();
             cssClassItems = Collections.emptyList();
             cssIdItems = Collections.emptyList();
             htmlIdItems = Collections.emptyList();
@@ -1931,7 +2330,12 @@ public class WorkspaceIndexService {
 
     private void indexCssFile(File file, Set<String> classNames, Set<String> cssIds, List<IndexSymbolEntry> entries, int fileId) {
         String content = readFile(file);
-        if (content == null) return;
+        indexCssText(file, content, classNames, cssIds, entries, fileId);
+    }
+
+    private void indexCssText(File file, @Nullable String content, Set<String> classNames, Set<String> cssIds,
+                              @Nullable List<IndexSymbolEntry> entries, int fileId) {
+        if (file == null || content == null) return;
 
         Set<String> fileClasses = new HashSet<>();
         Set<String> fileIds = new HashSet<>();
@@ -1941,15 +2345,13 @@ public class WorkspaceIndexService {
         classNames.addAll(fileClasses);
         cssIds.addAll(fileIds);
 
-        synchronized (this) {
-            String pathKey = file.getAbsolutePath();
-            try {
-                pathKey = file.getCanonicalPath();
-            } catch (Exception ignored) {
+        String pathKey = canonicalizeFilePath(file);
+        if (pathKey != null) {
+            synchronized (this) {
+                fileCssClasses.put(pathKey, new HashSet<>(fileClasses));
+                fileCssIds.put(pathKey, new HashSet<>(fileIds));
+                fileCssVariables.put(pathKey, new HashMap<>(fileVars));
             }
-            fileCssClasses.put(pathKey, new HashSet<>(fileClasses));
-            fileCssIds.put(pathKey, new HashSet<>(fileIds));
-            fileCssVariables.put(pathKey, new HashMap<>(fileVars));
         }
 
         if (entries != null) {
@@ -1974,7 +2376,12 @@ public class WorkspaceIndexService {
 
     private void indexHtmlFile(File file, Set<String> classNames, Set<String> htmlIds, List<IndexSymbolEntry> entries, int fileId) {
         String content = readFile(file);
-        if (content == null) return;
+        indexHtmlText(file, content, classNames, htmlIds, entries, fileId);
+    }
+
+    private void indexHtmlText(File file, @Nullable String content, Set<String> classNames, Set<String> htmlIds,
+                               @Nullable List<IndexSymbolEntry> entries, int fileId) {
+        if (file == null || content == null) return;
 
         HtmlTokenStream stream = HtmlLexer.tokenize(content);
         ParseResult result = HtmlParser.parse(content, stream);
@@ -2066,18 +2473,16 @@ public class WorkspaceIndexService {
             extractEmbeddedScriptSymbolsFromText(content, scriptSymbols, "<script>");
         }
 
-        synchronized (this) {
-            String pathKey = file.getAbsolutePath();
-            try {
-                pathKey = file.getCanonicalPath();
-            } catch (Exception ignored) {
+        String pathKey = canonicalizeFilePath(file);
+        if (pathKey != null) {
+            synchronized (this) {
+                fileCssClasses.put(pathKey, new HashSet<>(styleClasses));
+                fileCssIds.put(pathKey, new HashSet<>(styleIds));
+                fileCssVariables.put(pathKey, new HashMap<>(styleCssVars));
+                this.fileHtmlClasses.put(pathKey, new HashSet<>(fileClasses));
+                this.fileHtmlIds.put(pathKey, new HashSet<>(extractedHtmlIds));
+                fileJsSymbols.put(pathKey, scriptSymbols);
             }
-            fileCssClasses.put(pathKey, new HashSet<>(styleClasses));
-            fileCssIds.put(pathKey, new HashSet<>(styleIds));
-            fileCssVariables.put(pathKey, new HashMap<>(styleCssVars));
-            this.fileHtmlClasses.put(pathKey, new HashSet<>(fileClasses));
-            this.fileHtmlIds.put(pathKey, new HashSet<>(extractedHtmlIds));
-            fileJsSymbols.put(pathKey, scriptSymbols);
         }
 
         classNames.addAll(fileClasses);
@@ -2467,7 +2872,23 @@ public class WorkspaceIndexService {
      */
     private void indexJsFile(File file, String relPath, List<IndexSymbolEntry> entries, int fileId) {
         String content = readFile(file);
-        if (content == null || content.isEmpty()) return;
+        indexJsText(file, content, relPath, entries, fileId);
+    }
+
+    private void indexJsText(File file, @Nullable String content, @Nullable String relPath,
+                             @Nullable List<IndexSymbolEntry> entries, int fileId) {
+        if (file == null || content == null) return;
+        String pathKey = canonicalizeFilePath(file);
+        if (content.isEmpty()) {
+            if (pathKey != null) {
+                synchronized (this) {
+                    fileJsSymbols.put(pathKey, Collections.emptyMap());
+                    jsFileExports.put(pathKey, Collections.emptyList());
+                    fileJsGlobals.put(pathKey, Collections.emptyList());
+                }
+            }
+            return;
+        }
 
         Map<String, CompletionItem> fileSymbolsMap = new LinkedHashMap<>();
         extractSymbolsFromJsText(content, fileSymbolsMap, file.getName());
@@ -2475,13 +2896,11 @@ public class WorkspaceIndexService {
         TokenStream stream = JsLexer.tokenize(content);
         JsSyntaxTree tree = JsParser.parseTopLevel(content, stream);
         if (tree == null) {
-            String pathKey = file.getAbsolutePath();
-            try {
-                pathKey = file.getCanonicalPath();
-            } catch (Exception ignored) {
-            }
-            synchronized (this) {
-                fileJsSymbols.put(pathKey, fileSymbolsMap);
+            if (pathKey != null) {
+                synchronized (this) {
+                    fileJsSymbols.put(pathKey, fileSymbolsMap);
+                    fileJsGlobals.remove(pathKey);
+                }
             }
             return;
         }
@@ -2492,6 +2911,14 @@ public class WorkspaceIndexService {
             int type = tree.nodeType[i];
             if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC) {
                 String name = tree.nodeName[i];
+                int ownerNode = i;
+                if ((name == null || name.isEmpty())
+                        && type == JsSyntaxTree.N_ARROW_FUNC
+                        && tree.nodeParent[i] > 0
+                        && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_VAR_DECL) {
+                    ownerNode = tree.nodeParent[i];
+                    name = tree.nodeName[ownerNode];
+                }
                 if (name != null && !name.isEmpty() && isValidJsIdentifier(name)) {
                     StringBuilder sig = new StringBuilder("(");
                     boolean first = true;
@@ -2507,9 +2934,9 @@ public class WorkspaceIndexService {
                     sig.append(")");
                     signatures.put(name, sig.toString());
 
-                    int docOffset = (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_EXPORT)
-                            ? tree.nodeStart[tree.nodeParent[i]]
-                            : tree.nodeStart[i];
+                    int docOffset = (tree.nodeParent[ownerNode] > 0 && tree.nodeType[tree.nodeParent[ownerNode]] == JsSyntaxTree.N_EXPORT)
+                            ? tree.nodeStart[tree.nodeParent[ownerNode]]
+                            : tree.nodeStart[ownerNode];
                     DocCommentParser.DocCommentInfo docInfo = DocCommentParser.extractDoc(content, docOffset);
                     if (docInfo != null && !docInfo.isEmpty()) {
                         String fullSig = "function " + name + sig;
@@ -2588,17 +3015,73 @@ public class WorkspaceIndexService {
 
         scanModuleExports(content, exports, signatures, seenExports, file);
 
-        String pathKey = file.getAbsolutePath();
-        try {
-            pathKey = file.getCanonicalPath();
-        } catch (Exception ignored) {
+        Set<String> exportedNames = new HashSet<>();
+        for (CompletionItem ci : exports) {
+            String expName = ci.getEffectiveInsertText();
+            if (expName != null && !expName.isEmpty() && isValidJsIdentifier(expName)) {
+                exportedNames.add(expName);
+            }
         }
-        synchronized (this) {
-            fileJsSymbols.put(pathKey, fileSymbolsMap);
-            try {
-                jsFileExports.put(file.getCanonicalPath(), exports);
-            } catch (Exception e) {
-                jsFileExports.put(file.getAbsolutePath(), exports);
+
+        String effectiveRel = (relPath != null && !relPath.isEmpty())
+                ? relPath
+                : ((projectRoot != null && !projectRoot.isEmpty())
+                        ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file)
+                        : file.getName());
+
+        // Top-level script globals (strictly top-level declarations, never function locals)
+        // Stored in fileJsGlobals even for live unsaved buffers so sibling <script> files see them immediately.
+        List<IndexSymbolEntry> globalEntries = new ArrayList<>();
+        Set<String> seenGlobals = new HashSet<>();
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int parent = tree.nodeParent[i];
+            boolean isTopLevel = (parent == 0);
+            boolean isTopDestructuredVar = !isTopLevel
+                    && parent > 0
+                    && parent < tree.nodeCount
+                    && tree.nodeType[parent] == JsSyntaxTree.N_VAR_DECL
+                    && "{destructure}".equals(tree.nodeName[parent])
+                    && tree.nodeParent[parent] == 0;
+            if (!isTopLevel && !isTopDestructuredVar) continue;
+
+            int type = tree.nodeType[i];
+            String name = tree.nodeName[i];
+            if (name == null || name.isEmpty() || !isValidJsIdentifier(name)) continue;
+            if (exportedNames.contains(name) || !seenGlobals.add(name)) continue;
+
+            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC
+                    || type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_CLASS_DECL) {
+                int line = computeLineNumber(content, tree.nodeStart[i]);
+                String defaultDetail;
+                if (type == JsSyntaxTree.N_CLASS_DECL) {
+                    defaultDetail = "class";
+                } else if (type == JsSyntaxTree.N_VAR_DECL) {
+                    int kindFlag = tree.nodeExtra[i] & 0x3;
+                    if (kindFlag == JsSyntaxTree.FLAG_CONST) defaultDetail = "const";
+                    else if (kindFlag == JsSyntaxTree.FLAG_LET) defaultDetail = "let";
+                    else if (kindFlag == JsSyntaxTree.FLAG_VAR) defaultDetail = "var";
+                    else defaultDetail = "global";
+                } else {
+                    defaultDetail = "global";
+                }
+                String detail = signatures.getOrDefault(name, defaultDetail);
+                String docSummary = docSummaries.get(name);
+                String packedDetail = (docSummary != null && !docSummary.isEmpty())
+                        ? IndexSymbolEntry.formatDetail(detail, null, docSummary)
+                        : detail;
+                String key = SymbolKey.jsGlobal(effectiveRel, name);
+                globalEntries.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_GLOBAL,
+                        IndexSymbolEntry.FLAG_NONE, fileId, line, packedDetail, docSummary));
+            }
+        }
+
+        if (pathKey != null) {
+            synchronized (this) {
+                fileJsSymbols.put(pathKey, fileSymbolsMap);
+                jsFileExports.put(pathKey, exports);
+                fileJsGlobals.put(pathKey, globalEntries.isEmpty()
+                        ? Collections.emptyList()
+                        : Collections.unmodifiableList(globalEntries));
             }
         }
 
@@ -2607,12 +3090,10 @@ public class WorkspaceIndexService {
         if (entries == null || relPath == null) return;
 
         // 1. Dual-keying exports
-        Set<String> exportedNames = new HashSet<>();
         if (exports != null) {
             for (CompletionItem ci : exports) {
                 String name = ci.getEffectiveInsertText();
                 if (name == null || name.isEmpty() || !isValidJsIdentifier(name)) continue;
-                exportedNames.add(name);
 
                 String detail = ci.getDetail();
                 int line = 1;
@@ -2638,27 +3119,8 @@ public class WorkspaceIndexService {
             }
         }
 
-        // 2. Top-level script globals (strictly parent == 0, never function locals)
-        for (int i = 1; i < tree.nodeCount; i++) {
-            int parent = tree.nodeParent[i];
-            if (parent != 0) continue;
-
-            int type = tree.nodeType[i];
-            String name = tree.nodeName[i];
-            if (name == null || name.isEmpty() || !isValidJsIdentifier(name)) continue;
-            if (exportedNames.contains(name)) continue;
-
-            if (type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_ARROW_FUNC || type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_CLASS_DECL) {
-                int line = computeLineNumber(content, tree.nodeStart[i]);
-                String detail = signatures.getOrDefault(name, "global");
-                String docSummary = docSummaries.get(name);
-                String packedDetail = (docSummary != null && !docSummary.isEmpty())
-                        ? IndexSymbolEntry.formatDetail(detail, null, docSummary)
-                        : detail;
-                String key = SymbolKey.jsGlobal(relPath, name);
-                entries.add(new IndexSymbolEntry(key, name, IndexSymbolEntry.KIND_JS_GLOBAL, IndexSymbolEntry.FLAG_NONE, fileId, line, packedDetail, docSummary));
-            }
-        }
+        // 2. Top-level script globals (strictly parent == 0 or top-level destructured binding, never function locals)
+        entries.addAll(globalEntries);
 
         // 3. Object literal shapes & function return shapes (capped at 500 KB)
         if (content.length() <= 500 * 1024) {

@@ -3,26 +3,23 @@ package com.cocode.vcode.ide.core.extension;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
 import com.cocode.vcode.ide.core.lsp.LspClientManager;
+import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
 import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionContext;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
-import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
-import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
-import com.cocode.vcode.ide.core.lsp.model.MarkupKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
@@ -75,9 +72,15 @@ public abstract class LegacyLspLanguageModule implements LanguageModule {
             LspServer server = getServer();
             if (server == null || !server.isReady()) return Collections.emptyList();
 
-            com.cocode.vcode.ide.core.lsp.LspDocument existingDoc = com.cocode.vcode.ide.core.lsp.LspDocumentManager.getInstance().getDocument(snapshot.getUri());
-            if (existingDoc == null || snapshot.getVersion() >= existingDoc.version) {
-                com.cocode.vcode.ide.core.lsp.LspDocumentManager.getInstance().updateDocument(snapshot.getUri(), snapshot.getText().toString(), snapshot.getVersion());
+            LspDocument existingDoc = LspDocumentManager.getInstance().getDocument(snapshot.getUri());
+            if (existingDoc == null || !languageId.equals(existingDoc.languageId)) {
+                // Use openDocument when unregistered or language-mismatched so updateDocument cannot lock in "plaintext".
+                LspDocumentManager.getInstance().openDocument(
+                        snapshot.getUri(), snapshot.getText(), languageId, snapshot.getVersion());
+            } else if (snapshot.getVersion() > existingDoc.version
+                    || (snapshot.getVersion() == existingDoc.version && !snapshot.getText().equals(existingDoc.text))) {
+                LspDocumentManager.getInstance().updateDocument(
+                        snapshot.getUri(), snapshot.getText(), snapshot.getVersion());
             }
             CompletionParams params = new CompletionParams(
                     new TextDocumentIdentifier(snapshot.getUri()),
@@ -97,22 +100,7 @@ public abstract class LegacyLspLanguageModule implements LanguageModule {
             if (token != null && token.isCancelled()) return Collections.emptyList();
             if (legacyItems == null || legacyItems.isEmpty()) return Collections.emptyList();
 
-            List<CompletionItem> converted = new ArrayList<>(legacyItems.size());
-            for (LspCompletionItem item : legacyItems) {
-                if (item == null) continue;
-                MarkupContent docContent = (item.documentation != null && !item.documentation.isEmpty())
-                        ? new MarkupContent(MarkupKind.PLAIN_TEXT, item.documentation)
-                        : null;
-                String insert = (item.insertText != null && !item.insertText.isEmpty()) ? item.insertText : item.label;
-                converted.add(new CompletionItem(
-                        item.label,
-                        insert,
-                        CompletionItemKind.fromValue(item.kind),
-                        item.detail,
-                        docContent
-                ));
-            }
-            return converted;
+            return LspCompletionConverter.modelFromLspItems(legacyItems, doc, doc.toOffset(position));
         });
 
         // Diagnostic Provider

@@ -22,7 +22,7 @@ public final class TextSnapshot {
     private final String languageId;
     private volatile String text;
     private final java.util.function.Supplier<String> textSupplier;
-    private final OffsetIndexCache offsetIndexCache;
+    private volatile OffsetIndexCache offsetIndexCache;
 
     public TextSnapshot(@NonNull String uri,
                         int version,
@@ -54,7 +54,8 @@ public final class TextSnapshot {
         this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
         this.text = null;
         this.textSupplier = Objects.requireNonNull(textSupplier, "textSupplier must not be null");
-        this.offsetIndexCache = (cache != null) ? cache : new OffsetIndexCache(getText());
+        // Keep lazy until getOffsetIndexCache() or getText() is actually demanded.
+        this.offsetIndexCache = cache;
     }
 
     @NonNull
@@ -91,39 +92,49 @@ public final class TextSnapshot {
         if (text != null) {
             return text.length();
         }
-        return offsetIndexCache.getTextLength();
+        return getOffsetIndexCache().getTextLength();
     }
 
     @NonNull
     public OffsetIndexCache getOffsetIndexCache() {
-        return offsetIndexCache;
+        OffsetIndexCache cache = offsetIndexCache;
+        if (cache == null) {
+            synchronized (this) {
+                cache = offsetIndexCache;
+                if (cache == null) {
+                    cache = new OffsetIndexCache(getText());
+                    offsetIndexCache = cache;
+                }
+            }
+        }
+        return cache;
     }
 
     public int getLineCount() {
-        return offsetIndexCache.getLineCount();
+        return getOffsetIndexCache().getLineCount();
     }
 
     @NonNull
     public String getLine(int lineIndex) {
-        return offsetIndexCache.getLine(getText(), lineIndex);
+        return getOffsetIndexCache().getLine(getText(), lineIndex);
     }
 
     public int toOffset(@Nullable LspPosition pos) {
         if (pos == null) return -1;
-        return offsetIndexCache.toOffset(pos.line, pos.character);
+        return getOffsetIndexCache().toOffset(pos.line, pos.character);
     }
 
     public int toOffset(int line, int character) {
-        return offsetIndexCache.toOffset(line, character);
+        return getOffsetIndexCache().toOffset(line, character);
     }
 
     @NonNull
     public com.cocode.vcode.ide.core.lsp.LspPosition toPosition(int offset) {
-        return offsetIndexCache.toPosition(offset);
+        return getOffsetIndexCache().toPosition(offset);
     }
 
     public int toLine(int offset) {
-        return offsetIndexCache.toLine(offset);
+        return getOffsetIndexCache().toLine(offset);
     }
 
     @NonNull
@@ -139,7 +150,7 @@ public final class TextSnapshot {
      */
     @NonNull
     public LspDocument toLspDocument() {
-        return new LspDocument(uri, getText(), languageId, version, offsetIndexCache);
+        return new LspDocument(uri, getText(), languageId, version, getOffsetIndexCache());
     }
 
     @Override

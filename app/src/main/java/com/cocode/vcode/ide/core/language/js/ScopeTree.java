@@ -2,6 +2,8 @@ package com.cocode.vcode.ide.core.language.js;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * A flat-array data container representing the lexical scopes of a file.
@@ -27,6 +29,7 @@ public final class ScopeTree {
      * Number of active scopes currently in the tree.
      */
     public int scopeCount;
+    private Set<Integer> unclosedScopes;
 
     /**
      * Constructs a ScopeTree with a pre-allocated capacity to avoid GC pauses.
@@ -245,6 +248,38 @@ public final class ScopeTree {
         scopeCount = 1;
         symbols.clear();
         nodeToScope = null;
+        if (unclosedScopes != null) {
+            unclosedScopes.clear();
+        }
+    }
+
+    /**
+     * Marks a scope whose closing brace is missing so cursor lookups at EOF still resolve inside it.
+     */
+    public void markScopeUnclosed(int scopeId) {
+        if (scopeId <= 0) return;
+        if (unclosedScopes == null) {
+            unclosedScopes = new HashSet<>();
+        }
+        unclosedScopes.add(scopeId);
+    }
+
+    public boolean isScopeUnclosed(int scopeId) {
+        return unclosedScopes != null && unclosedScopes.contains(scopeId);
+    }
+
+    /**
+     * Associates a syntax tree node with a scope ID, growing {@link #nodeToScope} when synthetic recovery
+     * appends nodes beyond the initial parse size.
+     */
+    public void setNodeScope(int nodeId, int scopeId) {
+        if (nodeId < 0) return;
+        if (nodeToScope == null) {
+            nodeToScope = new int[Math.max(16, nodeId + 8)];
+        } else if (nodeId >= nodeToScope.length) {
+            nodeToScope = Arrays.copyOf(nodeToScope, Math.max(nodeId + 8, nodeToScope.length * 2));
+        }
+        nodeToScope[nodeId] = scopeId;
     }
 
     /**
@@ -361,7 +396,8 @@ public final class ScopeTree {
 
         for (int j = searchIdx; j >= 1; j--) {
             int i = tree.nodesByOffset[j];
-            if (i > 0 && i < tree.nodeCount && offset >= tree.nodeStart[i] && offset < tree.nodeEnd[i]) {
+            if (i > 0 && i < tree.nodeCount && offset >= tree.nodeStart[i]
+                    && (offset < tree.nodeEnd[i] || (offset == tree.nodeEnd[i] && i < nodeToScope.length && isScopeUnclosed(nodeToScope[i])))) {
                 int len = tree.nodeEnd[i] - tree.nodeStart[i];
                 if (len < minLenAny) {
                     minLenAny = len;

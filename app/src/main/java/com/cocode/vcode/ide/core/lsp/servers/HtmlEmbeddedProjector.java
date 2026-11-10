@@ -34,12 +34,18 @@ public final class HtmlEmbeddedProjector {
         public final int startOffset;
         public final int endOffset;
         public final String tag;
+        public final boolean isModule;
 
         public EmbeddedRegion(int type, int startOffset, int endOffset, String tag) {
+            this(type, startOffset, endOffset, tag, false);
+        }
+
+        public EmbeddedRegion(int type, int startOffset, int endOffset, String tag, boolean isModule) {
             this.type = type;
             this.startOffset = startOffset;
             this.endOffset = endOffset;
             this.tag = tag;
+            this.isModule = isModule;
         }
 
         public boolean contains(int offset) {
@@ -76,10 +82,12 @@ public final class HtmlEmbeddedProjector {
                     }
                     String openTag = html.substring(p, openTagEnd + 1);
                     if (!hasAttribute(openTag, "src") && isValidScriptType(openTag)) {
+                        String scriptType = getAttributeValue(openTag, "type");
+                        boolean isModule = scriptType != null && "module".equalsIgnoreCase(scriptType.trim());
                         int contentStart = openTagEnd + 1;
                         int closeTag = indexOfIgnoreCase(html, "</script", contentStart);
                         int contentEnd = (closeTag != -1) ? closeTag : len;
-                        regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, contentStart, contentEnd, "script"));
+                        regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, contentStart, contentEnd, "script", isModule));
                         if (closeTag != -1) {
                             int closeTagEnd = html.indexOf('>', closeTag + 8);
                             p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
@@ -312,13 +320,13 @@ public final class HtmlEmbeddedProjector {
                     for (int k = s; k < e; k++) {
                         mask[k] = html.charAt(k);
                     }
-                    if (s < e) {
+                    if (s <= e) {
                         hasRegion = true;
                     }
                     // Virtual Document Trailing Semicolon Isolation for JS:
                     // Place a ';' at r.endOffset (the '<' of the closing tag) if mask has ' ' there,
                     // guaranteeing clean statement separation between disjoint scripts without shifting offsets.
-                    if (targetType == EmbeddedRegion.TYPE_JS && e < mask.length && mask[e] == ' ') {
+                    if (s < e && targetType == EmbeddedRegion.TYPE_JS && e < mask.length && mask[e] == ' ') {
                         mask[e] = ';';
                     }
                 }

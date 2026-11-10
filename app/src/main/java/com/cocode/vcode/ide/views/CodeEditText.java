@@ -31,6 +31,7 @@ import android.widget.OverScroller;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.GestureDetectorCompat;
 
@@ -94,7 +95,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     public static final int LARGE_FILE_LINE_THRESHOLD = 10000;
     private static final int VIEWPORT_BUFFER_LINES = 200;
     private static final long AUTOCOMPLETE_DELAY_MS = 100;
-    private static final String DEFAULT_TRIGGER_CHARS = ".</:'\"@#!({&>+^*[]})%";
 
     /**
      * Returns the trigger characters for the currently active language/engine.
@@ -259,10 +259,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return textDecorationManager;
     }
 
-    // Full text cache for autocomplete and search
-    private String cachedFullText;
-    private long cachedFullTextVersion = -1;
-    // Highlighting buffers
     private final Runnable autoCompleteRunnable = this::triggerAutoComplete;
     private float density = 1f;
     private float handleRadiusPx = 10f;
@@ -293,6 +289,23 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         signatureHintPopup = new SignatureHintPopup(documentationPopup);
         hoverDocPopup = new HoverDocPopup(documentationPopup);
         init(context);
+    }
+
+    /**
+     * Headless constructor for unit tests exercising {@link LspEditorBridge} wiring and
+     * buffer edits without inflating XML popups or resolving compiled theme colors.
+     */
+    @VisibleForTesting
+    protected CodeEditText(@NonNull Context context, boolean headless) {
+        super(context);
+        if (!headless) {
+            throw new IllegalArgumentException("Use CodeEditText(Context) for full view inflation");
+        }
+        this.autoCompletePopup = null;
+        this.documentationPopup = null;
+        this.signatureHintPopup = null;
+        this.hoverDocPopup = null;
+        setTabSize(new AppSettings().tabSize);
     }
 
     public CodeEditText(Context context, AttributeSet attrs) {
@@ -334,15 +347,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             else if (c == close) depth--;
         }
         return depth > 0;
-    }
-
-    private String getCachedFullText() {
-        long currentVersion = content.getVersion();
-        if (cachedFullText == null || cachedFullTextVersion != currentVersion) {
-            cachedFullText = content.getText();
-            cachedFullTextVersion = currentVersion;
-        }
-        return cachedFullText;
     }
 
     public int getTabSize() {
@@ -2837,12 +2841,37 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return isDeletingText;
     }
 
+    public boolean isAutoClosing() {
+        return isAutoClosing;
+    }
+
+    public boolean isUndoRedoActive() {
+        return isUndoRedoActive;
+    }
+
+    public boolean isApplyingHighlight() {
+        return isApplyingHighlight;
+    }
+
     public boolean wasAutoCompleteVisibleBeforeDelete() {
         return wasAutoCompleteVisibleBeforeDelete;
     }
 
+    static boolean isCompletionTerminator(char c) {
+        return c == ';' || c == '\n' || c == '\r' || Character.isWhitespace(c)
+                || c == ')' || c == ']' || c == '}';
+    }
+
+    static boolean endsWithCompletionTerminator(@Nullable String text) {
+        if (text == null || text.isEmpty()) return false;
+        return isCompletionTerminator(text.charAt(text.length() - 1));
+    }
+
     public void cancelAutoComplete() {
         mainHandler.removeCallbacks(autoCompleteRunnable);
+        if (lspBridge != null) {
+            lspBridge.cancelPendingCompletion();
+        }
         dismissAutoCompletePopup();
         dismissHoverDoc();
     }
@@ -2859,7 +2888,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (wasVisible) {
             scheduleAutoComplete();
         } else {
-            scheduleAutoComplete();
+            cancelAutoComplete();
         }
     }
 
@@ -3894,6 +3923,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         applySyntaxHighlighter(highlighter);
     }
 
+    @VisibleForTesting
+    protected void setFileTypeForTest(@Nullable FileType fileType) {
+        this.fileType = fileType != null ? fileType : FileType.TEXT;
+    }
+
     private void applySyntaxHighlighter(@Nullable SyntaxHighlighter nextHighlighter) {
         SyntaxHighlighter oldHighlighter = this.syntaxHighlighter;
         this.syntaxHighlighter = nextHighlighter;
@@ -4916,19 +4950,23 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     private void scheduleAutoComplete() {
         mainHandler.removeCallbacks(autoCompleteRunnable);
-        mainHandler.postDelayed(autoCompleteRunnable, AUTOCOMPLETE_DELAY_MS);
+        if (lspBridge != null) {
+            lspBridge.scheduleCompletion();
+        } else {
+            mainHandler.postDelayed(autoCompleteRunnable, AUTOCOMPLETE_DELAY_MS);
+        }
     }
 
     public void triggerAutoComplete(boolean force) {
         if (lspBridge != null) {
-            lspBridge.performCompletion();
+            lspBridge.requestCompletion(cursor.line, cursor.column);
         }
     }
 
     private void triggerAutoComplete() {
-        if (isProgrammaticChange) return;
+        if (isProgrammaticChange || isUndoRedoActive) return;
         if (lspBridge != null) {
-            lspBridge.performCompletion();
+            lspBridge.requestCompletion(cursor.line, cursor.column);
         }
     }
 
@@ -4942,6 +4980,40 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     // Internal — highlight
+
+    /**
+     * Checks whether {@code text} contains an unescaped TextMate tabstop, placeholder,
+     * choice, or built-in variable syntax rather than literal identifier dollars like {@code $el}.
+     */
+    static boolean hasTextMateSnippetSyntax(@Nullable String text) {
+        if (text == null) return false;
+        int len = text.length();
+        for (int i = 0; i < len - 1; i++) {
+            if (text.charAt(i) != '$') continue;
+            int backslashes = 0;
+            for (int b = i - 1; b >= 0 && text.charAt(b) == '\\'; b--) {
+                backslashes++;
+            }
+            if ((backslashes & 1) != 0) continue;
+
+            char next = text.charAt(i + 1);
+            if ((next >= '0' && next <= '9') || next == '{') {
+                return true;
+            }
+            if (text.startsWith("TM_", i + 1)
+                    || text.startsWith("CURRENT_", i + 1)
+                    || text.startsWith("WORKSPACE_", i + 1)
+                    || text.startsWith("RELATIVE_FILEPATH", i + 1)
+                    || text.startsWith("RANDOM", i + 1)
+                    || text.startsWith("UUID", i + 1)
+                    || text.startsWith("CLIPBOARD", i + 1)
+                    || text.startsWith("LINE_COMMENT", i + 1)
+                    || text.startsWith("BLOCK_COMMENT_", i + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * Injects selected autocomplete text, properly computing replace range.
@@ -5015,11 +5087,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 else break;
             }
             String rawInsertText = insertText;
+            boolean insideImport = isInsideImportStatement(flatCursor);
 
-            // 1. Snippet detection and interactive expansion
-            boolean isSnippet = item.isSnippet()
+            // 1. Snippet detection and interactive expansion (suppressed inside import clauses)
+            boolean isSnippet = !insideImport && (item.isSnippet()
                     || item.getType() == CompletionItem.Type.SNIPPET
-                    || (insertText != null && insertText.contains("$"));
+                    || hasTextMateSnippetSyntax(insertText));
 
             if (isSnippet) {
                 SnippetVariableResolver resolver = new SnippetVariableResolver(
@@ -5081,7 +5154,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 insertText = insertText.replace("\n", "\n" + baseIndent);
             }
 
-            boolean insideImport = isInsideImportStatement(flatCursor);
             if (insideImport) {
                 // In import statements, never append parentheses, snippets or parameter placeholders
                 insertText = item.getLabel();
@@ -5089,7 +5161,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
             String cleanInsert = insertText;
             int finalCursorFlat;
-            if (item.getCursorOffset() > 0) {
+            int pipeIdx = !insideImport ? cleanInsert.indexOf('|') : -1;
+            if (pipeIdx >= 0 && !cleanInsert.contains("||") && cleanInsert.indexOf('|', pipeIdx + 1) < 0) {
+                cleanInsert = cleanInsert.substring(0, pipeIdx) + cleanInsert.substring(pipeIdx + 1);
+                finalCursorFlat = wordStart + pipeIdx;
+            } else if (item.getCursorOffset() > 0) {
                 int targetOffset = Math.min(rawInsertText.length(), item.getCursorOffset());
                 int newlinesBefore = 0;
                 for (int i = 0; i < targetOffset; i++) {
@@ -5170,12 +5246,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                             com.cocode.vcode.ide.core.autocomplete.AutoImportHelper.computeAutoImportEdit(
                                     content.getText(), item.getAutoImportPath(), item.getLabel(), curFile);
                     if (importEdit != null) {
-                        java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> edits = item.getAdditionalTextEdits();
-                        if (edits == null) {
-                            edits = new java.util.ArrayList<>();
-                            item.setAdditionalTextEdits(edits);
-                        }
-                        edits.add(importEdit);
+                        java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> existingEdits = item.getAdditionalTextEdits();
+                        java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> updatedEdits = existingEdits != null
+                                ? new java.util.ArrayList<>(existingEdits)
+                                : new java.util.ArrayList<>();
+                        updatedEdits.add(importEdit);
+                        item.setAdditionalTextEdits(updatedEdits);
                     }
                 }
 
@@ -5401,37 +5477,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             bracketMatchClose = content.positionAt(match.closePos);
         }
         invalidate();
-    }
-
-    // Internal — auto-close brackets / indent
-
-    private boolean isCursorInComment(String text, int cursorOffset) {
-        int lineStart = cursorOffset - 1;
-        while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
-        String lineUpToCursor = text.substring(lineStart, cursorOffset);
-
-        boolean inStr = false;
-        char strCh = 0;
-        for (int i = 0; i < lineUpToCursor.length() - 1; i++) {
-            char c = lineUpToCursor.charAt(i);
-            if (inStr) {
-                if (c == strCh && lineUpToCursor.charAt(i - 1) != '\\') inStr = false;
-                continue;
-            }
-            if (c == '"' || c == '\'' || c == '`') {
-                inStr = true;
-                strCh = c;
-                continue;
-            }
-            if (c == '/' && lineUpToCursor.charAt(i + 1) == '/') return true;
-        }
-        int scanLimit = Math.max(0, cursorOffset - 60000);
-        for (int i = cursorOffset - 2; i >= scanLimit; i--) {
-            if (text.charAt(i) == '/' && text.charAt(i + 1) == '*') return true;
-            if (i + 1 < text.length() && text.charAt(i) == '*' && text.charAt(i + 1) == '/')
-                return false;
-        }
-        return false;
     }
 
     private float spToPx(float sp, Context ctx) {
@@ -5899,7 +5944,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 editor.scheduleBlink();
                 editor.invalidate();
                 editor.scheduleHighlight();
-                if (insertText.endsWith(";") || insertText.equals("\n") || insertText.equals("\r\n") || insertText.equals(" ") || insertText.equals("\t")) {
+                if (endsWithCompletionTerminator(insertText)) {
                     editor.cancelAutoComplete();
                 } else {
                     editor.scheduleAutoComplete();
@@ -6016,6 +6061,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 editor.composingStart = -1;
                 editor.composingEnd = -1;
 
+                if (committedText.isEmpty() || endsWithCompletionTerminator(committedText)) {
+                    editor.cancelAutoComplete();
+                } else {
+                    editor.scheduleAutoComplete();
+                }
                 editor.mainHandler.removeCallbacks(editor.bracketMatchRunnable);
                 editor.mainHandler.postDelayed(editor.bracketMatchRunnable, 150);
             }
@@ -6380,7 +6430,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             editor.scheduleBlink();
             editor.invalidate();
             editor.scheduleHighlight();
-            if (typedChar == ';' || typedChar == '\n' || typedChar == ' ' || typedChar == '\t') {
+            if (endsWithCompletionTerminator(text)) {
                 editor.cancelAutoComplete();
             } else {
                 editor.scheduleAutoComplete();
@@ -6431,7 +6481,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             editor.scheduleBlink();
             editor.invalidate();
             editor.scheduleHighlight();
-            editor.scheduleAutoComplete();
+            if (replacement == null || replacement.isEmpty() || endsWithCompletionTerminator(replacement)) {
+                editor.cancelAutoComplete();
+            } else {
+                editor.scheduleAutoComplete();
+            }
         }
 
         private void replaceRange(int start, int end, String replacement) {
