@@ -758,6 +758,7 @@
     <string name="vcode_filter_error">Error</string>
     <string name="vcode_copied">Copied to clipboard</string>
     <string name="vcode_action_hover_doc">Documentation</string>
+    <string name="vcode_snippet_choice">Choice</string>
 
     <!-- Indexing Status Card / Pill -->
     <string name="vcode_indexing_workspace">Indexing workspace…</string>

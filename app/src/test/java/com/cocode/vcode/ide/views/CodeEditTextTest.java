@@ -1070,4 +1070,256 @@ public class CodeEditTextTest {
 
         assertFalse("Finishing composing text with whitespace must keep autocomplete closed", editor.isAutoCompleteVisible());
     }
+
+    @Test
+    public void testMirroredSnippetTypingUndoAndRedoInSingleStep() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("tag", "<${1:tag}></$1>$0", "HTML tag", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals("<tag></tag>", editor.getText().toString());
+        assertEquals(1, editor.getSelectionStart());
+        assertEquals(4, editor.getSelectionEnd());
+
+        // Type 'd' (replacing selected "tag"), then 'i', then 'v'
+        inputConnection.commitText("d", 1);
+        inputConnection.commitText("i", 1);
+        inputConnection.commitText("v", 1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("<div></div>", editor.getText().toString());
+
+        // Single undo must revert BOTH primary and mirror updates for 'v' together
+        editor.undo();
+        assertEquals("<di></di>", editor.getText().toString());
+        assertEquals(3, editor.getSelectionStart());
+
+        // Single redo must restore BOTH primary and mirror 'v' together and place cursor after "div"
+        editor.redo();
+        assertEquals("<div></div>", editor.getText().toString());
+        assertEquals(4, editor.getSelectionStart());
+
+        // Undo backwards step-by-step down to original expanded snippet
+        editor.undo();
+        assertEquals("<di></di>", editor.getText().toString());
+        editor.undo();
+        assertEquals("<d></d>", editor.getText().toString());
+        editor.undo();
+        assertEquals("<tag></tag>", editor.getText().toString());
+        editor.undo();
+        assertEquals("", editor.getText().toString());
+    }
+
+    @Test
+    public void testMirroredSnippetBackspaceAndForwardDeleteSingleUndo() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("tag", "<${1:tag}></$1>$0", "HTML tag", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+        assertEquals("<tag></tag>", editor.getText().toString());
+
+        // Collapse cursor to end of "tag" and press hardware Backspace
+        editor.setSelection(4);
+        editor.onKeyDown(KeyEvent.KEYCODE_DEL, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
+        ShadowLooper.idleMainLooper();
+        assertEquals("<ta></ta>", editor.getText().toString());
+        assertEquals(3, editor.getSelectionStart());
+
+        // Single undo reverts backspace across both primary and mirror
+        editor.undo();
+        assertEquals("<tag></tag>", editor.getText().toString());
+        assertEquals(4, editor.getSelectionStart());
+
+        // Start another mirrored snippet and test Forward Delete at start of primary
+        editor.getContent().loadText("");
+        editor.getUndoStack().reset();
+        editor.setSelection(0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+        editor.setSelection(1);
+        editor.onKeyDown(KeyEvent.KEYCODE_FORWARD_DEL, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_FORWARD_DEL));
+        ShadowLooper.idleMainLooper();
+        assertEquals("<ag></ag>", editor.getText().toString());
+        assertEquals(1, editor.getSelectionStart());
+
+        editor.undo();
+        assertEquals("<tag></tag>", editor.getText().toString());
+        assertEquals(1, editor.getSelectionStart());
+    }
+
+    @Test
+    public void testImeComposingInsideMirroredTabstopUndoesInSingleStep() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("assign", "const ${1:x} = $1;$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+        assertEquals("const x = x;", editor.getText().toString());
+
+        // Live IME composing updates mirror live without leaving partial undo units
+        inputConnection.setComposingText("c", 1);
+        assertEquals("const c = c;", editor.getText().toString());
+        inputConnection.setComposingText("co", 1);
+        assertEquals("const co = co;", editor.getText().toString());
+        inputConnection.commitText("count", 1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("const count = count;", editor.getText().toString());
+
+        // One undo reverts entire composition across both primary and mirror
+        editor.undo();
+        assertEquals("const x = x;", editor.getText().toString());
+
+        // One redo restores entire composition across both primary and mirror
+        editor.redo();
+        assertEquals("const count = count;", editor.getText().toString());
+    }
+
+    @Test
+    public void testImeComposingCommitsCleanlyOnTabAndShiftTab() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("fn",
+                "function ${1:name}(${2:arg}) { return $2; }$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+        assertTrue(editor.hasActiveSnippetSession());
+
+        // Start IME composition in $1, then immediately press TAB without calling commitText
+        inputConnection.setComposingText("compute", 1);
+        assertTrue(editor.getText().toString().startsWith("function compute(arg)"));
+
+        KeyEvent tabDown = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB);
+        assertTrue(inputConnection.sendKeyEvent(tabDown));
+        ShadowLooper.idleMainLooper();
+
+        assertTrue("Snippet session must stay active on Tab during composing", editor.hasActiveSnippetSession());
+        assertEquals("compute", editor.getText().toString().substring(9, 16));
+        // Cursor selection must now sit on $2 ("arg")
+        assertEquals("arg", editor.getSelectedText());
+
+        // Compose in mirrored $2, then Shift+Tab back to $1
+        inputConnection.setComposingText("item", 1);
+        assertEquals("function compute(item) { return item; }", editor.getText().toString());
+
+        KeyEvent shiftTabDown = new KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_TAB, 0, KeyEvent.META_SHIFT_ON);
+        assertTrue(inputConnection.sendKeyEvent(shiftTabDown));
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals("compute", editor.getSelectedText());
+        assertEquals("function compute(item) { return item; }", editor.getText().toString());
+
+        // Pending composing from $2 was committed as one undo unit across primary & mirror
+        editor.undo();
+        assertEquals("function compute(arg) { return arg; }", editor.getText().toString());
+    }
+
+    @Test
+    public void testNestedPlaceholderDeletedThroughEditorSkipsInnerTabstopOnTab() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("nested",
+                "${1:fn(${2:arg})}, ${3:end}$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+        assertEquals("fn(arg), end", editor.getText().toString());
+        assertEquals("fn(arg)", editor.getSelectedText());
+
+        // Overwrite $1 across inner $2
+        inputConnection.commitText("value", 1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("value, end", editor.getText().toString());
+
+        // Press Tab via InputConnection: must skip consumed $2 and select $3 ("end")
+        assertTrue(inputConnection.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB)));
+        assertEquals("end", editor.getSelectedText());
+
+        // Press Shift+Tab: must skip consumed $2 and return to $1 ("value")
+        KeyEvent shiftTab = new KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_TAB, 0, KeyEvent.META_SHIFT_ON);
+        assertTrue(inputConnection.sendKeyEvent(shiftTab));
+        assertEquals("value", editor.getSelectedText());
+    }
+
+    @Test
+    public void testChoiceNodePopupDisplayedOnExpansionAndTabAndAppliesSelection() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        // 1. ChoiceNode on initial tabstop ($1) displays popup immediately upon expansion
+        CompletionItem firstChoiceSnippet = new CompletionItem("req",
+                "method: ${1|GET,POST,DELETE|} -> ${2:ok};$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(firstChoiceSnippet);
+        ShadowLooper.idleMainLooper();
+
+        AutoCompletePopup popup = editor.getAutoCompletePopupForTest();
+        assertNotNull(popup);
+        assertTrue("ChoiceNode on $1 must show AutoCompletePopup immediately", editor.isAutoCompleteVisible());
+        assertEquals("GET", popup.getSelectedItem().getLabel());
+
+        // Select second choice ("POST") with D-pad + Enter
+        editor.onKeyDown(KeyEvent.KEYCODE_DPAD_DOWN, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals("POST", popup.getSelectedItem().getLabel());
+        editor.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+        ShadowLooper.idleMainLooper();
+
+        assertEquals("method: POST -> ok;", editor.getText().toString());
+        assertFalse("Choice popup must dismiss after choosing an option", editor.isAutoCompleteVisible());
+        assertTrue("Snippet session must remain active after selecting choice", editor.hasActiveSnippetSession());
+
+        // Tab to $2 ("ok") then exit at $0
+        editor.onKeyDown(KeyEvent.KEYCODE_TAB, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+        assertEquals("ok", editor.getSelectedText());
+        assertFalse(editor.isAutoCompleteVisible());
+
+        // 2. ChoiceNode on $2 with mirror shows popup on Tab/Shift+Tab and syncs mirror atomically
+        editor.getContent().loadText("");
+        editor.getUndoStack().reset();
+        editor.setSelection(0);
+
+        CompletionItem mirroredChoice = new CompletionItem("typed",
+                "let ${1:kind}: ${2|string,number,boolean|} = default_$2;$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(mirroredChoice);
+        ShadowLooper.idleMainLooper();
+        assertFalse("$1 without choices must not show choice popup", editor.isAutoCompleteVisible());
+
+        // Tab to $2 ChoiceNode
+        editor.onKeyDown(KeyEvent.KEYCODE_TAB, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+        assertTrue("ChoiceNode on $2 must display AutoCompletePopup on Tab", editor.isAutoCompleteVisible());
+        assertEquals("string", popup.getSelectedItem().getLabel());
+
+        // Choose "number" -> updates both primary $2 and mirror $2
+        editor.onKeyDown(KeyEvent.KEYCODE_DPAD_DOWN, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
+        editor.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+        ShadowLooper.idleMainLooper();
+        assertEquals("let kind: number = default_number;", editor.getText().toString());
+
+        // Retreat to $1, then Tab back to $2 -> ChoiceNode popup opens again
+        KeyEvent shiftTab = new KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_TAB, 0, KeyEvent.META_SHIFT_ON);
+        editor.onKeyDown(KeyEvent.KEYCODE_TAB, shiftTab);
+        assertEquals("kind", editor.getSelectedText());
+        assertFalse(editor.isAutoCompleteVisible());
+
+        editor.onKeyDown(KeyEvent.KEYCODE_TAB, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+        assertTrue("Retreating then returning to ChoiceNode $2 must re-display choices", editor.isAutoCompleteVisible());
+
+        // Shift+Tab while ChoiceNode popup is showing must retreat cleanly instead of accepting popup item
+        editor.onKeyDown(KeyEvent.KEYCODE_TAB, shiftTab);
+        assertEquals("kind", editor.getSelectedText());
+        assertFalse(editor.isAutoCompleteVisible());
+
+        // Undo the choice replacement reverts both primary & mirror atomically in one step
+        editor.undo();
+        assertEquals("let kind: string = default_string;", editor.getText().toString());
+    }
 }

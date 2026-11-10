@@ -52,6 +52,21 @@ public interface ContentChangeListener {
     }
 
     /**
+     * Called after text in {@code [startLine, startColumn) .. [endLine, endColumn)} has been
+     * atomically replaced with {@code inserted}. Defaults to invoking {@link #onDelete} followed
+     * by {@link #onInsert} when {@code inserted} is non-empty so listeners that do not distinguish
+     * single-step replacements from discrete mutations keep identical semantics.
+     */
+    default void onReplace(int startLine, int startColumn,
+                           int endLine, int endColumn,
+                           int deletedLength, CharSequence inserted) {
+        onDelete(startLine, startColumn, endLine, endColumn, deletedLength);
+        if (inserted != null && inserted.length() > 0) {
+            onInsert(startLine, startColumn, inserted);
+        }
+    }
+
+    /**
      * Optional notification carrying UTF-8 byte edit metadata and monotonic document version
      * transition immediately after an incremental mutation finishes.
      */

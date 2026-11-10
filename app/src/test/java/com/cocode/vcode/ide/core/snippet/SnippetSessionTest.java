@@ -10,6 +10,8 @@ import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.snippet.ast.ParsedSnippet;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.Test;
 
@@ -279,5 +281,189 @@ public class SnippetSessionTest {
         content.positionAt(100, reusablePos);
         assertEquals(2, reusablePos.line);
         assertEquals(5, reusablePos.column);
+    }
+
+    @Test
+    public void testEmptyMirrorsSequentialEditsDoNotDrift() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("const $1 = ${2:0}; // $1, $1$0");
+        assertNotNull(parsed);
+
+        Content content = new Content();
+        SnippetSession session = SnippetSession.create(parsed, 0, "");
+        content.loadText(session.getExpandedText());
+        assertEquals("const  = 0; // , ", content.getText());
+
+        // Type "abc" one character at a time into initially empty $1
+        content.insert(0, 6, "a");
+        session.handleTextChange(6, 0, 1, content);
+        assertEquals("const a = 0; // a, a", content.getText());
+
+        content.insert(0, 7, "b");
+        session.handleTextChange(7, 0, 1, content);
+        assertEquals("const ab = 0; // ab, ab", content.getText());
+
+        content.insert(0, 8, "c");
+        session.handleTextChange(8, 0, 1, content);
+        assertEquals("const abc = 0; // abc, abc", content.getText());
+
+        // Shrink back by deleting 'c'
+        content.delete(0, 8, 0, 9);
+        session.handleTextChange(8, 1, 0, content);
+        assertEquals("const ab = 0; // ab, ab", content.getText());
+
+        // Downstream $2 ("0") and $0 must track exact offsets
+        assertTrue(session.nextTabstop());
+        SnippetSession.TabstopGroup g2 = session.getActiveGroup();
+        assertNotNull(g2);
+        assertEquals("0", content.getSubstring(g2.getPrimaryRange().getStart(), g2.getPrimaryRange().getEnd()));
+        assertFalse(session.nextTabstop());
+        assertEquals(content.totalLength(), session.getFinalCursorOffset());
+    }
+
+    @Test
+    public void testAdjacentZeroWidthMirrorsStayAligned() {
+        SnippetSession.TabstopGroup g1 = new SnippetSession.TabstopGroup(
+                1, new SnippetSession.TextRange(0, 0), "", null);
+        g1.addMirrorRange(new SnippetSession.TextRange(0, 0));
+        g1.addMirrorRange(new SnippetSession.TextRange(0, 0));
+        SnippetSession.TabstopGroup g0 = new SnippetSession.TabstopGroup(
+                0, new SnippetSession.TextRange(0, 0), "", null);
+
+        Content content = new Content("");
+        SnippetSession session = new SnippetSession(Arrays.asList(g1, g0), "", 0, 0);
+
+        content.insert(0, 0, "x");
+        session.handleTextChange(0, 0, 1, content);
+        assertEquals("xxx", content.getText());
+        assertEquals(0, g1.getPrimaryRange().getStart());
+        assertEquals(1, g1.getPrimaryRange().getEnd());
+        assertEquals(1, g1.getMirrorRange(0).getStart());
+        assertEquals(2, g1.getMirrorRange(0).getEnd());
+        assertEquals(2, g1.getMirrorRange(1).getStart());
+        assertEquals(3, g1.getMirrorRange(1).getEnd());
+
+        content.insert(0, 1, "y");
+        session.handleTextChange(1, 0, 1, content);
+        assertEquals("xyxyxy", content.getText());
+        assertEquals(6, session.getFinalCursorOffset());
+    }
+
+    @Test
+    public void testMirrorBeforePrimaryAndUnsortedMirrorOrder() {
+        SnippetSession.TabstopGroup g1 = new SnippetSession.TabstopGroup(
+                1, new SnippetSession.TextRange(6, 9), "foo", null);
+        // Intentionally add trailing mirror before preceding mirror
+        g1.addMirrorRange(new SnippetSession.TextRange(12, 15));
+        g1.addMirrorRange(new SnippetSession.TextRange(0, 3));
+        SnippetSession.TabstopGroup g0 = new SnippetSession.TabstopGroup(
+                0, new SnippetSession.TextRange(15, 15), "", null);
+
+        Content content = new Content("foo + foo + foo");
+        SnippetSession session = new SnippetSession(Arrays.asList(g1, g0), "foo + foo + foo", 0, 15);
+
+        content.replace(0, 6, 0, 9, "hello");
+        session.handleTextChange(6, 3, 5, content);
+
+        assertEquals("hello + hello + hello", content.getText());
+        assertEquals(8, g1.getPrimaryRange().getStart());
+        assertEquals(13, g1.getPrimaryRange().getEnd());
+        assertEquals(21, session.getFinalCursorOffset());
+    }
+
+    @Test
+    public void testNestedPlaceholderConsumedByOuterDeleteIsSkippedOnTabNavigation() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("${1:fn(${2:arg})}, ${3:next}$0");
+        assertNotNull(parsed);
+
+        Content content = new Content();
+        SnippetSession session = SnippetSession.create(parsed, 0, "");
+        content.loadText(session.getExpandedText());
+        assertEquals("fn(arg), next", content.getText());
+
+        // Replace entire $1 ("fn(arg)") with "val", spanning across inner $2 ("arg")
+        content.replace(0, 0, 0, 7, "val");
+        session.handleTextChange(0, 7, 3, content);
+        assertEquals("val, next", content.getText());
+
+        SnippetSession.TabstopGroup g2 = session.getGroups().get(1);
+        assertTrue("Inner $2 must be marked consumed when deletion spans its range", g2.isConsumed());
+
+        // Pressing Tab must skip consumed $2 and jump straight to $3 ("next")
+        assertTrue(session.nextTabstop());
+        SnippetSession.TabstopGroup active = session.getActiveGroup();
+        assertNotNull(active);
+        assertEquals(3, active.getIndex());
+        assertEquals("next", content.getSubstring(active.getPrimaryRange().getStart(), active.getPrimaryRange().getEnd()));
+
+        // Pressing Shift+Tab must skip consumed $2 and return straight to $1 ("val")
+        assertTrue(session.previousTabstop());
+        active = session.getActiveGroup();
+        assertNotNull(active);
+        assertEquals(1, active.getIndex());
+        assertEquals("val", content.getSubstring(active.getPrimaryRange().getStart(), active.getPrimaryRange().getEnd()));
+    }
+
+    @Test
+    public void testNestedPlaceholderWithMirrorInsideOuterPlaceholder() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("${1:fn(${2:arg}, $2)}$0");
+        assertNotNull(parsed);
+
+        Content content = new Content();
+        SnippetSession session = SnippetSession.create(parsed, 0, "");
+        content.loadText(session.getExpandedText());
+        assertEquals("fn(arg, arg)", content.getText());
+
+        assertTrue(session.nextTabstop());
+        assertEquals(2, session.getActiveGroup().getIndex());
+
+        // Replace $2 primary ("arg") with "itemName" — must also expand outer $1 and shift $0
+        content.replace(0, 3, 0, 6, "itemName");
+        session.handleTextChange(3, 3, 8, content);
+
+        assertEquals("fn(itemName, itemName)", content.getText());
+        assertEquals(22, session.getGroups().get(0).getPrimaryRange().getEnd());
+        assertEquals(22, session.getFinalCursorOffset());
+    }
+
+    @Test
+    public void testAdjacentEmptySiblingNotMarkedConsumedOnOuterDelete() {
+        SnippetSession.TabstopGroup g1 = new SnippetSession.TabstopGroup(
+                1, new SnippetSession.TextRange(0, 2), "ab", null);
+        SnippetSession.TabstopGroup g2 = new SnippetSession.TabstopGroup(
+                2, new SnippetSession.TextRange(2, 2), "", null);
+        SnippetSession.TabstopGroup g0 = new SnippetSession.TabstopGroup(
+                0, new SnippetSession.TextRange(2, 2), "", null);
+
+        Content content = new Content("ab");
+        SnippetSession session = new SnippetSession(Arrays.asList(g1, g2, g0), "ab", 0, 2);
+
+        content.delete(0, 0, 0, 2);
+        session.handleTextChange(0, 2, 0, content);
+
+        assertFalse("Adjacent empty sibling $2 must remain navigable", g2.isConsumed());
+        assertTrue(session.nextTabstop());
+        assertEquals(2, session.getActiveGroup().getIndex());
+        assertEquals(0, g2.getPrimaryRange().getStart());
+        assertEquals(0, g2.getPrimaryRange().getEnd());
+    }
+
+    @Test
+    public void testRelaxedBoundaryAllowsPrimaryEndGrowthAndCancelsOutside() {
+        ParsedSnippet parsed = TextMateSnippetParser.parse("${1:hi}");
+        assertNotNull(parsed);
+
+        Content content = new Content();
+        SnippetSession session = SnippetSession.create(parsed, 0, "");
+        content.loadText(session.getExpandedText());
+
+        content.insert(0, 2, "!");
+        session.handleTextChange(2, 0, 1, content);
+        assertTrue(session.isActive());
+        assertEquals(3, session.getSnippetEnd());
+        assertEquals(3, session.getActiveGroup().getPrimaryRange().getEnd());
+
+        // Edit strictly beyond updated snippetEnd cancels
+        session.handleTextChange(4, 0, 1, content);
+        assertFalse(session.isActive());
     }
 }

@@ -299,11 +299,8 @@ public final class Content implements CharSequence {
             notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, newEndByte,
                     sLine, sColByte, eLine, eColByte, newEndRow, newEndColByte);
         }
-        // Notify as a delete followed by insert (simplest contract for listeners)
-        notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
-        if (newText != null && newText.length() > 0) {
-            notifyInsert(startLine, startColumn, newText);
-        }
+        // Notify listeners of the atomic replacement once both delete and insert have settled
+        notifyReplace(startLine, startColumn, endLine, endColumn, Math.max(0, deletedLength), safeNewText);
     }
 
     /**
@@ -976,6 +973,13 @@ public final class Content implements CharSequence {
 
     private void notifyDelete(int startLine, int startCol, int endLine, int endCol, int deletedLength) {
         for (ContentChangeListener l : listeners) l.onDelete(startLine, startCol, endLine, endCol, deletedLength);
+    }
+
+    private void notifyReplace(int startLine, int startCol, int endLine, int endCol,
+                               int deletedLength, CharSequence inserted) {
+        for (ContentChangeListener l : listeners) {
+            l.onReplace(startLine, startCol, endLine, endCol, deletedLength, inserted);
+        }
     }
 
     private void notifyUtf8Edit(long fromVersion, long toVersion,

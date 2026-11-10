@@ -33,6 +33,7 @@ public class CompletionItem {
     private String doc;
     @androidx.annotation.Nullable
     private String documentation;
+    private boolean snippetChoice = false;
 
     public CompletionItem(String label, String insertText, String detail, Type type, int cursorOffset) {
         this.label = label;
@@ -94,6 +95,7 @@ public class CompletionItem {
         this.filterText = other.filterText;
         this.documentation = other.documentation != null ? other.documentation : other.doc;
         this.doc = this.documentation;
+        this.snippetChoice = other.snippetChoice;
     }
 
     public java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> getAdditionalTextEdits() {
@@ -161,6 +163,14 @@ public class CompletionItem {
 
     public boolean isSnippet() {
         return type == Type.SNIPPET;
+    }
+
+    public boolean isSnippetChoice() {
+        return snippetChoice;
+    }
+
+    public void setSnippetChoice(boolean snippetChoice) {
+        this.snippetChoice = snippetChoice;
     }
 
     public void setType(Type type) {
