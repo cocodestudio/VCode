@@ -327,8 +327,8 @@ public final class UserlandTarExtractor {
                 copyStreamBounded(in, fos, entrySize);
             }
 
-            // Set executable bit if mode & 0111 != 0 or if located in bin/
-            boolean isExecutable = (entryMode & 0111) != 0 || isInBinDirectory(targetFile);
+            // Set 0755 executable bit if mode has exec bits or file sits in a standard binary/shared-lib dir
+            boolean isExecutable = (entryMode & 0111) != 0 || isInExecutableDirectory(targetFile);
             if (isExecutable) {
                 setExecutable(targetFile);
             }
@@ -375,9 +375,16 @@ public final class UserlandTarExtractor {
         return normalized;
     }
 
-    private static boolean isInBinDirectory(@NonNull File file) {
+    private static boolean isInExecutableDirectory(@NonNull File file) {
         String path = file.getAbsolutePath().replace('\\', '/');
-        return path.contains("/bin/") || path.endsWith("/bin");
+        if (path.contains("/bin/") || path.endsWith("/bin")
+                || path.contains("/sbin/") || path.endsWith("/sbin")
+                || path.contains("/libexec/") || path.endsWith("/libexec")) {
+            return true;
+        }
+        String name = file.getName();
+        return (path.contains("/lib/") || path.contains("/lib64/"))
+                && (name.endsWith(".so") || name.contains(".so."));
     }
 
     public static void deleteOrUnlink(@NonNull File file) {
@@ -422,14 +429,25 @@ public final class UserlandTarExtractor {
     }
 
     public static void setExecutable(@NonNull File file) {
+        if (!file.exists()) {
+            return;
+        }
         try {
             android.system.Os.chmod(file.getAbsolutePath(), 0755);
-        } catch (Throwable t) {
-            try {
-                file.setExecutable(true, false);
-                file.setReadable(true, false);
-            } catch (Throwable ignored) {
-            }
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            java.util.Set<java.nio.file.attribute.PosixFilePermission> perms =
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x");
+            java.nio.file.Files.setPosixFilePermissions(file.toPath(), perms);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            file.setExecutable(true, false);
+            file.setReadable(true, false);
+        } catch (Throwable ignored) {
         }
     }
 

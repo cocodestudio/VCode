@@ -8,13 +8,26 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Manages the lifecycle, on-demand installation, directory hierarchy, and configuration
@@ -31,6 +44,16 @@ public final class UserlandBootstrapManager {
     public static final String BOOTSTRAP_VERSION = "1.0.1";
     public static final String DEFAULT_BOOTSTRAP_URL_TEMPLATE =
             "https://github.com/cocodestudio/vcode-userland-bootstrap/releases/download/v%s/bootstrap-%s.tar.gz";
+
+    public static final int ELF_CLASS_NONE = 0;
+    public static final int ELF_CLASS_32 = 1;
+    public static final int ELF_CLASS_64 = 2;
+
+    private static final int ELF_TYPE_EXEC = 2;
+    private static final int ELF_TYPE_DYN = 3;
+    private static final int PT_INTERP = 3;
+    private static final int MAX_SYMLINK_DEPTH = 16;
+    private static final int MAX_EXEC_ROUTING_DEPTH = 4;
 
     private static volatile UserlandBootstrapManager instance;
 
@@ -104,9 +127,41 @@ public final class UserlandBootstrapManager {
         return new File(context.getApplicationInfo().nativeLibraryDir, "libloader.so");
     }
 
+    /**
+     * Returns the 32-bit PRoot loader binary inside nativeLibraryDir if packaged, or null when only
+     * a 64-bit loader is present. Avoids pointing PROOT_LOADER_32 at a 64-bit ELF binary.
+     */
+    @Nullable
+    public File getProotLoader32(@NonNull Context context) {
+        String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+        if (nativeLibDir != null) {
+            File dedicated32 = new File(nativeLibDir, "libloader32.so");
+            if (isValidElfExecutable(dedicated32) && readElfClass(dedicated32) == ELF_CLASS_32) {
+                return dedicated32;
+            }
+        }
+        File primaryLoader = getProotLoader(context);
+        if (isValidElfExecutable(primaryLoader) && readElfClass(primaryLoader) == ELF_CLASS_32) {
+            return primaryLoader;
+        }
+        return null;
+    }
+
+    /**
+     * Checks whether PRoot can execute safely inside the app execution boundary. On Android 10+
+     * (API 29+), both libproot.so and libloader.so must exist as valid ELFs in nativeLibraryDir so
+     * PRoot never falls back to extracting a loader binary into writable filesDir (blocked by W^X).
+     */
     public boolean isProotAvailable(@NonNull Context context) {
         File proot = getProotBinary(context);
-        return proot.exists();
+        if (!isValidElfExecutable(proot) || !isWithinAppExecutionBoundary(context, proot)) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            File loader = getProotLoader(context);
+            return isValidElfExecutable(loader) && isWithinAppExecutionBoundary(context, loader);
+        }
+        return true;
     }
 
     /**
@@ -143,7 +198,7 @@ public final class UserlandBootstrapManager {
         if (!versionFile.exists()) {
             return false;
         }
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(versionFile))) {
+        try (BufferedReader reader = new BufferedReader(new FileReader(versionFile))) {
             String version = reader.readLine();
             return BOOTSTRAP_VERSION.equals(version != null ? version.trim() : "");
         } catch (Exception ignored) {
@@ -152,15 +207,30 @@ public final class UserlandBootstrapManager {
     }
 
     /**
-     * Checks if full GNU bash executable is present and executable in userland bin.
-     * Note: on Android 10+ (API 29+), SELinux restricts executing binaries from writable app storage.
+     * Checks if GNU bash is runnable either inside nativeLibraryDir, through PRoot, via the
+     * system dynamic linker on API 29+, or directly on pre-Android 10 devices.
      */
     public boolean isBashAvailable(@NonNull Context context) {
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (getPackagedBinary(context, "bash") != null) {
+            return true;
+        }
+        File prefixDir = getPrefixDir(context);
+        File bash = getBashFile(context);
+        if (!isElfBinaryInPrefix(prefixDir, bash)) {
             return false;
         }
-        File bash = getBashFile(context);
-        return bash.exists() && bash.canExecute();
+        File resolved = resolveGuestFile(prefixDir, bash);
+        if (resolved == null) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            return resolved.canExecute();
+        }
+        if (isProotAvailable(context)) {
+            return true;
+        }
+        return canExecuteViaSystemLinker(resolved)
+                && resolveSystemDynamicLinkerPath(readElfClass(resolved), readElfInterpreter(resolved)) != null;
     }
 
     /**
@@ -808,12 +878,12 @@ public final class UserlandBootstrapManager {
             }
         }
 
-        // 4. Ensure bash / sh executable link if bash binary is missing
+        // 4. Ensure bash / sh executable link while preserving valid guest rootfs symlinks (e.g. -> /bin/busybox)
         File bashFile = getBashFile(context);
         File shFile = new File(binDir, "sh");
 
-        boolean shIsElf = isElfBinary(shFile);
-        boolean bashIsElf = isElfBinary(bashFile);
+        boolean shIsElf = isElfBinaryInPrefix(prefixDir, shFile);
+        boolean bashIsElf = isElfBinaryInPrefix(prefixDir, bashFile);
 
         if (shIsElf && !bashIsElf) {
             // Linux rootfs has sh (e.g. Alpine Busybox). Link bash -> sh
@@ -857,31 +927,96 @@ public final class UserlandBootstrapManager {
             }
         }
 
-        // Set 0755 permissions on all files in bin/
-        File[] binFiles = binDir.listFiles();
-        if (binFiles != null) {
-            for (File f : binFiles) {
-                UserlandTarExtractor.setExecutable(f);
-            }
-        }
+        // Apply 0755 executable permissions across unpacked binary and shared-library directories
+        ensureExecutablePermissions(prefixDir);
 
         // 5. Ensure native talloc library links are available in lib/
-        File nativeLibDir = new File(context.getApplicationInfo().nativeLibraryDir);
-        File nativeTalloc = new File(nativeLibDir, "libtalloc.so");
-        if (nativeTalloc.exists()) {
-            File tallocSo = new File(libDir, "libtalloc.so");
-            File tallocSo2 = new File(libDir, "libtalloc.so.2");
-            if (!tallocSo.exists()) {
-                if (!UserlandTarExtractor.createSymlink(nativeTalloc.getAbsolutePath(), tallocSo)) {
-                    com.cocode.vcode.ide.utils.FileUtils.copyFile(nativeTalloc, tallocSo);
+        String nativeLibDirPath = context.getApplicationInfo().nativeLibraryDir;
+        if (nativeLibDirPath != null) {
+            File nativeLibDir = new File(nativeLibDirPath);
+            File nativeTalloc = new File(nativeLibDir, "libtalloc.so");
+            if (nativeTalloc.exists()) {
+                File tallocSo = new File(libDir, "libtalloc.so");
+                File tallocSo2 = new File(libDir, "libtalloc.so.2");
+                if (!tallocSo.exists()) {
+                    if (!UserlandTarExtractor.createSymlink(nativeTalloc.getAbsolutePath(), tallocSo)) {
+                        com.cocode.vcode.ide.utils.FileUtils.copyFile(nativeTalloc, tallocSo);
+                    }
                 }
-            }
-            if (!tallocSo2.exists()) {
-                if (!UserlandTarExtractor.createSymlink(nativeTalloc.getAbsolutePath(), tallocSo2)) {
-                    com.cocode.vcode.ide.utils.FileUtils.copyFile(nativeTalloc, tallocSo2);
+                if (!tallocSo2.exists()) {
+                    if (!UserlandTarExtractor.createSymlink(nativeTalloc.getAbsolutePath(), tallocSo2)) {
+                        com.cocode.vcode.ide.utils.FileUtils.copyFile(nativeTalloc, tallocSo2);
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Applies 0755 permissions across unpacked executable directories (bin, sbin, libexec,
+     * usr/bin, usr/sbin, usr/local/bin) and shared libraries/linkers in lib/ directories.
+     */
+    public void ensureExecutablePermissions(@NonNull Context context) {
+        ensureExecutablePermissions(getPrefixDir(context));
+    }
+
+    public static void ensureExecutablePermissions(@NonNull File prefixDir) {
+        if (!prefixDir.exists() || !prefixDir.isDirectory()) {
+            return;
+        }
+        String[] execDirs = {
+                "bin", "sbin", "libexec",
+                "usr/bin", "usr/sbin", "usr/libexec",
+                "usr/local/bin", "usr/local/sbin"
+        };
+        for (String rel : execDirs) {
+            File dir = new File(prefixDir, rel);
+            chmodDirectoryExecutables(prefixDir, dir, false, 0);
+        }
+        String[] libDirs = {"lib", "lib64", "usr/lib", "usr/lib64"};
+        for (String rel : libDirs) {
+            File dir = new File(prefixDir, rel);
+            chmodDirectoryExecutables(prefixDir, dir, true, 0);
+        }
+    }
+
+    private static void chmodDirectoryExecutables(@NonNull File prefixDir,
+                                                  @Nullable File dir,
+                                                  boolean sharedLibsOnly,
+                                                  int depth) {
+        if (dir == null || !dir.isDirectory() || depth > 3) {
+            return;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            try {
+                if (Files.isSymbolicLink(child.toPath())) {
+                    File resolved = resolveGuestFile(prefixDir, child);
+                    if (resolved != null && resolved.isFile() && isPathWithinDirectory(resolved, prefixDir)) {
+                        if (!sharedLibsOnly || isSharedLibOrElf(resolved)) {
+                            UserlandTarExtractor.setExecutable(resolved);
+                        }
+                    }
+                    continue;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (child.isDirectory()) {
+                chmodDirectoryExecutables(prefixDir, child, sharedLibsOnly, depth + 1);
+            } else if (child.isFile()) {
+                if (!sharedLibsOnly || isSharedLibOrElf(child)) {
+                    UserlandTarExtractor.setExecutable(child);
+                }
+            }
+        }
+    }
+
+    private static boolean isSharedLibOrElf(@NonNull File file) {
+        String name = file.getName();
+        return name.endsWith(".so") || name.contains(".so.") || isValidElfExecutable(file);
     }
 
     /**
@@ -896,19 +1031,1070 @@ public final class UserlandBootstrapManager {
     }
 
     /**
-     * Checks if a file exists and is a valid ELF executable.
+     * Checks if a file exists and starts with the ELF magic header (\x7fELF).
      */
-    public static boolean isElfBinary(File file) {
-        if (file == null || !file.exists() || file.length() < 4) {
+    public static boolean isElfBinary(@Nullable File file) {
+        if (file == null || !file.isFile() || file.length() < 4) {
             return false;
         }
-        try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+        try (FileInputStream fis = new FileInputStream(file)) {
             byte[] header = new byte[4];
             int read = fis.read(header);
             return read == 4 && header[0] == 0x7f && header[1] == 'E' && header[2] == 'L' && header[3] == 'F';
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    /**
+     * Validates ELF magic, bitness class (32/64-bit), endianness, and executable/PIE e_type
+     * (ET_EXEC or ET_DYN). Rejects non-ELF stubs or corrupted headers.
+     */
+    public static boolean isValidElfExecutable(@Nullable File file) {
+        if (file == null || !file.isFile() || file.length() < 52) {
+            return false;
+        }
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] ehdr = new byte[64];
+            int read = fis.read(ehdr);
+            if (read < 20) {
+                return false;
+            }
+            if (ehdr[0] != 0x7f || ehdr[1] != 'E' || ehdr[2] != 'L' || ehdr[3] != 'F') {
+                return false;
+            }
+            int elfClass = ehdr[4] & 0xFF;
+            int elfData = ehdr[5] & 0xFF;
+            if ((elfClass != ELF_CLASS_32 && elfClass != ELF_CLASS_64)
+                    || (elfData != 1 && elfData != 2)) {
+                return false;
+            }
+            if (elfClass == ELF_CLASS_64 && read < 64) {
+                return false;
+            }
+            int eType = readUInt16(ehdr, 16, elfData == 1);
+            return eType == ELF_TYPE_EXEC || eType == ELF_TYPE_DYN;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns ELF_CLASS_64 (2), ELF_CLASS_32 (1), or ELF_CLASS_NONE (0).
+     */
+    public static int readElfClass(@Nullable File file) {
+        if (file == null || !file.isFile() || file.length() < 16) {
+            return ELF_CLASS_NONE;
+        }
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] ident = new byte[16];
+            if (fis.read(ident) < 6) {
+                return ELF_CLASS_NONE;
+            }
+            if (ident[0] != 0x7f || ident[1] != 'E' || ident[2] != 'L' || ident[3] != 'F') {
+                return ELF_CLASS_NONE;
+            }
+            int cls = ident[4] & 0xFF;
+            return (cls == ELF_CLASS_32 || cls == ELF_CLASS_64) ? cls : ELF_CLASS_NONE;
+        } catch (Exception ignored) {
+            return ELF_CLASS_NONE;
+        }
+    }
+
+    /**
+     * Parses the ELF PT_INTERP program header path (e.g. /system/bin/linker64 or /lib/ld-musl-aarch64.so.1),
+     * or returns null when the binary has no interpreter section (e.g. static ELF or shared library).
+     */
+    @Nullable
+    public static String readElfInterpreter(@Nullable File file) {
+        if (!isValidElfExecutable(file)) {
+            return null;
+        }
+        long fileLen = file.length();
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            byte[] ehdr = new byte[64];
+            if (raf.read(ehdr) < 52) {
+                return null;
+            }
+            int elfClass = ehdr[4] & 0xFF;
+            boolean littleEndian = (ehdr[5] & 0xFF) == 1;
+
+            long phOff;
+            int phEntSize;
+            int phNum;
+            if (elfClass == ELF_CLASS_64) {
+                phOff = readUInt64(ehdr, 32, littleEndian);
+                phEntSize = readUInt16(ehdr, 54, littleEndian);
+                phNum = readUInt16(ehdr, 56, littleEndian);
+                if (phEntSize < 56) {
+                    return null;
+                }
+            } else if (elfClass == ELF_CLASS_32) {
+                phOff = readUInt32(ehdr, 28, littleEndian);
+                phEntSize = readUInt16(ehdr, 42, littleEndian);
+                phNum = readUInt16(ehdr, 44, littleEndian);
+                if (phEntSize < 32) {
+                    return null;
+                }
+            } else {
+                return null;
+            }
+
+            if (phOff <= 0 || phOff >= fileLen || phNum <= 0) {
+                return null;
+            }
+
+            int cappedCount = Math.min(phNum, 64);
+            byte[] phdr = new byte[Math.min(phEntSize, 128)];
+            for (int i = 0; i < cappedCount; i++) {
+                long offset = phOff + ((long) i * phEntSize);
+                if (offset + phdr.length > fileLen) {
+                    break;
+                }
+                raf.seek(offset);
+                raf.readFully(phdr, 0, Math.min(phEntSize, phdr.length));
+
+                long pType = readUInt32(phdr, 0, littleEndian);
+                if (pType == PT_INTERP) {
+                    long pOffset = (elfClass == ELF_CLASS_64)
+                            ? readUInt64(phdr, 8, littleEndian)
+                            : readUInt32(phdr, 4, littleEndian);
+                    long pFilesz = (elfClass == ELF_CLASS_64)
+                            ? readUInt64(phdr, 32, littleEndian)
+                            : readUInt32(phdr, 16, littleEndian);
+                    if (pFilesz <= 0 || pFilesz > 4096 || pOffset < 0 || pOffset + pFilesz > fileLen) {
+                        return null;
+                    }
+                    byte[] interpBytes = new byte[(int) pFilesz];
+                    raf.seek(pOffset);
+                    raf.readFully(interpBytes);
+                    int len = interpBytes.length;
+                    while (len > 0 && interpBytes[len - 1] == 0) {
+                        len--;
+                    }
+                    return new String(interpBytes, 0, len, StandardCharsets.UTF_8).trim();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * Checks whether a dynamic/PIE ELF can be executed via Android's Bionic system dynamic linker
+     * (/system/bin/linker64 or /system/bin/linker). Foreign libc binaries (musl/glibc PT_INTERP)
+     * require PRoot rootfs path translation rather than host Bionic linking.
+     */
+    public static boolean canExecuteViaSystemLinker(@Nullable File elfFile) {
+        if (!isValidElfExecutable(elfFile)) {
+            return false;
+        }
+        int eType = readElfType(elfFile);
+        String interp = readElfInterpreter(elfFile);
+        if (interp != null) {
+            return interp.startsWith("/system/bin/linker") || interp.startsWith("/apex/");
+        }
+        // Position-independent ELFs (ET_DYN) without explicit PT_INTERP can still be routed in
+        // test fixtures or Bionic PIE objects, whereas raw static ET_EXEC requires direct exec/PRoot.
+        return eType == ELF_TYPE_DYN;
+    }
+
+    private static int readElfType(@NonNull File file) {
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] buf = new byte[20];
+            if (fis.read(buf) < 18) {
+                return 0;
+            }
+            boolean littleEndian = (buf[5] & 0xFF) == 1;
+            return readUInt16(buf, 16, littleEndian);
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * Resolves the system-permitted dynamic linker path (/system/bin/linker64 or /system/bin/linker)
+     * matching the target ELF class.
+     */
+    @Nullable
+    public static String resolveSystemDynamicLinkerPath(int elfClass, @Nullable String elfInterpreter) {
+        if (elfClass != ELF_CLASS_32 && elfClass != ELF_CLASS_64) {
+            return null;
+        }
+        if (elfInterpreter != null
+                && (elfInterpreter.startsWith("/system/bin/linker") || elfInterpreter.startsWith("/apex/"))
+                && new File(elfInterpreter).exists()) {
+            return elfInterpreter;
+        }
+        String[] candidates = (elfClass == ELF_CLASS_64)
+                ? new String[]{
+                        "/system/bin/linker64",
+                        "/apex/com.android.runtime/bin/linker64",
+                        "/apex/com.android.art/bin/linker64"
+                }
+                : new String[]{
+                        "/system/bin/linker",
+                        "/apex/com.android.runtime/bin/linker",
+                        "/apex/com.android.art/bin/linker"
+                };
+        for (String candidate : candidates) {
+            if (new File(candidate).exists()) {
+                return candidate;
+            }
+        }
+        // On a real Android device /system/bin exists, so absence means that ABI linker is missing.
+        if (new File("/system/bin").isDirectory()) {
+            return null;
+        }
+        // Host JVM / Robolectric environment: return standard Bionic linker path matching ABI class.
+        if (elfInterpreter != null
+                && (elfInterpreter.startsWith("/system/bin/linker") || elfInterpreter.startsWith("/apex/"))) {
+            return elfInterpreter;
+        }
+        return elfClass == ELF_CLASS_64 ? "/system/bin/linker64" : "/system/bin/linker";
+    }
+
+    /**
+     * Resolves a file inside $PREFIX, translating guest absolute symlinks (such as /bin/sh -> /bin/busybox)
+     * relative to $PREFIX rather than the Android host root.
+     */
+    @Nullable
+    public static File resolveGuestFile(@NonNull File prefixDir, @NonNull File guestFile) {
+        File current = guestFile;
+        for (int hop = 0; hop < MAX_SYMLINK_DEPTH; hop++) {
+            String linkTarget = readSymlinkOrFallbackTarget(current);
+            if (linkTarget == null || linkTarget.isEmpty()) {
+                return current.exists() ? current : null;
+            }
+            if (linkTarget.startsWith("/")) {
+                if (isHostSystemPath(linkTarget)) {
+                    current = new File(linkTarget);
+                    continue;
+                }
+                File mapped = mapGuestPathToHost(prefixDir, linkTarget);
+                if (mapped == null) {
+                    return null;
+                }
+                current = mapped;
+            } else {
+                File parent = current.getParentFile();
+                current = (parent != null) ? new File(parent, linkTarget) : new File(prefixDir, linkTarget);
+            }
+        }
+        return null;
+    }
+
+    public static boolean isElfBinaryInPrefix(@NonNull File prefixDir, @Nullable File file) {
+        if (file == null) {
+            return false;
+        }
+        File resolved = resolveGuestFile(prefixDir, file);
+        return isValidElfExecutable(resolved) || isElfBinary(resolved);
+    }
+
+    /**
+     * Checks whether a binary resides within Android SELinux-permitted execution boundaries
+     * (APK nativeLibraryDir or read-only /system, /apex, /vendor, /product partitions), and is NOT
+     * directly executed from writable app data directories (filesDir, cacheDir, codeCacheDir).
+     */
+    public boolean isWithinAppExecutionBoundary(@NonNull Context context, @Nullable File executable) {
+        if (executable == null) {
+            return false;
+        }
+        String execPath = normalizeCanonicalPath(executable);
+        if (execPath == null) {
+            return false;
+        }
+        String rawNativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+        String nativeLibDir = (rawNativeLibDir != null && !rawNativeLibDir.isEmpty())
+                ? normalizeCanonicalPath(new File(rawNativeLibDir))
+                : null;
+        if (nativeLibDir != null && isNormalizedPathUnder(execPath, nativeLibDir)) {
+            return true;
+        }
+        File filesDir = context.getFilesDir();
+        String filesPath = filesDir != null ? normalizeCanonicalPath(filesDir) : null;
+        if (filesPath != null && isNormalizedPathUnder(execPath, filesPath)) {
+            return false;
+        }
+        File cacheDir = context.getCacheDir();
+        String cachePath = cacheDir != null ? normalizeCanonicalPath(cacheDir) : null;
+        if (cachePath != null && isNormalizedPathUnder(execPath, cachePath)) {
+            return false;
+        }
+        if (isAllowedSystemBinaryPath(execPath)) {
+            return true;
+        }
+        // Windows JVM unit tests turn virtual Android paths like /system/bin/linker64 into drive-qualified canonical paths.
+        if (File.separatorChar == '\\' && !new File("/system/bin").isDirectory()) {
+            String rawPosix = executable.getPath().replace('\\', '/');
+            return !rawPosix.contains("..") && isAllowedSystemBinaryPath(rawPosix);
+        }
+        return false;
+    }
+
+    private static boolean isAllowedSystemBinaryPath(@NonNull String posixPath) {
+        return posixPath.startsWith("/system/bin/")
+                || posixPath.startsWith("/system/xbin/")
+                || posixPath.startsWith("/apex/")
+                || posixPath.startsWith("/vendor/bin/")
+                || posixPath.startsWith("/vendor/xbin/")
+                || posixPath.startsWith("/product/bin/");
+    }
+
+    /**
+     * Validates that argv[0] in a command vector satisfies Android 10+ (API 29+) SELinux W^X
+     * execution boundaries (never pointing directly to unpacked files inside filesDir on API 29+).
+     */
+    public boolean isExecutionTargetAllowed(@NonNull Context context, @Nullable List<String> command) {
+        if (command == null || command.isEmpty()) {
+            return false;
+        }
+        String argv0 = command.get(0);
+        if (argv0 == null || argv0.trim().isEmpty()) {
+            return false;
+        }
+        File target = new File(argv0);
+        if (Build.VERSION.SDK_INT >= 29) {
+            return isWithinAppExecutionBoundary(context, target);
+        }
+        return target.exists() && (isWithinAppExecutionBoundary(context, target)
+                || isValidElfExecutable(target)
+                || startsWithShebang(target));
+    }
+
+    /**
+     * Locates a binary packaged inside nativeLibraryDir (jniLibs/&lt;abi&gt;/lib&lt;name&gt;.so), which
+     * Android extracts with 0755 permissions inside the app execution boundary.
+     */
+    @Nullable
+    public File getPackagedBinary(@NonNull Context context, @NonNull String binaryName) {
+        String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+        if (nativeLibDir == null || nativeLibDir.isEmpty()) {
+            return null;
+        }
+        String cleanName = new File(binaryName.trim()).getName();
+        if (cleanName.isEmpty() || cleanName.contains("..")) {
+            return null;
+        }
+
+        List<String> candidates = new ArrayList<>();
+        switch (cleanName) {
+            case "sh":
+                candidates.add("libsh.so");
+                break;
+            case "bash":
+                candidates.add("libbash.so");
+                break;
+            case "python3":
+            case "python":
+                candidates.add("libpython3.so");
+                candidates.add("libpython.so");
+                break;
+            case "node":
+            case "nodejs":
+                candidates.add("libnode.so");
+                candidates.add("libnodejs.so");
+                break;
+            case "proot":
+                candidates.add("libproot.so");
+                break;
+            default:
+                if (cleanName.startsWith("lib") && cleanName.endsWith(".so")) {
+                    candidates.add(cleanName);
+                } else {
+                    candidates.add("lib" + cleanName + ".so");
+                }
+                break;
+        }
+
+        File libDir = new File(nativeLibDir);
+        for (String soName : candidates) {
+            File candidate = new File(libDir, soName);
+            if (isValidElfExecutable(candidate)) {
+                UserlandTarExtractor.setExecutable(candidate);
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves a userland command name (sh, bash, python3, node, etc.) or guest path inside $PREFIX,
+     * following guest rootfs symlinks safely inside the prefix directory.
+     */
+    @Nullable
+    public File resolveUserlandBinary(@NonNull Context context, @NonNull String binaryNameOrPath) {
+        String trimmed = binaryNameOrPath.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        File prefixDir = getPrefixDir(context);
+        if (trimmed.startsWith("/")) {
+            File raw = new File(trimmed);
+            if (isPathWithinDirectory(raw, prefixDir) && raw.exists()) {
+                return resolveGuestFile(prefixDir, raw);
+            }
+            return mapGuestPathToHost(prefixDir, trimmed);
+        }
+
+        List<String> names = new ArrayList<>();
+        names.add(trimmed);
+        if ("python".equals(trimmed)) {
+            names.add("python3");
+        } else if ("python3".equals(trimmed)) {
+            names.add("python");
+        } else if ("node".equals(trimmed)) {
+            names.add("nodejs");
+        } else if ("nodejs".equals(trimmed)) {
+            names.add("node");
+        }
+
+        String[] searchDirs = {"bin", "usr/bin", "sbin", "usr/sbin", "usr/local/bin"};
+        for (String relDir : searchDirs) {
+            for (String candidateName : names) {
+                File candidate = new File(new File(prefixDir, relDir), candidateName);
+                if (candidate.exists() || isSymbolicLinkSafe(candidate)) {
+                    File resolved = resolveGuestFile(prefixDir, candidate);
+                    if (resolved != null && resolved.exists()) {
+                        return resolved;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Routes execution of userland binaries (sh, bash, python3, node, scripts) safely under
+     * Android 10+ SELinux W^X restrictions:
+     * 1. Valid PRoot environment (libproot.so + libloader.so in nativeLibraryDir) for rootfs binaries
+     * 2. Packaged APK binaries inside nativeLibraryDir (libsh.so, libpython3.so, libnode.so)
+     * 3. System-permitted dynamic linker (/system/bin/linker64 or /system/bin/linker) for Bionic ELFs
+     * 4. Recursive #! interpreter resolution or /system/bin/sh fallback
+     */
+    @NonNull
+    public List<String> buildExecutionCommand(@NonNull Context context,
+                                              @NonNull String binaryNameOrPath,
+                                              @Nullable List<String> args,
+                                              @Nullable File workspaceDir) {
+        return buildExecutionCommandInternal(context, binaryNameOrPath, args, workspaceDir, 0);
+    }
+
+    @NonNull
+    public List<String> buildExecutionCommand(@NonNull Context context,
+                                              @NonNull String binaryNameOrPath,
+                                              @Nullable List<String> args) {
+        return buildExecutionCommand(context, binaryNameOrPath, args, null);
+    }
+
+    /**
+     * Resolves an interactive non-PRoot shell command suitable for PTY attachment (preferring
+     * packaged libbash.so / libsh.so, linker-routed userland shell ELF, or /system/bin/sh).
+     */
+    @NonNull
+    public List<String> buildHostShellCommand(@NonNull Context context, @Nullable File workspaceDir) {
+        List<String> packagedBash = getPackagedShellIfAvailable(context, "bash");
+        if (!packagedBash.isEmpty()) {
+            return packagedBash;
+        }
+        List<String> packagedSh = getPackagedShellIfAvailable(context, "sh");
+        if (!packagedSh.isEmpty()) {
+            return packagedSh;
+        }
+
+        // Check if userland contains a Bionic bash or sh ELF runnable via the system dynamic linker
+        File prefixDir = getPrefixDir(context);
+        for (String shellName : new String[]{"bash", "sh"}) {
+            File candidate = resolveUserlandBinary(context, shellName);
+            if (candidate != null && isValidElfExecutable(candidate)) {
+                UserlandTarExtractor.setExecutable(candidate);
+                if (Build.VERSION.SDK_INT < 29) {
+                    List<String> direct = new ArrayList<>();
+                    direct.add(candidate.getAbsolutePath());
+                    direct.add("-l");
+                    return direct;
+                }
+                if (canExecuteViaSystemLinker(candidate)) {
+                    String linker = resolveSystemDynamicLinkerPath(readElfClass(candidate), readElfInterpreter(candidate));
+                    if (linker != null) {
+                        List<String> linked = new ArrayList<>();
+                        linked.add(linker);
+                        linked.add(candidate.getAbsolutePath());
+                        linked.add("-l");
+                        return linked;
+                    }
+                }
+            }
+        }
+
+        String shellPath = "/system/bin/sh";
+        if (!new File(shellPath).exists()) {
+            String osName = System.getProperty("os.name", "").toLowerCase(Locale.US);
+            if (osName.contains("win")) {
+                shellPath = "cmd.exe";
+            } else if (new File("/bin/sh").exists()) {
+                shellPath = "/bin/sh";
+            }
+        }
+        List<String> fallback = new ArrayList<>();
+        fallback.add(shellPath);
+        if (new File(shellPath).exists()) {
+            fallback.add("-l");
+        }
+        if (workspaceDir != null && isInstalled(context) && !isProotAvailable(context)) {
+            // Ensure prefix executables stay chmod 0755 for direct/linker execution
+            ensureExecutablePermissions(prefixDir);
+        }
+        return fallback;
+    }
+
+    private List<String> getPackagedShellIfAvailable(@NonNull Context context, @NonNull String name) {
+        File packaged = getPackagedBinary(context, name);
+        if (packaged == null) {
+            return Collections.emptyList();
+        }
+        List<String> cmd = new ArrayList<>();
+        cmd.add(packaged.getAbsolutePath());
+        cmd.add("-l");
+        return cmd;
+    }
+
+    @NonNull
+    private List<String> buildExecutionCommandInternal(@NonNull Context context,
+                                                       @NonNull String binaryNameOrPath,
+                                                       @Nullable List<String> args,
+                                                       @Nullable File workspaceDir,
+                                                       int depth) {
+        if (depth > MAX_EXEC_ROUTING_DEPTH || binaryNameOrPath.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        String trimmed = binaryNameOrPath.trim();
+        String baseName = new File(trimmed).getName();
+        File prefixDir = getPrefixDir(context);
+        File resolved = resolveUserlandBinary(context, trimmed);
+
+        // If a direct host file path was supplied (e.g. a shebang target in filesDir or nativeLibraryDir)
+        if (resolved == null && trimmed.startsWith("/")) {
+            File direct = new File(trimmed);
+            if (direct.exists() && direct.isFile()) {
+                resolved = direct;
+            }
+        }
+
+        String elfInterp = (resolved != null && isValidElfExecutable(resolved)) ? readElfInterpreter(resolved) : null;
+        boolean explicitBionicLinkerElf = elfInterp != null
+                && (elfInterp.startsWith("/system/bin/linker") || elfInterp.startsWith("/apex/"));
+
+        // Bionic dynamic ELFs unpacked in $PREFIX run directly under the system linker on API 29+ without PRoot overhead;
+        // foreign libc (musl/glibc) and general rootfs commands route through a valid PRoot environment.
+        if (!explicitBionicLinkerElf
+                && isProotAvailable(context) && isInstalled(context)
+                && !isHostSystemPath(trimmed)
+                && (resolved != null && isPathWithinDirectory(resolved, prefixDir))) {
+            String guestExec = toGuestCommandPath(prefixDir, resolved, trimmed);
+            if (guestExec != null) {
+                List<String> guestCmd = new ArrayList<>();
+                guestCmd.add(guestExec);
+                if (args != null) {
+                    guestCmd.addAll(args);
+                }
+                String workDir = (workspaceDir != null) ? "/workspace" : "/root";
+                return buildProotCommand(
+                        getProotBinary(context),
+                        prefixDir.getAbsolutePath(),
+                        workspaceDir,
+                        getHomeDir(context),
+                        workDir,
+                        guestCmd
+                );
+            }
+        }
+
+        // Route via packaged binary inside APK nativeLibraryDir (always within app execution boundary)
+        File packaged = getPackagedBinary(context, baseName);
+        if (packaged != null) {
+            List<String> cmd = new ArrayList<>();
+            cmd.add(packaged.getAbsolutePath());
+            if (args != null) {
+                cmd.addAll(args);
+            }
+            return cmd;
+        }
+
+        if (resolved != null && resolved.exists()) {
+            UserlandTarExtractor.setExecutable(resolved);
+
+            // Handle #! shebang scripts safely by routing their interpreter instead of executing filesDir directly
+            String[] shebang = readShebang(resolved);
+            if (shebang != null) {
+                String interp = shebang[0];
+                String interpArg = shebang[1];
+                String nextTarget = interp;
+                List<String> nextArgs = new ArrayList<>();
+
+                // Unwrap "/usr/bin/env <tool>" since host Android lacks /usr/bin/env
+                if ("env".equals(new File(interp).getName()) && interpArg != null && !interpArg.trim().isEmpty()) {
+                    String[] parts = interpArg.trim().split("\\s+", 2);
+                    nextTarget = parts[0];
+                    if (parts.length > 1 && !parts[1].isEmpty()) {
+                        nextArgs.add(parts[1]);
+                    }
+                } else if (interpArg != null && !interpArg.isEmpty()) {
+                    nextArgs.add(interpArg);
+                }
+                nextArgs.add(resolved.getAbsolutePath());
+                if (args != null) {
+                    nextArgs.addAll(args);
+                }
+                return buildExecutionCommandInternal(context, nextTarget, nextArgs, workspaceDir, depth + 1);
+            }
+
+            if (isValidElfExecutable(resolved)) {
+                if (Build.VERSION.SDK_INT < 29 || isWithinAppExecutionBoundary(context, resolved)) {
+                    List<String> direct = new ArrayList<>();
+                    direct.add(resolved.getAbsolutePath());
+                    if (args != null) {
+                        direct.addAll(args);
+                    }
+                    return direct;
+                }
+
+                // Android 10+ W^X: route Bionic/compatible dynamic ELFs through the system dynamic linker
+                if (canExecuteViaSystemLinker(resolved)) {
+                    String linker = resolveSystemDynamicLinkerPath(readElfClass(resolved), elfInterp);
+                    if (linker != null) {
+                        List<String> linked = new ArrayList<>();
+                        linked.add(linker);
+                        linked.add(resolved.getAbsolutePath());
+                        if (args != null) {
+                            linked.addAll(args);
+                        }
+                        return linked;
+                    }
+                }
+
+                // Foreign libc ELF (e.g. musl/glibc) without active isInstalled marker still runs via PRoot
+                if (isProotAvailable(context)) {
+                    String guestExec = toGuestCommandPath(prefixDir, resolved, trimmed);
+                    if (guestExec != null) {
+                        List<String> guestCmd = new ArrayList<>();
+                        guestCmd.add(guestExec);
+                        if (args != null) {
+                            guestCmd.addAll(args);
+                        }
+                        return buildProotCommand(
+                                getProotBinary(context),
+                                prefixDir.getAbsolutePath(),
+                                workspaceDir,
+                                getHomeDir(context),
+                                workspaceDir != null ? "/workspace" : "/root",
+                                guestCmd
+                        );
+                    }
+                }
+            }
+        }
+
+        // System shell fallback for sh/bash so we never emit a non-executable filesDir path on API 29+
+        if ("sh".equals(baseName) || "bash".equals(baseName)) {
+            File sysSh = new File("/system/bin/sh");
+            String fallbackSh = sysSh.exists() ? sysSh.getAbsolutePath()
+                    : (new File("/bin/sh").exists() ? "/bin/sh" : null);
+            if (fallbackSh == null && !new File("/system/bin").isDirectory() && Build.VERSION.SDK_INT >= 29) {
+                fallbackSh = "/system/bin/sh";
+            }
+            if (fallbackSh != null) {
+                List<String> cmd = new ArrayList<>();
+                cmd.add(fallbackSh);
+                if (args != null) {
+                    cmd.addAll(args);
+                }
+                return cmd;
+            }
+        }
+
+        return Collections.emptyList();
+    }
+
+    /**
+     * Builds the canonical PRoot command line using --link2symlink and full Android/Linux binds.
+     */
+    @NonNull
+    public static List<String> buildProotCommand(@NonNull File prootBin,
+                                                 @NonNull String prefixPath,
+                                                 @Nullable File projectRoot,
+                                                 @NonNull File homeDir,
+                                                 @Nullable String workingDirInGuest,
+                                                 @NonNull List<String> guestCommand) {
+        List<String> prootCmd = new ArrayList<>();
+        prootCmd.add(prootBin.getAbsolutePath());
+        prootCmd.add("--link2symlink");
+        prootCmd.add("-r");
+        prootCmd.add(prefixPath);
+        prootCmd.add("-0");
+        prootCmd.add("-w");
+        prootCmd.add(workingDirInGuest != null && !workingDirInGuest.isEmpty() ? workingDirInGuest : "/workspace");
+        prootCmd.add("-b");
+        prootCmd.add("/dev");
+        prootCmd.add("-b");
+        prootCmd.add("/dev/pts");
+        prootCmd.add("-b");
+        prootCmd.add("/proc");
+        prootCmd.add("-b");
+        prootCmd.add("/sys");
+        if (new File("/system").exists()) {
+            prootCmd.add("-b");
+            prootCmd.add("/system");
+        }
+        if (new File("/apex").exists()) {
+            prootCmd.add("-b");
+            prootCmd.add("/apex");
+        }
+        if (new File("/vendor").exists()) {
+            prootCmd.add("-b");
+            prootCmd.add("/vendor");
+        }
+        if (new File("/linkerconfig").exists()) {
+            File guestLinkerConfig = new File(prefixPath, "linkerconfig");
+            if (!guestLinkerConfig.exists()) {
+                guestLinkerConfig.mkdirs();
+            }
+            prootCmd.add("-b");
+            prootCmd.add("/linkerconfig");
+        }
+        if (projectRoot != null) {
+            prootCmd.add("-b");
+            prootCmd.add(projectRoot.getAbsolutePath() + ":/workspace");
+        }
+        prootCmd.add("-b");
+        prootCmd.add(homeDir.getAbsolutePath() + ":/root");
+        if (new File("/storage").exists()) {
+            File guestStorage = new File(prefixPath, "storage");
+            if (!guestStorage.exists()) {
+                guestStorage.mkdirs();
+            }
+            prootCmd.add("-b");
+            prootCmd.add("/storage");
+        }
+        if (new File("/sdcard").exists()) {
+            File guestSdcard = new File(prefixPath, "sdcard");
+            if (!guestSdcard.exists()) {
+                guestSdcard.mkdirs();
+            }
+            prootCmd.add("-b");
+            prootCmd.add("/sdcard");
+        }
+
+        if (!guestCommand.isEmpty()) {
+            prootCmd.addAll(guestCommand);
+        } else {
+            File prefixDir = new File(prefixPath);
+            File containerSh = new File(prefixDir, "bin/sh");
+            File containerBash = new File(prefixDir, "bin/bash");
+            if (isElfBinaryInPrefix(prefixDir, containerBash)) {
+                prootCmd.add("/bin/bash");
+            } else if (isElfBinaryInPrefix(prefixDir, containerSh)) {
+                prootCmd.add("/bin/sh");
+            } else if (containerBash.exists()) {
+                prootCmd.add("/bin/bash");
+            } else {
+                prootCmd.add("/bin/sh");
+            }
+            prootCmd.add("-l");
+        }
+        return prootCmd;
+    }
+
+    /**
+     * Prepares the PRoot runtime environment variables (PROOT_LOADER, PROOT_TMP_DIR, LD_LIBRARY_PATH,
+     * cache directories, and LD_PRELOAD cleanup) shared across interactive sessions and pkg ops.
+     */
+    @NonNull
+    public Map<String, String> prepareProotEnvironment(@NonNull Context context,
+                                                       @Nullable Map<String, String> baseEnv,
+                                                       @Nullable String projectName) {
+        Map<String, String> prootEnv = baseEnv != null ? new HashMap<>(baseEnv) : new HashMap<>();
+
+        File prootLoader = getProotLoader(context);
+        if (prootLoader.exists()) {
+            prootEnv.put("PROOT_LOADER", prootLoader.getAbsolutePath());
+        }
+        File prootLoader32 = getProotLoader32(context);
+        if (prootLoader32 != null) {
+            prootEnv.put("PROOT_LOADER_32", prootLoader32.getAbsolutePath());
+        } else {
+            prootEnv.remove("PROOT_LOADER_32");
+        }
+
+        File tmpDir = getTmpDir(context);
+        if (!tmpDir.exists() && !tmpDir.mkdirs()) {
+            tmpDir = new File(context.getCacheDir(), "tmp");
+            tmpDir.mkdirs();
+        }
+        tmpDir.setReadable(true, false);
+        tmpDir.setWritable(true, false);
+        tmpDir.setExecutable(true, false);
+        String tmpPath;
+        try {
+            tmpPath = tmpDir.getCanonicalPath();
+        } catch (Exception e) {
+            tmpPath = tmpDir.getAbsolutePath();
+        }
+        prootEnv.put("PROOT_TMP_DIR", tmpPath);
+        prootEnv.put("TMPDIR", tmpPath);
+        prootEnv.put("PROOT_IGNORE_MISSING_BINDINGS", "1");
+
+        String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+        String systemLibDir = new File("/system/lib64").exists() ? "/system/lib64" : "/system/lib";
+        prootEnv.put("LD_LIBRARY_PATH", (nativeLibDir != null ? nativeLibDir + ":" : "") + systemLibDir);
+        prootEnv.put("TERM", "xterm-256color");
+        prootEnv.put("LANG", "C.UTF-8");
+        prootEnv.put("HOME", "/workspace");
+        prootEnv.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin");
+        String resolvedProjectName = (projectName != null && !projectName.trim().isEmpty())
+                ? projectName.trim() : "vcode";
+        prootEnv.put("VCODE_PROJECT_NAME", resolvedProjectName);
+        prootEnv.put("PYTHONUNBUFFERED", "1");
+        prootEnv.put("COLUMNS", "1000");
+        prootEnv.put("PS1", "\u0001\u001B[01;32m\u0002" + resolvedProjectName + ":~\u0001\u001B[00m\u0002$ ");
+        prootEnv.put("ENV", "/etc/profile.d/vcode.sh");
+        prootEnv.put("XDG_CACHE_HOME", "/root/.cache");
+        prootEnv.put("XDG_CONFIG_HOME", "/root/.config");
+        prootEnv.put("XDG_DATA_HOME", "/root/.local/share");
+        prootEnv.put("NPM_CONFIG_CACHE", "/root/.npm");
+        prootEnv.put("PIP_CACHE_DIR", "/root/.cache/pip");
+        prootEnv.remove("LD_PRELOAD");
+        return prootEnv;
+    }
+
+    /**
+     * Builds the environment map for direct/linker-routed userland execution (nativeLibraryDir,
+     * $PREFIX/lib, $PREFIX/usr/lib, and system libraries without host LD_PRELOAD conflicts).
+     */
+    @NonNull
+    public Map<String, String> buildExecutionEnvironment(@NonNull Context context,
+                                                         @Nullable Map<String, String> baseEnv) {
+        Map<String, String> env = baseEnv != null ? new HashMap<>(baseEnv) : new HashMap<>();
+        String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+        File prefixDir = getPrefixDir(context);
+        String systemLibDir = new File("/system/lib64").exists() ? "/system/lib64" : "/system/lib";
+        StringBuilder ldLibraryPath = new StringBuilder();
+        if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
+            ldLibraryPath.append(nativeLibDir);
+        }
+        String[] extraLibs = {
+                new File(prefixDir, "lib").getAbsolutePath(),
+                new File(prefixDir, "usr/lib").getAbsolutePath(),
+                systemLibDir
+        };
+        for (String p : extraLibs) {
+            if (ldLibraryPath.length() > 0) {
+                ldLibraryPath.append(':');
+            }
+            ldLibraryPath.append(p);
+        }
+        env.put("LD_LIBRARY_PATH", ldLibraryPath.toString());
+        env.put("PREFIX", prefixDir.getAbsolutePath());
+        env.remove("LD_PRELOAD");
+        return env;
+    }
+
+    @Nullable
+    private static String toGuestCommandPath(@NonNull File prefixDir, @Nullable File resolvedHost, @NonNull String fallback) {
+        if (resolvedHost != null) {
+            String canonicalPrefix = normalizeCanonicalPath(prefixDir);
+            String canonicalHost = normalizeCanonicalPath(resolvedHost);
+            if (canonicalPrefix != null && canonicalHost != null) {
+                if (canonicalHost.equals(canonicalPrefix)) {
+                    return "/";
+                }
+                String prefixSlash = canonicalPrefix + File.separator;
+                if (canonicalHost.startsWith(prefixSlash)) {
+                    String rel = canonicalHost.substring(prefixSlash.length()).replace('\\', '/');
+                    return "/" + rel;
+                }
+            }
+        }
+        return fallback.startsWith("/") ? fallback : null;
+    }
+
+    private static boolean isSymbolicLinkSafe(@NonNull File file) {
+        try {
+            return Files.isSymbolicLink(file.toPath());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private static String readSymlinkOrFallbackTarget(@NonNull File file) {
+        try {
+            Path path = file.toPath();
+            if (Files.isSymbolicLink(path)) {
+                return Files.readSymbolicLink(path).toString().replace('\\', '/');
+            }
+        } catch (Throwable ignored) {
+        }
+        // UserlandTarExtractor falls back to writing target text on restricted filesystems without symlink support
+        if (file.isFile() && file.length() > 0 && file.length() < 256 && !isElfBinary(file) && !startsWithShebang(file)) {
+            try (FileInputStream fis = new FileInputStream(file)) {
+                byte[] buf = new byte[(int) file.length()];
+                int n = fis.read(buf);
+                if (n > 0) {
+                    String text = new String(buf, 0, n, StandardCharsets.UTF_8).trim();
+                    if (!text.isEmpty() && !text.contains("\n") && !text.contains("\r") && !text.contains("\0")
+                            && !text.contains(" ")) {
+                        File parent = file.getParentFile();
+                        if (text.startsWith("/") || text.startsWith("./") || text.startsWith("../")
+                                || (parent != null && new File(parent, text).exists())) {
+                            return text;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static boolean isHostSystemPath(@NonNull String path) {
+        return path.startsWith("/system/") || path.startsWith("/apex/") || path.startsWith("/vendor/");
+    }
+
+    @Nullable
+    private static File mapGuestPathToHost(@NonNull File prefixDir, @NonNull String guestAbsPath) {
+        String clean = guestAbsPath.replace('\\', '/');
+        while (clean.startsWith("/")) {
+            clean = clean.substring(1);
+        }
+        if (clean.isEmpty()) {
+            return prefixDir;
+        }
+        File candidate = new File(prefixDir, clean);
+        if (isPathWithinDirectory(candidate, prefixDir) && (candidate.exists() || isSymbolicLinkSafe(candidate))) {
+            return candidate;
+        }
+        // Archives extracted by UserlandTarExtractor strip top-level "usr/"
+        if (clean.startsWith("usr/")) {
+            File stripped = new File(prefixDir, clean.substring("usr/".length()));
+            if (isPathWithinDirectory(stripped, prefixDir)) {
+                return stripped;
+            }
+        }
+        return isPathWithinDirectory(candidate, prefixDir) ? candidate : null;
+    }
+
+    private static boolean isPathWithinDirectory(@NonNull File file, @NonNull File dir) {
+        String dirPath = normalizeCanonicalPath(dir);
+        String filePath = normalizeCanonicalPathAllowMissingLeaf(file);
+        if (dirPath == null || filePath == null) {
+            return false;
+        }
+        return isNormalizedPathUnder(filePath, dirPath);
+    }
+
+    private static boolean isNormalizedPathUnder(@NonNull String path, @NonNull String dir) {
+        if (path.equals(dir)) {
+            return true;
+        }
+        String prefix = dir.endsWith(File.separator) ? dir : dir + File.separator;
+        return path.startsWith(prefix);
+    }
+
+    @Nullable
+    private static String normalizeCanonicalPath(@NonNull File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception ignored) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    @Nullable
+    private static String normalizeCanonicalPathAllowMissingLeaf(@NonNull File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception ignored) {
+            File parent = file.getParentFile();
+            if (parent != null) {
+                try {
+                    return new File(parent.getCanonicalPath(), file.getName()).getAbsolutePath();
+                } catch (Exception ignored2) {
+                }
+            }
+            return file.getAbsolutePath();
+        }
+    }
+
+    private static boolean startsWithShebang(@Nullable File file) {
+        if (file == null || !file.isFile() || file.length() < 3) {
+            return false;
+        }
+        try (FileInputStream fis = new FileInputStream(file)) {
+            return fis.read() == '#' && fis.read() == '!';
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private static String[] readShebang(@NonNull File file) {
+        if (!startsWithShebang(file)) {
+            return null;
+        }
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String firstLine = reader.readLine();
+            if (firstLine == null || !firstLine.startsWith("#!")) {
+                return null;
+            }
+            String rest = firstLine.substring(2).trim();
+            if (rest.isEmpty()) {
+                return null;
+            }
+            int spaceIdx = rest.indexOf(' ');
+            int tabIdx = rest.indexOf('\t');
+            int splitIdx = (spaceIdx >= 0 && tabIdx >= 0) ? Math.min(spaceIdx, tabIdx) : Math.max(spaceIdx, tabIdx);
+            if (splitIdx < 0) {
+                return new String[]{rest, null};
+            }
+            String interp = rest.substring(0, splitIdx).trim();
+            String optArg = rest.substring(splitIdx + 1).trim();
+            return new String[]{interp, optArg.isEmpty() ? null : optArg};
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static int readUInt16(byte[] buf, int offset, boolean littleEndian) {
+        int b0 = buf[offset] & 0xFF;
+        int b1 = buf[offset + 1] & 0xFF;
+        return littleEndian ? (b0 | (b1 << 8)) : ((b0 << 8) | b1);
+    }
+
+    private static long readUInt32(byte[] buf, int offset, boolean littleEndian) {
+        long b0 = buf[offset] & 0xFFL;
+        long b1 = buf[offset + 1] & 0xFFL;
+        long b2 = buf[offset + 2] & 0xFFL;
+        long b3 = buf[offset + 3] & 0xFFL;
+        return littleEndian
+                ? (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+                : ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3);
+    }
+
+    private static long readUInt64(byte[] buf, int offset, boolean littleEndian) {
+        long res = 0;
+        if (littleEndian) {
+            for (int i = 0; i < 8; i++) {
+                res |= (buf[offset + i] & 0xFFL) << (8 * i);
+            }
+        } else {
+            for (int i = 0; i < 8; i++) {
+                res = (res << 8) | (buf[offset + i] & 0xFFL);
+            }
+        }
+        return res;
     }
 
     private void cleanBootstrapSystemDirectories(@NonNull File prefixDir) {

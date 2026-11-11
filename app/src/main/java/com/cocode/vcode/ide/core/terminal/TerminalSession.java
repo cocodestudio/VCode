@@ -6,18 +6,23 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.terminal.pty.PtyBridge;
-import com.cocode.vcode.ide.core.terminal.userland.HardwareCapabilityChecker;
 import com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager;
-import com.cocode.vcode.ide.core.terminal.userland.UserlandTarExtractor;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.UiUtils;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -265,6 +270,27 @@ public class TerminalSession {
                 writer.write("            ;;\n");
                 writer.write("    esac\n");
                 writer.write("}\n");
+
+                // Route userland binaries (bash, python3, node, pkg) through SELinux-permitted boundaries
+                UserlandBootstrapManager bootstrap = UserlandBootstrapManager.getInstance();
+                if (bootstrap.isInstalled(context) && !bootstrap.isProotAvailable(context)) {
+                    String[] tools = {"bash", "python3", "python", "node", "nodejs", "pkg"};
+                    for (String tool : tools) {
+                        List<String> routed = bootstrap.buildExecutionCommand(context, tool, null, projectRoot);
+                        if (!routed.isEmpty() && bootstrap.isExecutionTargetAllowed(context, routed)) {
+                            String argv0 = routed.get(0);
+                            if (routed.size() == 1 && ("/system/bin/sh".equals(argv0) || "/bin/sh".equals(argv0))) {
+                                continue;
+                            }
+                            writer.write("\n" + tool + "() {\n    ");
+                            for (int i = 0; i < routed.size(); i++) {
+                                if (i > 0) writer.write(" ");
+                                writer.write(escapeShellArg(routed.get(i)));
+                            }
+                            writer.write(" \"$@\"\n}\n");
+                        }
+                    }
+                }
             }
             env.put("ENV", hostScript.getAbsolutePath());
         } catch (Throwable ignored) {
@@ -322,75 +348,13 @@ public class TerminalSession {
                     userlandManager.ensureBaseEnvironment(context);
 
                     File prootBin = userlandManager.getProotBinary(context);
-                    File prootLoader = userlandManager.getProotLoader(context);
                     File homeDir = userlandManager.getHomeDir(context);
                     if (!homeDir.exists()) {
                         homeDir.mkdirs();
                     }
 
                     List<String> prootCmd = buildProotCommand(prootBin, prefixPath, projectRoot, homeDir);
-
-                    File libDir = userlandManager.getLibDir(context);
-                    if (!libDir.exists()) {
-                        libDir.mkdirs();
-                    }
-                    String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
-                    File nativeTalloc = new File(nativeLibDir, "libtalloc.so");
-                    if (nativeTalloc.exists()) {
-                        File tallocSo = new File(libDir, "libtalloc.so");
-                        File tallocSo2 = new File(libDir, "libtalloc.so.2");
-                        if (!tallocSo.exists()) {
-                            if (!UserlandTarExtractor.createSymlink(nativeTalloc.getAbsolutePath(), tallocSo)) {
-                                com.cocode.vcode.ide.utils.FileUtils.copyFile(nativeTalloc, tallocSo);
-                            }
-                        }
-                        if (!tallocSo2.exists()) {
-                            if (!UserlandTarExtractor.createSymlink(nativeTalloc.getAbsolutePath(), tallocSo2)) {
-                                com.cocode.vcode.ide.utils.FileUtils.copyFile(nativeTalloc, tallocSo2);
-                            }
-                        }
-                    }
-
-                    Map<String, String> prootEnv = new java.util.HashMap<>(env);
-                    if (prootLoader.exists()) {
-                        prootEnv.put("PROOT_LOADER", prootLoader.getAbsolutePath());
-                        prootEnv.put("PROOT_LOADER_32", prootLoader.getAbsolutePath());
-                    }
-                    File tmpDir = userlandManager.getTmpDir(context);
-                    if (!tmpDir.exists() && !tmpDir.mkdirs()) {
-                        tmpDir = new File(context.getCacheDir(), "tmp");
-                        tmpDir.mkdirs();
-                    }
-                    tmpDir.setReadable(true, false);
-                    tmpDir.setWritable(true, false);
-                    tmpDir.setExecutable(true, false);
-                    String tmpPath;
-                    try {
-                        tmpPath = tmpDir.getCanonicalPath();
-                    } catch (Exception e) {
-                        tmpPath = tmpDir.getAbsolutePath();
-                    }
-                    prootEnv.put("PROOT_TMP_DIR", tmpPath);
-                    prootEnv.put("TMPDIR", tmpPath);
-                    prootEnv.put("PROOT_IGNORE_MISSING_BINDINGS", "1");
-
-                    String systemLibDir = new File("/system/lib64").exists() ? "/system/lib64" : "/system/lib";
-                    prootEnv.put("LD_LIBRARY_PATH", nativeLibDir + ":" + systemLibDir);
-                    prootEnv.put("TERM", "xterm-256color");
-                    prootEnv.put("LANG", "C.UTF-8");
-                    prootEnv.put("HOME", "/workspace");
-                    prootEnv.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin");
-                    prootEnv.put("VCODE_PROJECT_NAME", resolvedProjectName);
-                    prootEnv.put("PYTHONUNBUFFERED", "1");
-                    prootEnv.put("COLUMNS", "1000");
-                    prootEnv.put("PS1", "\u0001\u001B[01;32m\u0002" + resolvedProjectName + ":~\u0001\u001B[00m\u0002$ ");
-                    prootEnv.put("ENV", "/etc/profile.d/vcode.sh");
-                    prootEnv.put("XDG_CACHE_HOME", "/root/.cache");
-                    prootEnv.put("XDG_CONFIG_HOME", "/root/.config");
-                    prootEnv.put("XDG_DATA_HOME", "/root/.local/share");
-                    prootEnv.put("NPM_CONFIG_CACHE", "/root/.npm");
-                    prootEnv.put("PIP_CACHE_DIR", "/root/.cache/pip");
-                    prootEnv.remove("LD_PRELOAD");
+                    Map<String, String> prootEnv = userlandManager.prepareProotEnvironment(context, env, resolvedProjectName);
 
                     String[] envArr = new String[prootEnv.size()];
                     int idx = 0;
@@ -413,36 +377,28 @@ public class TerminalSession {
                 }
             }
 
-            // Option B: Native system shell inside PTY
+            // Option B: Packaged/linker-routed userland shell or native system shell inside PTY
+            List<String> hostCmdList = null;
+            Map<String, String> hostEnv = null;
             if (p == null) {
                 isUserlandSession = false;
-                String shellPath = "/system/bin/sh";
-                if (!new File(shellPath).exists()) {
-                    String osName = System.getProperty("os.name", "").toLowerCase();
-                    if (osName.contains("win")) {
-                        shellPath = "cmd.exe";
-                    } else if (new File("/bin/sh").exists()) {
-                        shellPath = "/bin/sh";
-                    }
+                if (isUserland) {
+                    userlandManager.ensureExecutablePermissions(context);
                 }
+                hostCmdList = userlandManager.buildHostShellCommand(context, currentDir);
+                hostEnv = userlandManager.buildExecutionEnvironment(context, env);
+                hostEnv.put("COLUMNS", "1000");
+                hostEnv.put("LINES", String.valueOf(rows));
 
-                String[] cmd = new String[]{ shellPath, "-l" };
-                if (!new File(shellPath).exists()) {
-                    cmd = new String[]{ shellPath };
-                }
-
-                env.put("COLUMNS", "1000");
-                env.put("LINES", String.valueOf(rows));
-
-                String[] envArr = new String[env.size()];
+                String[] envArr = new String[hostEnv.size()];
                 int idx = 0;
-                for (Map.Entry<String, String> entry : env.entrySet()) {
+                for (Map.Entry<String, String> entry : hostEnv.entrySet()) {
                     envArr[idx++] = entry.getKey() + "=" + entry.getValue();
                 }
 
                 // Pass 1000 virtual columns to host mksh to prevent single-line horizontal scrolling and '<' overflow indicator
                 p = PtyBridge.createSubprocess(
-                        cmd,
+                        hostCmdList.toArray(new String[0]),
                         currentDir.getAbsolutePath(),
                         envArr,
                         rows,
@@ -456,18 +412,26 @@ public class TerminalSession {
                 outputStream = ptyProcess.getOutputStream();
             } else {
                 // Secondary fallback if native PTY fails
-                String shellPath = "/system/bin/sh";
-                if (!new File(shellPath).exists()) {
-                    if (new File("/bin/sh").exists()) {
-                        shellPath = "/bin/sh";
-                    } else {
-                        shellPath = "sh";
+                List<String> fallbackCmd = new ArrayList<>();
+                if (hostCmdList != null && !hostCmdList.isEmpty() && new File(hostCmdList.get(0)).exists()) {
+                    fallbackCmd.addAll(hostCmdList);
+                } else {
+                    String fallbackShell = "/system/bin/sh";
+                    if (!new File(fallbackShell).exists()) {
+                        if (new File("/bin/sh").exists()) {
+                            fallbackShell = "/bin/sh";
+                        } else if (System.getProperty("os.name", "").toLowerCase().contains("win")) {
+                            fallbackShell = "cmd.exe";
+                        } else {
+                            fallbackShell = "sh";
+                        }
                     }
+                    fallbackCmd.add(fallbackShell);
                 }
-                ProcessBuilder shPb = new ProcessBuilder(shellPath);
+                ProcessBuilder shPb = new ProcessBuilder(fallbackCmd);
                 shPb.directory(currentDir);
                 shPb.redirectErrorStream(true);
-                shPb.environment().putAll(env);
+                shPb.environment().putAll(hostEnv != null ? hostEnv : env);
                 fallbackProc = shPb.start();
                 fallbackProcess = fallbackProc;
                 inputStream = fallbackProc.getInputStream();
@@ -504,19 +468,50 @@ public class TerminalSession {
     }
 
     private void readProcessOutput(int expectedGen) {
-        try {
-            InputStream is = inputStream;
-            if (is == null) return;
-            java.io.Reader reader = new java.io.InputStreamReader(is, StandardCharsets.UTF_8);
-            char[] buf = new char[2048];
-            int read;
+        InputStream is = inputStream;
+        if (is == null) return;
+        readProcessOutputFromStream(is, expectedGen);
+    }
 
-            while (isRunning && sessionGeneration.get() == expectedGen && (read = reader.read(buf)) != -1) {
-                String chunk = new String(buf, 0, read);
+    void readTestStream(@NonNull InputStream is) {
+        isRunning = true;
+        int gen = sessionGeneration.incrementAndGet();
+        readProcessOutputFromStream(is, gen);
+    }
+
+    /**
+     * Reads raw PTY bytes and maintains UTF-8 code-point boundaries across arbitrary read chunks,
+     * holding incomplete trailing multi-byte sequences in carryOverStream until completed.
+     */
+    void readProcessOutputFromStream(@NonNull InputStream is, int expectedGen) {
+        ByteArrayOutputStream carryOverStream = new ByteArrayOutputStream();
+        CharsetDecoder utf8Decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(CodingErrorAction.REPLACE);
+        byte[] buffer = new byte[4096];
+
+        try {
+            int bytesRead;
+            while (isRunning && sessionGeneration.get() == expectedGen
+                    && (bytesRead = is.read(buffer)) != -1) {
+                if (bytesRead == 0) {
+                    continue;
+                }
+                String chunk = decodeUtf8Chunk(buffer, bytesRead, carryOverStream, utf8Decoder);
                 chunk = filterLinkerWarning(chunk);
                 if (!chunk.isEmpty()) {
                     synchronized (this) {
                         emulator.appendOutput(chunk);
+                    }
+                    notifyOutput();
+                }
+            }
+
+            if (isRunning && sessionGeneration.get() == expectedGen && carryOverStream.size() > 0) {
+                String tail = filterLinkerWarning(flushUtf8CarryOver(carryOverStream, utf8Decoder));
+                if (!tail.isEmpty()) {
+                    synchronized (this) {
+                        emulator.appendOutput(tail);
                     }
                     notifyOutput();
                 }
@@ -528,6 +523,106 @@ public class TerminalSession {
                 notifyOutput();
             }
         }
+    }
+
+    @NonNull
+    static String decodeUtf8Chunk(@NonNull byte[] buffer,
+                                  int bytesRead,
+                                  @NonNull ByteArrayOutputStream carryOverStream,
+                                  @NonNull CharsetDecoder decoder) {
+        if (bytesRead <= 0) {
+            return "";
+        }
+        int clampedRead = Math.min(bytesRead, buffer.length);
+
+        final byte[] combined;
+        final int totalLen;
+        if (carryOverStream.size() > 0) {
+            carryOverStream.write(buffer, 0, clampedRead);
+            combined = carryOverStream.toByteArray();
+            totalLen = combined.length;
+            carryOverStream.reset();
+        } else {
+            combined = buffer;
+            totalLen = clampedRead;
+        }
+
+        int completeLen = findCompleteUtf8Length(combined, totalLen);
+        if (completeLen < totalLen) {
+            carryOverStream.write(combined, completeLen, totalLen - completeLen);
+        }
+        if (completeLen <= 0) {
+            return "";
+        }
+
+        try {
+            decoder.reset();
+            CharBuffer decoded = decoder.decode(ByteBuffer.wrap(combined, 0, completeLen));
+            return decoded.toString();
+        } catch (CharacterCodingException e) {
+            return new String(combined, 0, completeLen, StandardCharsets.UTF_8);
+        }
+    }
+
+    @NonNull
+    static String flushUtf8CarryOver(@NonNull ByteArrayOutputStream carryOverStream,
+                                     @NonNull CharsetDecoder decoder) {
+        if (carryOverStream.size() == 0) {
+            return "";
+        }
+        byte[] remaining = carryOverStream.toByteArray();
+        carryOverStream.reset();
+        try {
+            decoder.reset();
+            CharBuffer decoded = decoder.decode(ByteBuffer.wrap(remaining));
+            return decoded.toString();
+        } catch (CharacterCodingException e) {
+            return new String(remaining, StandardCharsets.UTF_8);
+        }
+    }
+
+    /**
+     * Scans the tail of a UTF-8 byte buffer using high-bit continuation masks (0x80) to find
+     * the byte index immediately after the last complete UTF-8 character or invalid byte sequence.
+     */
+    static int findCompleteUtf8Length(@NonNull byte[] bytes, int length) {
+        if (length <= 0) {
+            return 0;
+        }
+        int last = bytes[length - 1] & 0xFF;
+        if ((last & 0x80) == 0) {
+            return length;
+        }
+
+        int idx = length - 1;
+        int continuationCount = 0;
+        while (idx >= 0 && (bytes[idx] & 0xC0) == 0x80 && continuationCount < 3) {
+            continuationCount++;
+            idx--;
+        }
+
+        if (idx < 0) {
+            return length;
+        }
+
+        int lead = bytes[idx] & 0xFF;
+        if ((lead & 0x80) == 0 || (lead & 0xC0) == 0x80) {
+            return length;
+        }
+
+        final int expectedLen;
+        if (lead >= 0xC2 && lead <= 0xDF) {
+            expectedLen = 2;
+        } else if (lead >= 0xE0 && lead <= 0xEF) {
+            expectedLen = 3;
+        } else if (lead >= 0xF0 && lead <= 0xF4) {
+            expectedLen = 4;
+        } else {
+            return length;
+        }
+
+        int available = length - idx;
+        return available < expectedLen ? idx : length;
     }
 
     private static String filterLinkerWarning(String text) {
@@ -1026,84 +1121,7 @@ public class TerminalSession {
                                           @NonNull String prefixPath,
                                           @NonNull File projectRoot,
                                           @NonNull File homeDir) {
-        List<String> prootCmd = new ArrayList<>();
-        prootCmd.add(prootBin.getAbsolutePath());
-        prootCmd.add("--link2symlink"); // link2symlink extension for emulating hardlinks on Android storage
-        prootCmd.add("-r");
-        prootCmd.add(prefixPath);
-        prootCmd.add("-0"); // root emulation
-        prootCmd.add("-w");
-        prootCmd.add("/workspace");
-        prootCmd.add("-b");
-        prootCmd.add("/dev");
-        prootCmd.add("-b");
-        prootCmd.add("/dev/pts");
-        prootCmd.add("-b");
-        prootCmd.add("/proc");
-        prootCmd.add("-b");
-        prootCmd.add("/sys");
-        if (new File("/system").exists()) {
-            prootCmd.add("-b");
-            prootCmd.add("/system");
-        }
-        if (new File("/apex").exists()) {
-            prootCmd.add("-b");
-            prootCmd.add("/apex");
-        }
-        if (new File("/vendor").exists()) {
-            prootCmd.add("-b");
-            prootCmd.add("/vendor");
-        }
-        if (new File("/linkerconfig").exists()) {
-            File guestLinkerConfig = new File(prefixPath, "linkerconfig");
-            if (!guestLinkerConfig.exists()) {
-                guestLinkerConfig.mkdirs();
-            }
-            prootCmd.add("-b");
-            prootCmd.add("/linkerconfig");
-        }
-        prootCmd.add("-b");
-        prootCmd.add(projectRoot.getAbsolutePath() + ":/workspace");
-        prootCmd.add("-b");
-        prootCmd.add(homeDir.getAbsolutePath() + ":/root");
-        if (new File("/storage").exists()) {
-            File guestStorage = new File(prefixPath, "storage");
-            if (!guestStorage.exists()) {
-                guestStorage.mkdirs();
-            }
-            prootCmd.add("-b");
-            prootCmd.add("/storage");
-        }
-        if (new File("/sdcard").exists()) {
-            File guestSdcard = new File(prefixPath, "sdcard");
-            if (!guestSdcard.exists()) {
-                guestSdcard.mkdirs();
-            }
-            prootCmd.add("-b");
-            prootCmd.add("/sdcard");
-        }
-
-        // Prefer /bin/bash if installed for full Readline and desktop-grade multiline editing,
-        // otherwise fall back to Alpine's BusyBox /bin/sh.
-        File containerSh = new File(prefixPath, "bin/sh");
-        File containerBash = new File(prefixPath, "bin/bash");
-        if (isElfBinary(containerBash)) {
-            prootCmd.add("/bin/bash");
-            prootCmd.add("-l");
-        } else if (isElfBinary(containerSh)) {
-            prootCmd.add("/bin/sh");
-            prootCmd.add("-l");
-        } else if (containerBash.exists()) {
-            prootCmd.add("/bin/bash");
-            prootCmd.add("-l");
-        } else {
-            prootCmd.add("/bin/sh");
-            prootCmd.add("-l");
-        }
-        return prootCmd;
-    }
-
-    private static boolean isElfBinary(File file) {
-        return com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager.isElfBinary(file);
+        return UserlandBootstrapManager.buildProotCommand(
+                prootBin, prefixPath, projectRoot, homeDir, "/workspace", Collections.emptyList());
     }
 }

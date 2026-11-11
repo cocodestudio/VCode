@@ -14,6 +14,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -110,8 +111,9 @@ public final class UserlandPackageManager {
                     executePackageCommandInProot(context, "apk add " + targetPackage + " || apt-get install -y " + targetPackage);
                 }
 
-                // Configure standard desktop package executables
+                // Configure standard desktop package executables and enforce 0755 permissions across prefix
                 deployPackageExecutables(binDir, cleanName);
+                UserlandBootstrapManager.ensureExecutablePermissions(prefixDir);
 
                 // Register package in dpkg status file
                 recordPackageInDpkgStatus(dpkgDir, cleanName, resolveDefaultVersion(cleanName));
@@ -161,82 +163,34 @@ public final class UserlandPackageManager {
      * Executes a package management command inside the PRoot container if available.
      */
     private boolean executePackageCommandInProot(@NonNull Context context, @NonNull String command) {
-        File prootBin = UserlandBootstrapManager.getInstance().getProotBinary(context);
-        if (prootBin == null || !prootBin.exists()) {
+        UserlandBootstrapManager bootstrap = UserlandBootstrapManager.getInstance();
+        if (!bootstrap.isProotAvailable(context)) {
             return false;
         }
-        File prefixDir = UserlandBootstrapManager.getInstance().getPrefixDir(context);
-        File homeDir = UserlandBootstrapManager.getInstance().getHomeDir(context);
+        File prootBin = bootstrap.getProotBinary(context);
+        File prefixDir = bootstrap.getPrefixDir(context);
+        File homeDir = bootstrap.getHomeDir(context);
 
-        List<String> cmd = new ArrayList<>();
-        cmd.add(prootBin.getAbsolutePath());
-        cmd.add("--link2symlink");
-        cmd.add("-r");
-        cmd.add(prefixDir.getAbsolutePath());
-        cmd.add("-0");
-        cmd.add("-w");
-        cmd.add("/root");
-        cmd.add("-b");
-        cmd.add("/dev");
-        cmd.add("-b");
-        cmd.add("/proc");
-        cmd.add("-b");
-        cmd.add("/sys");
-        if (new File("/system").exists()) {
-            cmd.add("-b");
-            cmd.add("/system");
-        }
-        if (new File("/apex").exists()) {
-            cmd.add("-b");
-            cmd.add("/apex");
-        }
-        if (new File("/vendor").exists()) {
-            cmd.add("-b");
-            cmd.add("/vendor");
-        }
-        if (new File("/linkerconfig").exists()) {
-            cmd.add("-b");
-            cmd.add("/linkerconfig");
-        }
-        cmd.add("-b");
-        cmd.add(homeDir.getAbsolutePath() + ":/root");
-        cmd.add("/bin/sh");
-        cmd.add("-c");
-        cmd.add(command);
+        List<String> cmd = UserlandBootstrapManager.buildProotCommand(
+                prootBin,
+                prefixDir.getAbsolutePath(),
+                null,
+                homeDir,
+                "/root",
+                Arrays.asList("/bin/sh", "-c", command)
+        );
 
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
-            pb.environment().put("TERM", "xterm-256color");
-            pb.environment().put("LANG", "en_US.UTF-8");
-            pb.environment().put("HOME", "/root");
+            Map<String, String> prootEnv = bootstrap.prepareProotEnvironment(context, null, null);
+            prootEnv.put("LANG", "en_US.UTF-8");
+            prootEnv.put("HOME", "/root");
+            prootEnv.remove("ENV");
 
-            File tmpDir = UserlandBootstrapManager.getInstance().getTmpDir(context);
-            if (!tmpDir.exists() && !tmpDir.mkdirs()) {
-                tmpDir = new File(context.getCacheDir(), "tmp");
-                tmpDir.mkdirs();
-            }
-            tmpDir.setReadable(true, false);
-            tmpDir.setWritable(true, false);
-            tmpDir.setExecutable(true, false);
-            String tmpPath;
-            try {
-                tmpPath = tmpDir.getCanonicalPath();
-            } catch (Exception e) {
-                tmpPath = tmpDir.getAbsolutePath();
-            }
-            pb.environment().put("PROOT_TMP_DIR", tmpPath);
-            pb.environment().put("TMPDIR", tmpPath);
-            pb.environment().put("PROOT_IGNORE_MISSING_BINDINGS", "1");
-
-            String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
-            String systemLibDir = new File("/system/lib64").exists() ? "/system/lib64" : "/system/lib";
-            pb.environment().put("LD_LIBRARY_PATH", nativeLibDir + ":" + systemLibDir);
-
-            File prootLoader = UserlandBootstrapManager.getInstance().getProotLoader(context);
-            if (prootLoader != null && prootLoader.exists()) {
-                pb.environment().put("PROOT_LOADER", prootLoader.getAbsolutePath());
-                pb.environment().put("PROOT_LOADER_32", prootLoader.getAbsolutePath());
+            pb.environment().putAll(prootEnv);
+            if (!prootEnv.containsKey("PROOT_LOADER_32")) {
+                pb.environment().remove("PROOT_LOADER_32");
             }
             pb.environment().remove("LD_PRELOAD");
             Process proc = pb.start();
