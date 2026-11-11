@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.diagnostic;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -13,15 +14,21 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Thread-safe accumulator for diagnostics and editor problems produced by {@link DiagnosticRule} passes.
- * Unifies LSP 3.17 {@link Diagnostic} models and editor {@link Problem} representations with zero data loss.
+ * Thread-safe accumulator and two-lane problem cache for diagnostic passes.
+ * Keeps fast-lane (syntactic) and slow-lane (semantic) results isolated per URI so
+ * neither lane clears the other while typing.
  */
 public final class DiagnosticCollector {
 
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<Problem> problems = new ArrayList<>();
+
+    private final ConcurrentHashMap<String, List<Problem>> fastLaneCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<Problem>> slowLaneCache = new ConcurrentHashMap<>();
+    private final Object laneLock = new Object();
 
     public synchronized void report(@NonNull Diagnostic diagnostic) {
         if (diagnostic != null) {
@@ -32,17 +39,7 @@ public final class DiagnosticCollector {
     public synchronized void report(@NonNull Problem problem) {
         if (problem != null) {
             problems.add(problem);
-            // Also maintain corresponding Diagnostic representation for LSP callers
-            int line0 = Math.max(0, problem.getLine() - 1);
-            int col0 = Math.max(0, problem.getColumn() - 1);
-            int len = Math.max(1, problem.getLength());
-            LspRange range = new LspRange(
-                    new LspPosition(line0, col0),
-                    new LspPosition(line0, col0 + len)
-            );
-            DiagnosticSeverity sev = mapProblemSeverity(problem.getSeverity());
-            String codeStr = problem.getCode() != null ? problem.getCode() : "";
-            diagnostics.add(new Diagnostic(range, sev, codeStr, "diagnostic", problem.getMessage()));
+            diagnostics.add(toDiagnostic(problem));
         }
     }
 
@@ -62,24 +59,224 @@ public final class DiagnosticCollector {
         if (!problems.isEmpty()) {
             return Collections.unmodifiableList(new ArrayList<>(problems));
         }
-        // Synthesize Problem list from reported Diagnostics if rules reported Diagnostics directly
-        List<Problem> result = new ArrayList<>(diagnostics.size());
-        for (Diagnostic d : diagnostics) {
-            int line = (d.range != null && d.range.start != null) ? d.range.start.line + 1 : 1;
-            int col = (d.range != null && d.range.start != null) ? d.range.start.character + 1 : 1;
-            int len = 1;
-            if (d.range != null && d.range.start != null && d.range.end != null) {
-                len = Math.max(1, d.range.end.character - d.range.start.character);
+        return toProblems(diagnostics, fallbackFile);
+    }
+
+    /**
+     * Updates the fast-lane cache slot for {@code uri} and immediately returns the merged
+     * view combining fast-lane and slow-lane problems for that URI.
+     */
+    @NonNull
+    public List<Problem> updateFastLane(@Nullable String uri, @Nullable List<Problem> fastProblems) {
+        String key = normalizeUriKey(uri);
+        if (key == null) {
+            return Collections.emptyList();
+        }
+        List<Problem> snapshot = snapshotList(fastProblems);
+        synchronized (laneLock) {
+            fastLaneCache.put(key, snapshot);
+            return mergeLocked(key, extractFallbackFile(snapshot, key));
+        }
+    }
+
+    /**
+     * Updates the slow-lane cache slot for {@code uri} and immediately returns the merged
+     * view combining fast-lane and slow-lane problems without discarding fast-lane errors.
+     */
+    @NonNull
+    public List<Problem> updateSlowLane(@Nullable String uri, @Nullable List<Problem> slowProblems) {
+        String key = normalizeUriKey(uri);
+        if (key == null) {
+            return Collections.emptyList();
+        }
+        List<Problem> snapshot = snapshotList(slowProblems);
+        synchronized (laneLock) {
+            slowLaneCache.put(key, snapshot);
+            return mergeLocked(key, extractFallbackFile(snapshot, key));
+        }
+    }
+
+    /**
+     * Converts fast-lane LSP diagnostics into {@link Problem} entries and updates the fast slot.
+     */
+    @NonNull
+    public List<Problem> updateFastLaneDiagnostics(@Nullable String uri,
+                                                   @Nullable File fallbackFile,
+                                                   @Nullable List<Diagnostic> fastDiagnostics) {
+        File resolved = fallbackFile != null ? fallbackFile : fileFromUri(uri);
+        return updateFastLane(uri, toProblems(fastDiagnostics, resolved));
+    }
+
+    /**
+     * Converts slow-lane LSP diagnostics into {@link Problem} entries and updates the slow slot.
+     */
+    @NonNull
+    public List<Problem> updateSlowLaneDiagnostics(@Nullable String uri,
+                                                   @Nullable File fallbackFile,
+                                                   @Nullable List<Diagnostic> slowDiagnostics) {
+        File resolved = fallbackFile != null ? fallbackFile : fileFromUri(uri);
+        return updateSlowLane(uri, toProblems(slowDiagnostics, resolved));
+    }
+
+    /**
+     * Returns an immutable merged snapshot of fast-lane and slow-lane problems for {@code uri}.
+     */
+    @NonNull
+    public List<Problem> getMergedProblems(@Nullable String uri) {
+        String key = normalizeUriKey(uri);
+        if (key == null) {
+            return Collections.emptyList();
+        }
+        synchronized (laneLock) {
+            return mergeLocked(key, fileFromUri(key));
+        }
+    }
+
+    @NonNull
+    public ConcurrentHashMap<String, List<Problem>> getFastLaneCache() {
+        return fastLaneCache;
+    }
+
+    @NonNull
+    public ConcurrentHashMap<String, List<Problem>> getSlowLaneCache() {
+        return slowLaneCache;
+    }
+
+    public void clearUri(@Nullable String uri) {
+        String key = normalizeUriKey(uri);
+        if (key == null) return;
+        synchronized (laneLock) {
+            fastLaneCache.remove(key);
+            slowLaneCache.remove(key);
+        }
+    }
+
+    public void clearLanes() {
+        synchronized (laneLock) {
+            fastLaneCache.clear();
+            slowLaneCache.clear();
+        }
+    }
+
+    @NonNull
+    public static List<Problem> toProblems(@Nullable List<Diagnostic> items, @Nullable File fallbackFile) {
+        if (items == null || items.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Problem> result = new ArrayList<>(items.size());
+        for (Diagnostic d : items) {
+            if (d != null) {
+                result.add(toProblem(d, fallbackFile));
             }
-            Problem.Severity sev = Problem.Severity.WARNING;
-            if (d.severity == DiagnosticSeverity.ERROR) {
-                sev = Problem.Severity.ERROR;
-            } else if (d.severity == DiagnosticSeverity.INFORMATION) {
-                sev = Problem.Severity.INFO;
-            }
-            result.add(new Problem(fallbackFile, line, col, len, d.message, sev, d.code));
         }
         return Collections.unmodifiableList(result);
+    }
+
+    @NonNull
+    public static Problem toProblem(@NonNull Diagnostic d, @Nullable File fallbackFile) {
+        int line = (d.range != null && d.range.start != null) ? d.range.start.line + 1 : 1;
+        int col = (d.range != null && d.range.start != null) ? d.range.start.character + 1 : 1;
+        int len = 1;
+        if (d.range != null && d.range.start != null && d.range.end != null) {
+            len = Math.max(1, d.range.end.character - d.range.start.character);
+        }
+        Problem.Severity sev = Problem.Severity.WARNING;
+        if (d.severity == DiagnosticSeverity.ERROR) {
+            sev = Problem.Severity.ERROR;
+        } else if (d.severity == DiagnosticSeverity.INFORMATION) {
+            sev = Problem.Severity.INFO;
+        }
+        return new Problem(fallbackFile, line, col, len, d.message, sev, d.code, d.data);
+    }
+
+    @NonNull
+    public static List<Diagnostic> toDiagnostics(@Nullable List<Problem> items) {
+        if (items == null || items.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Diagnostic> result = new ArrayList<>(items.size());
+        for (Problem p : items) {
+            if (p != null) {
+                result.add(toDiagnostic(p));
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    @NonNull
+    public static Diagnostic toDiagnostic(@NonNull Problem problem) {
+        int line0 = Math.max(0, problem.getLine() - 1);
+        int col0 = Math.max(0, problem.getColumn() - 1);
+        int len = Math.max(1, problem.getLength());
+        LspRange range = new LspRange(
+                new LspPosition(line0, col0),
+                new LspPosition(line0, col0 + len)
+        );
+        DiagnosticSeverity sev = mapProblemSeverity(problem.getSeverity());
+        String codeStr = problem.getCode() != null ? problem.getCode() : "";
+        return new Diagnostic(range, sev, codeStr, "diagnostic", problem.getMessage(), null, problem.getData());
+    }
+
+    @Nullable
+    public static String normalizeUriKey(@Nullable String uri) {
+        if (uri == null || uri.isEmpty()) {
+            return null;
+        }
+        String normalized = UriNormalizer.normalize(uri);
+        return (normalized != null && !normalized.isEmpty()) ? normalized : uri;
+    }
+
+    @NonNull
+    private List<Problem> mergeLocked(@NonNull String key, @Nullable File fallbackFile) {
+        List<Problem> fast = fastLaneCache.get(key);
+        List<Problem> slow = slowLaneCache.get(key);
+        if ((fast == null || fast.isEmpty()) && (slow == null || slow.isEmpty())) {
+            return Collections.emptyList();
+        }
+        int capacity = (fast != null ? fast.size() : 0) + (slow != null ? slow.size() : 0);
+        List<Problem> combined = new ArrayList<>(capacity);
+        if (fast != null) {
+            combined.addAll(fast);
+        }
+        if (slow != null) {
+            combined.addAll(slow);
+        }
+        File targetFile = fallbackFile;
+        if (targetFile == null && !combined.isEmpty()) {
+            targetFile = combined.get(0).getFile();
+        }
+        List<Problem> merged = DiagnosticEngine.deduplicateAndSort(targetFile, combined);
+        return Collections.unmodifiableList(merged);
+    }
+
+    @NonNull
+    private static List<Problem> snapshotList(@Nullable List<Problem> problems) {
+        if (problems == null || problems.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Problem> copy = new ArrayList<>(problems.size());
+        for (Problem p : problems) {
+            if (p != null) {
+                copy.add(p);
+            }
+        }
+        return copy.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(copy);
+    }
+
+    @Nullable
+    private static File extractFallbackFile(@NonNull List<Problem> snapshot, @NonNull String normalizedKey) {
+        for (Problem p : snapshot) {
+            if (p.getFile() != null) {
+                return p.getFile();
+            }
+        }
+        return fileFromUri(normalizedKey);
+    }
+
+    @Nullable
+    private static File fileFromUri(@Nullable String uri) {
+        String key = normalizeUriKey(uri);
+        return key != null ? new File(key) : null;
     }
 
     public synchronized int size() {

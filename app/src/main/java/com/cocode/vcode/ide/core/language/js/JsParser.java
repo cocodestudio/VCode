@@ -2423,11 +2423,37 @@ public class JsParser {
                 tree.nodeEnd[declNode] = getOffset(stream, source, i);
 
             } else {
+                int errTok = i;
                 int errStart = stream.tokenStart[i];
                 int next = skipToken(stream, i);
                 int errEnd = getOffset(stream, source, next);
                 String tokStr = (source != null && errStart >= 0 && errEnd <= source.length()) ? source.substring(errStart, errEnd) : "";
                 tree.addNode(JsSyntaxTree.N_ERROR, errStart, errEnd, parent, "Syntax error: unexpected token '" + tokStr + "' in declaration");
+                if (stream.types[errTok] == TokenStream.TK_PUNCT) {
+                    char pc = source.charAt(errStart);
+                    if (pc == ';') {
+                        i = next;
+                        break;
+                    } else if (pc == '}') {
+                        break;
+                    } else if (pc == ',') {
+                        i = next;
+                        continue;
+                    }
+                }
+                if (stream.types[errTok] == TokenStream.TK_OPERATOR && "=".equals(tokStr)) {
+                    i = parseExpressionTokens(source, stream, tree, next, parent, STOP_VAR_DECL);
+                    if (i < stream.length && stream.types[i] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[i]) == ',') {
+                        i = skipToken(stream, i);
+                        continue;
+                    }
+                    break;
+                }
+                int afterErr = skipWhitespaceAndComments(stream, next);
+                if (afterErr >= stream.length || hasNewlineBetween(source, stream, errTok, afterErr)) {
+                    i = next;
+                    break;
+                }
                 i = next;
                 continue;
             }

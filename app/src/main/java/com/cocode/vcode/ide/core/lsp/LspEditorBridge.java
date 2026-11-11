@@ -5,6 +5,8 @@ import android.os.Looper;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
@@ -23,6 +25,7 @@ import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.service.Callback;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.Scheduler;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
@@ -40,9 +43,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <h3>Responsibilities</h3>
  * <ul>
  *   <li>Listens to text changes via {@link ContentChangeListener}.</li>
- *   <li>Debounces rapid keystrokes (300 ms) before dispatching diagnostic requests.</li>
+ *   <li>Debounces rapid keystrokes across fast (100 ms) and slow (300 ms) diagnostic lanes.</li>
  *   <li>Builds an {@link LspDocument} snapshot from the editor's current text on every change.</li>
- *   <li>Feeds LSP diagnostic results to {@link CodeEditText#applyDiagnostics(List)}.</li>
+ *   <li>Feeds merged diagnostic results to {@link CodeEditText#applyDiagnostics(List)}.</li>
  *   <li>Exposes async methods for completion, definition, references, and signature help
  *       that callers can invoke directly (e.g., from a long-press context menu).</li>
  * </ul>
@@ -60,7 +63,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class LspEditorBridge {
 
-    private static final long DIAGNOSTIC_DEBOUNCE_MS = 300L;
     private static final long COMPLETION_DEBOUNCE_MS = 100L;
     /**
      * Tracks whether the one-time incremental project index scan has been started
@@ -87,9 +89,11 @@ public final class LspEditorBridge {
      * Active cancellation tokens for ongoing background diagnostic and completion jobs.
      * Cancelled instantly on every keystroke to abort stale worker tasks without CPU churn.
      */
-    private volatile CancellationToken activeDiagnosticToken;
+    private volatile CancellationToken activeFastDiagnosticToken;
+    private volatile CancellationToken activeSlowDiagnosticToken;
     private volatile CancellationToken activeCompletionToken;
-    private final Runnable diagnosticRunnable = this::performDiagnostics;
+    private final Runnable fastDiagnosticRunnable = () -> performLaneDiagnostics(DiagnosticLane.FAST);
+    private final Runnable slowDiagnosticRunnable = () -> performLaneDiagnostics(DiagnosticLane.SLOW);
     private final Runnable updateProjectIndexRunnable = this::updateProjectIndex;
     private static final long PROJECT_INDEX_DEBOUNCE_MS = 150L;
     private static final long CHANGE_SYNC_DEBOUNCE_MS = 75L;
@@ -140,8 +144,7 @@ public final class LspEditorBridge {
         contentSyncPending = false;
         if (!attached || editor == null) return;
         streamDidOpen();
-        mainHandler.removeCallbacks(diagnosticRunnable);
-        mainHandler.post(diagnosticRunnable);
+        scheduleInitialDiagnosticPasses();
     };
 
     // -------------------------------------------------------------------------
@@ -526,20 +529,14 @@ public final class LspEditorBridge {
         if (!attached || editor == null) return;
         lastActionWasTextChange = true;
 
-        // Cancel active background tasks immediately to prevent CPU churn without allocating new objects
-        if (activeDiagnosticToken != null) {
-            activeDiagnosticToken.cancel();
-            activeDiagnosticToken = null;
-        }
         cancelPendingCompletion();
 
         // Reschedule debounced LSP document change sync
         mainHandler.removeCallbacks(changeSyncRunnable);
         mainHandler.postDelayed(changeSyncRunnable, CHANGE_SYNC_DEBOUNCE_MS);
 
-        // Reschedule debounced diagnostics
-        mainHandler.removeCallbacks(diagnosticRunnable);
-        mainHandler.postDelayed(diagnosticRunnable, DIAGNOSTIC_DEBOUNCE_MS);
+        // Cancel stale workers and reschedule fast (100 ms) and slow (300 ms) diagnostic lanes
+        rescheduleDebouncedDiagnosticPasses();
 
         // Reschedule debounced in-memory live-buffer symbol update (150ms, zero disk segment writes)
         mainHandler.removeCallbacks(updateProjectIndexRunnable);
@@ -657,7 +654,10 @@ public final class LspEditorBridge {
     public void setDiagnosticsEnabled(boolean enabled) {
         this.diagnosticsEnabled = enabled;
         if (!enabled) {
-            mainHandler.removeCallbacks(diagnosticRunnable);
+            cancelPendingDiagnostics();
+            if (currentFile != null) {
+                DiagnosticEngine.clearLaneCache(currentFile.getAbsolutePath());
+            }
             if (editor != null) editor.applyDiagnostics(Collections.emptyList());
             if (editorCallback != null && currentFile != null) {
                 editorCallback.reportProblems(currentFile, Collections.emptyList());
@@ -684,6 +684,7 @@ public final class LspEditorBridge {
             final boolean isSwitchingFile = !previousFile.equals(file);
             if (isSwitchingFile) {
                 String prevPath = previousFile.getAbsolutePath();
+                DiagnosticEngine.clearLaneCache(prevPath);
                 LanguageServiceFacade.getInstance().didClose(prevPath);
             }
             if (prevSnap != null || isSwitchingFile) {
@@ -746,16 +747,18 @@ public final class LspEditorBridge {
         // diagnostics immediately at that point (see textLoadListener). Note this can't be
         // detected via contentListener/OnContentChangeListener — setText() is a bulk load
         // that never triggers it (see contentSyncPending).
-        mainHandler.removeCallbacks(diagnosticRunnable);
+        cancelPendingDiagnostics();
         this.contentSyncPending = (file != null);
         if (contentSyncPending) {
+            final File expectedFile = file;
             // Watchdog fallback: if text loading finishes without a listener event or setText is skipped,
             // ensure contentSyncPending is automatically cleared after 800ms.
             mainHandler.postDelayed(() -> {
-                if (contentSyncPending && attached && editor != null && !editor.isSettingText()) {
+                if (contentSyncPending && attached && editor != null && !editor.isSettingText()
+                        && expectedFile != null && expectedFile.equals(currentFile)) {
                     contentSyncPending = false;
                     streamDidOpen();
-                    mainHandler.post(diagnosticRunnable);
+                    scheduleInitialDiagnosticPasses();
                 }
             }, 800L);
         }
@@ -765,8 +768,7 @@ public final class LspEditorBridge {
         if (!attached || !contentSyncPending) return;
         contentSyncPending = false;
         streamDidOpen();
-        mainHandler.removeCallbacks(diagnosticRunnable);
-        mainHandler.post(diagnosticRunnable);
+        scheduleInitialDiagnosticPasses();
     }
 
     /**
@@ -1236,13 +1238,9 @@ public final class LspEditorBridge {
     public void detach() {
         attached = false;
         contentSyncPending = false;
-        if (activeDiagnosticToken != null) {
-            activeDiagnosticToken.cancel();
-            activeDiagnosticToken = null;
-        }
+        cancelPendingDiagnostics();
         cancelPendingCompletion();
         mainHandler.removeCallbacks(changeSyncRunnable);
-        mainHandler.removeCallbacks(diagnosticRunnable);
         mainHandler.removeCallbacks(signatureHelpRunnable);
         mainHandler.removeCallbacks(updateProjectIndexRunnable);
         if (editor != null) {
@@ -1390,7 +1388,37 @@ public final class LspEditorBridge {
     // Private — LSP → legacy CompletionItem conversion
     // -------------------------------------------------------------------------
 
-    private void performDiagnostics() {
+    private void cancelPendingDiagnostics() {
+        mainHandler.removeCallbacks(fastDiagnosticRunnable);
+        mainHandler.removeCallbacks(slowDiagnosticRunnable);
+        if (activeFastDiagnosticToken != null) {
+            activeFastDiagnosticToken.cancel();
+            activeFastDiagnosticToken = null;
+        }
+        if (activeSlowDiagnosticToken != null) {
+            activeSlowDiagnosticToken.cancel();
+            activeSlowDiagnosticToken = null;
+        }
+    }
+
+    private void scheduleInitialDiagnosticPasses() {
+        cancelPendingDiagnostics();
+        if (!attached || editor == null || !diagnosticsEnabled) return;
+        if (editorCallback != null && currentFile != null) {
+            editorCallback.reportDiagnosticLoading(currentFile);
+        }
+        mainHandler.post(fastDiagnosticRunnable);
+        mainHandler.post(slowDiagnosticRunnable);
+    }
+
+    private void rescheduleDebouncedDiagnosticPasses() {
+        cancelPendingDiagnostics();
+        if (!attached || editor == null || !diagnosticsEnabled) return;
+        mainHandler.postDelayed(fastDiagnosticRunnable, Scheduler.FAST_DIAGNOSTIC_DEBOUNCE_MS);
+        mainHandler.postDelayed(slowDiagnosticRunnable, Scheduler.SLOW_DIAGNOSTIC_DEBOUNCE_MS);
+    }
+
+    private void performLaneDiagnostics(DiagnosticLane lane) {
         if (!attached || editor == null || !diagnosticsEnabled) return;
         // Defense in depth: if we're still waiting for the post-file-switch content sync
         // (see contentSyncPending), check if editor is actually still setting text.
@@ -1411,6 +1439,7 @@ public final class LspEditorBridge {
         // Fast-path: empty documents have no diagnostics. Checking line-by-line avoids
         // flattening Content on the UI thread just to verify emptiness.
         if (isContentBlank(content)) {
+            DiagnosticEngine.clearLaneCache(currentFile.getAbsolutePath());
             editor.applyDiagnostics(Collections.emptyList());
             if (editorCallback != null) {
                 editorCallback.reportProblems(currentFile, Collections.emptyList());
@@ -1425,19 +1454,25 @@ public final class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final Content.ContentSnapshot contentSnap = content.snapshot();
 
-        activeDiagnosticToken = new CancellationToken();
-        final CancellationToken token = activeDiagnosticToken;
-
-        if (editorCallback != null) {
-            editorCallback.reportDiagnosticLoading(currentFile);
+        final CancellationToken token = new CancellationToken();
+        if (lane == DiagnosticLane.FAST) {
+            if (activeFastDiagnosticToken != null) {
+                activeFastDiagnosticToken.cancel();
+            }
+            activeFastDiagnosticToken = token;
+        } else {
+            if (activeSlowDiagnosticToken != null) {
+                activeSlowDiagnosticToken.cancel();
+            }
+            activeSlowDiagnosticToken = token;
         }
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
-            if (!attached || (token != null && token.isCancelled())) return;
+            if (!attached || token.isCancelled()) return;
             LspDocument doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
-                    if (editorCallback != null && currentFile != null) {
+                    if (editorCallback != null && currentFile != null && currentUri.equals(currentFile.getAbsolutePath())) {
                         editorCallback.reportProblems(currentFile, Collections.emptyList());
                     }
                 });
@@ -1445,37 +1480,54 @@ public final class LspEditorBridge {
             }
             ensureDocumentOpen(doc);
 
-            LanguageServiceFacade.getInstance().requestProblems(doc.uri, token, new Callback<List<Problem>>() {
+            Callback<List<Problem>> laneCallback = new Callback<List<Problem>>() {
                 @Override
                 public void onResult(List<Problem> result) {
-                    if (!attached || editor == null || (token != null && token.isCancelled())) return;
-                    List<Problem> finalResult = result != null ? result : Collections.emptyList();
+                    if (!attached || editor == null || !diagnosticsEnabled || token.isCancelled()) return;
+                    if (currentFile == null || !currentUri.equals(currentFile.getAbsolutePath())) return;
                     if (capturedVersion != docVersion.get()) {
-                        mainHandler.removeCallbacks(diagnosticRunnable);
-                        mainHandler.postDelayed(diagnosticRunnable, DIAGNOSTIC_DEBOUNCE_MS);
+                        rescheduleSingleLane(lane);
                         return;
                     }
+                    List<Problem> finalResult = result != null ? result : Collections.emptyList();
                     editor.applyDiagnostics(finalResult);
-                    if (editorCallback != null && currentFile != null) {
-                        editorCallback.reportProblems(currentFile, finalResult);
-                    }
+                    editorCallbackReport(finalResult);
                 }
 
                 @Override
                 public void onError(String errorMessage) {
-                    if (token != null && token.isCancelled()) return;
-                    if (attached && editor != null) {
-                        editor.applyDiagnostics(new ArrayList<>());
-                        if (editorCallback != null && currentFile != null) {
-                            editorCallback.reportProblems(currentFile, new ArrayList<>());
-                        }
+                    if (token.isCancelled()) return;
+                    if (attached && editor != null && currentFile != null && currentUri.equals(currentFile.getAbsolutePath())) {
+                        List<Problem> recovered = DiagnosticEngine.getMergedProblems(currentUri);
+                        editor.applyDiagnostics(recovered);
+                        editorCallbackReport(recovered);
                     }
                     if (capturedVersion != docVersion.get()) {
-                        mainHandler.removeCallbacks(diagnosticRunnable);
-                        mainHandler.postDelayed(diagnosticRunnable, DIAGNOSTIC_DEBOUNCE_MS);
+                        rescheduleSingleLane(lane);
                     }
                 }
-            });
+
+                private void editorCallbackReport(List<Problem> problems) {
+                    if (editorCallback != null && currentFile != null) {
+                        editorCallback.reportProblems(currentFile, problems);
+                    }
+                }
+
+                private void rescheduleSingleLane(DiagnosticLane targetLane) {
+                    Runnable targetRunnable = (targetLane == DiagnosticLane.FAST)
+                            ? fastDiagnosticRunnable : slowDiagnosticRunnable;
+                    long delayMs = (targetLane == DiagnosticLane.FAST)
+                            ? Scheduler.FAST_DIAGNOSTIC_DEBOUNCE_MS : Scheduler.SLOW_DIAGNOSTIC_DEBOUNCE_MS;
+                    mainHandler.removeCallbacks(targetRunnable);
+                    mainHandler.postDelayed(targetRunnable, delayMs);
+                }
+            };
+
+            if (lane == DiagnosticLane.FAST) {
+                LanguageServiceFacade.getInstance().requestFastProblems(doc.uri, token, laneCallback);
+            } else {
+                LanguageServiceFacade.getInstance().requestSlowProblems(doc.uri, token, laneCallback);
+            }
         });
     }
 

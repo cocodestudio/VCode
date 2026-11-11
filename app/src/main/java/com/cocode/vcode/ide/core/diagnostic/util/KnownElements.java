@@ -52,6 +52,55 @@ public final class KnownElements {
     private static final Object lock = new Object();
     private static volatile boolean isLoaded = false;
 
+    private static void seedJsGlobalsFallback() {
+        Collections.addAll(JS_GLOBALS,
+                "window", "document", "console", "Math", "JSON", "Date", "Array", "Object",
+                "String", "Number", "Boolean", "Promise", "fetch", "setTimeout", "setInterval",
+                "clearTimeout", "clearInterval", "parseInt", "parseFloat", "isNaN", "isFinite",
+                "encodeURIComponent", "decodeURIComponent", "decodeURI", "encodeURI",
+                "localStorage", "sessionStorage", "location", "navigator", "history",
+                "alert", "confirm", "prompt", "Error", "TypeError", "RangeError", "SyntaxError",
+                "ReferenceError", "URIError", "EvalError", "AggregateError", "undefined", "null", "NaN",
+                "Infinity", "globalThis", "self", "queueMicrotask", "requestAnimationFrame",
+                "cancelAnimationFrame", "URL", "URLSearchParams", "FormData", "XMLHttpRequest",
+                "EventSource", "WebSocket", "MutationObserver", "IntersectionObserver",
+                "ResizeObserver", "performance", "crypto", "Intl", "Symbol", "Map", "Set",
+                "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry", "Proxy", "Reflect",
+                "Generator", "Function", "RegExp", "WebAssembly",
+                "ArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray",
+                "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array",
+                "Float64Array", "BigInt", "BigInt64Array", "BigUint64Array",
+                "SharedArrayBuffer", "Atomics", "TextEncoder", "TextDecoder",
+                "structuredClone", "addEventListener", "removeEventListener", "dispatchEvent",
+                "atob", "btoa", "escape", "unescape", "eval", "arguments", "this", "super",
+                "require", "exports", "module", "__dirname", "__filename", "process", "Buffer",
+                "global", "$", "jQuery", "React", "Vue", "Angular", "define", "importScripts",
+                "Blob", "File", "FileList", "FileReader", "Headers", "Request", "Response",
+                "AbortController", "AbortSignal", "Event", "CustomEvent", "MessageEvent",
+                "ErrorEvent", "UIEvent", "MouseEvent", "KeyboardEvent", "FocusEvent", "InputEvent",
+                "PointerEvent", "TouchEvent", "WheelEvent", "AnimationEvent", "TransitionEvent",
+                "EventTarget", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLButtonElement",
+                "HTMLCanvasElement", "HTMLDivElement", "HTMLSpanElement", "HTMLAnchorElement",
+                "HTMLImageElement", "HTMLFormElement", "SVGElement", "Document", "Window",
+                "DocumentFragment", "DOMParser", "XMLSerializer", "Worker", "SharedWorker",
+                "ServiceWorker", "MessageChannel", "MessagePort", "indexedDB", "AudioContext",
+                "Audio", "Notification", "DOMException", "Range", "Selection", "CSSStyleDeclaration",
+                "Storage", "setImmediate", "clearImmediate", "matchMedia", "getComputedStyle",
+                "ReadableStream", "WritableStream", "TransformStream", "BroadcastChannel",
+                "CompressionStream", "DecompressionStream", "PerformanceObserver", "SubtleCrypto",
+                "ByteLengthQueuingStrategy", "CountQueuingStrategy", "TextEncoderStream", "TextDecoderStream");
+
+        Collections.addAll(NODE_GLOBALS,
+                "require", "module", "exports", "process", "global", "globalThis", "Buffer",
+                "__dirname", "__filename", "setImmediate", "clearImmediate");
+
+        if (ASYNC_APIS.isEmpty()) {
+            Collections.addAll(ASYNC_APIS,
+                    "fetch", "setTimeout", "setInterval", "requestAnimationFrame", "Promise",
+                    "queueMicrotask", "setImmediate");
+        }
+    }
+
     static {
         // Fallback bootstrap records for void & block elements so queries never fail
         Collections.addAll(VOID_ELEMENTS,
@@ -92,45 +141,7 @@ public final class KnownElements {
                 "border-bottom-color", "border-left-color", "outline-color", "text-decoration-color", "caret-color",
                 "accent-color", "column-rule-color", "scrollbar-color");
 
-        Collections.addAll(JS_GLOBALS,
-                "window", "document", "console", "Math", "JSON", "Date", "Array", "Object",
-                "String", "Number", "Boolean", "Promise", "fetch", "setTimeout", "setInterval",
-                "clearTimeout", "clearInterval", "parseInt", "parseFloat", "isNaN", "isFinite",
-                "encodeURIComponent", "decodeURIComponent", "decodeURI", "encodeURI",
-                "localStorage", "sessionStorage", "location", "navigator", "history",
-                "alert", "confirm", "prompt", "Error", "TypeError", "RangeError", "SyntaxError",
-                "ReferenceError", "URIError", "EvalError", "undefined", "null", "NaN",
-                "Infinity", "globalThis", "self", "queueMicrotask", "requestAnimationFrame",
-                "cancelAnimationFrame", "URL", "URLSearchParams", "FormData", "XMLHttpRequest",
-                "EventSource", "WebSocket", "MutationObserver", "IntersectionObserver",
-                "ResizeObserver", "performance", "crypto", "Intl", "Symbol", "Map", "Set",
-                "WeakMap", "WeakSet", "WeakRef", "Proxy", "Reflect", "Generator", "RegExp",
-                "ArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Int16Array", "Uint16Array",
-                "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt", "BigInt64Array",
-                "BigUint64Array", "SharedArrayBuffer", "Atomics", "TextEncoder", "TextDecoder",
-                "structuredClone", "addEventListener", "removeEventListener", "dispatchEvent",
-                "escape", "unescape", "eval", "arguments", "this", "super", "require", "exports",
-                "module", "__dirname", "__filename", "process", "Buffer", "global", "$", "jQuery",
-                "React", "Vue", "Angular", "define",
-                "Blob", "File", "FileList", "FileReader", "Headers", "Request", "Response",
-                "AbortController", "AbortSignal", "Event", "CustomEvent", "MessageEvent",
-                "ErrorEvent", "UIEvent", "MouseEvent", "KeyboardEvent", "FocusEvent", "InputEvent",
-                "PointerEvent", "TouchEvent", "WheelEvent", "AnimationEvent", "TransitionEvent",
-                "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLButtonElement",
-                "HTMLCanvasElement", "HTMLDivElement", "HTMLSpanElement", "HTMLAnchorElement",
-                "HTMLImageElement", "HTMLFormElement", "SVGElement", "DocumentFragment",
-                "DOMParser", "XMLSerializer", "Worker", "SharedWorker", "ServiceWorker",
-                "MessageChannel", "MessagePort", "indexedDB", "AudioContext", "Audio",
-                "Notification", "DOMException", "Range", "Selection", "CSSStyleDeclaration",
-                "setImmediate", "clearImmediate",
-                "ReadableStream", "WritableStream", "TransformStream", "BroadcastChannel",
-                "CompressionStream", "DecompressionStream", "PerformanceObserver", "SubtleCrypto",
-                "ByteLengthQueuingStrategy", "CountQueuingStrategy", "TextEncoderStream", "TextDecoderStream",
-                "crypto.randomUUID");
-
-        Collections.addAll(NODE_GLOBALS,
-                "require", "module", "exports", "process", "global", "Buffer",
-                "__dirname", "__filename", "setImmediate", "clearImmediate");
+        seedJsGlobalsFallback();
 
         Collections.addAll(VALID_HTML_TAGS,
                 "html", "head", "title", "base", "link", "meta", "style", "body",
@@ -339,17 +350,24 @@ public final class KnownElements {
     }
 
     private static void loadJsGlobals() {
-        JS_GLOBALS.clear();
-        NODE_GLOBALS.clear();
-        ASYNC_APIS.clear();
-
         com.cocode.vcode.ide.core.completion.staticdata.JsSpecification spec =
                 StaticCompletionLoader.getJsSpecification();
         if (spec != null) {
-            JS_GLOBALS.addAll(spec.globals);
-            NODE_GLOBALS.addAll(spec.nodeGlobals);
-            ASYNC_APIS.addAll(spec.asyncApis);
+            if (spec.globals != null && !spec.globals.isEmpty()) {
+                JS_GLOBALS.clear();
+                JS_GLOBALS.addAll(spec.globals);
+            }
+            if (spec.nodeGlobals != null && !spec.nodeGlobals.isEmpty()) {
+                NODE_GLOBALS.clear();
+                NODE_GLOBALS.addAll(spec.nodeGlobals);
+            }
+            if (spec.asyncApis != null && !spec.asyncApis.isEmpty()) {
+                ASYNC_APIS.clear();
+                ASYNC_APIS.addAll(spec.asyncApis);
+            }
         }
+        // Keep core fallback globals available even when asset JSON fails to load or omits entries.
+        seedJsGlobalsFallback();
     }
 
     private static void loadHtmlTags() {

@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.language.js.JsLinter;
 import com.cocode.vcode.ide.core.language.json.JsonLinter;
 import com.cocode.vcode.ide.core.language.ts.TsLinter;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 
@@ -14,9 +15,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -25,9 +27,49 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class DiagnosticEngine {
     private static final int MAX_PROBLEMS = 60;
     private static final List<DiagnosticProvider> providers = new CopyOnWriteArrayList<>();
+    private static final DiagnosticCollector laneCollector = new DiagnosticCollector();
+
+    /**
+     * Separate fast-lane (100 ms syntactic) and slow-lane (300 ms semantic) diagnostic caches
+     * keyed by normalized URI so neither pass clears results produced by the other.
+     */
+    public static final ConcurrentHashMap<String, List<Problem>> fastLaneCache = laneCollector.getFastLaneCache();
+    public static final ConcurrentHashMap<String, List<Problem>> slowLaneCache = laneCollector.getSlowLaneCache();
 
     static {
         registerBuiltInProviders();
+    }
+
+    public static DiagnosticCollector getLaneCollector() {
+        return laneCollector;
+    }
+
+    public static List<Problem> updateFastLane(String uri, List<Problem> fastProblems) {
+        return laneCollector.updateFastLane(uri, fastProblems);
+    }
+
+    public static List<Problem> updateSlowLane(String uri, List<Problem> slowProblems) {
+        return laneCollector.updateSlowLane(uri, slowProblems);
+    }
+
+    public static List<Problem> updateFastLaneDiagnostics(String uri, File fallbackFile, List<Diagnostic> fastDiagnostics) {
+        return laneCollector.updateFastLaneDiagnostics(uri, fallbackFile, fastDiagnostics);
+    }
+
+    public static List<Problem> updateSlowLaneDiagnostics(String uri, File fallbackFile, List<Diagnostic> slowDiagnostics) {
+        return laneCollector.updateSlowLaneDiagnostics(uri, fallbackFile, slowDiagnostics);
+    }
+
+    public static List<Problem> getMergedProblems(String uri) {
+        return laneCollector.getMergedProblems(uri);
+    }
+
+    public static void clearLaneCache(String uri) {
+        laneCollector.clearUri(uri);
+    }
+
+    public static void clearAllLaneCaches() {
+        laneCollector.clearLanes();
     }
 
     private static void registerBuiltInProviders() {
@@ -176,13 +218,31 @@ public class DiagnosticEngine {
     }
 
     private static List<Problem> deduplicate(List<Problem> problems) {
-        Set<String> seen = new LinkedHashSet<>();
-        List<Problem> unique = new ArrayList<>();
-        for (Problem p : problems) {
-            String key = p.getLine() + ":" + p.getColumn() + ":" + p.getMessage();
-            if (seen.add(key)) unique.add(p);
+        if (problems == null || problems.isEmpty()) {
+            return new ArrayList<>();
         }
-        return unique;
+        Map<String, Problem> byKey = new LinkedHashMap<>();
+        for (Problem p : problems) {
+            if (p == null) continue;
+            String key = p.getLine() + ":" + p.getColumn() + ":" + p.getMessage();
+            Problem existing = byKey.get(key);
+            if (existing == null || hasRicherMetadata(p, existing)) {
+                byKey.put(key, p);
+            }
+        }
+        return new ArrayList<>(byKey.values());
+    }
+
+    private static boolean hasRicherMetadata(Problem candidate, Problem existing) {
+        if (existing.getData() == null && candidate.getData() != null) {
+            return true;
+        }
+        if ((existing.getCustomQuickFixes() == null || existing.getCustomQuickFixes().isEmpty())
+                && candidate.getCustomQuickFixes() != null && !candidate.getCustomQuickFixes().isEmpty()) {
+            return true;
+        }
+        return (existing.getCode() == null || existing.getCode().isEmpty())
+                && candidate.getCode() != null && !candidate.getCode().isEmpty();
     }
 
     // Built-in Diagnostic Providers

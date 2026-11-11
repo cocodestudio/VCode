@@ -23,7 +23,6 @@ import com.cocode.vcode.ide.core.lsp.model.ClientCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
-import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
@@ -37,6 +36,7 @@ import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticRuleRegistry;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
@@ -135,6 +135,7 @@ public final class LanguageServiceFacade {
         scheduler.cancelAll();
         documentStore.clear();
         activeDiagnostics.clear();
+        DiagnosticEngine.clearAllLaneCaches();
         for (VersionedParseResult vpr : astCache.values()) {
             if (vpr.parseResult != null) {
                 try {
@@ -249,6 +250,7 @@ public final class LanguageServiceFacade {
     public void didClose(@NonNull String uri) {
         documentStore.closeDocument(uri);
         String key = DocumentStore.canonicalize(uri);
+        DiagnosticEngine.clearLaneCache(uri);
         if (key != null) {
             activeDiagnostics.remove(key);
             lastEditDiffs.remove(key);
@@ -549,7 +551,8 @@ public final class LanguageServiceFacade {
 
     /**
      * Requests diagnostics (errors and warnings) for the specified document.
-     * Executes both fast syntax and slow semantic lanes using {@link DiagnosticRuleRegistry}.
+     * Executes both fast syntax and slow semantic lanes using {@link DiagnosticRuleRegistry}
+     * and stores each lane into its dedicated slot before merging.
      */
     public void requestDiagnostics(@NonNull String uri,
                                    @Nullable CancellationToken token,
@@ -563,43 +566,22 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
-                VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
-                if (vFile == null) {
-                    vFile = VirtualFile.fromPath(uri);
-                }
-                com.cocode.vcode.ide.core.language.ParseResult pr = getOrComputeParseResult(uri, snapshot, token);
-                JsSyntaxTree existingTree = (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree)
-                        ? (JsSyntaxTree) pr.getSyntaxTree() : null;
-                ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId(), existingTree);
+                VirtualFile vFile = resolveVirtualFile(uri);
+                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
+                if (parse == null || (token != null && token.isCancelled())) return;
+
+                File fallbackFile = resolveFallbackFile(uri, vFile);
+                List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                DiagnosticCollector collector = new DiagnosticCollector();
-                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
-                if (token != null && token.isCancelled()) return;
-                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
+                List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                LanguageServiceProviderRegistry.DiagnosticProvider diagProvider =
-                        extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
-                if (diagProvider != null) {
-                    List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
-                    if (serverDiags != null && !serverDiags.isEmpty()) {
-                        Set<Diagnostic> existing = new HashSet<>(collector.getDiagnostics());
-                        for (Diagnostic d : serverDiags) {
-                            if (d != null && existing.add(d)) {
-                                collector.report(d);
-                            }
-                        }
-                    }
-                }
-                if (token != null && token.isCancelled()) return;
-
-                List<Diagnostic> diags = collector.getDiagnostics();
-                if (diags != null) {
-                    activeDiagnostics.put(DocumentStore.canonicalize(uri), Collections.unmodifiableList(new ArrayList<>(diags)));
-                }
-                deliverResult(cb, diags);
+                DiagnosticEngine.updateFastLane(uri, fastProblems);
+                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems);
+                List<Diagnostic> mergedDiags = DiagnosticCollector.toDiagnostics(mergedProblems);
+                setActiveDiagnostics(uri, mergedDiags);
+                deliverResult(cb, mergedDiags);
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }
@@ -607,11 +589,52 @@ public final class LanguageServiceFacade {
     }
 
     /**
-     * Requests fast-lane diagnostics (syntax errors) on the fast lane.
+     * Requests fast-lane diagnostics (syntax errors) and merges them with any cached slow-lane
+     * diagnostics for the document URI so fast edits never wipe out semantic diagnostics.
      */
     public void requestFastDiagnostics(@NonNull String uri,
                                        @Nullable CancellationToken token,
                                        @NonNull Callback<List<Diagnostic>> cb) {
+        requestFastProblems(uri, token, new Callback<List<Problem>>() {
+            @Override
+            public void onResult(@Nullable List<Problem> result) {
+                cb.onResult(DiagnosticCollector.toDiagnostics(result));
+            }
+
+            @Override
+            public void onError(@Nullable String errorMessage) {
+                cb.onError(errorMessage);
+            }
+        });
+    }
+
+    /**
+     * Requests slow-lane diagnostics (semantic validation) and merges them with any cached
+     * fast-lane syntax errors for the document URI so slow passes never wipe out fast errors.
+     */
+    public void requestSlowDiagnostics(@NonNull String uri,
+                                       @Nullable CancellationToken token,
+                                       @NonNull Callback<List<Diagnostic>> cb) {
+        requestSlowProblems(uri, token, new Callback<List<Problem>>() {
+            @Override
+            public void onResult(@Nullable List<Problem> result) {
+                cb.onResult(DiagnosticCollector.toDiagnostics(result));
+            }
+
+            @Override
+            public void onError(@Nullable String errorMessage) {
+                cb.onError(errorMessage);
+            }
+        });
+    }
+
+    /**
+     * Requests fast-lane {@link Problem} entries (100 ms debounce path), updates the fast-lane cache
+     * slot, and immediately delivers the merged {@code fastLaneCache + slowLaneCache} list.
+     */
+    public void requestFastProblems(@NonNull String uri,
+                                    @Nullable CancellationToken token,
+                                    @NonNull Callback<List<Problem>> cb) {
         scheduler.runOnDiagnostic(() -> {
             try {
                 if (token != null && token.isCancelled()) return;
@@ -621,22 +644,17 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
-                VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
-                if (vFile == null) {
-                    vFile = VirtualFile.fromPath(uri);
-                }
-                com.cocode.vcode.ide.core.language.ParseResult pr = getOrComputeParseResult(uri, snapshot, token);
-                JsSyntaxTree existingTree = (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree)
-                        ? (JsSyntaxTree) pr.getSyntaxTree() : null;
-                ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId(), existingTree);
+                VirtualFile vFile = resolveVirtualFile(uri);
+                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
+                if (parse == null || (token != null && token.isCancelled())) return;
+
+                File fallbackFile = resolveFallbackFile(uri, vFile);
+                List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                DiagnosticCollector collector = new DiagnosticCollector();
-                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
-                if (token != null && token.isCancelled()) return;
-
-                deliverResult(cb, collector.getDiagnostics());
+                List<Problem> mergedProblems = DiagnosticEngine.updateFastLane(uri, fastProblems);
+                setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
+                deliverResult(cb, mergedProblems);
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }
@@ -644,11 +662,12 @@ public final class LanguageServiceFacade {
     }
 
     /**
-     * Requests slow-lane diagnostics (semantic validation) on the slow lane.
+     * Requests slow-lane {@link Problem} entries (300 ms debounce path), updates the slow-lane cache
+     * slot, and immediately delivers the merged {@code fastLaneCache + slowLaneCache} list.
      */
-    public void requestSlowDiagnostics(@NonNull String uri,
-                                       @Nullable CancellationToken token,
-                                       @NonNull Callback<List<Diagnostic>> cb) {
+    public void requestSlowProblems(@NonNull String uri,
+                                    @Nullable CancellationToken token,
+                                    @NonNull Callback<List<Problem>> cb) {
         scheduler.runOnDiagnostic(() -> {
             try {
                 if (token != null && token.isCancelled()) return;
@@ -658,37 +677,17 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                DiagnosticRuleRegistry registry = DiagnosticRuleRegistry.getInstance();
-                VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
-                if (vFile == null) {
-                    vFile = VirtualFile.fromPath(uri);
-                }
-                com.cocode.vcode.ide.core.language.ParseResult pr = getOrComputeParseResult(uri, snapshot, token);
-                JsSyntaxTree existingTree = (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree)
-                        ? (JsSyntaxTree) pr.getSyntaxTree() : null;
-                ParseResult parse = registry.parseDocument(vFile, snapshot.getText(), snapshot.getLanguageId(), existingTree);
+                VirtualFile vFile = resolveVirtualFile(uri);
+                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
+                if (parse == null || (token != null && token.isCancelled())) return;
+
+                File fallbackFile = resolveFallbackFile(uri, vFile);
+                List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                DiagnosticCollector collector = new DiagnosticCollector();
-                registry.runRules(snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
-                if (token != null && token.isCancelled()) return;
-
-                LanguageServiceProviderRegistry.DiagnosticProvider diagProvider =
-                        extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
-                if (diagProvider != null) {
-                    List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
-                    if (serverDiags != null && !serverDiags.isEmpty()) {
-                        Set<Diagnostic> existing = new HashSet<>(collector.getDiagnostics());
-                        for (Diagnostic d : serverDiags) {
-                            if (d != null && existing.add(d)) {
-                                collector.report(d);
-                            }
-                        }
-                    }
-                }
-                if (token != null && token.isCancelled()) return;
-
-                deliverResult(cb, collector.getDiagnostics());
+                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems);
+                setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
+                deliverResult(cb, mergedProblems);
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }
@@ -701,40 +700,154 @@ public final class LanguageServiceFacade {
     public void requestProblems(@NonNull String uri,
                                 @Nullable CancellationToken token,
                                 @NonNull Callback<List<Problem>> cb) {
-        requestDiagnostics(uri, token, new Callback<List<Diagnostic>>() {
-            @Override
-            public void onResult(@Nullable List<Diagnostic> result) {
-                if (result == null || result.isEmpty()) {
-                    cb.onResult(Collections.emptyList());
+        scheduler.runOnDiagnostic(() -> {
+            try {
+                if (token != null && token.isCancelled()) return;
+                TextSnapshot snapshot = resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
                     return;
                 }
-                File targetFile = new File(uri);
-                List<Problem> problems = new ArrayList<>(result.size());
-                for (Diagnostic d : result) {
-                    int line = (d.range != null && d.range.start != null) ? d.range.start.line + 1 : 1;
-                    int col = (d.range != null && d.range.start != null) ? d.range.start.character + 1 : 1;
-                    int len = 1;
-                    if (d.range != null && d.range.start != null && d.range.end != null) {
-                        len = Math.max(1, d.range.end.character - d.range.start.character);
-                    }
-                    Problem.Severity sev = Problem.Severity.WARNING;
-                    if (d.severity == DiagnosticSeverity.ERROR) {
-                        sev = Problem.Severity.ERROR;
-                    } else if (d.severity == DiagnosticSeverity.INFORMATION) {
-                        sev = Problem.Severity.INFO;
-                    }
-                    Problem p = new Problem(targetFile, line, col, len, d.message, sev, d.code);
-                    p.setData(d.data);
-                    problems.add(p);
-                }
-                cb.onResult(problems);
-            }
 
-            @Override
-            public void onError(@Nullable String errorMessage) {
-                cb.onError(errorMessage);
+                VirtualFile vFile = resolveVirtualFile(uri);
+                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
+                if (parse == null || (token != null && token.isCancelled())) return;
+
+                File fallbackFile = resolveFallbackFile(uri, vFile);
+                List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
+                if (token != null && token.isCancelled()) return;
+
+                List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
+                if (token != null && token.isCancelled()) return;
+
+                DiagnosticEngine.updateFastLane(uri, fastProblems);
+                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems);
+                setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
+                deliverResult(cb, mergedProblems);
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
             }
         });
+    }
+
+    @NonNull
+    private VirtualFile resolveVirtualFile(@NonNull String uri) {
+        VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
+        return vFile != null ? vFile : VirtualFile.fromPath(uri);
+    }
+
+    @NonNull
+    private File resolveFallbackFile(@NonNull String uri, @NonNull VirtualFile vFile) {
+        File javaFile = vFile.toJavaFile();
+        if (javaFile != null) {
+            return javaFile;
+        }
+        String normalized = DiagnosticCollector.normalizeUriKey(uri);
+        return new File(normalized != null ? normalized : uri);
+    }
+
+    @Nullable
+    private ParseResult parseForDiagnostics(@NonNull String uri,
+                                            @NonNull VirtualFile vFile,
+                                            @NonNull TextSnapshot snapshot,
+                                            @Nullable CancellationToken token) {
+        com.cocode.vcode.ide.core.language.ParseResult pr = getOrComputeParseResult(uri, snapshot, token);
+        if (token != null && token.isCancelled()) {
+            return null;
+        }
+        JsSyntaxTree existingTree = (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree)
+                ? (JsSyntaxTree) pr.getSyntaxTree() : null;
+        return DiagnosticRuleRegistry.getInstance().parseDocument(
+                vFile, snapshot.getText(), snapshot.getLanguageId(), existingTree);
+    }
+
+    @NonNull
+    private List<Problem> collectFastProblems(@NonNull TextSnapshot snapshot,
+                                              @NonNull VirtualFile vFile,
+                                              @NonNull File fallbackFile,
+                                              @NonNull ParseResult parse,
+                                              @Nullable CancellationToken token) {
+        DiagnosticCollector collector = new DiagnosticCollector();
+        DiagnosticRuleRegistry.getInstance().runRules(
+                snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
+        if (token != null && token.isCancelled()) {
+            return Collections.emptyList();
+        }
+        List<Problem> fastProblems = new ArrayList<>(
+                DiagnosticCollector.toProblems(collector.getDiagnostics(), fallbackFile));
+
+        FileType resolvedType = resolveFileTypeForDiagnostics(snapshot.getLanguageId(), vFile);
+        List<Problem> syntacticFallback = DiagnosticEngine.runSyntacticLint(fallbackFile, snapshot.getText(), resolvedType);
+        if (!syntacticFallback.isEmpty()) {
+            Set<Integer> coveredLines = new HashSet<>(fastProblems.size());
+            for (Problem existing : fastProblems) {
+                coveredLines.add(existing.getLine());
+            }
+            for (Problem p : syntacticFallback) {
+                if (p != null && !coveredLines.contains(p.getLine())) {
+                    fastProblems.add(p);
+                }
+            }
+        }
+        return fastProblems;
+    }
+
+    @NonNull
+    private List<Problem> collectSlowProblems(@NonNull TextSnapshot snapshot,
+                                              @NonNull VirtualFile vFile,
+                                              @NonNull File fallbackFile,
+                                              @NonNull ParseResult parse,
+                                              @Nullable CancellationToken token) {
+        DiagnosticCollector collector = new DiagnosticCollector();
+        DiagnosticRuleRegistry.getInstance().runRules(
+                snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
+        if (token != null && token.isCancelled()) {
+            return Collections.emptyList();
+        }
+
+        LanguageServiceProviderRegistry.DiagnosticProvider diagProvider =
+                extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
+        if (diagProvider != null) {
+            List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
+            if (serverDiags != null && !serverDiags.isEmpty()) {
+                Set<Diagnostic> existing = new HashSet<>(collector.getDiagnostics());
+                for (Diagnostic d : serverDiags) {
+                    if (d != null && existing.add(d)) {
+                        collector.report(d);
+                    }
+                }
+            }
+        }
+        return DiagnosticCollector.toProblems(collector.getDiagnostics(), fallbackFile);
+    }
+
+    @NonNull
+    private FileType resolveFileTypeForDiagnostics(@Nullable String languageId, @NonNull VirtualFile vFile) {
+        FileType byName = FileType.fromFileName(vFile.getName());
+        if (byName != FileType.TEXT) {
+            return byName;
+        }
+        if (languageId == null) {
+            return FileType.TEXT;
+        }
+        switch (languageId.toLowerCase(Locale.ROOT)) {
+            case "javascript":
+                return FileType.JAVASCRIPT;
+            case "typescript":
+                return FileType.TYPESCRIPT;
+            case "html":
+                return FileType.HTML;
+            case "css":
+                return FileType.CSS;
+            case "scss":
+                return FileType.SCSS;
+            case "json":
+                return FileType.JSON;
+            case "markdown":
+                return FileType.MARKDOWN;
+            default:
+                return FileType.TEXT;
+        }
     }
 
     /**

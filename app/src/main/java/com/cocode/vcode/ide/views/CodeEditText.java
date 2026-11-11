@@ -136,8 +136,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private boolean[] lineCollapsedMask;
     private com.cocode.vcode.ide.core.lsp.LspSignatureHelp pendingSignatureHelp = null;
     private static final int CURSOR_IDLE_DELAY_MS = 800;
-    // Reusable objects and cached metrics for 60fps rendering
-    private final Path reusableDiagnosticPath = new Path();
+    // Pre-allocated wave path and paints to keep onDraw() free of allocations
+    private static final float WAVE_SEGMENT_WIDTH = 40f;
+    private static final float WAVE_AMPLITUDE = 4f;
+    private final Path staticWavePath = new Path();
     private final Paint reusableBgDecorationPaint = new Paint();
     private final Paint reusableGenericDecorationPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     boolean autoCloseHtmlTags = true;
@@ -224,7 +226,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private boolean isDeletingText = false;
     private boolean wasAutoCompleteVisibleBeforeDelete = false;
     private List<Problem> currentProblems = new ArrayList<>();
-    private float lastSquiggleConfigHash = 0;
     private boolean autoCloseBrackets = true;
     private boolean autoIndent = true;
     private boolean showSquigglyLines = true;
@@ -309,7 +310,21 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         this.documentationPopup = null;
         this.signatureHintPopup = null;
         this.hoverDocPopup = null;
+        // Provide non-zero geometry metrics and paints so measure/onDraw tests execute without theme resources
+        this.textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.textPaint.setTextSize(14f);
+        this.lineHeightPx = 20;
+        this.charWidth = 8f;
+        this.spaceWidth = 8f;
+        this.lineHighlightPaint = new Paint();
+        this.cursorPaint = new Paint();
+        this.selectionPaint = new Paint();
+        this.bracketHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.handlePaint = new Paint();
+        this.overScroller = new android.widget.OverScroller(context);
         setTabSize(new AppSettings().tabSize);
+        initDiagnosticPaint();
+        initWavePath();
     }
 
     public CodeEditText(Context context, AttributeSet attrs) {
@@ -398,9 +413,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         selectionPaint.setColor(ContextCompat.getColor(context, R.color.vcode_selection_color));
         selectionPaint.setStyle(Paint.Style.FILL);
 
-        diagnosticPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        diagnosticPaint.setStyle(Paint.Style.STROKE);
-        diagnosticPaint.setStrokeWidth(3f);
+        initDiagnosticPaint();
+        initWavePath();
 
         cachedErrorColor = ContextCompat.getColor(context, R.color.vcode_accent_error);
         cachedWarningColor = ContextCompat.getColor(context, R.color.vcode_accent_warning);
@@ -1024,22 +1038,74 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
     }
 
+    private void initDiagnosticPaint() {
+        diagnosticPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        diagnosticPaint.setStyle(Paint.Style.STROKE);
+        diagnosticPaint.setStrokeWidth(3f);
+    }
+
+    private void initWavePath() {
+        staticWavePath.reset();
+        staticWavePath.moveTo(0f, 0f);
+        staticWavePath.quadTo(5f, -WAVE_AMPLITUDE, 10f, 0f);
+        staticWavePath.quadTo(15f, WAVE_AMPLITUDE, 20f, 0f);
+        staticWavePath.quadTo(25f, -WAVE_AMPLITUDE, 30f, 0f);
+        staticWavePath.quadTo(35f, WAVE_AMPLITUDE, WAVE_SEGMENT_WIDTH, 0f);
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public Path getStaticWavePathForTest() {
+        return staticWavePath;
+    }
+
+    private void drawWaveUnderline(Canvas canvas, float startX, float endX, float baselineY, Paint paint) {
+        if (endX <= startX || paint == null) return;
+        float clipPadding = WAVE_AMPLITUDE + paint.getStrokeWidth() + 1f;
+        canvas.save();
+        canvas.clipRect(startX, baselineY - clipPadding, endX, baselineY + clipPadding);
+        for (float x = startX; x < endX; x += WAVE_SEGMENT_WIDTH) {
+            canvas.save();
+            canvas.translate(x, baselineY);
+            canvas.drawPath(staticWavePath, paint);
+            canvas.restore();
+        }
+        canvas.restore();
+    }
+
+    private void drawLineWave(Canvas canvas, int lineIdx, int colStart, int colEnd,
+                              float paddingLeft, float paddingTop, Paint paint) {
+        if (colEnd <= colStart) return;
+        if (!wordWrap) {
+            float x0 = paddingLeft + getCursorX(lineIdx, colStart);
+            float x1 = paddingLeft + getCursorX(lineIdx, colEnd);
+            float baselineY = paddingTop + visualRowOf(lineIdx) * lineHeightPx + lineHeightPx + 2;
+            drawWaveUnderline(canvas, x0, x1, baselineY, paint);
+            return;
+        }
+        int subRows = getSubRowCount(lineIdx);
+        int baseVisualRow = visualRowOf(lineIdx);
+        for (int sr = 0; sr < subRows; sr++) {
+            int srStart = getSubRowStart(lineIdx, sr);
+            int srEndRow = getSubRowEnd(lineIdx, sr);
+            if (colEnd <= srStart || colStart >= srEndRow) continue;
+            int s = Math.max(colStart, srStart);
+            int e = Math.min(colEnd, srEndRow);
+            float x0 = paddingLeft + getSubRowCursorX(lineIdx, sr, s);
+            float x1 = paddingLeft + getSubRowCursorX(lineIdx, sr, e);
+            float baselineY = paddingTop + (baseVisualRow + sr) * lineHeightPx + lineHeightPx + 2;
+            drawWaveUnderline(canvas, x0, x1, baselineY, paint);
+        }
+    }
+
     /**
-     * Draws Bézier-wave squiggly diagnostic underlines for visible problems.
-     * Coordinates derived from charWidth / lineHeightPx (no Layout object needed).
+     * Draws pre-allocated squiggly diagnostic underlines for visible problems without dynamic path construction.
      */
     private void drawDiagnostics(Canvas canvas, int firstLine, int lastLine,
                                  float paddingLeft, float paddingTop) {
         if (!showSquigglyLines || currentProblems == null || currentProblems.isEmpty()) return;
 
         int lineCount = content.lineCount();
-
-        float configHash = charWidth + lineHeightPx + paddingLeft + paddingTop;
-        if (configHash != lastSquiggleConfigHash) {
-            lastSquiggleConfigHash = configHash;
-            for (Problem p : currentProblems) p.setCachedPath(null);
-            textDecorationManager.invalidateCachedPaths();
-        }
 
         for (Problem problem : currentProblems) {
             int lineIdx = problem.getLine() - 1;
@@ -1059,60 +1125,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
 
             int color;
-            if (problem.getSeverity() == Problem.Severity.ERROR)
+            if (problem.getSeverity() == Problem.Severity.ERROR) {
                 color = cachedErrorColor;
-            else if (problem.getSeverity() == Problem.Severity.WARNING)
+            } else if (problem.getSeverity() == Problem.Severity.WARNING) {
                 color = cachedWarningColor;
-            else
-                color = cachedInfoColor;
-            diagnosticPaint.setColor(color);
-
-            if (wordWrap) {
-                float x0 = paddingLeft + getCursorX(lineIdx, colStart);
-                float x1 = paddingLeft + getCursorX(lineIdx, colEnd);
-                if (colEnd > colStart && visualSubRow(lineIdx, colEnd) > visualSubRow(lineIdx, colStart)) {
-                    // problem spans multiple subrows, just draw for the first subrow
-                    x1 = paddingLeft + getWidth() - getPaddingRight();
-                }
-                float waveY = paddingTop + absoluteVisualRow(lineIdx, colStart) * lineHeightPx + lineHeightPx + 2;
-                float amp = 2.5f;
-                float period = 8f;
-                float half = period / 2f;
-
-                reusableDiagnosticPath.reset();
-                reusableDiagnosticPath.moveTo(x0, waveY);
-                boolean up = true;
-                for (float cx2 = x0; cx2 < x1; cx2 += half) {
-                    float ex = Math.min(cx2 + half, x1);
-                    float mid = (cx2 + ex) / 2f;
-                    float ctlY = up ? waveY - amp : waveY + amp;
-                    reusableDiagnosticPath.quadTo(mid, ctlY, ex, waveY);
-                    up = !up;
-                }
-                canvas.drawPath(reusableDiagnosticPath, diagnosticPaint);
             } else {
-                if (problem.getCachedPath() == null) {
-                    float x0 = paddingLeft + getCursorX(lineIdx, colStart);
-                    float x1 = paddingLeft + getCursorX(lineIdx, colEnd);
-                    float waveY = paddingTop + absoluteVisualRow(lineIdx, colStart) * lineHeightPx + lineHeightPx + 2;
-                    float amp = 2.5f;
-                    float period = 8f;
-                    float half = period / 2f;
-
-                    Path path = new Path();
-                    path.moveTo(x0, waveY);
-                    boolean up = true;
-                    for (float cx2 = x0; cx2 < x1; cx2 += half) {
-                        float ex = Math.min(cx2 + half, x1);
-                        float mid = (cx2 + ex) / 2f;
-                        float ctlY = up ? waveY - amp : waveY + amp;
-                        path.quadTo(mid, ctlY, ex, waveY);
-                        up = !up;
-                    }
-                    problem.setCachedPath(path);
-                }
-                canvas.drawPath(problem.getCachedPath(), diagnosticPaint);
+                color = cachedInfoColor;
             }
+            diagnosticPaint.setColor(color);
+            drawLineWave(canvas, lineIdx, colStart, colEnd, paddingLeft, paddingTop, diagnosticPaint);
         }
     }
 
@@ -1168,32 +1189,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         for (TextDecoration dec : list) {
             reusableGenericDecorationPaint.setColor(dec.getColor());
             int lineIdx = dec.getStartLine();
-            if (lineIdx < firstLine || lineIdx > lastLine || lineIdx >= content.lineCount()) continue;
+            if (lineIdx < firstLine || lineIdx > lastLine || lineIdx < 0 || lineIdx >= content.lineCount()) continue;
             if (isLineInsideCollapsedBlock(lineIdx)) continue;
 
             int colStart = Math.max(0, dec.getStartCol());
-            int colEnd = dec.getEndCol();
-            float x0 = paddingLeft + getCursorX(lineIdx, colStart);
-            float x1 = paddingLeft + getCursorX(lineIdx, colEnd);
-            float waveY = paddingTop + absoluteVisualRow(lineIdx, colStart) * lineHeightPx + lineHeightPx + 2;
-            float amp = 2.5f;
-            float period = 8f;
-            float half = period / 2f;
-
-            if (dec.getCachedPath() == null) {
-                Path path = new Path();
-                path.moveTo(x0, waveY);
-                boolean up = true;
-                for (float cx2 = x0; cx2 < x1; cx2 += half) {
-                    float ex = Math.min(cx2 + half, x1);
-                    float mid = (cx2 + ex) / 2f;
-                    float ctlY = up ? waveY - amp : waveY + amp;
-                    path.quadTo(mid, ctlY, ex, waveY);
-                    up = !up;
-                }
-                dec.setCachedPath(path);
-            }
-            canvas.drawPath(dec.getCachedPath(), reusableGenericDecorationPaint);
+            int colEnd = Math.min(dec.getEndCol(), content.lineLength(lineIdx));
+            drawLineWave(canvas, lineIdx, colStart, colEnd, paddingLeft, paddingTop, reusableGenericDecorationPaint);
         }
     }
 

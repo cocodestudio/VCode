@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.diagnostic;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.cocode.vcode.ide.core.autocomplete.PathStyleDetector;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
@@ -15,14 +16,21 @@ import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
+import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 
 import java.io.File;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -30,19 +38,176 @@ import java.util.regex.Pattern;
 
 /**
  * Slow-lane diagnostic rule detecting undeclared identifiers and variables in JS/TS source.
- * When an unknown symbol is defined in another workspace file, attaches code-keyed quick fix
- * payloads to {@link Diagnostic#data} enabling zero-reparse auto-import generation.
+ * Seeds root scopes with standard browser/ES/module globals and checks
+ * {@link WorkspaceIndexService} for cross-file globals before flagging an error.
  */
 public class UndeclaredVariableRule implements DiagnosticRule {
 
     public static final String ID = "js-undeclared-variable";
 
+    private static final int WORKSPACE_QUERY_LIMIT = 20;
     private static final Set<String> JS_KEYWORDS = JsKeywords.ALL_JS_TS_KEYWORDS;
+    private static final Set<String> STANDARD_GLOBALS = Collections.unmodifiableSet(buildStandardGlobals());
     private static final Pattern PAT_IMPORT_DEFAULT = Pattern.compile("import\\s+([a-zA-Z0-9_$]+)\\s+from");
     private static final Pattern PAT_IMPORT_NAMESPACE = Pattern.compile("import\\s*\\*\\s*as\\s+([a-zA-Z0-9_$]+)\\s+from");
     private static final Pattern PAT_IMPORT_NAMED = Pattern.compile("import\\s*\\{([^}]+)\\}\\s*from");
     private static final Pattern PAT_REQUIRE_VAR = Pattern.compile("(?:const|let|var)\\s+([a-zA-Z0-9_$]+)\\s*=\\s*require\\s*\\(");
     private static final Pattern PAT_REQUIRE_DESTRUCTURE = Pattern.compile("(?:const|let|var)\\s*\\{([^}]+)\\}\\s*=\\s*require\\s*\\(");
+
+    // Pre-seeded template of standard globals injected into file root scopes at rule init.
+    private final ScopeTree rootScopeSeed;
+
+    public UndeclaredVariableRule() {
+        KnownElements.ensureLoaded();
+        this.rootScopeSeed = new ScopeTree(Math.max(128, STANDARD_GLOBALS.size() * 2));
+        injectStandardGlobalsIntoRootScope(this.rootScopeSeed);
+    }
+
+    private static Set<String> buildStandardGlobals() {
+        Set<String> globals = new HashSet<>();
+        Collections.addAll(globals,
+                // Browser / DOM / Timers / Storage / Networking
+                "window", "document", "console", "fetch", "localStorage", "sessionStorage",
+                "setTimeout", "setInterval", "clearTimeout", "clearInterval",
+                "requestAnimationFrame", "cancelAnimationFrame",
+                "navigator", "location", "history", "screen", "performance", "crypto", "indexedDB",
+                "alert", "confirm", "prompt", "matchMedia", "getComputedStyle",
+                "addEventListener", "removeEventListener", "dispatchEvent", "getSelection",
+                "URL", "URLSearchParams", "FormData", "Headers", "Request", "Response",
+                "AbortController", "AbortSignal", "Blob", "File", "FileList", "FileReader",
+                "TextEncoder", "TextDecoder", "XMLHttpRequest", "WebSocket", "EventSource",
+                "Event", "CustomEvent", "MessageEvent", "ErrorEvent", "UIEvent", "MouseEvent",
+                "KeyboardEvent", "FocusEvent", "InputEvent", "PointerEvent", "TouchEvent",
+                "WheelEvent", "AnimationEvent", "TransitionEvent", "EventTarget",
+                "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLButtonElement",
+                "HTMLCanvasElement", "HTMLDivElement", "HTMLSpanElement", "HTMLAnchorElement",
+                "HTMLImageElement", "HTMLFormElement", "SVGElement",
+                "Document", "DocumentFragment", "Window", "DOMParser", "XMLSerializer",
+                "DOMException", "Range", "Selection", "CSSStyleDeclaration", "Storage",
+                "MutationObserver", "IntersectionObserver", "ResizeObserver", "PerformanceObserver",
+                "ReadableStream", "WritableStream", "TransformStream",
+                "Worker", "SharedWorker", "ServiceWorker", "MessageChannel", "MessagePort", "BroadcastChannel",
+                "Notification", "Audio", "AudioContext", "SubtleCrypto",
+                "CompressionStream", "DecompressionStream",
+                "ByteLengthQueuingStrategy", "CountQueuingStrategy",
+                "TextEncoderStream", "TextDecoderStream",
+
+                // Standard ES built-in objects, constructors, collections & reflection
+                "JSON", "Math", "Object", "Array", "String", "Number", "Boolean",
+                "Promise", "RegExp", "Error", "Map", "Set", "WeakMap", "WeakSet",
+                "Proxy", "Reflect", "Symbol", "BigInt",
+                "Date", "Function", "Intl", "WebAssembly", "Atomics", "SharedArrayBuffer",
+                "ArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray",
+                "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array",
+                "Float64Array", "BigInt64Array", "BigUint64Array",
+                "EvalError", "RangeError", "ReferenceError", "SyntaxError",
+                "TypeError", "URIError", "AggregateError",
+                "WeakRef", "FinalizationRegistry", "Generator", "Iterator",
+
+                // Standard ES global values & functions
+                "globalThis", "undefined", "null", "NaN", "Infinity", "arguments", "this", "super",
+                "eval", "isNaN", "isFinite", "parseInt", "parseFloat",
+                "encodeURI", "encodeURIComponent", "decodeURI", "decodeURIComponent",
+                "escape", "unescape", "queueMicrotask", "structuredClone", "atob", "btoa",
+
+                // Standard ES module / CommonJS / worker / Node globals
+                "module", "exports", "require", "__dirname", "__filename",
+                "global", "self", "importScripts", "process", "Buffer",
+                "setImmediate", "clearImmediate", "define");
+        return globals;
+    }
+
+    @NonNull
+    public static Set<String> getStandardGlobals() {
+        return STANDARD_GLOBALS;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public ScopeTree getRootScopeSeed() {
+        return rootScopeSeed;
+    }
+
+    /**
+     * Populates {@code scopeTree}'s root scope (scope 0) with standard JS/DOM/ES globals
+     * whenever not explicitly shadowed by a top-level declaration in the file.
+     */
+    public static void injectStandardGlobalsIntoRootScope(@Nullable ScopeTree scopeTree) {
+        if (scopeTree == null) return;
+        for (String sym : STANDARD_GLOBALS) {
+            if (scopeTree.symbols.get(sym) == null) {
+                scopeTree.addSymbol(sym, 0, 0, JsSyntaxTree.N_VAR_DECL);
+            }
+        }
+    }
+
+    /**
+     * Checks whether {@code id} is satisfied by the standard whitelist, known runtime globals,
+     * dependencies, or a global/exported symbol declared in another file via {@link WorkspaceIndexService}.
+     */
+    public static boolean isKnownGlobalOrWorkspaceSymbol(@Nullable VirtualFile currentVFile,
+                                                         @Nullable File currentFile,
+                                                         @NonNull String id) {
+        if (STANDARD_GLOBALS.contains(id)
+                || KnownElements.JS_GLOBALS.contains(id)
+                || KnownElements.NODE_GLOBALS.contains(id)
+                || JS_KEYWORDS.contains(id)) {
+            return true;
+        }
+
+        ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+        if (symIndex.getDependencyExports().containsKey(id)
+                || symIndex.getDependencyMembers().containsKey(id)) {
+            return true;
+        }
+
+        try {
+            WorkspaceIndexService workspaceIndex = WorkspaceIndexService.getInstance();
+            if (workspaceIndex != null) {
+                String currentRelPath = resolveCurrentRelativePath(
+                        workspaceIndex.getProjectRoot(), currentVFile, currentFile);
+                String lookupPrefix = SymbolKey.PREFIX_JS_SYMBOL + id.toLowerCase(Locale.ROOT) + "#";
+                List<IndexSymbolEntry> entries = workspaceIndex.queryPrefix(lookupPrefix, WORKSPACE_QUERY_LIMIT);
+                if (entries != null && !entries.isEmpty()) {
+                    for (IndexSymbolEntry entry : entries) {
+                        if (entry == null || !id.equals(entry.getName())) continue;
+                        boolean isGlobalOrExport = entry.getKind() == IndexSymbolEntry.KIND_JS_GLOBAL
+                                || entry.getKind() == IndexSymbolEntry.KIND_JS_EXPORT
+                                || (entry.getFlags() & IndexSymbolEntry.FLAG_EXPORTED) != 0;
+                        if (!isGlobalOrExport) continue;
+
+                        String entryPath = SymbolKey.extractPath(entry.getKey());
+                        if (currentRelPath != null && !currentRelPath.isEmpty() && currentRelPath.equals(entryPath)) {
+                            continue;
+                        }
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        return false;
+    }
+
+    @Nullable
+    private static String resolveCurrentRelativePath(@Nullable String projectRoot,
+                                                     @Nullable VirtualFile currentVFile,
+                                                     @Nullable File currentFile) {
+        File resolved = currentFile;
+        if (resolved == null && currentVFile != null) {
+            resolved = currentVFile.toJavaFile();
+            if (resolved == null && currentVFile.getPath() != null) {
+                String normalized = UriNormalizer.normalize(currentVFile.getPath());
+                resolved = new File(!normalized.isEmpty() ? normalized : cleanUri(currentVFile.getPath()));
+            }
+        }
+        if (resolved == null) return null;
+        if (projectRoot != null && !projectRoot.isEmpty()) {
+            return SegmentedSymbolStore.getRelativePath(new File(projectRoot), resolved).replace('\\', '/');
+        }
+        return resolved.getName();
+    }
 
     @NonNull
     @Override
@@ -78,8 +243,11 @@ public class UndeclaredVariableRule implements DiagnosticRule {
             tree.buildNodesByOffset();
         }
         ScopeTree scopeTree = parse.scopeTree != null ? parse.scopeTree : ScopeTree.build(tree);
+        if (scopeTree != null) {
+            // Seed standard globals after parsing so duplicate/const declaration checks remain unaffected.
+            injectStandardGlobalsIntoRootScope(scopeTree);
+        }
 
-        boolean isNode = isNodeEnvironment(file, text);
         Set<String> importedSymbols = collectImportedSymbols(text, tree);
         if (scopeTree != null && !importedSymbols.isEmpty()) {
             for (String sym : importedSymbols) {
@@ -235,15 +403,8 @@ public class UndeclaredVariableRule implements DiagnosticRule {
             int[] resolved = scopeTree.lookupSymbol(id, scopeId, offset, tree);
 
             if (resolved == null) {
-                if (KnownElements.JS_GLOBALS.contains(id)) continue;
-                if (JS_KEYWORDS.contains(id)) continue;
-                if (isNode && KnownElements.NODE_GLOBALS.contains(id)) continue;
-                if (KnownElements.NODE_GLOBALS.contains(id)) continue;
                 if (importedSymbols.contains(id)) continue;
-                ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
-                if (symIndex.getDependencyExports().containsKey(id) || symIndex.getDependencyMembers().containsKey(id)) {
-                    continue;
-                }
+                if (isKnownGlobalOrWorkspaceSymbol(file, null, id)) continue;
 
                 // Check ProjectIndex for auto-import suggestion
                 String suggestedModule = resolveSuggestedModule(file, id);
@@ -303,23 +464,6 @@ public class UndeclaredVariableRule implements DiagnosticRule {
     private static String cleanUri(String uri) {
         if (uri == null) return "";
         return uri.startsWith("file://") ? uri.substring(7) : uri;
-    }
-
-    private static boolean isNodeEnvironment(VirtualFile file, String text) {
-        if (file != null && file.toJavaFile() != null) {
-            File root = ProjectSymbolIndex.getProjectRoot(file.toJavaFile());
-            if (root != null && new File(root, "package.json").exists()) {
-                return true;
-            }
-        }
-        if (text != null) {
-            return text.contains("require(") || text.contains("require (") ||
-                    text.contains("module.exports") || text.contains("exports.") ||
-                    text.contains("process.") || text.contains("__dirname") ||
-                    text.contains("__filename") || text.contains("Buffer.") ||
-                    text.contains("global.");
-        }
-        return false;
     }
 
     private static Set<String> collectImportedSymbols(String text, JsSyntaxTree tree) {
