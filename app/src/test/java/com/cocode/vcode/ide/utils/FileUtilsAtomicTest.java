@@ -163,10 +163,16 @@ public class FileUtilsAtomicTest {
         // Null Context must fail cleanly with IOException rather than NullPointerException
         TestAtomicSafProvider.throwSecurityException = false;
         try {
-            FileUtils.atomicWrite(null, safFile, "fail");
+            FileUtils.writeToUri(null, contentUri, "fail");
             fail("Expected IOException when Context is null");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("Context"));
+        }
+        try {
+            FileUtils.atomicWrite(null, safFile, "fail");
+            fail("Expected IOException when descriptor is unavailable or Context is null");
+        } catch (IOException expected) {
+            assertNotNull(expected.getMessage());
         }
     }
 

@@ -10,6 +10,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
@@ -108,10 +109,9 @@ public class CommitDetailsViewModel extends AndroidViewModel {
                     resolvedEmail = credentialStore.getLocalAuthorEmail(ctx);
                 }
 
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
                 repository.revertCommit(sha, resolvedName, resolvedEmail);
-                if (projectDir != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(projectDir);
-                }
+                GitWorkspaceSyncHelper.syncAfterGitMutation(repository, projectDir, pre, null, true);
                 actionCompleted.postValue(true);
             } catch (Exception e) {
                 errorMessage.postValue("Revert failed: " + e.getMessage());
@@ -122,10 +122,9 @@ public class CommitDetailsViewModel extends AndroidViewModel {
     public void softReset(String commitRef) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
                 repository.softReset(commitRef);
-                if (projectDir != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(projectDir);
-                }
+                GitWorkspaceSyncHelper.syncAfterGitMutation(repository, projectDir, pre, null, false);
                 actionCompleted.postValue(true);
             } catch (Exception e) {
                 errorMessage.postValue("Soft reset failed: " + e.getMessage());
@@ -136,10 +135,9 @@ public class CommitDetailsViewModel extends AndroidViewModel {
     public void mixedReset(String commitRef) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
                 repository.mixedReset(commitRef);
-                if (projectDir != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(projectDir);
-                }
+                GitWorkspaceSyncHelper.syncAfterGitMutation(repository, projectDir, pre, null, false);
                 actionCompleted.postValue(true);
             } catch (Exception e) {
                 errorMessage.postValue("Mixed reset failed: " + e.getMessage());
@@ -150,10 +148,9 @@ public class CommitDetailsViewModel extends AndroidViewModel {
     public void hardReset(String commitRef) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
+                GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
                 repository.hardReset(commitRef);
-                if (projectDir != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(projectDir);
-                }
+                GitWorkspaceSyncHelper.syncAfterGitMutation(repository, projectDir, pre, null, true);
                 actionCompleted.postValue(true);
             } catch (Exception e) {
                 errorMessage.postValue("Hard reset failed: " + e.getMessage());

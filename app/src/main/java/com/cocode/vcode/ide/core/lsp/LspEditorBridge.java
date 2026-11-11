@@ -573,7 +573,7 @@ public final class LspEditorBridge {
         @Override
         public void onInsert(int line, int column, CharSequence inserted) {
             if (!attached || editor == null || currentFile == null) return;
-            if (contentSyncPending || editor.isSettingText()) return;
+            if (contentSyncPending || editor.isSettingText() || editor.isReloadingExternalContent()) return;
             int newVersion = docVersion.incrementAndGet();
             LspPosition pos = new LspPosition(line, column);
             LspRange range = new LspRange(pos, pos);
@@ -586,7 +586,7 @@ public final class LspEditorBridge {
         @Override
         public void onDelete(int startLine, int startColumn, int endLine, int endColumn) {
             if (!attached || editor == null || currentFile == null) return;
-            if (contentSyncPending || editor.isSettingText()) return;
+            if (contentSyncPending || editor.isSettingText() || editor.isReloadingExternalContent()) return;
             int newVersion = docVersion.incrementAndGet();
             LspPosition start = new LspPosition(startLine, startColumn);
             LspPosition end = new LspPosition(endLine, endColumn);
@@ -767,6 +767,28 @@ public final class LspEditorBridge {
     public void clearContentSyncPending() {
         if (!attached || !contentSyncPending) return;
         contentSyncPending = false;
+        streamDidOpen();
+        scheduleInitialDiagnosticPasses();
+    }
+
+    /**
+     * Re-synchronizes LSP document version, folding ranges, and diagnostics cleanly after
+     * external disk content replaces the buffer in-place (e.g. git checkout, pull, conflict resolve).
+     */
+    public void onExternalContentReloaded() {
+        if (!attached || editor == null || currentFile == null) return;
+        contentSyncPending = false;
+        cancelPendingCompletion();
+        cancelPendingDiagnostics();
+        mainHandler.removeCallbacks(changeSyncRunnable);
+        mainHandler.removeCallbacks(updateProjectIndexRunnable);
+
+        String path = currentFile.getAbsolutePath();
+        int storeVersion = DocumentStore.getInstance().getDocumentVersion(path);
+        docVersion.updateAndGet(v -> Math.max(v, Math.max(0, storeVersion)) + 1);
+        invalidateSnapshotCache();
+        DiagnosticEngine.clearLaneCache(path);
+
         streamDidOpen();
         scheduleInitialDiagnosticPasses();
     }

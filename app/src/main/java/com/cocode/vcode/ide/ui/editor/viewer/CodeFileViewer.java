@@ -107,6 +107,21 @@ public class CodeFileViewer implements IFileViewer {
                     viewModel.removeProblem(p);
                 }
             });
+            codeEditText.setOnExternalReloadListener(newContent -> {
+                if (currentFile != null) {
+                    currentFile.setContent(newContent);
+                    currentFile.markSaved();
+                    File diskFile = currentFile.getFile();
+                    if (diskFile != null && diskFile.exists()) {
+                        currentFile.setLastDiskModified(diskFile.lastModified());
+                        currentFile.setLastDiskSize(diskFile.length());
+                    }
+                    if (viewModel != null) {
+                        viewModel.notifyFileDirtyStatusChanged();
+                    }
+                    validateCodeIfRequired();
+                }
+            });
 
             if (context instanceof IEditorCallback) {
                 editorCallback = (IEditorCallback) context;
@@ -382,6 +397,9 @@ public class CodeFileViewer implements IFileViewer {
         if (codeEditText != null) {
             codeEditText.removeCursorChangeListener(cursorChangeListener);
             codeEditText.setOnProblemRemovedListener(null);
+            codeEditText.setOnExternalReloadListener(null);
+            codeEditText.setCurrentFile(null);
+            codeEditText.unregisterActiveEditor();
         }
         editorLayout = null;
         codeEditText = null;

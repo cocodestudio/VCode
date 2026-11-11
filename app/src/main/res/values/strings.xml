@@ -159,6 +159,7 @@
 <!--    Activity: Diff Viewer-->
     <string name="vcode_diff_viewer">Diff Viewer</string>
     <string name="vcode_go_to_file">Go to file</string>
+    <string name="vcode_diff_line_truncated">… (%1$d chars)</string>
 
     <!--    Bottom Sheet: Git Action Confirmed-->
     <string name="vcode_confirm_btn">Confirm</string>
@@ -477,6 +478,8 @@
     <string name="vcode_accept_ours_desc">Discard incoming changes, keep your local version</string>
     <string name="vcode_accept_theirs">Accept Theirs (Use Remote)</string>
     <string name="vcode_accept_theirs_desc">Overwrite local changes with the incoming remote version</string>
+    <string name="vcode_accept_both">Accept Both Changes</string>
+    <string name="vcode_accept_both_desc">Keep both your local changes and incoming remote changes</string>
     <string name="vcode_abort_merge">Abort Merge</string>
     <string name="vcode_abort_merge_desc">Reset to the state before the pull was started</string>
     
@@ -624,6 +627,7 @@
     <string name="vcode_conflicts_resolved">Conflicts resolved using %1$s version. Stage and commit to finish.</string>
     <string name="vcode_version_local">local</string>
     <string name="vcode_version_remote">remote</string>
+    <string name="vcode_version_both">combined</string>
     <string name="vcode_failed_to_resolve">Failed to resolve: %1$s</string>
     <string name="vcode_failed_to_abort">Failed to abort: %1$s</string>
 

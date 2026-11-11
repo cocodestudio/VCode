@@ -94,11 +94,10 @@ public class EditorViewModel extends ViewModel {
     private boolean skipDefaultFileOpen = false;
     private boolean isFromIntent = false;
 
-    private final com.cocode.vcode.ide.core.event.WorkspaceEventManager.WorkspaceChangeListener workspaceChangeListener =
-            changedRoot -> {
-                if (changedRoot == null || (projectRoot != null && changedRoot.getAbsolutePath().equals(projectRoot.getAbsolutePath()))) {
-                    onFileSystemChanged();
-                    refreshGitStatuses();
+    private final com.cocode.vcode.ide.core.event.WorkspaceEventManager.WorkspaceSyncListener workspaceSyncListener =
+            (changedRoot, forceReloadPaths, alreadyDeltaIndexed) -> {
+                if (changedRoot == null || (projectRoot != null && FileUtils.isSameFile(changedRoot, projectRoot))) {
+                    onWorkspaceSynced(forceReloadPaths, alreadyDeltaIndexed);
                 }
             };
 
@@ -112,7 +111,7 @@ public class EditorViewModel extends ViewModel {
         this.settingsRepo = settingsRepo;
         this.projectRepo = projectRepo;
         reloadSettings();
-        com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().addListener(workspaceChangeListener);
+        com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().addSyncListener(workspaceSyncListener);
     }
 
     public void setSkipDefaultFileOpen(boolean skip) {
@@ -635,10 +634,32 @@ public class EditorViewModel extends ViewModel {
     }
 
     /**
+     * Refreshes workspace state after an external Git or sync operation, avoiding duplicate
+     * project-wide index scans when targeted delta indexing has already been scheduled.
+     */
+    public void onWorkspaceSynced(@androidx.annotation.Nullable Set<String> forceReloadCanonicalPaths,
+                                  boolean alreadyDeltaIndexed) {
+        refreshFileTree();
+        validateOpenFilesWithDisk(forceReloadCanonicalPaths);
+        if (!alreadyDeltaIndexed && projectRoot != null) {
+            ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+        }
+        refreshGitStatuses();
+    }
+
+    /**
      * Synchronizes open file content with their respective files on disk.
      * This handles scenarios where files were modified or deleted by external processes.
      */
     public void validateOpenFilesWithDisk() {
+        validateOpenFilesWithDisk(null);
+    }
+
+    /**
+     * Synchronizes open file content with disk, optionally forcing reload for dirty buffers
+     * whose on-disk contents were replaced by operations such as conflict resolution or reset.
+     */
+    public void validateOpenFilesWithDisk(@androidx.annotation.Nullable Set<String> forceReloadCanonicalPaths) {
         if (projectRoot == null) return;
 
         ExecutorProvider.getInstance().runOnIo(() -> {
@@ -655,7 +676,8 @@ public class EditorViewModel extends ViewModel {
                 if (!fileOnDisk.exists()) {
                     missingPaths.add(fileOnDisk.getAbsolutePath());
                 } else if (!doc.isBinaryAsset()) {
-                    if (doc.isDirty()) {
+                    boolean forceReload = isForceReloadTarget(fileOnDisk, forceReloadCanonicalPaths);
+                    if (doc.isDirty() && !forceReload) {
                         continue;
                     }
                     long diskMod = fileOnDisk.lastModified();
@@ -665,7 +687,7 @@ public class EditorViewModel extends ViewModel {
                         String diskContent = com.cocode.vcode.ide.utils.FileUtils.readFile(fileOnDisk);
                         doc.setLastDiskModified(diskMod);
                         doc.setLastDiskSize(diskSize);
-                        if (!diskContent.equals(doc.getContent())) {
+                        if (!diskContent.equals(doc.getContent()) || (forceReload && doc.isDirty())) {
                             updatedContent.put(fileOnDisk.getAbsolutePath(), diskContent);
                         }
                     } catch (Exception ignored) {
@@ -1683,10 +1705,30 @@ public class EditorViewModel extends ViewModel {
             projectFileWatcher.stopWatching();
             projectFileWatcher = null;
         }
-        com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().removeListener(workspaceChangeListener);
+        com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().removeSyncListener(workspaceSyncListener);
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(diagnosticWatchdogRunnable);
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(autoSaveRunnable);
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(refreshFileTreeRunnable);
+    }
+
+    private static boolean isForceReloadTarget(@androidx.annotation.Nullable File fileOnDisk,
+                                               @androidx.annotation.Nullable Set<String> forceReloadCanonicalPaths) {
+        if (fileOnDisk == null || forceReloadCanonicalPaths == null || forceReloadCanonicalPaths.isEmpty()) {
+            return false;
+        }
+        String abs = fileOnDisk.getAbsolutePath();
+        if (forceReloadCanonicalPaths.contains(abs)) {
+            return true;
+        }
+        String normalized = com.cocode.vcode.ide.core.lsp.UriNormalizer.normalize(abs);
+        if (normalized != null && forceReloadCanonicalPaths.contains(normalized)) {
+            return true;
+        }
+        try {
+            return forceReloadCanonicalPaths.contains(fileOnDisk.getCanonicalPath());
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
 

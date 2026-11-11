@@ -1,23 +1,31 @@
 package com.cocode.vcode.ide.git.core;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.git.model.CommitInfo;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.utils.DateUtils;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.ListBranchCommand;
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.Status;
+import org.eclipse.jgit.api.errors.StashApplyFailureException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.dircache.DirCacheIterator;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
@@ -29,10 +37,16 @@ import org.eclipse.jgit.treewalk.AbstractTreeIterator;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
+import org.eclipse.jgit.util.io.DisabledOutputStream;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -686,14 +700,19 @@ public class GitRepository {
 
         ensureUserConfig(authorName, authorEmail);
 
-        org.eclipse.jgit.api.RevertCommand revert = git.revert().include(commitId);
-        RevCommit result = revert.call();
-        if (result == null) {
-            java.util.List<String> conflicts = new java.util.ArrayList<>(git.status().call().getConflicting());
-            if (!conflicts.isEmpty()) {
-                throw new GitConflictException("Revert conflicts detected", conflicts);
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            org.eclipse.jgit.api.RevertCommand revert = git.revert().include(commitId);
+            RevCommit result = revert.call();
+            if (result == null) {
+                java.util.List<String> conflicts = new java.util.ArrayList<>(git.status().call().getConflicting());
+                if (!conflicts.isEmpty()) {
+                    throw new GitConflictException("Revert conflicts detected", conflicts);
+                }
+                throw new Exception("Revert failed. The commit may already have been reverted.");
             }
-            throw new Exception("Revert failed. The commit may already have been reverted.");
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
         }
     }
 
@@ -715,22 +734,27 @@ public class GitRepository {
         ObjectId branchId = git.getRepository().resolve(branchName);
         if (branchId == null) throw new IllegalArgumentException("Branch reference not found");
         org.eclipse.jgit.api.MergeResult result;
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
         try {
-            result = git.merge().include(branchId).call();
-        } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
-            List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
-            throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
-        }
-        if (result != null) {
-            if (result.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CONFLICTING) {
-                java.util.Set<String> conflicts = result.getConflicts() != null
-                        ? result.getConflicts().keySet() : new java.util.HashSet<>();
-                throw new GitConflictException("Merge conflicts detected", new java.util.ArrayList<>(conflicts));
+            try {
+                result = git.merge().include(branchId).call();
+            } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
+                List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
+                throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
             }
-            if (result.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CHECKOUT_CONFLICT) {
-                List<String> conflicts = result.getCheckoutConflicts() != null ? result.getCheckoutConflicts() : new ArrayList<>();
-                throw new GitCheckoutConflictException("Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
+            if (result != null) {
+                if (result.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CONFLICTING) {
+                    java.util.Set<String> conflicts = result.getConflicts() != null
+                            ? result.getConflicts().keySet() : new java.util.HashSet<>();
+                    throw new GitConflictException("Merge conflicts detected", new java.util.ArrayList<>(conflicts));
+                }
+                if (result.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CHECKOUT_CONFLICT) {
+                    List<String> conflicts = result.getCheckoutConflicts() != null ? result.getCheckoutConflicts() : new ArrayList<>();
+                    throw new GitCheckoutConflictException("Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
+                }
             }
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
         }
     }
 
@@ -828,58 +852,72 @@ public class GitRepository {
         }
 
         org.eclipse.jgit.api.PullResult result;
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
         try {
-            notifyPrePull();
-            result = pullCommand.call();
-        } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
-            notifyPostPull(false, java.util.Collections.emptyList());
-            List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
-            throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
-        } catch (Exception e) {
-            notifyPostPull(false, java.util.Collections.emptyList());
-            throw e;
-        }
-
-        if (!result.isSuccessful()) {
-            notifyPostPull(false, java.util.Collections.emptyList());
-            // Check merge conflicts
-            org.eclipse.jgit.api.MergeResult merge = result.getMergeResult();
-            if (merge != null) {
-                if (merge.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CONFLICTING) {
-                    java.util.Set<String> conflicts = merge.getConflicts() != null
-                            ? merge.getConflicts().keySet() : new java.util.HashSet<>();
-                    throw new GitConflictException("Merge conflicts detected", new java.util.ArrayList<>(conflicts));
-                }
-                if (merge.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CHECKOUT_CONFLICT) {
-                    List<String> conflicts = merge.getCheckoutConflicts() != null ? merge.getCheckoutConflicts() : new ArrayList<>();
-                    throw new GitCheckoutConflictException("Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
-                }
-                throw new Exception("Pull failed: " + merge.getMergeStatus().toString());
+            try {
+                notifyPrePull();
+                result = pullCommand.call();
+            } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
+                notifyPostPull(false, java.util.Collections.emptyList());
+                List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
+                throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
+            } catch (Exception e) {
+                notifyPostPull(false, java.util.Collections.emptyList());
+                throw e;
             }
-            // Check rebase conflicts
-            org.eclipse.jgit.api.RebaseResult rebase = result.getRebaseResult();
-            if (rebase != null) {
-                if (rebase.getStatus() == org.eclipse.jgit.api.RebaseResult.Status.STOPPED
-                        || rebase.getStatus() == org.eclipse.jgit.api.RebaseResult.Status.CONFLICTS) {
-                    // Get conflicting files from repo status
-                    Status status = git.status().call();
-                    java.util.List<String> conflicts = new java.util.ArrayList<>(status.getConflicting());
-                    throw new GitConflictException("Rebase conflicts detected", conflicts);
+
+            if (!result.isSuccessful()) {
+                notifyPostPull(false, java.util.Collections.emptyList());
+                // Check merge conflicts
+                org.eclipse.jgit.api.MergeResult merge = result.getMergeResult();
+                if (merge != null) {
+                    if (merge.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CONFLICTING) {
+                        java.util.Set<String> conflicts = merge.getConflicts() != null
+                                ? merge.getConflicts().keySet() : new java.util.HashSet<>();
+                        throw new GitConflictException("Merge conflicts detected", new java.util.ArrayList<>(conflicts));
+                    }
+                    if (merge.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CHECKOUT_CONFLICT) {
+                        List<String> conflicts = merge.getCheckoutConflicts() != null ? merge.getCheckoutConflicts() : new ArrayList<>();
+                        throw new GitCheckoutConflictException("Checkout conflict with files: " + String.join(", ", conflicts), conflicts);
+                    }
+                    throw new Exception("Pull failed: " + merge.getMergeStatus().toString());
                 }
-                throw new Exception("Pull (rebase) failed: " + rebase.getStatus().toString());
+                // Check rebase conflicts
+                org.eclipse.jgit.api.RebaseResult rebase = result.getRebaseResult();
+                if (rebase != null) {
+                    if (rebase.getStatus() == org.eclipse.jgit.api.RebaseResult.Status.STOPPED
+                            || rebase.getStatus() == org.eclipse.jgit.api.RebaseResult.Status.CONFLICTS) {
+                        // Get conflicting files from repo status
+                        Status status = git.status().call();
+                        java.util.List<String> conflicts = new java.util.ArrayList<>(status.getConflicting());
+                        throw new GitConflictException("Rebase conflicts detected", conflicts);
+                    }
+                    throw new Exception("Pull (rebase) failed: " + rebase.getStatus().toString());
+                }
+                throw new Exception("Pull failed — unknown reason.");
             }
-            throw new Exception("Pull failed — unknown reason.");
-        }
 
-        List<String> updatedFiles = new ArrayList<>();
-        notifyPostPull(true, updatedFiles);
+            List<String> updatedFiles = new ArrayList<>();
+            notifyPostPull(true, updatedFiles);
 
-        // Build success summary from fetch result
-        org.eclipse.jgit.transport.FetchResult fetchResult = result.getFetchResult();
-        if (fetchResult != null && !fetchResult.getTrackingRefUpdates().isEmpty()) {
-            return "Pulled successfully. " + fetchResult.getTrackingRefUpdates().size() + " ref(s) updated.";
+            // Build success summary from fetch result
+            org.eclipse.jgit.transport.FetchResult fetchResult = result.getFetchResult();
+            if (fetchResult != null && !fetchResult.getTrackingRefUpdates().isEmpty()) {
+                return "Pulled successfully. " + fetchResult.getTrackingRefUpdates().size() + " ref(s) updated.";
+            }
+            return "Already up to date.";
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
         }
-        return "Already up to date.";
+    }
+
+    /**
+     * Strategy for resolving merge or rebase conflicts on a working tree file.
+     */
+    public enum ConflictStrategy {
+        OURS,
+        THEIRS,
+        BOTH
     }
 
     /**
@@ -891,6 +929,210 @@ public class GitRepository {
                         : org.eclipse.jgit.api.CheckoutCommand.Stage.THEIRS)
                 .addPath(path)
                 .call();
+    }
+
+    /**
+     * Resolves a conflicting file using the chosen strategy, writes the resolved text to disk,
+     * stages the file into the index, and returns the resolved text (or empty string if deleted).
+     */
+    @NonNull
+    public String resolveConflictFile(@NonNull String path, @NonNull ConflictStrategy strategy) throws Exception {
+        if (git == null || git.getRepository() == null) {
+            throw new IllegalStateException("Git repository is not open");
+        }
+        String normalizedPath = path.replace('\\', '/');
+        Repository repository = git.getRepository();
+        File workTree = repoDir != null ? repoDir : repository.getWorkTree();
+        File target = new File(workTree, normalizedPath);
+
+        DirCacheEntry oursEntry = null;
+        DirCacheEntry theirsEntry = null;
+        boolean hasUnmergedStages = false;
+
+        DirCache dirCache = repository.readDirCache();
+        for (int i = 0; i < dirCache.getEntryCount(); i++) {
+            DirCacheEntry entry = dirCache.getEntry(i);
+            if (!normalizedPath.equals(entry.getPathString())) continue;
+            int stage = entry.getStage();
+            if (stage > 0) {
+                hasUnmergedStages = true;
+                if (stage == DirCacheEntry.STAGE_2) {
+                    oursEntry = entry;
+                } else if (stage == DirCacheEntry.STAGE_3) {
+                    theirsEntry = entry;
+                }
+            }
+        }
+
+        if (strategy == ConflictStrategy.BOTH) {
+            String resolved;
+            if (target.exists() && target.isFile()) {
+                String rawDisk = readRawUtf8(target);
+                if (containsConflictMarkers(rawDisk)) {
+                    resolved = resolveConflictMarkers(rawDisk, ConflictStrategy.BOTH);
+                } else if (hasUnmergedStages) {
+                    resolved = combineStageBlobs(repository, oursEntry, theirsEntry);
+                } else {
+                    resolved = rawDisk;
+                }
+            } else if (hasUnmergedStages) {
+                resolved = combineStageBlobs(repository, oursEntry, theirsEntry);
+            } else {
+                resolved = "";
+            }
+            FileUtils.writeFile(target, resolved);
+            stageFile(normalizedPath);
+            return target.exists() ? FileUtils.readFile(target) : "";
+        }
+
+        if (hasUnmergedStages) {
+            DirCacheEntry chosen = strategy == ConflictStrategy.OURS ? oursEntry : theirsEntry;
+            if (chosen != null) {
+                checkoutConflictFile(normalizedPath, strategy == ConflictStrategy.OURS);
+                stageFile(normalizedPath);
+                return target.exists() ? FileUtils.readFile(target) : "";
+            }
+            // Chosen side deleted the file in a modify/delete conflict.
+            if (target.exists() && !target.delete()) {
+                throw new IllegalStateException("Failed to remove deleted conflict file: " + normalizedPath);
+            }
+            git.rm().addFilepattern(normalizedPath).call();
+            return "";
+        }
+
+        if (target.exists() && target.isFile()) {
+            String rawDisk = readRawUtf8(target);
+            String resolved = resolveConflictMarkers(rawDisk, strategy);
+            FileUtils.writeFile(target, resolved);
+            stageFile(normalizedPath);
+            return FileUtils.readFile(target);
+        }
+
+        stageFile(normalizedPath);
+        return "";
+    }
+
+    /**
+     * Resolves inline Git conflict markers ({@code <<<<<<<}, {@code |||||||}, {@code =======},
+     * {@code >>>>>>>}) for the requested {@link ConflictStrategy}.
+     */
+    @NonNull
+    public static String resolveConflictMarkers(@NonNull String content, @NonNull ConflictStrategy strategy) {
+        if (content.isEmpty()) return "";
+
+        String lineEnding = content.contains("\r\n") ? "\r\n" : "\n";
+        boolean hadTrailingNewline = content.endsWith("\n");
+        String[] lines = content.split("\\r?\\n", -1);
+        int limit = lines.length;
+        if (hadTrailingNewline && limit > 0 && lines[limit - 1].isEmpty()) {
+            limit--;
+        }
+
+        List<String> output = new ArrayList<>(limit);
+        List<String> oursLines = new ArrayList<>();
+        List<String> theirsLines = new ArrayList<>();
+
+        final int stateNormal = 0;
+        final int stateOurs = 1;
+        final int stateBase = 2;
+        final int stateTheirs = 3;
+        int state = stateNormal;
+        List<String> rawBlockLines = new ArrayList<>();
+
+        for (int i = 0; i < limit; i++) {
+            String line = lines[i];
+            if (state == stateNormal) {
+                if (line.startsWith("<<<<<<<")) {
+                    state = stateOurs;
+                    oursLines.clear();
+                    theirsLines.clear();
+                    rawBlockLines.clear();
+                    rawBlockLines.add(line);
+                } else {
+                    output.add(line);
+                }
+            } else if (state == stateOurs) {
+                rawBlockLines.add(line);
+                if (line.startsWith("|||||||")) {
+                    state = stateBase;
+                } else if ("=======".equals(line) || line.startsWith("======= ")) {
+                    state = stateTheirs;
+                } else {
+                    oursLines.add(line);
+                }
+            } else if (state == stateBase) {
+                rawBlockLines.add(line);
+                if ("=======".equals(line) || line.startsWith("======= ")) {
+                    state = stateTheirs;
+                }
+            } else {
+                rawBlockLines.add(line);
+                if (line.startsWith(">>>>>>>")) {
+                    if (strategy == ConflictStrategy.OURS) {
+                        output.addAll(oursLines);
+                    } else if (strategy == ConflictStrategy.THEIRS) {
+                        output.addAll(theirsLines);
+                    } else {
+                        output.addAll(oursLines);
+                        output.addAll(theirsLines);
+                    }
+                    state = stateNormal;
+                    rawBlockLines.clear();
+                } else {
+                    theirsLines.add(line);
+                }
+            }
+        }
+
+        // Preserve unterminated partial marker blocks rather than dropping user text silently.
+        if (state != stateNormal && !rawBlockLines.isEmpty()) {
+            output.addAll(rawBlockLines);
+        }
+
+        if (output.isEmpty()) {
+            return "";
+        }
+        String joined = String.join(lineEnding, output);
+        return hadTrailingNewline ? joined + lineEnding : joined;
+    }
+
+    private static boolean containsConflictMarkers(@NonNull String text) {
+        return text.contains("<<<<<<<") && text.contains("=======") && text.contains(">>>>>>>");
+    }
+
+    @NonNull
+    private static String combineStageBlobs(@NonNull Repository repository,
+                                            @Nullable DirCacheEntry oursEntry,
+                                            @Nullable DirCacheEntry theirsEntry) throws Exception {
+        String oursText = oursEntry != null ? readStageBlobText(repository, oursEntry) : "";
+        String theirsText = theirsEntry != null ? readStageBlobText(repository, theirsEntry) : "";
+        if (oursText.isEmpty()) return theirsText;
+        if (theirsText.isEmpty()) return oursText;
+        if (oursText.endsWith("\n")) {
+            return oursText + theirsText;
+        }
+        return oursText + "\n" + theirsText;
+    }
+
+    @NonNull
+    private static String readStageBlobText(@NonNull Repository repository,
+                                            @NonNull DirCacheEntry entry) throws Exception {
+        ObjectLoader loader = repository.open(entry.getObjectId());
+        return new String(loader.getBytes(), StandardCharsets.UTF_8);
+    }
+
+    @NonNull
+    private static String readRawUtf8(@NonNull File file) throws Exception {
+        byte[] buffer = new byte[(int) file.length()];
+        int offset = 0;
+        try (FileInputStream fis = new FileInputStream(file)) {
+            while (offset < buffer.length) {
+                int read = fis.read(buffer, offset, buffer.length - offset);
+                if (read == -1) break;
+                offset += read;
+            }
+        }
+        return new String(buffer, 0, offset, StandardCharsets.UTF_8);
     }
 
     /**
@@ -1213,7 +1455,43 @@ public class GitRepository {
     }
 
     public void stashApply(int stashId) throws Exception {
-        git.stashApply().setStashRef("stash@{" + stashId + "}").call();
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            applyStashOrThrowConflict(stashId, "Stash apply conflicts detected");
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
+    }
+
+    /**
+     * Applies the requested stash entry and drops it only if no conflicts remain.
+     */
+    public void stashPop(int stashId) throws Exception {
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            applyStashOrThrowConflict(stashId, "Stash pop conflicts detected");
+            git.stashDrop().setStashRef(stashId).call();
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
+    }
+
+    private void applyStashOrThrowConflict(int stashId, @NonNull String conflictMessage) throws Exception {
+        try {
+            git.stashApply().setStashRef("stash@{" + stashId + "}").call();
+        } catch (StashApplyFailureException e) {
+            // JGit signals stash-apply conflicts by throwing StashApplyFailureException after
+            // writing conflict markers into the working tree; surface them via GitConflictException.
+            List<String> conflicts = new ArrayList<>(git.status().call().getConflicting());
+            if (!conflicts.isEmpty()) {
+                throw new GitConflictException(conflictMessage, conflicts);
+            }
+            throw e;
+        }
+        List<String> conflicts = new ArrayList<>(git.status().call().getConflicting());
+        if (!conflicts.isEmpty()) {
+            throw new GitConflictException(conflictMessage, conflicts);
+        }
     }
 
     public void stashDrop(int stashId) throws Exception {
@@ -1228,21 +1506,63 @@ public class GitRepository {
      * Executes soft rollback reset sequences, moving reference tips while keeping staging indexes completely unharmed.
      */
     public void softReset(String commitRef) throws Exception {
-        git.reset().setMode(ResetCommand.ResetType.SOFT).setRef(commitRef).call();
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            git.reset().setMode(ResetCommand.ResetType.SOFT).setRef(commitRef).call();
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
     }
 
     /**
      * Executes mixed rollback reset sequences, moving reference tips, clearing index items, while preserving local disk text fields lines.
      */
     public void mixedReset(String commitRef) throws Exception {
-        git.reset().setMode(ResetCommand.ResetType.MIXED).setRef(commitRef).call();
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            git.reset().setMode(ResetCommand.ResetType.MIXED).setRef(commitRef).call();
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
     }
 
     /**
      * Executes hard destructive reset sequences, rolling branch states back while fully wiping all unstaged local file amendments completely.
      */
     public void hardReset(String commitRef) throws Exception {
-        git.reset().setMode(ResetCommand.ResetType.HARD).setRef(commitRef).call();
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            git.reset().setMode(ResetCommand.ResetType.HARD).setRef(commitRef).call();
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
+    }
+
+    /**
+     * Aborts an active conflict state (merge, rebase, revert, or conflicted stash pop) and
+     * restores the working tree to its pre-operation commit.
+     */
+    public void abortConflictState() throws Exception {
+        if (git == null || git.getRepository() == null) {
+            throw new IllegalStateException("Git repository is not open");
+        }
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            org.eclipse.jgit.lib.RepositoryState state = git.getRepository().getRepositoryState();
+            if (state.isRebasing()) {
+                git.rebase().setOperation(org.eclipse.jgit.api.RebaseCommand.Operation.ABORT).call();
+                return;
+            }
+            // Merge, revert, cherry-pick, and conflicted stash apply/pop leave HEAD at the
+            // pre-operation commit while staging conflict entries. Resetting to HEAD (rather than
+            // ORIG_HEAD, which may lag behind from an earlier reset or stash) restores the
+            // working tree and index without discarding commits made since ORIG_HEAD was written.
+            if (git.getRepository().resolve(Constants.HEAD) != null) {
+                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call();
+            }
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
     }
 
     /**
@@ -1262,14 +1582,182 @@ public class GitRepository {
      * Restores a single working-tree file to its index/HEAD state, discarding local edits.
      */
     public void discardFile(String path) throws Exception {
-        git.checkout().addPath(path).call();
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            git.checkout().addPath(path).call();
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
     }
 
     /**
      * Discards ALL unstaged changes in the working tree, restoring all files to index state.
      */
     public void discardAll() throws Exception {
-        git.checkout().setAllPaths(true).call();
+        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        try {
+            git.checkout().setAllPaths(true).call();
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+        }
+    }
+
+    /**
+     * Resolves the current HEAD object id for pre/post mutation diff tracking, or null on an unborn branch.
+     */
+    @Nullable
+    public ObjectId getHeadObjectId() {
+        if (git == null || git.getRepository() == null) return null;
+        try {
+            return git.getRepository().resolve(Constants.HEAD);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Collects working-tree and staged relative paths currently differing from HEAD.
+     */
+    @NonNull
+    public Set<String> getWorkingTreeChangedPaths() {
+        Set<String> paths = new LinkedHashSet<>();
+        if (git == null) return paths;
+        try {
+            Status status = git.status().call();
+            addTrackedRelativePaths(paths, status.getModified());
+            addTrackedRelativePaths(paths, status.getAdded());
+            addTrackedRelativePaths(paths, status.getChanged());
+            addTrackedRelativePaths(paths, status.getRemoved());
+            addTrackedRelativePaths(paths, status.getMissing());
+            addTrackedRelativePaths(paths, status.getConflicting());
+            addTrackedRelativePaths(paths, status.getUntracked());
+        } catch (Exception ignored) {
+        }
+        return paths;
+    }
+
+    /**
+     * Computes modified/added/reverted and deleted workspace files across a Git mutation
+     * by combining HEAD tree changes with pre- and post-mutation working tree paths.
+     */
+    @NonNull
+    public FileDelta collectChangedFilesSince(@Nullable ObjectId oldHeadId,
+                                              @Nullable Collection<String> preDirtyPaths,
+                                              @Nullable Collection<String> explicitRelPaths) {
+        if (git == null || git.getRepository() == null) {
+            return new FileDelta(Collections.emptyList(), Collections.emptyList());
+        }
+        Repository repository = git.getRepository();
+        File workTree = repoDir != null ? repoDir : repository.getWorkTree();
+        if (workTree == null) {
+            return new FileDelta(Collections.emptyList(), Collections.emptyList());
+        }
+
+        Set<String> affectedRelPaths = new LinkedHashSet<>();
+        addTrackedRelativePaths(affectedRelPaths, preDirtyPaths);
+        addTrackedRelativePaths(affectedRelPaths, explicitRelPaths);
+        affectedRelPaths.addAll(getWorkingTreeChangedPaths());
+
+        ObjectId newHeadId = getHeadObjectId();
+        if ((oldHeadId != null || newHeadId != null) && (oldHeadId == null || !oldHeadId.equals(newHeadId))) {
+            try (ObjectReader reader = repository.newObjectReader();
+                 DiffFormatter df = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
+                df.setRepository(repository);
+                AbstractTreeIterator oldTree = buildCommitTreeIterator(repository, reader, oldHeadId);
+                AbstractTreeIterator newTree = buildCommitTreeIterator(repository, reader, newHeadId);
+                List<DiffEntry> diffs = df.scan(oldTree, newTree);
+                for (DiffEntry entry : diffs) {
+                    String oldPath = entry.getOldPath();
+                    String newPath = entry.getNewPath();
+                    if (oldPath != null && !DiffEntry.DEV_NULL.equals(oldPath)) {
+                        addSingleRelativePath(affectedRelPaths, oldPath);
+                    }
+                    if (newPath != null && !DiffEntry.DEV_NULL.equals(newPath)) {
+                        addSingleRelativePath(affectedRelPaths, newPath);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        List<File> dirtyFiles = new ArrayList<>();
+        List<File> deletedFiles = new ArrayList<>();
+        Set<String> seenKeys = new LinkedHashSet<>();
+
+        for (String relPath : affectedRelPaths) {
+            File target = new File(workTree, relPath);
+            String dedupeKey = canonicalPathOrAbsolute(target);
+            if (!seenKeys.add(dedupeKey)) continue;
+
+            if (target.exists() && target.isFile()) {
+                dirtyFiles.add(target);
+            } else if (!target.exists()) {
+                deletedFiles.add(target);
+            }
+        }
+        return new FileDelta(dirtyFiles, deletedFiles);
+    }
+
+    private static AbstractTreeIterator buildCommitTreeIterator(@NonNull Repository repository,
+                                                                @NonNull ObjectReader reader,
+                                                                @Nullable ObjectId commitId) throws Exception {
+        if (commitId == null) {
+            return new EmptyTreeIterator();
+        }
+        try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repository)) {
+            RevCommit commit = walk.parseCommit(commitId);
+            CanonicalTreeParser parser = new CanonicalTreeParser();
+            parser.reset(reader, commit.getTree().getId());
+            return parser;
+        }
+    }
+
+    private static void addTrackedRelativePaths(@NonNull Set<String> target, @Nullable Collection<String> paths) {
+        if (paths == null || paths.isEmpty()) return;
+        for (String p : paths) {
+            addSingleRelativePath(target, p);
+        }
+    }
+
+    private static void addSingleRelativePath(@NonNull Set<String> target, @Nullable String relPath) {
+        if (relPath == null || relPath.isEmpty()) return;
+        String clean = relPath.replace('\\', '/');
+        if (clean.startsWith(".git/") || clean.startsWith(".vcode/") || clean.startsWith("node_modules/")) {
+            return;
+        }
+        target.add(clean);
+    }
+
+    @NonNull
+    private static String canonicalPathOrAbsolute(@NonNull File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception ignored) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    /**
+     * Captures workspace files created, modified, or deleted across a repository operation.
+     */
+    public static final class FileDelta {
+        private final List<File> dirtyFiles;
+        private final List<File> deletedFiles;
+
+        public FileDelta(@NonNull List<File> dirtyFiles, @NonNull List<File> deletedFiles) {
+            this.dirtyFiles = Collections.unmodifiableList(new ArrayList<>(dirtyFiles));
+            this.deletedFiles = Collections.unmodifiableList(new ArrayList<>(deletedFiles));
+        }
+
+        @NonNull
+        public List<File> getDirtyFiles() {
+            return dirtyFiles;
+        }
+
+        @NonNull
+        public List<File> getDeletedFiles() {
+            return deletedFiles;
+        }
     }
 
     public boolean isGitRepo() {

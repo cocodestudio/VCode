@@ -38,6 +38,7 @@ import androidx.core.view.GestureDetectorCompat;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
@@ -69,14 +70,17 @@ import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.service.Scheduler;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 
 import java.io.Closeable;
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -223,7 +227,19 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private boolean isTypingText = false;
     private boolean isInsertingCompletion = false;
     private boolean isProgrammaticChange = false;
+    private volatile boolean isReloadingExternalContent = false;
     private boolean isDeletingText = false;
+    private OnExternalReloadListener externalReloadListener;
+
+    /**
+     * Listener invoked after external disk content is reloaded into the editor buffer.
+     */
+    public interface OnExternalReloadListener {
+        void onExternalContentReloaded(@NonNull String newContent);
+    }
+
+    private static final CopyOnWriteArrayList<WeakReference<CodeEditText>> ACTIVE_EDITORS =
+            new CopyOnWriteArrayList<>();
     private boolean wasAutoCompleteVisibleBeforeDelete = false;
     private List<Problem> currentProblems = new ArrayList<>();
     private boolean autoCloseBrackets = true;
@@ -325,6 +341,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         setTabSize(new AppSettings().tabSize);
         initDiagnosticPaint();
         initWavePath();
+        registerActiveEditor();
     }
 
     public CodeEditText(Context context, AttributeSet attrs) {
@@ -418,6 +435,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         cachedErrorColor = ContextCompat.getColor(context, R.color.vcode_accent_error);
         cachedWarningColor = ContextCompat.getColor(context, R.color.vcode_accent_warning);
+        registerActiveEditor();
         cachedInfoColor = ContextCompat.getColor(context, R.color.vcode_accent_primary);
         cachedBracketHighlightColor = ContextCompat.getColor(context, R.color.vcode_bracket_match_bg);
         rainbowColors = new int[]{
@@ -2889,6 +2907,14 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return isProgrammaticChange;
     }
 
+    public boolean isReloadingExternalContent() {
+        return isReloadingExternalContent;
+    }
+
+    public void setOnExternalReloadListener(@Nullable OnExternalReloadListener listener) {
+        this.externalReloadListener = listener;
+    }
+
     public void setProgrammaticChange(boolean programmatic) {
         this.isProgrammaticChange = programmatic;
     }
@@ -3683,8 +3709,26 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
      */
     public void reloadExternalContent(String newContent) {
         if (newContent == null) return;
+        // Cancel any in-flight async setText() load so stale text never overwrites a fresh reload.
+        ++textLoadToken;
+        if (isSettingText) {
+            isSettingText = false;
+            if (!textLoadListeners.isEmpty()) {
+                for (OnTextLoadListener l : textLoadListeners) {
+                    l.onTextLoadStateChanged(false);
+                }
+            }
+        }
         String currentText = content.getText();
-        if (currentText.equals(newContent)) return;
+        if (currentText.equals(newContent)) {
+            if (externalReloadListener != null) {
+                externalReloadListener.onExternalContentReloaded(newContent);
+            }
+            if (lspBridge != null) {
+                lspBridge.onExternalContentReloaded();
+            }
+            return;
+        }
 
         ContentPosition oldCursor = cursor;
         int oldFlatOffset = getSelectionStart();
@@ -3694,6 +3738,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         dismissAutoCompletePopup();
         mainHandler.removeCallbacks(autoCompleteRunnable);
         isProgrammaticChange = true;
+        isReloadingExternalContent = true;
         try {
             int lineCount = content.lineCount();
             int lastLine = lineCount > 0 ? lineCount - 1 : 0;
@@ -3723,7 +3768,14 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             scrollTo(oldScrollX, oldScrollY);
             post(() -> scrollTo(oldScrollX, oldScrollY));
         } finally {
+            isReloadingExternalContent = false;
             isProgrammaticChange = false;
+        }
+        if (externalReloadListener != null) {
+            externalReloadListener.onExternalContentReloaded(newContent);
+        }
+        if (lspBridge != null) {
+            lspBridge.onExternalContentReloaded();
         }
     }
 
@@ -5891,6 +5943,85 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public void setCurrentFile(File file) {
         this.currentFile = file;
+        if (file != null) {
+            registerActiveEditor();
+        }
+    }
+
+    private void registerActiveEditor() {
+        for (WeakReference<CodeEditText> ref : ACTIVE_EDITORS) {
+            CodeEditText existing = ref.get();
+            if (existing == null) {
+                ACTIVE_EDITORS.remove(ref);
+            } else if (existing == this) {
+                return;
+            }
+        }
+        ACTIVE_EDITORS.add(new WeakReference<>(this));
+    }
+
+    public void unregisterActiveEditor() {
+        for (WeakReference<CodeEditText> ref : ACTIVE_EDITORS) {
+            CodeEditText existing = ref.get();
+            if (existing == null || existing == this) {
+                ACTIVE_EDITORS.remove(ref);
+            }
+        }
+    }
+
+    /**
+     * Refreshes all live {@link CodeEditText} buffers currently viewing {@code pathOrUri},
+     * dispatching onto the Android main thread when invoked from a worker thread.
+     *
+     * @return number of active editor views matched and scheduled/refreshed
+     */
+    public static int refreshActiveEditorsForFile(@Nullable String pathOrUri, @NonNull String newContent) {
+        if (pathOrUri == null || pathOrUri.isEmpty()) return 0;
+        String canonicalTarget = UriNormalizer.normalize(pathOrUri);
+        if (canonicalTarget == null || canonicalTarget.isEmpty()) return 0;
+        File targetFile = !UriNormalizer.isContentUri(canonicalTarget) ? new File(canonicalTarget) : null;
+
+        List<CodeEditText> matches = new ArrayList<>();
+        for (WeakReference<CodeEditText> ref : ACTIVE_EDITORS) {
+            CodeEditText editor = ref.get();
+            if (editor == null) {
+                ACTIVE_EDITORS.remove(ref);
+                continue;
+            }
+            File editorFile = editor.getCurrentFile();
+            if (editorFile == null) continue;
+            String editorNorm = UriNormalizer.normalize(editorFile.getAbsolutePath());
+            if (canonicalTarget.equals(editorNorm) || (targetFile != null && FileUtils.isSameFile(editorFile, targetFile))) {
+                matches.add(editor);
+            }
+        }
+
+        if (matches.isEmpty()) {
+            return 0;
+        }
+
+        Runnable refreshTask = () -> {
+            for (CodeEditText editor : matches) {
+                File current = editor.getCurrentFile();
+                if (current == null) continue;
+                String currentNorm = UriNormalizer.normalize(current.getAbsolutePath());
+                if (canonicalTarget.equals(currentNorm) || (targetFile != null && FileUtils.isSameFile(current, targetFile))) {
+                    editor.reloadExternalContent(newContent);
+                }
+            }
+        };
+
+        Looper mainLooper = null;
+        try {
+            mainLooper = Looper.getMainLooper();
+        } catch (Throwable ignored) {
+        }
+        if (mainLooper == null || Looper.myLooper() == mainLooper) {
+            refreshTask.run();
+        } else {
+            ExecutorProvider.getInstance().runOnMain(refreshTask);
+        }
+        return matches.size();
     }
 
     public void applyWorkspaceEdit(WorkspaceEdit edit) {

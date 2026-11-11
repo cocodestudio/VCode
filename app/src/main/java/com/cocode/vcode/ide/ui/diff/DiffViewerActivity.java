@@ -3,7 +3,6 @@ package com.cocode.vcode.ide.ui.diff;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
@@ -11,6 +10,7 @@ import android.view.View;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
@@ -26,6 +26,7 @@ import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.UiUtils;
 
 import java.io.File;
+import java.util.List;
 
 /**
  * DiffViewerActivity provides a full-screen, responsive interface for reviewing Git diffs.
@@ -167,6 +168,8 @@ public class DiffViewerActivity extends BaseActivity {
         }
     }
 
+    private static final int MAX_DISPLAY_LINE_CHARS = 4096;
+
     private void setupObservers() {
         viewModel.getIsLoading().observe(this, loading -> {
             binding.diffLoadingIndicator.setVisibility(Boolean.TRUE.equals(loading) ? View.VISIBLE : View.GONE);
@@ -178,16 +181,17 @@ public class DiffViewerActivity extends BaseActivity {
             }
         });
 
-        viewModel.getDiffContent().observe(this, this::renderDiff);
+        viewModel.getDiffRenderData().observe(this, this::renderDiff);
     }
 
     /**
-     * Parses and renders unified diff output into styled line views with word-level highlight spans.
+     * Renders precomputed unified diff lines and word-level highlight ranges without performing
+     * expensive diff computation on the UI thread.
      */
-    private void renderDiff(String diff) {
+    private void renderDiff(@Nullable DiffViewerViewModel.DiffRenderData renderData) {
         binding.layoutDiffLines.removeAllViews();
 
-        if (diff == null || diff.trim().isEmpty()) {
+        if (renderData == null || renderData.isEmpty()) {
             binding.layoutEmptyState.setVisibility(View.VISIBLE);
             binding.diffScrollVertical.setVisibility(View.GONE);
             return;
@@ -196,21 +200,9 @@ public class DiffViewerActivity extends BaseActivity {
         binding.layoutEmptyState.setVisibility(View.GONE);
         binding.diffScrollVertical.setVisibility(View.VISIBLE);
 
-        String[] lines = diff.split("\n");
-        int additions = 0;
-        int deletions = 0;
-
-        for (String line : lines) {
-            if (line.startsWith("+") && !line.startsWith("+++")) {
-                additions++;
-            } else if (line.startsWith("-") && !line.startsWith("---")) {
-                deletions++;
-            }
-        }
-
         // Show diff statistics badge in the subtitle if present
-        if (additions > 0 || deletions > 0) {
-            String stats = "+" + additions + " -" + deletions;
+        if (renderData.additions > 0 || renderData.deletions > 0) {
+            String stats = "+" + renderData.additions + " -" + renderData.deletions;
             if (oldRef != null && newRef != null) {
                 String shortOld = oldRef.replace("refs/heads/", "");
                 String shortNew = newRef.replace("refs/remotes/", "");
@@ -223,94 +215,78 @@ public class DiffViewerActivity extends BaseActivity {
             }
         }
 
-        int i = 0;
-        while (i < lines.length) {
-            String removedLine = lines[i];
+        int addedBg = ContextCompat.getColor(this, R.color.vcode_diff_added_bg);
+        int addedText = ContextCompat.getColor(this, R.color.vcode_diff_added_text);
+        int addedWordBg = ContextCompat.getColor(this, R.color.vcode_diff_added_word_bg);
+        int removedBg = ContextCompat.getColor(this, R.color.vcode_diff_removed_bg);
+        int removedText = ContextCompat.getColor(this, R.color.vcode_diff_removed_text);
+        int removedWordBg = ContextCompat.getColor(this, R.color.vcode_diff_removed_word_bg);
+        int hunkBg = ContextCompat.getColor(this, R.color.vcode_diff_hunk_bg);
+        int hunkText = ContextCompat.getColor(this, R.color.vcode_accent_primary);
+        int defaultText = ContextCompat.getColor(this, R.color.vcode_text_secondary);
 
-            // Heuristic for word-level diff: single deletion followed immediately by single addition
-            if (removedLine.startsWith("-") && i + 1 < lines.length && lines[i + 1].startsWith("+")
-                    && (i + 2 >= lines.length || (!lines[i + 2].startsWith("-") && !lines[i + 2].startsWith("+")))) {
-                String addedLine = lines[i + 1];
+        for (DiffViewerViewModel.DiffLineItem item : renderData.lines) {
+            ItemDiffLineBinding lineBinding = ItemDiffLineBinding.inflate(
+                    getLayoutInflater(), binding.layoutDiffLines, false);
 
-                CharSequence[] spans = computeWordDiff(removedLine.substring(1), addedLine.substring(1));
-
-                // Render removed line
-                ItemDiffLineBinding removedBinding = ItemDiffLineBinding.inflate(getLayoutInflater(), binding.layoutDiffLines, false);
-                SpannableStringBuilder ssbRemoved = new SpannableStringBuilder("-");
-                ssbRemoved.append(spans[0]);
-                removedBinding.tvLineContent.setText(ssbRemoved);
-                removedBinding.getRoot().setBackgroundColor(ContextCompat.getColor(this, R.color.vcode_diff_removed_bg));
-                removedBinding.tvLineContent.setTextColor(ContextCompat.getColor(this, R.color.vcode_diff_removed_text));
-                binding.layoutDiffLines.addView(removedBinding.getRoot());
-
-                // Render added line
-                ItemDiffLineBinding addedBinding = ItemDiffLineBinding.inflate(getLayoutInflater(), binding.layoutDiffLines, false);
-                SpannableStringBuilder ssbAdded = new SpannableStringBuilder("+");
-                ssbAdded.append(spans[1]);
-                addedBinding.tvLineContent.setText(ssbAdded);
-                addedBinding.getRoot().setBackgroundColor(ContextCompat.getColor(this, R.color.vcode_diff_added_bg));
-                addedBinding.tvLineContent.setTextColor(ContextCompat.getColor(this, R.color.vcode_diff_added_text));
-                binding.layoutDiffLines.addView(addedBinding.getRoot());
-
-                i += 2;
-                continue;
-            }
-
-            ItemDiffLineBinding lineBinding = ItemDiffLineBinding.inflate(getLayoutInflater(), binding.layoutDiffLines, false);
-            lineBinding.tvLineContent.setText(removedLine);
-
-            if (removedLine.startsWith("+") && !removedLine.startsWith("+++")) {
-                lineBinding.getRoot().setBackgroundColor(ContextCompat.getColor(this, R.color.vcode_diff_added_bg));
-                lineBinding.tvLineContent.setTextColor(ContextCompat.getColor(this, R.color.vcode_diff_added_text));
-            } else if (removedLine.startsWith("-") && !removedLine.startsWith("---")) {
-                lineBinding.getRoot().setBackgroundColor(ContextCompat.getColor(this, R.color.vcode_diff_removed_bg));
-                lineBinding.tvLineContent.setTextColor(ContextCompat.getColor(this, R.color.vcode_diff_removed_text));
-            } else if (removedLine.startsWith("@@")) {
-                lineBinding.getRoot().setBackgroundColor(ContextCompat.getColor(this, R.color.vcode_diff_hunk_bg));
-                lineBinding.tvLineContent.setTextColor(ContextCompat.getColor(this, R.color.vcode_accent_primary));
-            } else {
-                lineBinding.tvLineContent.setTextColor(ContextCompat.getColor(this, R.color.vcode_text_secondary));
+            switch (item.type) {
+                case ADDED:
+                    lineBinding.tvLineContent.setText(buildHighlightedLine(item, addedWordBg));
+                    lineBinding.getRoot().setBackgroundColor(addedBg);
+                    lineBinding.tvLineContent.setTextColor(addedText);
+                    break;
+                case REMOVED:
+                    lineBinding.tvLineContent.setText(buildHighlightedLine(item, removedWordBg));
+                    lineBinding.getRoot().setBackgroundColor(removedBg);
+                    lineBinding.tvLineContent.setTextColor(removedText);
+                    break;
+                case HUNK_HEADER:
+                    lineBinding.tvLineContent.setText(formatBoundedRawLine(item.rawLine));
+                    lineBinding.getRoot().setBackgroundColor(hunkBg);
+                    lineBinding.tvLineContent.setTextColor(hunkText);
+                    break;
+                default:
+                    lineBinding.tvLineContent.setText(formatBoundedRawLine(item.rawLine));
+                    lineBinding.tvLineContent.setTextColor(defaultText);
+                    break;
             }
 
             binding.layoutDiffLines.addView(lineBinding.getRoot());
-            i++;
         }
     }
 
-    /**
-     * Computes word-level diffs using a prefix/suffix matching approach.
-     */
-    private CharSequence[] computeWordDiff(String removed, String added) {
-        int prefixLength = 0;
-        int minLength = Math.min(removed.length(), added.length());
-        while (prefixLength < minLength && removed.charAt(prefixLength) == added.charAt(prefixLength)) {
-            prefixLength++;
+    @NonNull
+    private CharSequence buildHighlightedLine(@NonNull DiffViewerViewModel.DiffLineItem item, int wordBgColor) {
+        String rawLine = item.rawLine;
+        List<DiffViewerViewModel.DiffRange> ranges = item.wordHighlights;
+        if (ranges.isEmpty() && rawLine.length() <= MAX_DISPLAY_LINE_CHARS) {
+            return rawLine;
         }
 
-        int suffixLength = 0;
-        int maxSuffix = minLength - prefixLength;
-        while (suffixLength < maxSuffix
-                && removed.charAt(removed.length() - 1 - suffixLength) == added.charAt(added.length() - 1 - suffixLength)) {
-            suffixLength++;
+        String displayLine = formatBoundedRawLine(rawLine);
+        if (ranges.isEmpty()) {
+            return displayLine;
         }
 
-        String removedDiff = removed.substring(prefixLength, removed.length() - suffixLength);
-        String addedDiff = added.substring(prefixLength, added.length() - suffixLength);
-
-        SpannableString spanRemoved = new SpannableString(removed);
-        if (!removedDiff.isEmpty()) {
-            spanRemoved.setSpan(new BackgroundColorSpan(
-                            ContextCompat.getColor(this, R.color.vcode_diff_removed_word_bg)),
-                    prefixLength, prefixLength + removedDiff.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int bodyLimit = Math.min(rawLine.length(), MAX_DISPLAY_LINE_CHARS) - 1;
+        SpannableStringBuilder ssb = new SpannableStringBuilder(displayLine);
+        for (DiffViewerViewModel.DiffRange range : ranges) {
+            // Range offsets are relative to the line body after the leading +/- sign.
+            int start = Math.max(0, Math.min(range.start, bodyLimit)) + 1;
+            int end = Math.max(start, Math.min(range.end, bodyLimit) + 1);
+            if (end > start && end <= ssb.length()) {
+                ssb.setSpan(new BackgroundColorSpan(wordBgColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
+        return ssb;
+    }
 
-        SpannableString spanAdded = new SpannableString(added);
-        if (!addedDiff.isEmpty()) {
-            spanAdded.setSpan(new BackgroundColorSpan(
-                            ContextCompat.getColor(this, R.color.vcode_diff_added_word_bg)),
-                    prefixLength, prefixLength + addedDiff.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    @NonNull
+    private String formatBoundedRawLine(@NonNull String rawLine) {
+        if (rawLine.length() <= MAX_DISPLAY_LINE_CHARS) {
+            return rawLine;
         }
-
-        return new CharSequence[]{spanRemoved, spanAdded};
+        return rawLine.substring(0, MAX_DISPLAY_LINE_CHARS)
+                + getString(R.string.vcode_diff_line_truncated, rawLine.length());
     }
 }

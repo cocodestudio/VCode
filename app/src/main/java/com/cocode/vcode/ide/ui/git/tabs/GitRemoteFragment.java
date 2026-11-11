@@ -451,10 +451,7 @@ public class GitRemoteFragment extends Fragment {
                     resultSummary = "Push completed successfully.";
                     comparison = null;
                 } else if (operation.equals("pull")) {
-                    GitViewModel.AuthorInfo author = viewModel.resolveAuthor();
-                    String authorName = author != null ? author.getName() : null;
-                    String authorEmail = author != null ? author.getEmail() : null;
-                    resultSummary = viewModel.getRepository().pull(url, finalToken, branch, authorName, authorEmail);
+                    resultSummary = viewModel.pullSync(url, finalToken, branch);
                     comparison = null;
                 } else {
                     resultSummary = viewModel.getRepository().fetch(url, finalToken);

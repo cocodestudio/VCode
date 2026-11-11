@@ -8,6 +8,7 @@ import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -188,6 +189,14 @@ public final class DocumentStore {
     @NonNull
     public Collection<String> getOpenUris() {
         return Collections.unmodifiableCollection(documents.keySet());
+    }
+
+    /**
+     * Returns a snapshot collection of all open document paths and URIs currently tracked in memory.
+     */
+    @NonNull
+    public Collection<String> getOpenDocumentPaths() {
+        return Collections.unmodifiableList(new ArrayList<>(documents.keySet()));
     }
 
     /**

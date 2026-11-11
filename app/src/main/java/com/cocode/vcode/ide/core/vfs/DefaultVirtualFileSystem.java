@@ -375,7 +375,44 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             return snapshot.getText();
         }
 
-        // 2. Read SAF content URI if applicable
+        return readPhysicalText(file, key);
+    }
+
+    @NonNull
+    @Override
+    public CharSequence readText(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return "";
+        VirtualFile vf = findFile(normalized);
+        return vf != null ? readText(vf) : "";
+    }
+
+    /**
+     * Reads the current persisted content directly from disk or SAF storage,
+     * bypassing any in-memory {@link DocumentStore} overlay snapshot.
+     */
+    @NonNull
+    public CharSequence readTextFromDisk(@NonNull VirtualFile file) {
+        if (file == null) return "";
+        String key = normalizeKey(file);
+        return readPhysicalText(file, key);
+    }
+
+    /**
+     * Reads the current persisted content directly from disk or SAF storage for a path or URI,
+     * bypassing any stale in-memory {@link DocumentStore} buffer overlay.
+     */
+    @NonNull
+    public CharSequence readTextFromDisk(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return "";
+        VirtualFile vf = findFile(normalized);
+        return vf != null ? readPhysicalText(vf, normalized) : "";
+    }
+
+    @NonNull
+    private CharSequence readPhysicalText(@NonNull VirtualFile file, @Nullable String key) {
+        // Read SAF content URI if applicable
         if (isContentTarget(file, key)) {
             Uri uri = resolveContentUri(file, key);
             Context ctx = getSafeApplicationContext();
@@ -399,7 +436,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             return "";
         }
 
-        // 3. Read physical filesystem file from canonical path
+        // Read physical filesystem file from canonical path
         File diskFile = resolveLocalFile(file, key);
         if (diskFile != null && diskFile.exists() && diskFile.isFile()) {
             try {
@@ -410,15 +447,6 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
 
         return "";
-    }
-
-    @NonNull
-    @Override
-    public CharSequence readText(@Nullable String pathOrUri) {
-        String normalized = normalizeKey(pathOrUri);
-        if (normalized == null || normalized.isEmpty()) return "";
-        VirtualFile vf = findFile(normalized);
-        return vf != null ? readText(vf) : "";
     }
 
     @NonNull
@@ -507,6 +535,38 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
         if (getActiveBufferSnapshot(file, key) != null) return true;
 
+        return existsPhysically(file, key);
+    }
+
+    @Override
+    public boolean exists(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return false;
+        return exists(findFile(normalized));
+    }
+
+    /**
+     * Checks whether the file or URI physically exists on disk or SAF storage,
+     * ignoring active in-memory {@link DocumentStore} overlays.
+     */
+    public boolean existsOnDisk(@Nullable VirtualFile file) {
+        if (file == null) return false;
+        String key = normalizeKey(file);
+        if (key == null || key.isEmpty()) return false;
+        return existsPhysically(file, key);
+    }
+
+    /**
+     * Checks whether the path or URI physically exists on disk or SAF storage,
+     * ignoring active in-memory {@link DocumentStore} overlays.
+     */
+    public boolean existsOnDisk(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return false;
+        return existsOnDisk(findFile(normalized));
+    }
+
+    private boolean existsPhysically(@NonNull VirtualFile file, @Nullable String key) {
         if (isContentTarget(file, key)) {
             Uri uri = resolveContentUri(file, key);
             Context ctx = getSafeApplicationContext();
@@ -532,13 +592,6 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
         File diskFile = resolveLocalFile(file, key);
         return diskFile != null && diskFile.exists();
-    }
-
-    @Override
-    public boolean exists(@Nullable String pathOrUri) {
-        String normalized = normalizeKey(pathOrUri);
-        if (normalized == null || normalized.isEmpty()) return false;
-        return exists(findFile(normalized));
     }
 
     @Override
@@ -937,6 +990,15 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
     public void invalidateDirectory(@Nullable String dirPathOrUri) {
         if (dirPathOrUri != null) {
             invalidateDirectoryKey(normalizeKey(dirPathOrUri));
+        }
+    }
+
+    /**
+     * Evicts cached directory entries for {@code dir} and all descendants under it.
+     */
+    public void invalidateSubtree(@Nullable File dir) {
+        if (dir != null) {
+            invalidateSubtreeKeys(normalizeKey(dir.getPath()));
         }
     }
 
