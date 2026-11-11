@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.data.repository;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.model.Result;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -85,7 +87,10 @@ public class FileRepository {
             boolean isDir = file.isDirectory();
             boolean deleted = FileUtils.deleteRecursive(file);
             if (deleted) {
+                DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+                vfs.invalidate(VirtualFile.fromFile(file));
                 if (isDir) {
+                    vfs.invalidateDirectory(file);
                     com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(file);
                 } else {
                     com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileDeleted(file);

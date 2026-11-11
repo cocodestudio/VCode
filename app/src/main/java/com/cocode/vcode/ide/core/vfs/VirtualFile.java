@@ -4,6 +4,8 @@ import android.net.Uri;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+
 import java.io.File;
 import java.util.Objects;
 
@@ -63,7 +65,19 @@ public class VirtualFile {
                                       boolean isDirectory,
                                       long length,
                                       long lastModified) {
-        String path = uri.toString();
+        String rawUri = uri.toString();
+        String scheme = null;
+        try {
+            scheme = uri.getScheme();
+        } catch (Throwable ignored) {
+        }
+
+        boolean isContent = "content".equalsIgnoreCase(scheme) || UriNormalizer.isContentUri(rawUri);
+        String resolvedPath = isContent ? rawUri : UriNormalizer.normalize(rawUri);
+        if (resolvedPath == null || resolvedPath.isEmpty()) {
+            resolvedPath = rawUri;
+        }
+
         String name = displayName != null && !displayName.isEmpty() ? displayName : null;
         if (name == null) {
             try {
@@ -71,17 +85,17 @@ public class VirtualFile {
             } catch (Throwable ignored) {
             }
         }
-        if (name == null || name.isEmpty()) {
-            name = path;
-        }
         File f = null;
-        try {
-            if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
-                f = new File(uri.getPath());
+        if (!isContent) {
+            f = new File(resolvedPath);
+            if (name == null || name.isEmpty()) {
+                name = f.getName();
             }
-        } catch (Throwable ignored) {
         }
-        return new VirtualFile(path, name, isDirectory, true, length, lastModified, uri, f);
+        if (name == null || name.isEmpty()) {
+            name = resolvedPath;
+        }
+        return new VirtualFile(resolvedPath, name, isDirectory, true, length, lastModified, uri, f);
     }
 
     @NonNull
@@ -95,28 +109,39 @@ public class VirtualFile {
             uri = Uri.parse(uriString);
         } catch (Throwable ignored) {
         }
+
+        boolean isContent = UriNormalizer.isContentUri(uriString);
+        String resolvedPath = isContent ? uriString : UriNormalizer.normalize(uriString);
+        if (resolvedPath == null || resolvedPath.isEmpty()) {
+            resolvedPath = uriString;
+        }
+
+        File f = isContent ? null : new File(resolvedPath);
         String name = displayName != null && !displayName.isEmpty() ? displayName : null;
-        if (name == null && uri != null) {
+        if (name == null && f != null) {
+            name = f.getName();
+        }
+        if ((name == null || name.isEmpty()) && uri != null) {
             try {
                 name = uri.getLastPathSegment();
             } catch (Throwable ignored) {
             }
         }
         if (name == null || name.isEmpty()) {
-            int slash = uriString.lastIndexOf('/');
+            int slash = Math.max(uriString.lastIndexOf('/'), uriString.lastIndexOf('\\'));
             name = slash >= 0 ? uriString.substring(slash + 1) : uriString;
         }
-        File f = null;
-        if (uriString.startsWith("file://")) {
-            f = new File(uriString.substring(7));
-        }
-        return new VirtualFile(uriString, name, isDirectory, true, length, lastModified, uri, f);
+        return new VirtualFile(resolvedPath, name, isDirectory, true, length, lastModified, uri, f);
     }
 
     @NonNull
     public static VirtualFile fromPath(@NonNull String path) {
-        File file = new File(path);
-        return fromFile(file);
+        String normalized = UriNormalizer.normalize(path);
+        String effective = normalized != null ? normalized : path;
+        if (UriNormalizer.isContentUri(effective)) {
+            return fromUriString(effective, null, false, 0L, 0L);
+        }
+        return fromFile(new File(effective));
     }
 
     @NonNull
@@ -167,7 +192,10 @@ public class VirtualFile {
             File parent = javaFile.getParentFile();
             return parent != null ? fromFile(parent) : null;
         }
-        int slash = path.lastIndexOf('/');
+        if (UriNormalizer.isContentUri(path)) {
+            return null;
+        }
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
         if (slash > 0) {
             return fromPath(path.substring(0, slash));
         }

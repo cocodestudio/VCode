@@ -42,7 +42,8 @@ public final class DocumentStore {
     }
 
     /**
-     * Canonicalizes a file URI or path into a single normalized absolute path identifier.
+     * Canonicalizes a document URI or path into a normalized key ({@code content://} URIs stay
+     * verbatim while {@code file:} URIs and filesystem paths resolve to canonical paths).
      */
     @Nullable
     public static String canonicalize(@Nullable String uri) {
@@ -98,12 +99,9 @@ public final class DocumentStore {
             throw new IllegalArgumentException("uri must not be null");
         }
 
-        DocumentEntry entry = documents.get(canonicalUri);
-        if (entry == null) {
-            // Lazy initialization if document was not explicitly opened beforehand
-            entry = new DocumentEntry(canonicalUri, "plaintext", version, "");
-            documents.put(canonicalUri, entry);
-        }
+        // Compute-if-absent keeps concurrent first-edits from overwriting one another's buffers.
+        DocumentEntry entry = documents.computeIfAbsent(canonicalUri,
+                k -> new DocumentEntry(k, "plaintext", version, ""));
 
         EditDiff diff;
         synchronized (entry) {

@@ -7,8 +7,8 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Normalizes file URIs and filesystem paths into a single canonical absolute path form
- * so document stores, language servers, and editor bridges never drift on key lookups.
+ * Normalizes file URIs, SAF content URIs, and filesystem paths into a single canonical key
+ * so VFS caches, document stores, language servers, and editor bridges agree on document identity.
  */
 public final class UriNormalizer {
 
@@ -16,34 +16,37 @@ public final class UriNormalizer {
     }
 
     /**
-     * Converts any {@code file:} URI (including {@code file:///}, {@code file://}, {@code file:/},
-     * percent-encoded segments, and Windows drive-letter prefixes) or raw file path into a
-     * canonical absolute path.
+     * Returns true when the input uses the Android SAF {@code content://} scheme.
+     */
+    public static boolean isContentUri(@Nullable String pathOrUri) {
+        return pathOrUri != null
+                && pathOrUri.length() >= 10
+                && pathOrUri.regionMatches(true, 0, "content://", 0, 10);
+    }
+
+    /**
+     * Normalizes a document URI or filesystem path into a canonical key:
+     * <ul>
+     *   <li>{@code content://} URIs are returned verbatim so provider tokens like {@code %3A} stay intact.</li>
+     *   <li>{@code file:} URIs have their scheme stripped, segments decoded, and path canonicalized.</li>
+     *   <li>Raw filesystem paths are resolved through {@link File#getCanonicalPath()}.</li>
+     * </ul>
      *
-     * @param uriOrPath document URI or filesystem path
-     * @return normalized absolute path, or {@code null} if {@code uriOrPath} is {@code null}
+     * @param pathOrUri document URI or filesystem path
+     * @return normalized canonical key, raw {@code content://} URI, or {@code null} if input is {@code null}
      */
     @Nullable
-    public static String normalize(@Nullable String uriOrPath) {
-        if (uriOrPath == null) {
-            return null;
-        }
-        if (uriOrPath.isEmpty()) {
-            return uriOrPath;
+    public static String normalize(@Nullable String pathOrUri) {
+        if (pathOrUri == null || pathOrUri.isEmpty()) {
+            return pathOrUri;
         }
 
-        String clean = uriOrPath;
-        if (clean.startsWith("file:///")) {
-            clean = clean.substring(7);
-        } else if (clean.startsWith("file://localhost/")) {
-            clean = clean.substring(16);
-        } else if (clean.startsWith("file://")) {
-            clean = clean.substring(7);
-        } else if (clean.startsWith("file:/")) {
-            clean = clean.substring(5);
-        } else if (clean.startsWith("file:")) {
-            clean = clean.substring(5);
+        // Preserve SAF content URIs verbatim; passing them through File or URLDecoder corrupts provider IDs.
+        if (isContentUri(pathOrUri)) {
+            return pathOrUri;
         }
+
+        String clean = stripFileScheme(pathOrUri);
 
         if (clean.indexOf('%') >= 0) {
             try {
@@ -62,9 +65,32 @@ public final class UriNormalizer {
         }
 
         try {
-            return new File(clean).getAbsolutePath();
+            return new File(clean).getCanonicalPath();
         } catch (Exception e) {
-            return clean;
+            try {
+                return new File(clean).getAbsolutePath();
+            } catch (Exception ignored) {
+                return clean;
+            }
         }
+    }
+
+    private static String stripFileScheme(String raw) {
+        if (raw.regionMatches(true, 0, "file://localhost/", 0, 17)) {
+            return raw.substring(16);
+        }
+        if (raw.regionMatches(true, 0, "file:///", 0, 8)) {
+            return raw.substring(7);
+        }
+        if (raw.regionMatches(true, 0, "file://", 0, 7)) {
+            return raw.substring(7);
+        }
+        if (raw.regionMatches(true, 0, "file:/", 0, 6)) {
+            return raw.substring(5);
+        }
+        if (raw.regionMatches(true, 0, "file:", 0, 5)) {
+            return raw.substring(5);
+        }
+        return raw;
     }
 }

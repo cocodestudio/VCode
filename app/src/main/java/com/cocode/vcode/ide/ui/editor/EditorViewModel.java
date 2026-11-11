@@ -1,7 +1,6 @@
 package com.cocode.vcode.ide.ui.editor;
 
 import android.content.Context;
-import android.net.Uri;
 
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -22,6 +21,7 @@ import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
@@ -104,6 +104,9 @@ public class EditorViewModel extends ViewModel {
 
     public EditorViewModel(Context appContext, FileRepository fileRepo, ProjectStateRepository stateRepo, SettingsRepository settingsRepo, ProjectRepository projectRepo) {
         this.appContext = appContext != null ? appContext.getApplicationContext() : null;
+        if (this.appContext != null) {
+            com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setApplicationContext(this.appContext);
+        }
         this.fileRepo = fileRepo;
         this.stateRepo = stateRepo;
         this.settingsRepo = settingsRepo;
@@ -745,8 +748,11 @@ public class EditorViewModel extends ViewModel {
     public void createFile(File parentDir, String name, String content) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                File newFile = FileUtils.createFile(parentDir, name);
-                FileUtils.writeFile(newFile, content);
+                if (parentDir == null) return;
+                VirtualFile createdVf = DefaultVirtualFileSystem.getInstance()
+                        .createFile(VirtualFile.fromFile(parentDir), name, content);
+                File newFile = createdVf != null ? createdVf.toJavaFile() : null;
+                if (newFile == null) return;
 
                 String relPath = getRelativePath(newFile);
                 if (relPath.endsWith(".html")) {
@@ -782,9 +788,13 @@ public class EditorViewModel extends ViewModel {
     public void createDirectory(File parentDir, String name) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                FileUtils.createFolder(parentDir, name);
-                refreshFileTree();
-                touchCurrentProject();
+                if (parentDir == null) return;
+                VirtualFile created = DefaultVirtualFileSystem.getInstance()
+                        .mkdir(VirtualFile.fromFile(parentDir), name);
+                if (created != null) {
+                    refreshFileTree();
+                    touchCurrentProject();
+                }
             } catch (Exception ignored) {
             }
         });
@@ -794,12 +804,13 @@ public class EditorViewModel extends ViewModel {
      * Deletes a file or directory recursively and refreshes the tree.
      */
     public void deleteNode(File file) {
+        if (file == null) return;
         ExecutorProvider.getInstance().runOnIo(() -> {
             String deletedPath = file.getAbsolutePath();
             String relPath = getRelativePath(file);
             boolean isDir = file.isDirectory();
 
-            FileUtils.deleteRecursive(file);
+            DefaultVirtualFileSystem.getInstance().deleteFile(VirtualFile.fromFile(file));
 
             if (isDir) {
                 com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(file);
@@ -831,10 +842,16 @@ public class EditorViewModel extends ViewModel {
      * Renames an existing file or directory and refreshes the tree.
      */
     public void renameNode(File file, String newName) {
+        if (file == null) return;
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
                 boolean isDir = file.isDirectory();
-                FileUtils.renameFile(file, newName);
+                VirtualFile renamedVf = DefaultVirtualFileSystem.getInstance()
+                        .rename(VirtualFile.fromFile(file), newName);
+                File renamedFile = renamedVf != null ? renamedVf.toJavaFile() : null;
+                if (renamedFile == null) {
+                    return;
+                }
 
                 if (isDir) {
                     com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(file);
@@ -842,17 +859,11 @@ public class EditorViewModel extends ViewModel {
                     com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileDeleted(file);
                 }
 
-                File renamedFile = new File(file.getParentFile(), newName);
                 List<EditorFile> currentDocs = getOpenFilesList();
 
                 FileReferenceUpdater.RefactorResult result = FileReferenceUpdater.updateReferences(
                         projectRoot, file, renamedFile, currentDocs
                 );
-
-                DefaultVirtualFileSystem.getInstance().invalidateDirectory(file.getParentFile());
-                if (renamedFile.isDirectory()) {
-                    DefaultVirtualFileSystem.getInstance().invalidateDirectory(renamedFile);
-                }
 
                 if (projectRoot != null) {
                     ProjectIndex.getInstance().indexFilesDelta(
@@ -1382,12 +1393,7 @@ public class EditorViewModel extends ViewModel {
 
                     // Write back to the original content:// source if applicable
                     if (ef.getSourceUriString() != null) {
-                        ExecutorProvider.getInstance().runOnIo(() -> {
-                            try {
-                                FileUtils.writeToUri(appContext, Uri.parse(ef.getSourceUriString()), ef.getContent());
-                            } catch (Exception ignored) {
-                            }
-                        });
+                        ExecutorProvider.getInstance().runOnIo(() -> writeBackToSourceUri(ef));
                     }
 
                     // Update Git status as the file change is now committed to the filesystem
@@ -1460,12 +1466,7 @@ public class EditorViewModel extends ViewModel {
                             }
                             anySaved = true;
                             // Write back to the original content:// source if applicable
-                            if (ef.getSourceUriString() != null) {
-                                try {
-                                    FileUtils.writeToUri(appContext, Uri.parse(ef.getSourceUriString()), ef.getContent());
-                                } catch (Exception ignored) {
-                                }
-                            }
+                            writeBackToSourceUri(ef);
                         } catch (Exception e) {
                             allSuccess = false;
                         }
@@ -1580,12 +1581,7 @@ public class EditorViewModel extends ViewModel {
                         }
                         anySaved = true;
                         // Write back to the original content:// source if applicable
-                        if (ef.getSourceUriString() != null) {
-                            try {
-                                FileUtils.writeToUri(appContext, Uri.parse(ef.getSourceUriString()), ef.getContent());
-                            } catch (Exception ignored2) {
-                            }
-                        }
+                        writeBackToSourceUri(ef);
                     } catch (Exception ignored) {
                     }
                 }
@@ -1594,6 +1590,24 @@ public class EditorViewModel extends ViewModel {
 
         if (anySaved) {
             touchCurrentProject();
+        }
+    }
+
+    private void writeBackToSourceUri(EditorFile ef) {
+        if (ef == null || ef.getSourceUriString() == null || appContext == null) {
+            return;
+        }
+        try {
+            VirtualFile sourceVf = VirtualFile.fromUriString(
+                    ef.getSourceUriString(),
+                    ef.getFileName(),
+                    false,
+                    0L,
+                    System.currentTimeMillis()
+            );
+            FileUtils.atomicWrite(appContext, sourceVf, ef.getContent());
+        } catch (Exception e) {
+            android.util.Log.w("VCode", "SAF write-back skipped or failed: " + ef.getSourceUriString(), e);
         }
     }
 

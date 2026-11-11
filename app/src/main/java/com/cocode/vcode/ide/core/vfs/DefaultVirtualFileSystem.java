@@ -2,14 +2,17 @@ package com.cocode.vcode.ide.core.vfs;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -30,8 +33,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Default implementation of {@link IVirtualFileSystem}.
- * Routes file reads through active {@link DocumentStore} memory buffers when available,
- * supports Android Storage Access Framework content URIs, and maintains an in-memory directory cache.
+ * Canonicalizes every path and URI lookup through {@link UriNormalizer#normalize(String)},
+ * serves live dirty buffers from {@link DocumentStore}, supports SAF {@code content://} URIs,
+ * and keeps directory caches coherent across file mutations.
  */
 public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
@@ -40,6 +44,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
     private final Map<String, List<VirtualFile>> directoryCache = new ConcurrentHashMap<>();
     private final Map<String, List<VirtualFile>> allDirectoryCache = new ConcurrentHashMap<>();
+    private volatile Context appContext;
 
     private DefaultVirtualFileSystem() {
     }
@@ -56,24 +61,132 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         return sInstance;
     }
 
+    /**
+     * Binds an application-scoped {@link Context} for SAF {@code content://} operations
+     * when callers interact with VFS before or outside {@link VCodeApplication}.
+     */
+    public void setApplicationContext(@Nullable Context context) {
+        if (context == null) {
+            this.appContext = null;
+            return;
+        }
+        Context application = context.getApplicationContext();
+        this.appContext = application != null ? application : context;
+    }
+
+    @Nullable
+    private Context getSafeApplicationContext() {
+        Context ctx = appContext;
+        if (ctx != null) {
+            return ctx;
+        }
+        try {
+            return VCodeApplication.getInstance();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static String normalizeKey(@Nullable String pathOrUri) {
+        return UriNormalizer.normalize(pathOrUri);
+    }
+
+    @Nullable
+    private static String normalizeKey(@Nullable VirtualFile file) {
+        if (file == null) {
+            return null;
+        }
+        String rawPath = file.getPath();
+        if (UriNormalizer.isContentUri(rawPath)) {
+            return UriNormalizer.normalize(rawPath);
+        }
+        Uri uri = file.getUri();
+        if (uri != null) {
+            try {
+                String uriStr = uri.toString();
+                if (UriNormalizer.isContentUri(uriStr)) {
+                    return UriNormalizer.normalize(uriStr);
+                }
+                if (rawPath == null || rawPath.isEmpty()) {
+                    return UriNormalizer.normalize(uriStr);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return UriNormalizer.normalize(rawPath);
+    }
+
+    private static boolean isContentTarget(@Nullable VirtualFile file, @Nullable String normalizedKey) {
+        if (UriNormalizer.isContentUri(normalizedKey)) {
+            return true;
+        }
+        if (file != null && file.getUri() != null) {
+            try {
+                return "content".equalsIgnoreCase(file.getUri().getScheme());
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    private static Uri resolveContentUri(@Nullable VirtualFile file, @Nullable String normalizedKey) {
+        if (file != null && file.getUri() != null) {
+            return file.getUri();
+        }
+        if (UriNormalizer.isContentUri(normalizedKey)) {
+            try {
+                return Uri.parse(normalizedKey);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static File resolveLocalFile(@Nullable VirtualFile file, @Nullable String normalizedKey) {
+        if (normalizedKey != null && !normalizedKey.isEmpty() && !UriNormalizer.isContentUri(normalizedKey)) {
+            return new File(normalizedKey);
+        }
+        return file != null ? file.toJavaFile() : null;
+    }
+
+    @Nullable
+    private static String resolveParentKey(@Nullable String normalizedKey, @Nullable VirtualFile file) {
+        if (normalizedKey == null || normalizedKey.isEmpty() || UriNormalizer.isContentUri(normalizedKey)) {
+            return null;
+        }
+        File parent = new File(normalizedKey).getParentFile();
+        if (parent == null && file != null) {
+            File javaFile = file.toJavaFile();
+            if (javaFile != null) {
+                parent = javaFile.getParentFile();
+            }
+        }
+        return parent != null ? UriNormalizer.normalize(parent.getPath()) : null;
+    }
+
     @Nullable
     @Override
     public VirtualFile findFile(@Nullable String path) {
         if (path == null || path.isEmpty()) return null;
-        if (path.startsWith("content://")) {
+        String normalized = normalizeKey(path);
+        if (normalized == null || normalized.isEmpty()) return null;
+
+        if (UriNormalizer.isContentUri(normalized)) {
             Uri uri = null;
             try {
-                uri = Uri.parse(path);
+                uri = Uri.parse(normalized);
             } catch (Throwable ignored) {
             }
             if (uri != null) {
                 return findFileByUri(uri);
             }
-            return VirtualFile.fromUriString(path, null, false, 0L, System.currentTimeMillis());
+            return VirtualFile.fromUriString(normalized, null, false, 0L, System.currentTimeMillis());
         }
-        String cleanPath = path.startsWith("file://") ? path.substring(7) : path;
-        File file = new File(cleanPath);
-        return VirtualFile.fromFile(file);
+
+        return VirtualFile.fromFile(new File(normalized));
     }
 
     @Nullable
@@ -86,32 +199,38 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         } catch (Throwable ignored) {
         }
         if ("content".equalsIgnoreCase(scheme)) {
-            Context ctx = null;
-            try {
-                ctx = VCodeApplication.getInstance();
-            } catch (Throwable ignored) {
-            }
+            Context ctx = getSafeApplicationContext();
             String displayName = null;
             long size = 0L;
+            boolean isDirectory = false;
             long mtime = System.currentTimeMillis();
 
             if (ctx != null) {
                 ContentResolver resolver = ctx.getContentResolver();
-                try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
+                try (Cursor cursor = resolver != null ? resolver.query(uri, null, null, null, null) : null) {
                     if (cursor != null && cursor.moveToFirst()) {
                         int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                        if (nameIdx != -1) {
+                        if (nameIdx != -1 && !cursor.isNull(nameIdx)) {
                             displayName = cursor.getString(nameIdx);
                         }
                         int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
-                        if (sizeIdx != -1) {
+                        if (sizeIdx != -1 && !cursor.isNull(sizeIdx)) {
                             size = cursor.getLong(sizeIdx);
+                        }
+                        int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                        if (mimeIdx != -1 && !cursor.isNull(mimeIdx)) {
+                            isDirectory = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(mimeIdx));
                         }
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            return VirtualFile.fromUri(uri, displayName, false, size, mtime);
+            return VirtualFile.fromUri(uri, displayName, isDirectory, size, mtime);
+        }
+
+        String normalized = normalizeKey(uri.toString());
+        if (normalized != null && !normalized.isEmpty() && !UriNormalizer.isContentUri(normalized)) {
+            return VirtualFile.fromFile(new File(normalized));
         }
 
         String path = null;
@@ -120,7 +239,8 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         } catch (Throwable ignored) {
         }
         if (path != null) {
-            return VirtualFile.fromFile(new File(path));
+            String pathNormalized = normalizeKey(path);
+            return VirtualFile.fromFile(new File(pathNormalized != null ? pathNormalized : path));
         }
         String seg = null;
         try {
@@ -134,18 +254,21 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
     @Override
     public VirtualFile findFileByUri(@Nullable String uriString) {
         if (uriString == null || uriString.isEmpty()) return null;
-        Uri uri = null;
-        try {
-            uri = Uri.parse(uriString);
-        } catch (Throwable ignored) {
+        String normalized = normalizeKey(uriString);
+        if (normalized == null || normalized.isEmpty()) return null;
+
+        if (UriNormalizer.isContentUri(normalized)) {
+            Uri uri = null;
+            try {
+                uri = Uri.parse(normalized);
+            } catch (Throwable ignored) {
+            }
+            if (uri != null) {
+                return findFileByUri(uri);
+            }
+            return VirtualFile.fromUriString(normalized, null, false, 0L, System.currentTimeMillis());
         }
-        if (uri != null) {
-            return findFileByUri(uri);
-        }
-        if (uriString.startsWith("content://")) {
-            return VirtualFile.fromUriString(uriString, null, false, 0L, System.currentTimeMillis());
-        }
-        return findFile(uriString);
+        return findFile(normalized);
     }
 
     @NonNull
@@ -157,15 +280,22 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
     @NonNull
     @Override
     public List<VirtualFile> listFiles(@Nullable VirtualFile dir, boolean includeHidden) {
-        if (dir == null || !dir.isDirectory()) return Collections.emptyList();
+        if (dir == null) return Collections.emptyList();
+
+        String dirKey = normalizeKey(dir);
+        if (dirKey == null || dirKey.isEmpty()) return Collections.emptyList();
+
+        File javaDir = resolveLocalFile(dir, dirKey);
+        if (!dir.isDirectory() && (javaDir == null || !javaDir.isDirectory())) {
+            return Collections.emptyList();
+        }
 
         Map<String, List<VirtualFile>> targetCache = includeHidden ? allDirectoryCache : directoryCache;
-        List<VirtualFile> cached = targetCache.get(dir.getPath());
+        List<VirtualFile> cached = targetCache.get(dirKey);
         if (cached != null) {
             return cached;
         }
 
-        File javaDir = dir.toJavaFile();
         if (javaDir != null && javaDir.exists() && javaDir.isDirectory()) {
             File[] diskFiles = javaDir.listFiles();
             if (diskFiles != null) {
@@ -182,7 +312,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
                 }
                 List<VirtualFile> safeList = Collections.unmodifiableList(list);
                 if (targetCache.size() < MAX_CACHE_ENTRIES) {
-                    targetCache.put(dir.getPath(), safeList);
+                    targetCache.put(dirKey, safeList);
                 }
                 return safeList;
             }
@@ -190,30 +320,44 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         return Collections.emptyList();
     }
 
-    private TextSnapshot getActiveBufferSnapshot(@NonNull VirtualFile file) {
+    @NonNull
+    @Override
+    public List<VirtualFile> list(@Nullable VirtualFile dir) {
+        return listFiles(dir, false);
+    }
+
+    @NonNull
+    @Override
+    public List<VirtualFile> list(@Nullable VirtualFile dir, boolean includeHidden) {
+        return listFiles(dir, includeHidden);
+    }
+
+    @NonNull
+    @Override
+    public List<VirtualFile> list(@Nullable String dirPathOrUri) {
+        String normalized = normalizeKey(dirPathOrUri);
+        if (normalized == null || normalized.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return listFiles(findFile(normalized), false);
+    }
+
+    @Nullable
+    private TextSnapshot getActiveBufferSnapshot(@NonNull VirtualFile file, @Nullable String normalizedKey) {
         DocumentStore docStore = DocumentStore.getInstance();
-        String path = file.getPath();
-        if (docStore.isDocumentOpen(path)) {
-            return docStore.getSnapshot(path);
+        if (normalizedKey != null && docStore.isDocumentOpen(normalizedKey)) {
+            return docStore.getSnapshot(normalizedKey);
+        }
+        String rawPath = file.getPath();
+        String fallbackKey = rawPath != null ? UriNormalizer.normalize(rawPath) : null;
+        if (fallbackKey != null && !fallbackKey.equals(normalizedKey) && docStore.isDocumentOpen(fallbackKey)) {
+            return docStore.getSnapshot(fallbackKey);
         }
         Uri uri = file.getUri();
-        if (uri != null && docStore.isDocumentOpen(uri.toString())) {
-            return docStore.getSnapshot(uri.toString());
-        }
-        if (path.startsWith("file://")) {
-            String sub = path.substring(7);
-            if (docStore.isDocumentOpen(sub)) {
-                return docStore.getSnapshot(sub);
-            }
-        } else {
-            String norm = path.replace('\\', '/');
-            String fileUri1 = "file://" + (norm.startsWith("/") ? "" : "/") + norm;
-            if (docStore.isDocumentOpen(fileUri1)) {
-                return docStore.getSnapshot(fileUri1);
-            }
-            String fileUri2 = "file://" + path;
-            if (docStore.isDocumentOpen(fileUri2)) {
-                return docStore.getSnapshot(fileUri2);
+        if (uri != null) {
+            String uriKey = UriNormalizer.normalize(uri.toString());
+            if (uriKey != null && !uriKey.equals(normalizedKey) && docStore.isDocumentOpen(uriKey)) {
+                return docStore.getSnapshot(uriKey);
             }
         }
         return null;
@@ -222,14 +366,41 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
     @NonNull
     @Override
     public CharSequence readText(@NonNull VirtualFile file) {
+        if (file == null) return "";
+        String key = normalizeKey(file);
+
         // 1. Check MemoryBufferOverlay: return live buffer if file is active in DocumentStore
-        TextSnapshot snapshot = getActiveBufferSnapshot(file);
+        TextSnapshot snapshot = getActiveBufferSnapshot(file, key);
         if (snapshot != null) {
             return snapshot.getText();
         }
 
-        // 2. Read physical filesystem file
-        File diskFile = file.toJavaFile();
+        // 2. Read SAF content URI if applicable
+        if (isContentTarget(file, key)) {
+            Uri uri = resolveContentUri(file, key);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && uri != null) {
+                try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+                    if (in == null) return "";
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            sb.append(line).append('\n');
+                        }
+                        if (sb.length() > 0 && sb.charAt(sb.length() - 1) == '\n') {
+                            sb.deleteCharAt(sb.length() - 1);
+                        }
+                        return sb;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return "";
+        }
+
+        // 3. Read physical filesystem file from canonical path
+        File diskFile = resolveLocalFile(file, key);
         if (diskFile != null && diskFile.exists() && diskFile.isFile()) {
             try {
                 return FileUtils.readFile(diskFile);
@@ -238,43 +409,49 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             }
         }
 
-        // 3. Read SAF content URI if applicable
-        Uri uri = file.getUri();
-        if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
-            Context ctx = null;
-            try {
-                ctx = VCodeApplication.getInstance();
-            } catch (Throwable ignored) {
-            }
-            if (ctx != null) {
-                try (InputStream in = ctx.getContentResolver().openInputStream(uri);
-                     BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line).append('\n');
-                    }
-                    if (sb.length() > 0 && sb.charAt(sb.length() - 1) == '\n') {
-                        sb.deleteCharAt(sb.length() - 1);
-                    }
-                    return sb;
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-
         return "";
     }
 
     @NonNull
     @Override
+    public CharSequence readText(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return "";
+        VirtualFile vf = findFile(normalized);
+        return vf != null ? readText(vf) : "";
+    }
+
+    @NonNull
+    @Override
     public byte[] readBytes(@NonNull VirtualFile file) {
-        TextSnapshot snapshot = getActiveBufferSnapshot(file);
+        if (file == null) return new byte[0];
+        String key = normalizeKey(file);
+
+        TextSnapshot snapshot = getActiveBufferSnapshot(file, key);
         if (snapshot != null) {
             return snapshot.getText().toString().getBytes(StandardCharsets.UTF_8);
         }
 
-        File diskFile = file.toJavaFile();
+        if (isContentTarget(file, key)) {
+            Uri uri = resolveContentUri(file, key);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && uri != null) {
+                try (InputStream in = ctx.getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    if (in == null) return new byte[0];
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                    }
+                    return out.toByteArray();
+                } catch (Throwable ignored) {
+                }
+            }
+            return new byte[0];
+        }
+
+        File diskFile = resolveLocalFile(file, key);
         if (diskFile != null && diskFile.exists() && diskFile.isFile()) {
             try (InputStream in = new FileInputStream(diskFile);
                  ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.min(diskFile.length(), 1024 * 1024))) {
@@ -289,72 +466,444 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             }
         }
 
-        Uri uri = file.getUri();
-        if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
-            Context ctx = null;
-            try {
-                ctx = VCodeApplication.getInstance();
-            } catch (Throwable ignored) {
-            }
-            if (ctx != null) {
-                try (InputStream in = ctx.getContentResolver().openInputStream(uri);
-                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                    }
-                    return out.toByteArray();
-                } catch (Throwable ignored) {
-                }
-            }
+        return new byte[0];
+    }
+
+    @Override
+    public boolean writeText(@NonNull VirtualFile file, @Nullable String content) {
+        if (file == null) return false;
+        String key = normalizeKey(file);
+        if (key == null || key.isEmpty()) return false;
+
+        VirtualFile target;
+        if (isContentTarget(file, key)) {
+            target = file;
+        } else {
+            target = VirtualFile.fromFile(new File(key));
         }
 
-        return new byte[0];
+        try {
+            FileUtils.atomicWrite(getSafeApplicationContext(), target, content != null ? content : "");
+            invalidateDirectoryKey(resolveParentKey(key, target));
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean writeText(@Nullable String pathOrUri, @Nullable String content) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return false;
+        VirtualFile target = findFile(normalized);
+        return target != null && writeText(target, content);
     }
 
     @Override
     public boolean exists(@Nullable VirtualFile file) {
         if (file == null) return false;
-        if (getActiveBufferSnapshot(file) != null) return true;
-        File diskFile = file.toJavaFile();
+        String key = normalizeKey(file);
+        if (key == null || key.isEmpty()) return false;
+
+        if (getActiveBufferSnapshot(file, key) != null) return true;
+
+        if (isContentTarget(file, key)) {
+            Uri uri = resolveContentUri(file, key);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && uri != null) {
+                ContentResolver resolver = ctx.getContentResolver();
+                if (resolver != null) {
+                    try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(uri, "r")) {
+                        if (afd != null) {
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            return false;
+        }
+
+        File diskFile = resolveLocalFile(file, key);
         return diskFile != null && diskFile.exists();
     }
 
     @Override
+    public boolean exists(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return false;
+        return exists(findFile(normalized));
+    }
+
+    @Override
+    public boolean delete(@Nullable VirtualFile file) {
+        if (file == null) return false;
+        String key = normalizeKey(file);
+        if (key == null || key.isEmpty()) return false;
+
+        String parentPath = resolveParentKey(key, file);
+        boolean deleted = false;
+
+        if (isContentTarget(file, key)) {
+            Uri uri = resolveContentUri(file, key);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && uri != null) {
+                ContentResolver resolver = ctx.getContentResolver();
+                if (resolver != null) {
+                    try {
+                        if (DocumentsContract.isDocumentUri(ctx, uri)) {
+                            deleted = DocumentsContract.deleteDocument(resolver, uri);
+                        } else {
+                            deleted = resolver.delete(uri, null, null) > 0;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } else {
+            File target = resolveLocalFile(file, key);
+            if (target != null) {
+                deleted = FileUtils.deleteRecursive(target);
+            }
+        }
+
+        if (deleted) {
+            invalidateDirectoryKey(parentPath);
+            invalidateSubtreeKeys(key);
+        }
+        return deleted;
+    }
+
+    @Override
+    public boolean delete(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) return false;
+        return delete(findFile(normalized));
+    }
+
+    @Override
+    public boolean deleteFile(@Nullable VirtualFile file) {
+        return delete(file);
+    }
+
+    @Override
+    public boolean deleteFile(@Nullable String pathOrUri) {
+        return delete(pathOrUri);
+    }
+
+    @Nullable
+    @Override
+    public VirtualFile createFile(@Nullable VirtualFile parentDir,
+                                  @NonNull String name,
+                                  @Nullable String content) {
+        if (parentDir == null || name == null || name.trim().isEmpty()) {
+            return null;
+        }
+        String parentPath = normalizeKey(parentDir);
+        if (parentPath == null || parentPath.isEmpty()) {
+            return null;
+        }
+
+        if (isContentTarget(parentDir, parentPath)) {
+            Uri parentUri = resolveContentUri(parentDir, parentPath);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && parentUri != null && ctx.getContentResolver() != null) {
+                try {
+                    Uri createdUri = DocumentsContract.createDocument(
+                            ctx.getContentResolver(), parentUri, "application/octet-stream", name);
+                    if (createdUri != null) {
+                        VirtualFile createdVf = findFileByUri(createdUri);
+                        if (createdVf != null && content != null && !content.isEmpty()) {
+                            FileUtils.atomicWrite(ctx, createdVf, content);
+                        }
+                        invalidateDirectoryKey(parentPath);
+                        return createdVf;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return null;
+        }
+
+        File parent = new File(parentPath);
+        try {
+            File newFile = FileUtils.createFile(parent, name);
+            VirtualFile createdVf = VirtualFile.fromFile(newFile);
+            if (content != null && !content.isEmpty()) {
+                try {
+                    FileUtils.atomicWrite(getSafeApplicationContext(), createdVf, content);
+                } catch (IOException writeErr) {
+                    FileUtils.deleteRecursive(newFile);
+                    return null;
+                }
+                createdVf = VirtualFile.fromFile(newFile);
+            }
+
+            invalidateDirectoryKey(parentPath);
+            String actualParentPath = resolveParentKey(normalizeKey(createdVf), createdVf);
+            if (actualParentPath != null && !actualParentPath.equals(parentPath)) {
+                invalidateDirectoryKey(actualParentPath);
+            }
+            return createdVf;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    @Nullable
+    @Override
+    public VirtualFile createFile(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty() || UriNormalizer.isContentUri(normalized)) {
+            return null;
+        }
+        File target = new File(normalized);
+        File parent = target.getParentFile();
+        if (parent == null) {
+            return null;
+        }
+        return createFile(VirtualFile.fromFile(parent), target.getName(), null);
+    }
+
+    @Override
+    public boolean mkdir(@Nullable VirtualFile dir) {
+        if (dir == null) return false;
+        String dirPath = normalizeKey(dir);
+        if (dirPath == null || dirPath.isEmpty()) return false;
+        return mkdir(dirPath);
+    }
+
+    @Override
+    public boolean mkdir(@Nullable String pathOrUri) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty() || UriNormalizer.isContentUri(normalized)) {
+            return false;
+        }
+        File target = new File(normalized);
+        if (target.exists()) {
+            return false;
+        }
+
+        // Capture missing ancestors so nested mkdirs() invalidates every cached directory level created.
+        List<String> parentsToInvalidate = new ArrayList<>();
+        File cursor = target.getParentFile();
+        while (cursor != null) {
+            String cursorKey = UriNormalizer.normalize(cursor.getPath());
+            if (cursorKey != null) {
+                parentsToInvalidate.add(cursorKey);
+            }
+            if (cursor.exists()) {
+                break;
+            }
+            cursor = cursor.getParentFile();
+        }
+
+        boolean created = target.mkdirs();
+        if (created) {
+            String parentPath = resolveParentKey(normalized, null);
+            invalidateDirectoryKey(parentPath);
+            for (String key : parentsToInvalidate) {
+                invalidateDirectoryKey(key);
+            }
+            invalidateDirectoryKey(normalized);
+        }
+        return created;
+    }
+
+    @Nullable
+    @Override
+    public VirtualFile mkdir(@Nullable VirtualFile parentDir, @NonNull String name) {
+        if (parentDir == null || name == null || name.trim().isEmpty()) {
+            return null;
+        }
+        String parentPath = normalizeKey(parentDir);
+        if (parentPath == null || parentPath.isEmpty()) {
+            return null;
+        }
+
+        if (isContentTarget(parentDir, parentPath)) {
+            Uri parentUri = resolveContentUri(parentDir, parentPath);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && parentUri != null && ctx.getContentResolver() != null) {
+                try {
+                    Uri createdUri = DocumentsContract.createDocument(
+                            ctx.getContentResolver(), parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name);
+                    invalidateDirectoryKey(parentPath);
+                    return createdUri != null ? findFileByUri(createdUri) : null;
+                } catch (Throwable ignored) {
+                }
+            }
+            return null;
+        }
+
+        String childPath = UriNormalizer.normalize(new File(parentPath, name).getPath());
+        if (childPath == null || !mkdir(childPath)) {
+            return null;
+        }
+        return VirtualFile.fromFile(new File(childPath));
+    }
+
+    @Nullable
+    @Override
+    public VirtualFile rename(@Nullable VirtualFile file, @NonNull String newNameOrPath) {
+        if (file == null || newNameOrPath == null || newNameOrPath.trim().isEmpty()) {
+            return null;
+        }
+        String srcPath = normalizeKey(file);
+        if (srcPath == null || srcPath.isEmpty()) {
+            return null;
+        }
+
+        if (isContentTarget(file, srcPath)) {
+            Uri uri = resolveContentUri(file, srcPath);
+            Context ctx = getSafeApplicationContext();
+            if (ctx != null && uri != null && ctx.getContentResolver() != null
+                    && newNameOrPath.indexOf('/') < 0 && newNameOrPath.indexOf('\\') < 0) {
+                try {
+                    Uri renamedUri = DocumentsContract.renameDocument(
+                            ctx.getContentResolver(), uri, newNameOrPath);
+                    if (renamedUri != null) {
+                        return findFileByUri(renamedUri);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return null;
+        }
+
+        File src = resolveLocalFile(file, srcPath);
+        if (src == null || !src.exists()) {
+            return null;
+        }
+
+        File dst;
+        boolean looksLikePath = newNameOrPath.indexOf('/') >= 0
+                || newNameOrPath.indexOf('\\') >= 0
+                || newNameOrPath.regionMatches(true, 0, "file:", 0, 5);
+        if (looksLikePath) {
+            if (UriNormalizer.isContentUri(newNameOrPath)) {
+                return null;
+            }
+            String normalizedTarget = normalizeKey(newNameOrPath);
+            if (normalizedTarget == null || normalizedTarget.isEmpty()) {
+                return null;
+            }
+            dst = new File(normalizedTarget);
+        } else {
+            File parent = src.getParentFile();
+            if (parent == null) {
+                return null;
+            }
+            dst = new File(parent, newNameOrPath);
+        }
+
+        boolean sameParentCaseChange = src.getParentFile() != null
+                && src.getParentFile().equals(dst.getParentFile())
+                && src.getName().equalsIgnoreCase(dst.getName())
+                && !src.getName().equals(dst.getName());
+        if (dst.exists() && !sameParentCaseChange) {
+            return null;
+        }
+
+        String srcParentPath = resolveParentKey(srcPath, file);
+        if (!src.renameTo(dst)) {
+            return null;
+        }
+
+        String dstPath = UriNormalizer.normalize(dst.getPath());
+        String dstParentPath = resolveParentKey(dstPath, null);
+        invalidateDirectoryKey(srcParentPath);
+        if (dstParentPath != null && !dstParentPath.equals(srcParentPath)) {
+            invalidateDirectoryKey(dstParentPath);
+        }
+        invalidateSubtreeKeys(srcPath);
+        if (dstPath != null) {
+            invalidateSubtreeKeys(dstPath);
+        }
+
+        return VirtualFile.fromFile(dst);
+    }
+
+    @Nullable
+    @Override
+    public VirtualFile rename(@Nullable String pathOrUri, @NonNull String newNameOrPath) {
+        String normalized = normalizeKey(pathOrUri);
+        if (normalized == null || normalized.isEmpty()) {
+            return null;
+        }
+        VirtualFile vf = findFile(normalized);
+        return vf != null ? rename(vf, newNameOrPath) : null;
+    }
+
+    @Override
     public long getModificationTime(@NonNull VirtualFile file) {
-        TextSnapshot snapshot = getActiveBufferSnapshot(file);
+        if (file == null) return 0L;
+        String key = normalizeKey(file);
+        TextSnapshot snapshot = getActiveBufferSnapshot(file, key);
         if (snapshot != null) {
             return Math.max(file.lastModified(), snapshot.getVersion() * 1000L);
         }
-        File diskFile = file.toJavaFile();
+        File diskFile = resolveLocalFile(file, key);
         return diskFile != null ? diskFile.lastModified() : file.lastModified();
     }
 
     @Override
     public long getSize(@NonNull VirtualFile file) {
-        TextSnapshot snapshot = getActiveBufferSnapshot(file);
+        if (file == null) return 0L;
+        String key = normalizeKey(file);
+        TextSnapshot snapshot = getActiveBufferSnapshot(file, key);
         if (snapshot != null) {
             return snapshot.getText().length();
         }
-        File diskFile = file.toJavaFile();
+        File diskFile = resolveLocalFile(file, key);
         return diskFile != null ? diskFile.length() : file.length();
     }
 
     @Override
     public void invalidate(@Nullable VirtualFile file) {
         if (file == null) return;
-        VirtualFile parent = file.getParent();
-        if (parent != null) {
-            invalidateDirectory(parent);
+        String key = normalizeKey(file);
+        invalidateDirectoryKey(resolveParentKey(key, file));
+        if (file.isDirectory() && key != null) {
+            invalidateSubtreeKeys(key);
         }
     }
 
     @Override
     public void invalidateDirectory(@Nullable VirtualFile dir) {
         if (dir != null) {
-            directoryCache.remove(dir.getPath());
-            allDirectoryCache.remove(dir.getPath());
+            invalidateDirectoryKey(normalizeKey(dir));
+        }
+    }
+
+    private void invalidateDirectoryKey(@Nullable String parentPath) {
+        if (parentPath == null || parentPath.isEmpty()) return;
+        directoryCache.remove(parentPath);
+        allDirectoryCache.remove(parentPath);
+    }
+
+    private void invalidateSubtreeKeys(@Nullable String dirPath) {
+        if (dirPath == null || dirPath.isEmpty()) return;
+        invalidateDirectoryKey(dirPath);
+        String slashPrefix = dirPath + "/";
+        String sepPrefix = dirPath + File.separator;
+        evictPrefixedKeys(directoryCache, slashPrefix, sepPrefix);
+        evictPrefixedKeys(allDirectoryCache, slashPrefix, sepPrefix);
+    }
+
+    private static void evictPrefixedKeys(Map<String, List<VirtualFile>> cache,
+                                          String slashPrefix,
+                                          String sepPrefix) {
+        for (String cachedKey : cache.keySet()) {
+            if (cachedKey.startsWith(slashPrefix) || cachedKey.startsWith(sepPrefix)) {
+                cache.remove(cachedKey);
+            }
         }
     }
 
@@ -365,8 +914,10 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
     @NonNull
     public List<File> listCachedFiles(@Nullable File dir, boolean includeHidden) {
-        if (dir == null || !dir.isDirectory()) return Collections.emptyList();
-        List<VirtualFile> vFiles = listFiles(VirtualFile.fromFile(dir), includeHidden);
+        if (dir == null) return Collections.emptyList();
+        VirtualFile normalizedDir = findFile(dir.getPath());
+        if (normalizedDir == null || !normalizedDir.isDirectory()) return Collections.emptyList();
+        List<VirtualFile> vFiles = listFiles(normalizedDir, includeHidden);
         List<File> files = new ArrayList<>(vFiles.size());
         for (VirtualFile vf : vFiles) {
             File jf = vf.toJavaFile();
@@ -379,7 +930,13 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
     public void invalidateDirectory(@Nullable File dir) {
         if (dir != null) {
-            invalidateDirectory(VirtualFile.fromFile(dir));
+            invalidateDirectoryKey(normalizeKey(dir.getPath()));
+        }
+    }
+
+    public void invalidateDirectory(@Nullable String dirPathOrUri) {
+        if (dirPathOrUri != null) {
+            invalidateDirectoryKey(normalizeKey(dirPathOrUri));
         }
     }
 

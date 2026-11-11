@@ -1,10 +1,17 @@
 package com.cocode.vcode.ide.utils;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Environment;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.model.FileNode;
 
 import java.io.BufferedReader;
@@ -71,15 +78,18 @@ public class FileUtils {
 
     /**
      * Writes text content to a file with UTF-8 encoding.
-     * Writes to a temporary sibling file first before renaming to destination.
+     * Writes to a temporary sibling file first, fsyncs, and atomically renames to destination.
      */
     public static void writeFile(File file, String content) throws IOException {
         if (file == null) throw new IOException("File is null");
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
+        File absFile = file.getAbsoluteFile();
+        File parent = absFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.exists()) {
+            throw new IOException("Failed to create parent directory: " + parent);
+        }
 
-        File tempFile = new File(parent != null ? parent : file.getAbsoluteFile().getParentFile(),
-                file.getName() + "." + System.currentTimeMillis() + ".tmp");
+        File tempFile = new File(parent,
+                absFile.getName() + "." + System.nanoTime() + ".tmp");
         try {
             try (FileOutputStream fos = new FileOutputStream(tempFile);
                  BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(fos, StandardCharsets.UTF_8))) {
@@ -88,18 +98,77 @@ public class FileUtils {
                 fos.getFD().sync();
             }
 
-            if (!tempFile.renameTo(file)) {
-                if (file.exists() && !file.delete()) {
-                    throw new IOException("Failed to replace destination file: " + file);
+            if (!tempFile.renameTo(absFile)) {
+                if (absFile.exists() && !absFile.delete()) {
+                    throw new IOException("Failed to replace destination file: " + absFile);
                 }
-                if (!tempFile.renameTo(file)) {
-                    throw new IOException("Failed to rename temporary file " + tempFile + " to destination " + file);
+                if (!tempFile.renameTo(absFile)) {
+                    throw new IOException("Failed to rename temporary file " + tempFile + " to destination " + absFile);
                 }
             }
         } finally {
             if (tempFile.exists()) {
                 tempFile.delete();
             }
+        }
+    }
+
+    /**
+     * Atomically persists UTF-8 text to a {@link VirtualFile}.
+     * <ul>
+     *   <li>{@code content://} SAF URIs stream through {@link ContentResolver#openOutputStream(Uri, String)}
+     *   with {@code "wt"} truncation mode, flush, and safe stream closure.</li>
+     *   <li>{@code file://} URIs and standard POSIX paths run through the temp-file, fsync, and rename sequence.</li>
+     * </ul>
+     */
+    public static void atomicWrite(@Nullable Context context,
+                                   @NonNull VirtualFile file,
+                                   @Nullable String content) throws IOException {
+        if (file == null) {
+            throw new IOException("VirtualFile is null");
+        }
+
+        Uri uri = file.getUri();
+        String scheme = null;
+        if (uri != null) {
+            try {
+                scheme = uri.getScheme();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if ("content".equalsIgnoreCase(scheme)
+                || (scheme == null && UriNormalizer.isContentUri(file.getPath()))) {
+            Uri targetUri = uri != null ? uri : Uri.parse(file.getPath());
+            Context resolvedContext = context != null ? context : getSafeApplicationContext();
+            writeToUri(resolvedContext, targetUri, content);
+            return;
+        }
+
+        if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
+            throw new IOException("Unsupported URI scheme for atomicWrite: " + scheme);
+        }
+
+        File targetFile = file.toJavaFile();
+        if (targetFile == null) {
+            String raw = uri != null ? uri.toString() : file.getPath();
+            String normalized = UriNormalizer.normalize(raw);
+            if (normalized != null && !normalized.isEmpty()) {
+                targetFile = new File(normalized);
+            }
+        }
+        if (targetFile == null) {
+            throw new IOException("Unable to resolve local file path for: " + file.getPath());
+        }
+        writeFile(targetFile, content);
+    }
+
+    @Nullable
+    private static Context getSafeApplicationContext() {
+        try {
+            return VCodeApplication.getInstance();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -655,13 +724,22 @@ public class FileUtils {
     }
 
     /**
-     * Writes UTF-8 content back to a content:// URI via ContentResolver.
-     * Used to save edits back to files opened from external providers (e.g. Google Drive).
+     * Writes UTF-8 content back to a content:// URI via ContentResolver using {@code "wt"} mode.
+     * Used to save edits back to files opened from SAF and external document providers.
      */
     public static void writeToUri(Context context, Uri uri, String content) throws IOException {
-        try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
+        if (context == null) throw new IOException("Context is null");
+        if (uri == null) throw new IOException("URI is null");
+        ContentResolver resolver = context.getContentResolver();
+        if (resolver == null) throw new IOException("ContentResolver is unavailable");
+
+        byte[] bytes = content != null ? content.getBytes(StandardCharsets.UTF_8) : new byte[0];
+        try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
             if (out == null) throw new IOException("Cannot open output stream for URI: " + uri);
-            out.write(content != null ? content.getBytes(StandardCharsets.UTF_8) : new byte[0]);
+            out.write(bytes);
+            out.flush();
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            throw new IOException("Failed to write output stream for URI: " + uri, e);
         }
     }
 
@@ -669,10 +747,14 @@ public class FileUtils {
      * Resolves a File from a URI string or filesystem path.
      * Supports file:///, file://, file:/, raw file paths, and URL-decoded strings.
      * Normalizes Windows paths when a leading slash precedes a drive letter (e.g. /C:/... -> C:\...).
+     * Returns null for {@code content://} URIs since SAF URIs do not guarantee a direct POSIX path.
      */
     public static File fileFromUri(String uri) {
         if (uri == null || uri.trim().isEmpty()) return null;
         String path = uri.trim();
+        if (UriNormalizer.isContentUri(path)) {
+            return null;
+        }
         try {
             path = URLDecoder.decode(path, StandardCharsets.UTF_8.name());
         } catch (Exception ignored) {

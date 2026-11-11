@@ -27,6 +27,7 @@ public class VCodeApplication extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setApplicationContext(this);
         com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.setAppContext(this);
 
         // Pre-parse static completion datasets and TwoTierIndexes in RAM on startup

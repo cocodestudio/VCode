@@ -1,6 +1,15 @@
 package com.cocode.vcode.ide.core.vfs;
 
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.service.DocumentStore;
 
@@ -9,8 +18,15 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
 
 import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -23,8 +39,11 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Unit tests verifying {@link DefaultVirtualFileSystem} memory buffer overlays,
- * directory caching, invalidation, and SAF URI abstractions.
+ * URI normalization consistency, SAF content URI reads/writes, directory caching,
+ * and immediate mutation invalidation.
  */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28)
 public class VirtualFileSystemTest {
 
     @Rule
@@ -38,19 +57,25 @@ public class VirtualFileSystemTest {
     public void setUp() throws IOException {
         vfs = DefaultVirtualFileSystem.getInstance();
         vfs.clearCache();
+        vfs.setApplicationContext(RuntimeEnvironment.getApplication());
         docStore = DocumentStore.getInstance();
         docStore.clear();
         projectRoot = tempFolder.newFolder("vfs_test_workspace");
+        TestSafContentProvider.backingFile = null;
+        TestSafContentProvider.lastOpenMode = null;
     }
 
     @After
     public void tearDown() {
         if (vfs != null) {
             vfs.clearCache();
+            vfs.setApplicationContext(null);
         }
         if (docStore != null) {
             docStore.clear();
         }
+        TestSafContentProvider.backingFile = null;
+        TestSafContentProvider.lastOpenMode = null;
     }
 
     @Test
@@ -99,7 +124,7 @@ public class VirtualFileSystemTest {
         assertEquals(1, initialFiles.size());
         assertEquals("main.js", initialFiles.get(0).getName());
 
-        // Add a second file to disk
+        // Add a second file to disk externally
         File file2 = new File(subDir, "util.js");
         try (FileWriter writer = new FileWriter(file2)) {
             writer.write("console.log('util');");
@@ -126,5 +151,190 @@ public class VirtualFileSystemTest {
         VirtualFile byUriStr = vfs.findFileByUri(contentUriStr);
         assertNotNull(byUriStr);
         assertEquals(contentUriStr, byUriStr.getPath());
+    }
+
+    @Test
+    public void testUriNormalizationAcrossAllVfsAndDocumentStoreOperations() throws IOException {
+        File srcDir = new File(projectRoot, "my modules");
+        srcDir.mkdirs();
+        File target = new File(srcDir, "index.js");
+        try (FileWriter writer = new FileWriter(target)) {
+            writer.write("export const version = 1;");
+        }
+
+        String rawPath = target.getAbsolutePath();
+        String fileUri = target.toURI().toString();
+        String encodedUri = fileUri.replace(" ", "%20");
+        String dotDotPath = projectRoot.getAbsolutePath() + File.separator + "my modules"
+                + File.separator + ".." + File.separator + "my modules" + File.separator + "index.js";
+
+        assertTrue(vfs.exists(encodedUri));
+        assertTrue(vfs.exists(dotDotPath));
+        assertEquals("export const version = 1;", vfs.readText(encodedUri).toString());
+
+        // Buffer opened under file:// URI must be served regardless of path/URI representation
+        docStore.openDocument(encodedUri, "javascript", 3, "export const version = 99;");
+        assertEquals("export const version = 99;", vfs.readText(dotDotPath).toString());
+        assertEquals("export const version = 99;", vfs.readText(rawPath).toString());
+        docStore.closeDocument(rawPath);
+
+        // writeText and list and delete normalize URI / relative forms consistently
+        assertTrue(vfs.writeText(encodedUri, "export const version = 2;"));
+        assertEquals("export const version = 2;", vfs.readText(rawPath).toString());
+
+        String dotDotDir = projectRoot.getAbsolutePath() + File.separator + "my modules" + File.separator + ".";
+        List<VirtualFile> entries = vfs.list(dotDotDir);
+        assertEquals(1, entries.size());
+        assertEquals("index.js", entries.get(0).getName());
+
+        assertTrue(vfs.delete(encodedUri));
+        assertFalse(target.exists());
+        assertFalse(vfs.exists(rawPath));
+        assertEquals(0, vfs.list(srcDir.getAbsolutePath()).size());
+    }
+
+    @Test
+    public void testImmediateDirectoryCacheInvalidationInCreateDeleteMkdirAndRename() {
+        File srcDir = new File(projectRoot, "explorer_src");
+        assertTrue(srcDir.mkdirs());
+        VirtualFile vSrc = vfs.findFile(srcDir.getAbsolutePath());
+        assertNotNull(vSrc);
+
+        // Prime cache when empty
+        assertEquals(0, vfs.list(vSrc).size());
+
+        // 1. createFile() immediately invalidates parent cache
+        VirtualFile created = vfs.createFile(vSrc, "hello.js", "console.log('hi');");
+        assertNotNull(created);
+        List<VirtualFile> afterCreate = vfs.list(vSrc);
+        assertEquals(1, afterCreate.size());
+        assertEquals("hello.js", afterCreate.get(0).getName());
+
+        // 2. mkdir() immediately invalidates parent cache
+        VirtualFile subFolder = vfs.mkdir(vSrc, "components");
+        assertNotNull(subFolder);
+        assertTrue(subFolder.isDirectory());
+        List<VirtualFile> afterMkdir = vfs.list(vSrc);
+        assertEquals(2, afterMkdir.size());
+
+        // Populate child cache under components/, then rename components -> widgets
+        VirtualFile innerFile = vfs.createFile(subFolder, "Button.js", "export class Button {}");
+        assertNotNull(innerFile);
+        assertEquals(1, vfs.list(subFolder).size());
+
+        // 3. rename() immediately invalidates parent cache and evicted directory subtree
+        VirtualFile renamedFolder = vfs.rename(subFolder, "widgets");
+        assertNotNull(renamedFolder);
+        List<VirtualFile> afterRename = vfs.list(vSrc);
+        assertEquals(2, afterRename.size());
+        assertTrue(afterRename.stream().anyMatch(vf -> "widgets".equals(vf.getName())));
+        assertFalse(afterRename.stream().anyMatch(vf -> "components".equals(vf.getName())));
+        assertEquals(0, vfs.list(subFolder).size());
+        assertEquals(1, vfs.list(renamedFolder).size());
+
+        // Also test file rename()
+        VirtualFile renamedFile = vfs.rename(created, "greeting.js");
+        assertNotNull(renamedFile);
+        List<VirtualFile> afterFileRename = vfs.list(vSrc);
+        assertTrue(afterFileRename.stream().anyMatch(vf -> "greeting.js".equals(vf.getName())));
+        assertFalse(afterFileRename.stream().anyMatch(vf -> "hello.js".equals(vf.getName())));
+
+        // 4. deleteFile() / delete() immediately invalidates parent cache and evicted subtree
+        assertTrue(vfs.deleteFile(renamedFile));
+        List<VirtualFile> afterDelete = vfs.list(vSrc);
+        assertEquals(1, afterDelete.size());
+        assertEquals("widgets", afterDelete.get(0).getName());
+
+        assertTrue(vfs.delete(renamedFolder));
+        assertEquals(0, vfs.list(vSrc).size());
+        assertEquals(0, vfs.list(renamedFolder).size());
+    }
+
+    @Test
+    public void testSafContentUriReadWriteAndExistsViaContentProvider() throws IOException {
+        File backingFile = new File(tempFolder.getRoot(), "saf_backed.txt");
+        try (FileOutputStream fos = new FileOutputStream(backingFile)) {
+            fos.write("longer initial SAF document contents".getBytes(StandardCharsets.UTF_8));
+        }
+        TestSafContentProvider.backingFile = backingFile;
+        TestSafContentProvider.displayName = "saf_backed.txt";
+        Robolectric.setupContentProvider(TestSafContentProvider.class, TestSafContentProvider.AUTHORITY);
+
+        String rawSafUri = "content://" + TestSafContentProvider.AUTHORITY + "/document/primary%3Asaf_backed.txt";
+        VirtualFile vf = vfs.findFile(rawSafUri);
+        assertNotNull(vf);
+        assertEquals(rawSafUri, vf.getPath());
+        assertEquals("saf_backed.txt", vf.getName());
+        assertTrue(vfs.exists(vf));
+        assertEquals("longer initial SAF document contents", vfs.readText(vf).toString());
+
+        // Overwrite with shorter content -> "wt" mode must truncate so no old tail remains
+        assertTrue(vfs.writeText(vf, "short SAF"));
+        assertEquals("wt", TestSafContentProvider.lastOpenMode);
+        assertEquals("short SAF", vfs.readText(vf).toString());
+
+        assertTrue(vfs.delete(vf));
+        assertFalse(vfs.exists(vf));
+    }
+
+    public static class TestSafContentProvider extends ContentProvider {
+        static final String AUTHORITY = "com.cocode.vcode.vfs.testprovider";
+        static volatile File backingFile;
+        static volatile String displayName = "doc.txt";
+        static volatile String lastOpenMode;
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Nullable
+        @Override
+        public Cursor query(@NonNull Uri uri,
+                            @Nullable String[] projection,
+                            @Nullable String selection,
+                            @Nullable String[] selectionArgs,
+                            @Nullable String sortOrder) {
+            if (backingFile == null || !backingFile.exists()) {
+                return null;
+            }
+            MatrixCursor cursor = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
+            cursor.addRow(new Object[]{displayName, backingFile.length()});
+            return cursor;
+        }
+
+        @Nullable
+        @Override
+        public ParcelFileDescriptor openFile(@NonNull Uri uri, @NonNull String mode) throws FileNotFoundException {
+            lastOpenMode = mode;
+            if (backingFile == null || (!"wt".equals(mode) && !backingFile.exists())) {
+                throw new FileNotFoundException("No backing file configured");
+            }
+            int parsedMode = ParcelFileDescriptor.parseMode(mode);
+            return ParcelFileDescriptor.open(backingFile, parsedMode);
+        }
+
+        @Nullable
+        @Override
+        public String getType(@NonNull Uri uri) {
+            return "text/plain";
+        }
+
+        @Nullable
+        @Override
+        public Uri insert(@NonNull Uri uri, @Nullable ContentValues values) {
+            return null;
+        }
+
+        @Override
+        public int delete(@NonNull Uri uri, @Nullable String selection, @Nullable String[] selectionArgs) {
+            return backingFile != null && backingFile.delete() ? 1 : 0;
+        }
+
+        @Override
+        public int update(@NonNull Uri uri, @Nullable ContentValues values,
+                          @Nullable String selection, @Nullable String[] selectionArgs) {
+            return 0;
+        }
     }
 }

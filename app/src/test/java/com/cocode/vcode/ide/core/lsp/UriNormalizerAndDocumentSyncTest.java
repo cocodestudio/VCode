@@ -78,6 +78,53 @@ public class UriNormalizerAndDocumentSyncTest {
     }
 
     @Test
+    public void testUriNormalizer_preservesContentUriAndCanonicalizesRelativeSegments() throws IOException {
+        String safUri = "content://com.android.externalstorage.documents/document/primary%3Asrc%2Fapp.js";
+        assertEquals("content:// URIs must stay verbatim without File or percent mangling",
+                safUri, UriNormalizer.normalize(safUri));
+
+        File sub = tempFolder.newFolder("sub");
+        File target = new File(sub, "module.js");
+        target.createNewFile();
+        String expectedCanonical = target.getCanonicalPath();
+
+        String dotDotRaw = sub.getPath() + File.separator + ".." + File.separator + "sub" + File.separator + "." + File.separator + "module.js";
+        String dotDotUri = "file://" + dotDotRaw.replace('\\', '/');
+
+        assertEquals(expectedCanonical, UriNormalizer.normalize(dotDotRaw));
+        assertEquals(expectedCanonical, UriNormalizer.normalize(dotDotUri));
+    }
+
+    @Test
+    public void testDocumentStore_handlesContentUriSafely() {
+        String safUri = "content://com.android.externalstorage.documents/document/primary%3Anotes%2Ftodo.js";
+        DocumentStore store = DocumentStore.getInstance();
+
+        TextSnapshot opened = store.openDocument(safUri, "javascript", 1, "const a = 1;\n");
+        assertEquals(safUri, opened.getUri());
+        assertTrue(store.isDocumentOpen(safUri));
+        assertEquals(1, store.getDocumentVersion(safUri));
+        assertEquals("javascript", store.getLanguageId(safUri));
+        assertTrue(store.getOpenUris().contains(safUri));
+
+        store.applyChange(
+                safUri,
+                2,
+                new LspRange(new LspPosition(0, 10), new LspPosition(0, 11)),
+                1,
+                "99"
+        );
+        TextSnapshot updated = store.getSnapshot(safUri);
+        assertNotNull(updated);
+        assertEquals("const a = 99;\n", updated.getText());
+        assertEquals(2, store.getDocumentVersion(safUri));
+
+        assertTrue(store.closeDocument(safUri));
+        assertFalse(store.isDocumentOpen(safUri));
+        assertNull(store.getSnapshot(safUri));
+    }
+
+    @Test
     public void testLspDocumentManager_readsDirectlyFromDocumentStoreWithoutDuplicateText() throws IOException {
         File file = tempFolder.newFile("shared.js");
         String rawUri = file.getAbsolutePath();

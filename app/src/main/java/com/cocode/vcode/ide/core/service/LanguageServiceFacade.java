@@ -158,10 +158,11 @@ public final class LanguageServiceFacade {
     }
 
     /**
-     * Sets the Android application context for underlying language services.
+     * Sets the Android application context for underlying language and VFS services.
      */
     public void setApplicationContext(@NonNull Context context) {
         LspClientManager.getInstance().setApplicationContext(context);
+        com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setApplicationContext(context);
     }
 
     /**
@@ -2027,20 +2028,27 @@ public final class LanguageServiceFacade {
 
     @Nullable
     public TextSnapshot resolveSnapshot(@NonNull String uri) {
-        TextSnapshot snapshot = documentStore.getSnapshot(uri);
+        String canonicalUri = DocumentStore.canonicalize(uri);
+        if (canonicalUri == null || canonicalUri.isEmpty()) {
+            return null;
+        }
+        TextSnapshot snapshot = documentStore.getSnapshot(canonicalUri);
         if (snapshot == null) {
             try {
                 DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
-                VirtualFile vFile = vfs.findFile(uri);
+                VirtualFile vFile = vfs.findFile(canonicalUri);
                 if (vFile == null) {
-                    vFile = VirtualFile.fromPath(uri);
+                    vFile = VirtualFile.fromPath(canonicalUri);
                 }
-                if (vFile != null && vFile.exists()) {
+                if (vFile != null && vfs.exists(vFile)) {
                     CharSequence text = vfs.readText(vFile);
-                    FileType ft = FileType.fromFileName(new File(uri).getName());
+                    String nameForType = !vFile.getName().isEmpty()
+                            ? vFile.getName()
+                            : new File(canonicalUri).getName();
+                    FileType ft = FileType.fromFileName(nameForType);
                     String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
                     // Use version 0 so disk fallbacks never shadow unsaved edits tracked at version >= 1.
-                    snapshot = documentStore.openDocument(uri, langId, 0, text);
+                    snapshot = documentStore.openDocument(canonicalUri, langId, 0, text);
                 }
             } catch (Throwable ignored) {
             }
