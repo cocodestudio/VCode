@@ -1,20 +1,48 @@
 package com.cocode.vcode.ide.ui.preview;
 
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.MatrixCursor;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 
-import com.cocode.vcode.ide.core.preview.PreviewServer;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.console.VCodeConsoleBridge;
+import com.cocode.vcode.ide.core.preview.PreviewServer;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.utils.LocalWebServer;
+
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
-import org.junit.runner.RunWith;
 import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.mockito.Mockito;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -27,6 +55,32 @@ public class PreviewRequestHandlerTest {
 
     @Rule
     public TemporaryFolder tempFolder = new TemporaryFolder();
+
+    private DefaultVirtualFileSystem vfs;
+    private DocumentStore docStore;
+
+    @Before
+    public void setUp() {
+        vfs = DefaultVirtualFileSystem.getInstance();
+        vfs.clearCache();
+        vfs.setApplicationContext(RuntimeEnvironment.getApplication());
+        docStore = DocumentStore.getInstance();
+        docStore.clear();
+        PreviewSafProvider.backingFile = null;
+        PreviewSafProvider.displayName = "saf_preview.html";
+    }
+
+    @After
+    public void tearDown() {
+        if (docStore != null) {
+            docStore.clear();
+        }
+        if (vfs != null) {
+            vfs.clearCache();
+            vfs.setApplicationContext(null);
+        }
+        PreviewSafProvider.backingFile = null;
+    }
 
     @Test
     public void testBareImportRewriting() {
@@ -72,6 +126,7 @@ public class PreviewRequestHandlerTest {
         WebResourceResponse response = handler.resolveModulePackage("my-lib", projectRoot);
         assertNotNull(response);
         assertEquals("application/javascript", response.getMimeType());
+        assertHasCacheBustingHeaders(response);
 
         BufferedReader reader = new BufferedReader(new InputStreamReader(response.getData(), StandardCharsets.UTF_8));
         String content = reader.readLine();
@@ -86,15 +141,11 @@ public class PreviewRequestHandlerTest {
         WebResourceResponse response = handler.resolveModulePackage("non-existent-pkg", null);
         assertNotNull(response);
         assertEquals("application/javascript", response.getMimeType());
+        assertHasCacheBustingHeaders(response);
 
-        BufferedReader reader = new BufferedReader(new InputStreamReader(response.getData(), StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) {
-            sb.append(line).append("\n");
-        }
-        assertTrue(sb.toString().contains("Synthetic module for: non-existent-pkg"));
-        assertTrue(sb.toString().contains("export default syntheticModule;"));
+        String body = readResponseUtf8(response);
+        assertTrue(body.contains("Synthetic module for: non-existent-pkg"));
+        assertTrue(body.contains("export default syntheticModule;"));
     }
 
     @Test
@@ -113,4 +164,266 @@ public class PreviewRequestHandlerTest {
         server.setDevServerUrl(projectRoot, null);
         assertFalse(server.isDevServerActive(projectRoot));
     }
+
+    @Test
+    public void testLiveDocumentStoreSnapshotOverridesDiskForHtmlAndJs() throws Exception {
+        File projectRoot = tempFolder.newFolder("live_edit_project");
+        File htmlFile = new File(projectRoot, "index.html");
+        try (FileWriter w = new FileWriter(htmlFile)) {
+            w.write("<html><head><title>Disk</title></head><body><h1>From Disk</h1></body></html>");
+        }
+
+        File pkgDir = new File(projectRoot, "node_modules/lodash");
+        pkgDir.mkdirs();
+        try (FileWriter w = new FileWriter(new File(pkgDir, "package.json"))) {
+            w.write("{\"name\":\"lodash\",\"module\":\"lodash.es.js\",\"main\":\"lodash.js\"}");
+        }
+        try (FileWriter w = new FileWriter(new File(pkgDir, "lodash.es.js"))) {
+            w.write("export function noop() {}");
+        }
+
+        String unsavedHtml = "<html><head><title>Unsaved</title></head><body><h1>Unsaved Buffer</h1></body></html>";
+        docStore.openDocument(htmlFile.getAbsolutePath(), "html", 2, unsavedHtml);
+
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        WebResourceRequest req = mockRequest(Uri.fromFile(htmlFile));
+        assertTrue(handler.canHandle(req, projectRoot));
+
+        WebResourceResponse resp = handler.handleRequest(req, projectRoot);
+        assertNotNull(resp);
+        assertEquals("text/html", resp.getMimeType());
+        assertHasCacheBustingHeaders(resp);
+
+        String body = readResponseUtf8(resp);
+        assertTrue("Expected live unsaved buffer content", body.contains("<h1>Unsaved Buffer</h1>"));
+        assertFalse("Must not serve stale disk HTML when DocumentStore has edits", body.contains("From Disk"));
+        assertTrue(body.contains("<script type=\"importmap\">"));
+        assertTrue(body.contains("\"lodash\": \"/node_modules/lodash/lodash.es.js\""));
+        assertTrue(body.contains(VCodeConsoleBridge.INJECTION_SCRIPT));
+
+        // Verify injection happens immediately after <head> and before <title>
+        int headEnd = body.indexOf("<head>") + "<head>".length();
+        int importMapPos = body.indexOf("<script type=\"importmap\">");
+        int bridgePos = body.indexOf(VCodeConsoleBridge.INJECTION_SCRIPT);
+        int titlePos = body.indexOf("<title>Unsaved</title>");
+        assertTrue(importMapPos >= headEnd && importMapPos < bridgePos);
+        assertTrue(bridgePos < titlePos);
+    }
+
+    @Test
+    public void testHtmlInjectionWithoutHeadPlacesScriptsAtTopIgnoringHeaderDecoy() throws Exception {
+        File projectRoot = tempFolder.newFolder("no_head_project");
+        File htmlFile = new File(projectRoot, "fragment.html");
+        try (FileWriter w = new FileWriter(htmlFile)) {
+            w.write("<header>Banner</header><script>console.log('first');</script>");
+        }
+
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        WebResourceResponse resp = handler.handleRequest(mockRequest(Uri.fromFile(htmlFile)), projectRoot);
+        assertNotNull(resp);
+        assertHasCacheBustingHeaders(resp);
+
+        String body = readResponseUtf8(resp);
+        int bridgePos = body.indexOf(VCodeConsoleBridge.INJECTION_SCRIPT);
+        int headerPos = body.indexOf("<header>Banner</header>");
+        int userScriptPos = body.indexOf("console.log('first')");
+        assertTrue("Bridge must inject at top when <head> is absent", bridgePos >= 0 && bridgePos < headerPos);
+        assertTrue("Bridge must run before first line of user script", bridgePos < userScriptPos);
+    }
+
+    @Test
+    public void testSafContentUriServesPersistedAndLiveUnsavedEdits() throws Exception {
+        Robolectric.buildContentProvider(PreviewSafProvider.class).create("com.cocode.vcode.test.saf");
+
+        File backing = tempFolder.newFile("saf_doc.html");
+        try (FileOutputStream fos = new FileOutputStream(backing)) {
+            fos.write("<html><head></head><body><p>SAF Disk</p></body></html>".getBytes(StandardCharsets.UTF_8));
+        }
+        PreviewSafProvider.backingFile = backing;
+        PreviewSafProvider.displayName = "saf_doc.html";
+
+        Uri safUri = Uri.parse("content://com.cocode.vcode.test.saf/document/primary%3Asaf_doc.html");
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        WebResourceRequest req = mockRequest(safUri);
+        assertTrue(handler.canHandle(req, null));
+
+        WebResourceResponse diskResp = handler.handleRequest(req, null);
+        assertNotNull(diskResp);
+        assertEquals("text/html", diskResp.getMimeType());
+        assertHasCacheBustingHeaders(diskResp);
+        String diskBody = readResponseUtf8(diskResp);
+        assertTrue(diskBody.contains("<p>SAF Disk</p>"));
+        assertTrue(diskBody.contains(VCodeConsoleBridge.INJECTION_SCRIPT));
+
+        // Now open unsaved edit in DocumentStore for the SAF URI
+        docStore.openDocument(safUri.toString(), "html", 3, "<html><head></head><body><p>SAF Live Edit</p></body></html>");
+        WebResourceResponse liveResp = handler.handleRequest(req, null);
+        assertNotNull(liveResp);
+        assertHasCacheBustingHeaders(liveResp);
+        String liveBody = readResponseUtf8(liveResp);
+        assertTrue(liveBody.contains("<p>SAF Live Edit</p>"));
+        assertFalse(liveBody.contains("SAF Disk"));
+    }
+
+    @Test
+    public void testDirectJsRequestRewritesInstalledPackagesToNodeModules() throws Exception {
+        File projectRoot = tempFolder.newFolder("module_rewrite_project");
+        File pkgDir = new File(projectRoot, "node_modules/nanoid");
+        pkgDir.mkdirs();
+        try (FileWriter w = new FileWriter(new File(pkgDir, "package.json"))) {
+            w.write("{\"name\":\"nanoid\",\"module\":\"index.browser.js\"}");
+        }
+        try (FileWriter w = new FileWriter(new File(pkgDir, "index.browser.js"))) {
+            w.write("export const nanoid = () => 'id';");
+        }
+
+        File appJs = new File(projectRoot, "app.js");
+        try (FileWriter w = new FileWriter(appJs)) {
+            w.write("import { nanoid } from 'nanoid';\nimport missing from 'missing-pkg';\n");
+        }
+
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        WebResourceResponse resp = handler.handleRequest(mockRequest(Uri.fromFile(appJs)), projectRoot);
+        assertNotNull(resp);
+        assertEquals("application/javascript", resp.getMimeType());
+        assertHasCacheBustingHeaders(resp);
+
+        String code = readResponseUtf8(resp);
+        assertTrue(code.contains("'/node_modules/nanoid/index.browser.js'"));
+        assertTrue(code.contains("'/__modules__/missing-pkg'"));
+    }
+
+    @Test
+    public void testAndroidAssetsNotInterceptedAndDispatchAddsHeadersToCustomHandlers() throws Exception {
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+        assertFalse(handler.canHandle(mockRequest(Uri.parse("file:///android_asset/sample_error.html")), null));
+        assertFalse(handler.canHandle(mockRequest(Uri.parse("file:///android_res/raw/data.json")), null));
+
+        PreviewRequestHandler custom = new PreviewRequestHandler() {
+            @Override
+            public boolean canHandle(@NonNull WebResourceRequest request, @Nullable File projectRoot) {
+                return "https://custom.local/test.json".equals(request.getUrl().toString());
+            }
+
+            @Override
+            public WebResourceResponse handleRequest(@NonNull WebResourceRequest request, @Nullable File projectRoot) {
+                JSONObject json = new JSONObject();
+                try {
+                    json.put("ok", true);
+                } catch (Exception ignored) {
+                }
+                return new WebResourceResponse(
+                        "application/json",
+                        "UTF-8",
+                        new java.io.ByteArrayInputStream(json.toString().getBytes(StandardCharsets.UTF_8)));
+            }
+        };
+
+        PreviewRequestHandler.registerHandler(custom);
+        try {
+            WebResourceResponse dispatched = PreviewRequestHandler.dispatch(
+                    mockRequest(Uri.parse("https://custom.local/test.json")), null);
+            assertNotNull(dispatched);
+            assertHasCacheBustingHeaders(dispatched);
+        } finally {
+            PreviewRequestHandler.unregisterHandler(custom);
+        }
+    }
+
+    private static WebResourceRequest mockRequest(Uri uri) {
+        WebResourceRequest req = Mockito.mock(WebResourceRequest.class);
+        Mockito.when(req.getUrl()).thenReturn(uri);
+        Mockito.when(req.getRequestHeaders()).thenReturn(new HashMap<>());
+        return req;
+    }
+
+    private static void assertHasCacheBustingHeaders(WebResourceResponse response) {
+        Map<String, String> headers = response.getResponseHeaders();
+        assertNotNull("Expected response headers to be set", headers);
+        assertEquals(
+                "no-store, no-cache, must-revalidate, max-age=0",
+                headers.get(LocalWebServer.HEADER_CACHE_CONTROL));
+        assertEquals("no-cache", headers.get(LocalWebServer.HEADER_PRAGMA));
+    }
+
+    private static String readResponseUtf8(WebResourceResponse response) throws IOException {
+        try (InputStream is = response.getData()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    public static class PreviewSafProvider extends ContentProvider {
+        static File backingFile;
+        static String displayName = "saf_preview.html";
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Nullable
+        @Override
+        public Cursor query(@NonNull Uri uri,
+                            @Nullable String[] projection,
+                            @Nullable String selection,
+                            @Nullable String[] selectionArgs,
+                            @Nullable String sortOrder) {
+            if (backingFile == null || !backingFile.exists()) {
+                return null;
+            }
+            MatrixCursor cursor = new MatrixCursor(new String[]{
+                    OpenableColumns.DISPLAY_NAME,
+                    OpenableColumns.SIZE
+            });
+            cursor.addRow(new Object[]{displayName, backingFile.length()});
+            return cursor;
+        }
+
+        @Nullable
+        @Override
+        public ParcelFileDescriptor openFile(@NonNull Uri uri, @NonNull String mode) throws FileNotFoundException {
+            if (backingFile == null || !backingFile.exists()) {
+                throw new FileNotFoundException("No backing SAF file");
+            }
+            return ParcelFileDescriptor.open(backingFile, ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+
+        @Nullable
+        @Override
+        public String getType(@NonNull Uri uri) {
+            return "text/html";
+        }
+
+        @Nullable
+        @Override
+        public Uri insert(@NonNull Uri uri, @Nullable ContentValues values) {
+            return null;
+        }
+
+        @Override
+        public int delete(@NonNull Uri uri, @Nullable String selection, @Nullable String[] selectionArgs) {
+            return 0;
+        }
+
+        @Override
+        public int update(@NonNull Uri uri, @Nullable ContentValues values, @Nullable String selection, @Nullable String[] selectionArgs) {
+            return 0;
+        }
+    }
 }
+

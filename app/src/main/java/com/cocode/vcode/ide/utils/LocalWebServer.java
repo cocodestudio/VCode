@@ -1,19 +1,55 @@
 package com.cocode.vcode.ide.utils;
 
+import android.content.ContentResolver;
+import android.content.Context;
+import android.net.Uri;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.console.VCodeConsoleBridge;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Lightweight embedded HTTP server running on the device loopback interface.
- * Serves static workspace project files to the internal preview WebView with CORS headers enabled.
+ * Serves workspace project files, live {@link DocumentStore} editor buffers,
+ * and SAF {@code content://} documents through {@link DefaultVirtualFileSystem},
+ * while injecting browser import maps and console interception into HTML pages.
  */
 public class LocalWebServer {
+
+    public static final String HEADER_CACHE_CONTROL = "Cache-Control";
+    public static final String CACHE_CONTROL_NO_CACHE = "no-store, no-cache, must-revalidate, max-age=0";
+    public static final String HEADER_PRAGMA = "Pragma";
+    public static final String PRAGMA_NO_CACHE = "no-cache";
+
+    private static final int SOCKET_TIMEOUT_MS = 5000;
 
     private final File documentRoot;
     private ServerSocket serverSocket;
@@ -40,7 +76,7 @@ public class LocalWebServer {
         if (isRunning) return;
 
         try {
-            // Port 0 auto-allocates an available system port
+            // Port 0 asks the OS for an ephemeral free port so concurrent sessions never collide.
             serverSocket = new ServerSocket(0);
             port = serverSocket.getLocalPort();
             isRunning = true;
@@ -49,7 +85,7 @@ public class LocalWebServer {
                 try {
                     while (isRunning) {
                         Socket socket = serverSocket.accept();
-                        com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnCpu(() -> handleRequest(socket));
+                        ExecutorProvider.getInstance().runOnCpu(() -> handleRequest(socket));
                     }
                 } catch (Exception e) {
                     isRunning = false;
@@ -80,72 +116,894 @@ public class LocalWebServer {
      * Returns the HTTP localhost URL for the specified file in the document root.
      */
     public String getUrl(String fileName) {
-        return "http://localhost:" + port + "/" + fileName;
+        if (fileName == null || fileName.isEmpty()) {
+            return "http://localhost:" + port + "/";
+        }
+        String normalized = fileName.startsWith("/") ? fileName.substring(1) : fileName;
+        return "http://localhost:" + port + "/" + normalized;
     }
 
     /**
-     * Handles incoming HTTP GET requests, serving files from the document root.
+     * Handles incoming HTTP requests, resolving against open editor snapshots,
+     * SAF content URIs, and VFS/disk project files with cache-busting headers.
      */
     private void handleRequest(Socket socket) {
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-             OutputStream out = socket.getOutputStream()) {
-
-            String request = in.readLine();
-            if (request == null) return;
-
-            String[] parts = request.split(" ");
-            if (parts.length < 2) return;
-
-            String path = parts[1];
-            if (path.equals("/")) path = "/index.html";
-
-            if (path.startsWith("/")) path = path.substring(1);
-
-            File file = new File(documentRoot, path);
-
-            if (!file.getCanonicalPath().startsWith(documentRoot.getCanonicalPath())) {
-                out.write(("HTTP/1.1 403 Forbidden\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                out.flush();
-                return;
+        try (Socket client = socket) {
+            try {
+                client.setSoTimeout(SOCKET_TIMEOUT_MS);
+            } catch (Exception ignored) {
             }
 
-            if (file.exists() && !file.isDirectory()) {
-                String mimeType = getMimeType(path);
-                long fileLength = file.length();
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+                 OutputStream out = client.getOutputStream()) {
 
-                out.write(("HTTP/1.1 200 OK\r\n").getBytes(StandardCharsets.UTF_8));
-                out.write(("Content-Type: " + mimeType + "\r\n").getBytes(StandardCharsets.UTF_8));
-                out.write(("Content-Length: " + fileLength + "\r\n").getBytes(StandardCharsets.UTF_8));
-                out.write(("Access-Control-Allow-Origin: *\r\n").getBytes(StandardCharsets.UTF_8));
-                out.write(("\r\n").getBytes(StandardCharsets.UTF_8));
+                String request = in.readLine();
+                if (request == null || request.trim().isEmpty()) {
+                    return;
+                }
 
-                try (FileInputStream fis = new FileInputStream(file)) {
-                    byte[] buffer = new byte[8192];
-                    int bytesRead;
-                    while ((bytesRead = fis.read(buffer)) != -1) {
-                        out.write(buffer, 0, bytesRead);
+                // Drain any already-buffered request headers without blocking minimal socket clients
+                // that send only the request line without a trailing blank line.
+                while (in.ready()) {
+                    String headerLine = in.readLine();
+                    if (headerLine == null || headerLine.isEmpty()) {
+                        break;
                     }
                 }
-            } else {
-                out.write(("HTTP/1.1 404 Not Found\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+
+                String[] parts = request.trim().split("\\s+");
+                if (parts.length < 2) {
+                    writeResponse(out, "400 Bad Request", "text/plain", new byte[0], true);
+                    return;
+                }
+
+                String method = parts[0].toUpperCase(Locale.ROOT);
+                boolean sendBody = !"HEAD".equals(method);
+                if (!"GET".equals(method) && !"HEAD".equals(method)) {
+                    writeResponse(out, "405 Method Not Allowed", "text/plain", new byte[0], true);
+                    return;
+                }
+
+                ParsedTarget target = parseRequestTarget(parts[1]);
+                if (target.contentUri != null) {
+                    serveContentUri(out, target.contentUri, sendBody);
+                    return;
+                }
+
+                servePathTarget(out, target.path, sendBody);
             }
-            out.flush();
         } catch (Exception ignored) {
         }
     }
 
+    private void servePathTarget(@NonNull OutputStream out,
+                                 @NonNull String rawRelativePath,
+                                 boolean sendBody) throws IOException {
+        String relPath = normalizeRelativePath(rawRelativePath);
+        if (relPath == null) {
+            writeResponse(out, "403 Forbidden", "text/plain", new byte[0], sendBody);
+            return;
+        }
+
+        if (relPath.isEmpty() || relPath.endsWith("/")) {
+            relPath = relPath + "index.html";
+        }
+
+        DocumentStore docStore = DocumentStore.getInstance();
+        DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+
+        if (documentRoot != null) {
+            File candidate = new File(documentRoot, relPath);
+            String rootCanonical = documentRoot.getCanonicalPath();
+            String targetCanonical = candidate.getCanonicalPath();
+            String rootPrefix = rootCanonical.endsWith(File.separator)
+                    ? rootCanonical
+                    : (rootCanonical + File.separator);
+
+            if (!targetCanonical.equals(rootCanonical) && !targetCanonical.startsWith(rootPrefix)) {
+                writeResponse(out, "403 Forbidden", "text/plain", new byte[0], sendBody);
+                return;
+            }
+
+            String canonicalKey = UriNormalizer.normalize(targetCanonical);
+            TextSnapshot snapshot = canonicalKey != null ? docStore.getSnapshot(canonicalKey) : null;
+            if (snapshot != null) {
+                serveSnapshot(out, snapshot, candidate.getName(), relPath, sendBody);
+                return;
+            }
+
+            VirtualFile vf = canonicalKey != null ? vfs.findFile(canonicalKey) : null;
+            if (vf != null && !vf.isDirectory() && vfs.exists(vf)) {
+                byte[] bytes = vfs.readBytes(vf);
+                serveBytes(out, bytes, vf.getName(), relPath, null, sendBody);
+                return;
+            }
+        }
+
+        // Fallback: check open SAF content:// or virtual documents in DocumentStore matching this path
+        // so standalone SAF tabs can still be previewed over localhost.
+        for (String openUri : docStore.getOpenUris()) {
+            if (!UriNormalizer.isContentUri(openUri) && !openUri.startsWith("virtual://")) {
+                continue;
+            }
+            TextSnapshot snapshot = docStore.getSnapshot(openUri);
+            if (snapshot == null) {
+                continue;
+            }
+            VirtualFile uriVf = UriNormalizer.isContentUri(openUri) ? vfs.findFileByUri(openUri) : null;
+            String candidateName = uriVf != null ? uriVf.getName() : extractLastPathSegment(openUri);
+            if (relPath.equals(candidateName) || openUri.equals(relPath)) {
+                serveSnapshot(out, snapshot, candidateName, relPath, sendBody);
+                return;
+            }
+        }
+
+        writeResponse(out, "404 Not Found", "text/plain", new byte[0], sendBody);
+    }
+
+    private void serveContentUri(@NonNull OutputStream out,
+                                 @NonNull String contentUri,
+                                 boolean sendBody) throws IOException {
+        DocumentStore docStore = DocumentStore.getInstance();
+        DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+
+        TextSnapshot snapshot = docStore.getSnapshot(contentUri);
+        VirtualFile vf = vfs.findFileByUri(contentUri);
+        String nameHint = vf != null ? vf.getName() : extractLastPathSegment(contentUri);
+
+        if (snapshot != null) {
+            serveSnapshot(out, snapshot, nameHint, contentUri, sendBody);
+            return;
+        }
+
+        if (vf != null && !vf.isDirectory() && vfs.exists(vf)) {
+            byte[] bytes = vfs.readBytes(vf);
+            String resolvedMime = resolveContentMimeType(nameHint, contentUri, null);
+            serveBytes(out, bytes, nameHint, contentUri, resolvedMime, sendBody);
+            return;
+        }
+
+        writeResponse(out, "404 Not Found", "text/plain", new byte[0], sendBody);
+    }
+
+    private void serveSnapshot(@NonNull OutputStream out,
+                               @NonNull TextSnapshot snapshot,
+                               @Nullable String fileName,
+                               @NonNull String pathHint,
+                               boolean sendBody) throws IOException {
+        String text = snapshot.getText();
+        String lang = snapshot.getLanguageId();
+        boolean htmlDoc = isHtmlDocument(fileName, pathHint, lang);
+        if (htmlDoc) {
+            String injected = injectPreviewScripts(text, documentRoot);
+            writeResponse(out, "200 OK", "text/html", injected.getBytes(StandardCharsets.UTF_8), sendBody);
+            return;
+        }
+
+        String mimeType = resolveSnapshotMimeType(fileName, pathHint, lang);
+        writeResponse(out, "200 OK", mimeType, text.getBytes(StandardCharsets.UTF_8), sendBody);
+    }
+
+    private void serveBytes(@NonNull OutputStream out,
+                            @NonNull byte[] rawBytes,
+                            @Nullable String fileName,
+                            @NonNull String pathHint,
+                            @Nullable String explicitMimeType,
+                            boolean sendBody) throws IOException {
+        String mimeType = explicitMimeType != null && !explicitMimeType.isEmpty()
+                ? explicitMimeType
+                : getMimeType(fileName != null ? fileName : pathHint);
+
+        if ("text/html".equalsIgnoreCase(mimeType) || isHtmlDocument(fileName, pathHint, null)) {
+            String html = new String(rawBytes, StandardCharsets.UTF_8);
+            String injected = injectPreviewScripts(html, documentRoot);
+            writeResponse(out, "200 OK", "text/html", injected.getBytes(StandardCharsets.UTF_8), sendBody);
+            return;
+        }
+
+        writeResponse(out, "200 OK", mimeType, rawBytes, sendBody);
+    }
+
+    private static void writeResponse(@NonNull OutputStream out,
+                                      @NonNull String statusLine,
+                                      @NonNull String mimeType,
+                                      @NonNull byte[] body,
+                                      boolean sendBody) throws IOException {
+        String contentTypeHeader = isUtf8TextMime(mimeType) ? (mimeType + "; charset=utf-8") : mimeType;
+        String headers = "HTTP/1.1 " + statusLine + "\r\n"
+                + "Content-Type: " + contentTypeHeader + "\r\n"
+                + "Content-Length: " + body.length + "\r\n"
+                + HEADER_CACHE_CONTROL + ": " + CACHE_CONTROL_NO_CACHE + "\r\n"
+                + HEADER_PRAGMA + ": " + PRAGMA_NO_CACHE + "\r\n"
+                + "Access-Control-Allow-Origin: *\r\n"
+                + "Connection: close\r\n"
+                + "\r\n";
+
+        out.write(headers.getBytes(StandardCharsets.UTF_8));
+        if (sendBody && body.length > 0) {
+            out.write(body);
+        }
+        out.flush();
+    }
+
+    // -------------------------------------------------------------------------
+    // Preview Script & Import Map Injection Helpers (Shared with PreviewRequestHandler)
+    // -------------------------------------------------------------------------
+
     /**
-     * Resolves the MIME type for the requested file path.
+     * Injects an auto-generated {@code <script type="importmap">} and the {@link VCodeConsoleBridge}
+     * interception script into HTML responses immediately after the opening {@code <head>} tag
+     * (or at the top of the document when {@code <head>} is absent).
      */
-    private String getMimeType(String path) {
-        path = path.toLowerCase();
-        if (path.endsWith(".html") || path.endsWith(".htm")) return "text/html";
-        if (path.endsWith(".css")) return "text/css";
-        if (path.endsWith(".js")) return "application/javascript";
-        if (path.endsWith(".json")) return "application/json";
-        if (path.endsWith(".png")) return "image/png";
-        if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
-        if (path.endsWith(".svg")) return "image/svg+xml";
+    @NonNull
+    public static String injectPreviewScripts(@Nullable String html, @Nullable File projectRoot) {
+        String source = html != null ? html : "";
+        boolean hasConsoleBridge = source.contains("window.__vcode_console_injected__");
+        boolean hasImportMap = containsImportMapTag(source);
+
+        if (hasConsoleBridge && hasImportMap) {
+            return source;
+        }
+
+        StringBuilder injection = new StringBuilder();
+        if (!hasImportMap) {
+            String importMapJson = buildImportMapJson(projectRoot);
+            injection.append("<script type=\"importmap\">\n")
+                    .append(importMapJson)
+                    .append("\n</script>\n");
+        }
+        if (!hasConsoleBridge) {
+            injection.append("<script>")
+                    .append(VCodeConsoleBridge.INJECTION_SCRIPT)
+                    .append("</script>\n");
+        }
+
+        int insertIndex = findOpeningHeadTagEnd(source);
+        if (insertIndex < 0) {
+            insertIndex = 0;
+        }
+
+        return source.substring(0, insertIndex)
+                + injection
+                + source.substring(insertIndex);
+    }
+
+    /**
+     * Builds the JSON payload for {@code <script type="importmap">} by scanning
+     * {@code projectRoot/node_modules/}. Leaves forward slashes unescaped while escaping {@code <}
+     * to prevent premature {@code </script>} termination.
+     */
+    @NonNull
+    public static String buildImportMapJson(@Nullable File projectRoot) {
+        Map<String, String> imports = scanNodeModulesImportMap(projectRoot);
+        if (imports.isEmpty()) {
+            return "{\"imports\":{}}";
+        }
+        StringBuilder sb = new StringBuilder("{\n  \"imports\": {\n");
+        int idx = 0;
+        int total = imports.size();
+        for (Map.Entry<String, String> entry : imports.entrySet()) {
+            sb.append("    ");
+            appendJsonString(sb, entry.getKey());
+            sb.append(": ");
+            appendJsonString(sb, entry.getValue());
+            if (++idx < total) {
+                sb.append(',');
+            }
+            sb.append('\n');
+        }
+        sb.append("  }\n}");
+        return sb.toString();
+    }
+
+    /**
+     * Scans {@code projectRoot/node_modules/} for installed scoped and unscoped packages
+     * and resolves each package's browser entry path (prioritizing {@code "module"},
+     * ESM {@code "exports"}, {@code "browser"}, and {@code "main"}).
+     */
+    @NonNull
+    public static Map<String, String> scanNodeModulesImportMap(@Nullable File projectRoot) {
+        if (projectRoot == null) {
+            return Collections.emptyMap();
+        }
+        File nodeModulesDir = new File(projectRoot, "node_modules");
+        if (!nodeModulesDir.isDirectory()) {
+            return Collections.emptyMap();
+        }
+
+        File[] topEntries = nodeModulesDir.listFiles();
+        if (topEntries == null || topEntries.length == 0) {
+            return Collections.emptyMap();
+        }
+        Arrays.sort(topEntries, Comparator.comparing(File::getName));
+
+        Map<String, String> importMap = new LinkedHashMap<>();
+        for (File entry : topEntries) {
+            if (!entry.isDirectory()) {
+                continue;
+            }
+            String name = entry.getName();
+            if (name.startsWith(".")) {
+                continue;
+            }
+
+            if (name.startsWith("@")) {
+                File[] scopedEntries = entry.listFiles();
+                if (scopedEntries == null) {
+                    continue;
+                }
+                Arrays.sort(scopedEntries, Comparator.comparing(File::getName));
+                for (File scopedPkg : scopedEntries) {
+                    if (!scopedPkg.isDirectory() || scopedPkg.getName().startsWith(".")) {
+                        continue;
+                    }
+                    String pkgName = name + "/" + scopedPkg.getName();
+                    addPackageMapping(importMap, pkgName, scopedPkg);
+                }
+            } else {
+                addPackageMapping(importMap, name, entry);
+            }
+        }
+        return Collections.unmodifiableMap(importMap);
+    }
+
+    private static void addPackageMapping(@NonNull Map<String, String> importMap,
+                                          @NonNull String packageName,
+                                          @NonNull File packageDir) {
+        String entryRelPath = resolvePackageEntryRelativePath(packageDir);
+        if (entryRelPath != null && !entryRelPath.isEmpty()) {
+            importMap.put(packageName, "/node_modules/" + packageName + "/" + entryRelPath);
+        }
+    }
+
+    /**
+     * Resolves the entry file path relative to {@code packageDir} using {@code package.json}
+     * ({@code "module"} -> ESM {@code "exports"} -> {@code "browser"} -> {@code "main"}) or
+     * falling back to {@code index.mjs} / {@code index.js} if present.
+     */
+    @Nullable
+    public static String resolvePackageEntryRelativePath(@NonNull File packageDir) {
+        File pkgJsonFile = new File(packageDir, "package.json");
+        String pkgJsonText = readPackageJsonText(pkgJsonFile);
+
+        String manifestCandidate = null;
+        if (pkgJsonText != null && !pkgJsonText.trim().isEmpty()) {
+            try {
+                JSONObject json = new JSONObject(pkgJsonText);
+                manifestCandidate = optNonEmptyString(json, "module");
+                if (manifestCandidate == null && !json.isNull("exports")) {
+                    manifestCandidate = extractExportEntry(json.opt("exports"));
+                }
+                if (manifestCandidate == null && json.opt("browser") instanceof String) {
+                    String browserEntry = ((String) json.opt("browser")).trim();
+                    if (!browserEntry.isEmpty() && !isDeclarationFile(browserEntry)) {
+                        manifestCandidate = browserEntry;
+                    }
+                }
+                if (manifestCandidate == null) {
+                    manifestCandidate = optNonEmptyString(json, "main");
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (manifestCandidate != null && !isDeclarationFile(manifestCandidate)) {
+            String resolved = resolveManifestCandidate(packageDir, manifestCandidate);
+            if (resolved != null) {
+                return resolved;
+            }
+        }
+
+        // Only auto-fallback when package.json wasn't an explicit declaration-only package (like @types/*)
+        if (packageFileExists(packageDir, "index.mjs")) {
+            return "index.mjs";
+        }
+        if (packageFileExists(packageDir, "index.js")) {
+            return "index.js";
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String readPackageJsonText(@NonNull File pkgJsonFile) {
+        DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+        String key = UriNormalizer.normalize(pkgJsonFile.getAbsolutePath());
+        if (key != null && DocumentStore.getInstance().isDocumentOpen(key)) {
+            TextSnapshot snap = DocumentStore.getInstance().getSnapshot(key);
+            if (snap != null) {
+                return snap.getText();
+            }
+        }
+        if (!pkgJsonFile.isFile()) {
+            return null;
+        }
+        VirtualFile vf = vfs.findFile(pkgJsonFile.getAbsolutePath());
+        if (vf != null && !vf.isDirectory() && vfs.exists(vf)) {
+            return vfs.readText(vf).toString();
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String optNonEmptyString(@NonNull JSONObject obj, @NonNull String key) {
+        if (!obj.has(key) || obj.isNull(key)) {
+            return null;
+        }
+        Object raw = obj.opt(key);
+        if (!(raw instanceof String)) {
+            return null;
+        }
+        String trimmed = ((String) raw).trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    @Nullable
+    private static String extractExportEntry(@Nullable Object value) {
+        if (value == null || value == JSONObject.NULL) {
+            return null;
+        }
+        if (value instanceof String) {
+            String s = ((String) value).trim();
+            return (s.isEmpty() || isDeclarationFile(s)) ? null : s;
+        }
+        if (value instanceof JSONObject) {
+            JSONObject obj = (JSONObject) value;
+            if (obj.has(".")) {
+                return extractExportEntry(obj.opt("."));
+            }
+            String[] conditionPriority = {"browser", "import", "module", "default"};
+            for (String condition : conditionPriority) {
+                if (obj.has(condition) && !obj.isNull(condition)) {
+                    String resolved = extractExportEntry(obj.opt(condition));
+                    if (resolved != null) {
+                        return resolved;
+                    }
+                }
+            }
+        }
+        if (value instanceof JSONArray) {
+            JSONArray arr = (JSONArray) value;
+            for (int i = 0; i < arr.length(); i++) {
+                String resolved = extractExportEntry(arr.opt(i));
+                if (resolved != null) {
+                    return resolved;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String resolveManifestCandidate(@NonNull File packageDir, @NonNull String rawCandidate) {
+        String normalized = normalizeRelativeWithinPackage(rawCandidate);
+        if (normalized == null) {
+            return null;
+        }
+        if (isDeclarationFile(normalized)) {
+            return null;
+        }
+
+        if (!normalized.isEmpty()) {
+            if (packageFileExists(packageDir, normalized)) {
+                return normalized;
+            }
+            File target = new File(packageDir, normalized);
+            if (target.isDirectory()) {
+                if (packageFileExists(packageDir, normalized + "/index.mjs")) {
+                    return normalized + "/index.mjs";
+                }
+                if (packageFileExists(packageDir, normalized + "/index.js")) {
+                    return normalized + "/index.js";
+                }
+            } else {
+                if (packageFileExists(packageDir, normalized + ".mjs")) {
+                    return normalized + ".mjs";
+                }
+                if (packageFileExists(packageDir, normalized + ".js")) {
+                    return normalized + ".js";
+                }
+                if (packageFileExists(packageDir, normalized + "/index.mjs")) {
+                    return normalized + "/index.mjs";
+                }
+                if (packageFileExists(packageDir, normalized + "/index.js")) {
+                    return normalized + "/index.js";
+                }
+            }
+            // Keep explicit JS file paths declared by package.json even when a minimal test fixture
+            // only writes package.json without materializing the target bundle on disk.
+            String lower = normalized.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+                return normalized;
+            }
+        }
+        return null;
+    }
+
+    private static boolean packageFileExists(@NonNull File packageDir, @NonNull String relPath) {
+        File f = new File(packageDir, relPath);
+        if (f.isFile()) {
+            return true;
+        }
+        String key = UriNormalizer.normalize(f.getAbsolutePath());
+        return key != null && DocumentStore.getInstance().isDocumentOpen(key);
+    }
+
+    @Nullable
+    private static String normalizeRelativeWithinPackage(@NonNull String rawPath) {
+        String cleaned = rawPath.replace('\\', '/').trim();
+        while (cleaned.startsWith("./")) {
+            cleaned = cleaned.substring(2);
+        }
+        while (cleaned.startsWith("/")) {
+            cleaned = cleaned.substring(1);
+        }
+        String[] parts = cleaned.split("/");
+        List<String> stack = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            if (part.isEmpty() || ".".equals(part)) {
+                continue;
+            }
+            if ("..".equals(part)) {
+                if (stack.isEmpty()) {
+                    return null;
+                }
+                stack.remove(stack.size() - 1);
+            } else {
+                stack.add(part);
+            }
+        }
+        if (stack.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < stack.size(); i++) {
+            if (i > 0) sb.append('/');
+            sb.append(stack.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static boolean isDeclarationFile(@NonNull String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".d.ts") || lower.endsWith(".d.mts") || lower.endsWith(".d.cts");
+    }
+
+    /**
+     * Scans HTML left-to-right for the opening {@code <head>} tag while skipping comments,
+     * ignoring similar tags like {@code <header>}, and respecting quoted attribute values.
+     */
+    private static int findOpeningHeadTagEnd(@NonNull String html) {
+        int len = html.length();
+        int i = 0;
+        while (i < len) {
+            int lt = html.indexOf('<', i);
+            if (lt < 0) {
+                return -1;
+            }
+            if (html.regionMatches(lt, "<!--", 0, 4)) {
+                int commentEnd = html.indexOf("-->", lt + 4);
+                if (commentEnd < 0) {
+                    return -1;
+                }
+                i = commentEnd + 3;
+                continue;
+            }
+            if (lt + 5 <= len && html.regionMatches(true, lt, "<head", 0, 5)) {
+                if (lt + 5 == len) {
+                    return -1;
+                }
+                char next = html.charAt(lt + 5);
+                if (next == '>' || next == '/' || Character.isWhitespace(next)) {
+                    int cursor = lt + 5;
+                    char quote = 0;
+                    while (cursor < len) {
+                        char c = html.charAt(cursor);
+                        if (quote != 0) {
+                            if (c == quote) {
+                                quote = 0;
+                            }
+                        } else if (c == '"' || c == '\'') {
+                            quote = c;
+                        } else if (c == '>') {
+                            return cursor + 1;
+                        }
+                        cursor++;
+                    }
+                    return -1;
+                }
+            }
+            i = lt + 1;
+        }
+        return -1;
+    }
+
+    private static boolean containsImportMapTag(@NonNull String html) {
+        String lower = html.toLowerCase(Locale.ROOT);
+        return lower.contains("type=\"importmap\"") || lower.contains("type='importmap'");
+    }
+
+    private static void appendJsonString(@NonNull StringBuilder sb, @NonNull String value) {
+        sb.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
+                case '<':
+                    sb.append("\\u003c");
+                    break;
+                case '\b':
+                    sb.append("\\b");
+                    break;
+                case '\f':
+                    sb.append("\\f");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                    break;
+            }
+        }
+        sb.append('"');
+    }
+
+    // -------------------------------------------------------------------------
+    // URI, Path & MIME Helpers
+    // -------------------------------------------------------------------------
+
+    /**
+     * Resolves the MIME type for the requested file path or filename.
+     */
+    @NonNull
+    public static String getMimeType(@Nullable String path) {
+        if (path == null) return "text/plain";
+        String lower = path.toLowerCase(Locale.ROOT);
+        int q = lower.indexOf('?');
+        if (q >= 0) lower = lower.substring(0, q);
+        int h = lower.indexOf('#');
+        if (h >= 0) lower = lower.substring(0, h);
+
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+            return "application/javascript";
+        }
+        if (lower.endsWith(".json") || lower.endsWith(".map")) return "application/json";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".wasm")) return "application/wasm";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".ttf")) return "font/ttf";
         return "text/plain";
+    }
+
+    public static boolean isUtf8TextMime(@Nullable String mimeType) {
+        if (mimeType == null) return false;
+        String lower = mimeType.toLowerCase(Locale.ROOT);
+        return lower.startsWith("text/")
+                || "application/javascript".equals(lower)
+                || "application/json".equals(lower)
+                || "image/svg+xml".equals(lower);
+    }
+
+    public static boolean isHtmlDocument(@Nullable String fileName,
+                                         @Nullable String pathOrUri,
+                                         @Nullable String languageId) {
+        if ("html".equalsIgnoreCase(languageId)) {
+            return true;
+        }
+        return hasHtmlExtension(fileName) || hasHtmlExtension(pathOrUri);
+    }
+
+    private static boolean hasHtmlExtension(@Nullable String nameOrPath) {
+        if (nameOrPath == null) return false;
+        String lower = nameOrPath.toLowerCase(Locale.ROOT);
+        int q = lower.indexOf('?');
+        if (q >= 0) lower = lower.substring(0, q);
+        int h = lower.indexOf('#');
+        if (h >= 0) lower = lower.substring(0, h);
+        return lower.endsWith(".html") || lower.endsWith(".htm");
+    }
+
+    @NonNull
+    public static String resolveSnapshotMimeType(@Nullable String fileName,
+                                                 @NonNull String pathHint,
+                                                 @Nullable String languageId) {
+        if ("html".equalsIgnoreCase(languageId)) {
+            return "text/html";
+        }
+        if ("javascript".equalsIgnoreCase(languageId) || "typescript".equalsIgnoreCase(languageId)) {
+            String byExt = getMimeType(fileName != null ? fileName : pathHint);
+            return "text/plain".equals(byExt) ? "application/javascript" : byExt;
+        }
+        if ("css".equalsIgnoreCase(languageId)) {
+            return "text/css";
+        }
+        if ("json".equalsIgnoreCase(languageId)) {
+            return "application/json";
+        }
+        if ("svg".equalsIgnoreCase(languageId) || "xml".equalsIgnoreCase(languageId)) {
+            String byExt = getMimeType(fileName != null ? fileName : pathHint);
+            if (!"text/plain".equals(byExt)) {
+                return byExt;
+            }
+        }
+        return getMimeType(fileName != null ? fileName : pathHint);
+    }
+
+    @NonNull
+    public static String resolveContentMimeType(@Nullable String fileName,
+                                                @NonNull String contentUri,
+                                                @Nullable String languageId) {
+        if (languageId != null && !"plaintext".equalsIgnoreCase(languageId)) {
+            String fromLang = resolveSnapshotMimeType(fileName, contentUri, languageId);
+            if (!"text/plain".equals(fromLang)) {
+                return fromLang;
+            }
+        }
+        if (fileName != null && fileName.contains(".")) {
+            return getMimeType(fileName);
+        }
+        try {
+            Context ctx = VCodeApplication.getInstance();
+            ContentResolver resolver = ctx != null ? ctx.getContentResolver() : null;
+            String resolverType = resolver != null ? resolver.getType(Uri.parse(contentUri)) : null;
+            if (resolverType != null && !resolverType.isEmpty()) {
+                return resolverType;
+            }
+        } catch (Throwable ignored) {
+        }
+        return getMimeType(fileName != null ? fileName : contentUri);
+    }
+
+    @NonNull
+    private static ParsedTarget parseRequestTarget(@NonNull String rawTarget) {
+        int hashIdx = rawTarget.indexOf('#');
+        String withoutFragment = hashIdx >= 0 ? rawTarget.substring(0, hashIdx) : rawTarget;
+
+        int qIdx = withoutFragment.indexOf('?');
+        String rawPath = qIdx >= 0 ? withoutFragment.substring(0, qIdx) : withoutFragment;
+        String rawQuery = qIdx >= 0 ? withoutFragment.substring(qIdx + 1) : null;
+
+        if (rawQuery != null && !rawQuery.isEmpty()) {
+            String uriParam = extractQueryParam(rawQuery, "uri");
+            if (uriParam != null && UriNormalizer.isContentUri(uriParam)) {
+                return new ParsedTarget("", uriParam);
+            }
+        }
+
+        // Preserve SAF content:// provider encodings verbatim when passed as /content://...
+        if (UriNormalizer.isContentUri(rawPath)) {
+            return new ParsedTarget("", rawPath);
+        }
+        if (rawPath.startsWith("/") && UriNormalizer.isContentUri(rawPath.substring(1))) {
+            return new ParsedTarget("", rawPath.substring(1));
+        }
+
+        String decodedPath = decodePathComponent(rawPath);
+        return new ParsedTarget(decodedPath, null);
+    }
+
+    @Nullable
+    private static String extractQueryParam(@NonNull String rawQuery, @NonNull String targetKey) {
+        String[] pairs = rawQuery.split("&");
+        for (String pair : pairs) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) continue;
+            String key = decodePathComponent(pair.substring(0, eq));
+            if (targetKey.equals(key)) {
+                String rawValue = pair.substring(eq + 1);
+                // Keep raw content:// URIs intact so provider tokens like %3A aren't decoded away;
+                // only decode when the scheme itself was percent-encoded (content%3A%2F%2F...).
+                if (UriNormalizer.isContentUri(rawValue)) {
+                    return rawValue;
+                }
+                return decodePathComponent(rawValue);
+            }
+        }
+        return null;
+    }
+
+    @NonNull
+    private static String decodePathComponent(@NonNull String raw) {
+        if (raw.indexOf('%') < 0) {
+            return raw;
+        }
+        try {
+            return URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8.name());
+        } catch (Exception e) {
+            return raw;
+        }
+    }
+
+    @Nullable
+    private static String normalizeRelativePath(@NonNull String rawPath) {
+        String cleaned = rawPath.replace('\\', '/');
+        while (cleaned.startsWith("/")) {
+            cleaned = cleaned.substring(1);
+        }
+        if (cleaned.isEmpty()) {
+            return "";
+        }
+        boolean trailingSlash = cleaned.endsWith("/");
+        String[] parts = cleaned.split("/");
+        List<String> segments = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            if (part.isEmpty() || ".".equals(part)) {
+                continue;
+            }
+            if ("..".equals(part)) {
+                if (segments.isEmpty()) {
+                    return null;
+                }
+                segments.remove(segments.size() - 1);
+            } else {
+                segments.add(part);
+            }
+        }
+        if (segments.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < segments.size(); i++) {
+            if (i > 0) sb.append('/');
+            sb.append(segments.get(i));
+        }
+        if (trailingSlash) {
+            sb.append('/');
+        }
+        return sb.toString();
+    }
+
+    @Nullable
+    private static String extractLastPathSegment(@NonNull String uriString) {
+        try {
+            String decoded = Uri.parse(uriString).getLastPathSegment();
+            if (decoded != null && !decoded.isEmpty()) {
+                int slash = decoded.lastIndexOf('/');
+                if (slash >= 0 && slash < decoded.length() - 1) {
+                    return decoded.substring(slash + 1);
+                }
+                int colon = decoded.lastIndexOf(':');
+                if (colon >= 0 && colon < decoded.length() - 1) {
+                    return decoded.substring(colon + 1);
+                }
+                return decoded;
+            }
+        } catch (Throwable ignored) {
+        }
+        int slash = uriString.lastIndexOf('/');
+        return (slash >= 0 && slash < uriString.length() - 1) ? uriString.substring(slash + 1) : uriString;
+    }
+
+    private static final class ParsedTarget {
+        final String path;
+        final String contentUri;
+
+        ParsedTarget(@NonNull String path, @Nullable String contentUri) {
+            this.path = path;
+            this.contentUri = contentUri;
+        }
     }
 }
