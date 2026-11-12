@@ -4,6 +4,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.utils.FileUtils;
 
@@ -15,13 +19,15 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,10 +45,16 @@ import java.util.regex.Pattern;
 public final class TypeDefinitionIndexer {
 
     private static final String CACHE_FILE_NAME = ".vcode/cache/deps_symbols.idx";
+    private static final int MAX_DTS_DEPTH = 4;
+    private static final int MAX_DTS_FILES = 150;
 
     // Patterns for extracting TypeScript declarations from .d.ts files
     private static final Pattern PAT_EXPORT_FUNC = Pattern.compile(
-            "(?:export\\s+)?(?:declare\\s+)?function\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\("
+            "(?:export\\s+)?(?:declare\\s+)?function\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*(?:<[^>]*>)?\\s*\\("
+    );
+
+    private static final Pattern PAT_EXPORT_CLASS = Pattern.compile(
+            "export\\s+(?:declare\\s+)?(?:abstract\\s+)?class\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"
     );
 
     private static final Pattern PAT_EXPORT_VAR = Pattern.compile(
@@ -50,7 +62,7 @@ public final class TypeDefinitionIndexer {
     );
 
     private static final Pattern PAT_INTERFACE_OR_CLASS = Pattern.compile(
-            "(?:export\\s+)?(?:declare\\s+)?(?:interface|class|namespace)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"
+            "(?:export\\s+)?(?:declare\\s+)?(?:abstract\\s+)?(?:interface|class|namespace)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"
     );
 
     private static final Pattern PAT_MEMBER_METHOD = Pattern.compile(
@@ -70,7 +82,11 @@ public final class TypeDefinitionIndexer {
     );
 
     private static final Pattern PAT_EXPORT_FROM = Pattern.compile(
-            "(?:export|import)\\s+[^;]*from\\s+[\"']([^\"']+)[\"']"
+            "(?:export|import)\\s+(?:type\\s+)?(?:\\*(?:\\s+as\\s+[a-zA-Z_$][a-zA-Z0-9_$]*)?|\\{[^}]*\\}|[a-zA-Z_$][a-zA-Z0-9_$]*(?:\\s*,\\s*(?:\\{[^}]*\\}|\\*\\s+as\\s+[a-zA-Z_$][a-zA-Z0-9_$]*))?)\\s+from\\s+[\"']([^\"']+)[\"']"
+    );
+
+    private static final Pattern PAT_SIDE_EFFECT_IMPORT = Pattern.compile(
+            "(?:^|\\n)\\s*import\\s+[\"'](\\.[^\"']+)[\"']"
     );
 
     private static final Pattern PAT_JS_PROP_ASSIGN = Pattern.compile(
@@ -84,6 +100,16 @@ public final class TypeDefinitionIndexer {
     private static final Set<String> sIndexedPackages =
             Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
+    private static final class DtsQueueEntry {
+        final File file;
+        final int depth;
+
+        DtsQueueEntry(@NonNull File file, int depth) {
+            this.file = file;
+            this.depth = depth;
+        }
+    }
+
     private TypeDefinitionIndexer() {
     }
 
@@ -95,28 +121,37 @@ public final class TypeDefinitionIndexer {
     }
 
     /**
-     * Resolves the entry point type definition for an installed dependency and indexes its symbols.
+     * Evicts the cached indexing marker for a single package so a fresh install or upgrade re-indexes.
+     */
+    public static void invalidatePackage(@NonNull File projectRoot, @NonNull String packageName) {
+        if (packageName == null || packageName.isEmpty()) return;
+        sIndexedPackages.remove(projectRoot.getAbsolutePath() + ":" + packageName);
+    }
+
+    /**
+     * Resolves declaration entry points ({@code types}, {@code typings}, {@code exports}) or falls back
+     * to extracting exported JS/MJS symbols for the given package, registering them into {@link ProjectSymbolIndex}.
      *
      * @param projectRoot the root directory of the workspace
      * @param packageName the name of the installed npm package
      * @return true if types or symbols were found and successfully indexed
      */
-    public static boolean indexDependency(@NonNull File projectRoot, @NonNull String packageName) {
+    public static boolean indexPackage(@NonNull File projectRoot, @NonNull String packageName) {
         if (packageName == null || packageName.isEmpty()) return false;
         String indexKey = projectRoot.getAbsolutePath() + ":" + packageName;
         if (sIndexedPackages.contains(indexKey)) {
             return true;
         }
 
-        File dtsFile = resolveTypeDefinitionFile(projectRoot, packageName);
+        List<File> dtsEntries = collectTypeEntryFiles(projectRoot, packageName);
         List<CompletionItem> members = new ArrayList<>();
         List<CompletionItem> exports = new ArrayList<>();
 
-        if (dtsFile != null && dtsFile.exists() && dtsFile.isFile()) {
-            parseDtsPackage(projectRoot, packageName, dtsFile, members, exports);
+        if (!dtsEntries.isEmpty()) {
+            parseDtsPackage(packageName, dtsEntries, members, exports);
         }
 
-        // Fallback: If no .d.ts or 0 symbols parsed, extract declarations from JavaScript files
+        // Fallback: when no .d.ts files exist or yield no declarations, extract from JS/MJS entry points
         if (members.isEmpty() && exports.isEmpty()) {
             parseJsPackage(projectRoot, packageName, members, exports);
         }
@@ -133,6 +168,13 @@ public final class TypeDefinitionIndexer {
         // Update persistent on-disk dependency symbols cache
         saveDependencyToCache(projectRoot, packageName, members, exports);
         return true;
+    }
+
+    /**
+     * Delegates to {@link #indexPackage(File, String)} for existing callers.
+     */
+    public static boolean indexDependency(@NonNull File projectRoot, @NonNull String packageName) {
+        return indexPackage(projectRoot, packageName);
     }
 
     /**
@@ -183,90 +225,256 @@ public final class TypeDefinitionIndexer {
     }
 
     /**
-     * Resolves the target .d.ts entry point for a package by reading its package.json manifest.
+     * Resolves the primary .d.ts entry point for a package by reading its package.json manifest
+     * ({@code types}, {@code typings}, {@code exports}) or falling back to {@code @types/<pkg>}.
      */
     @Nullable
     public static File resolveTypeDefinitionFile(@NonNull File projectRoot, @NonNull String packageName) {
+        List<File> entries = collectTypeEntryFiles(projectRoot, packageName);
+        return entries.isEmpty() ? null : entries.get(0);
+    }
+
+    @NonNull
+    private static List<File> collectTypeEntryFiles(@NonNull File projectRoot, @NonNull String packageName) {
+        List<File> result = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+
         File pkgDir = new File(projectRoot, "node_modules/" + packageName);
         if (pkgDir.exists() && pkgDir.isDirectory()) {
-            File pkgJson = new File(pkgDir, "package.json");
-            String typesPath = null;
-            if (pkgJson.exists()) {
-                try {
-                    String content = FileUtils.readFile(pkgJson);
-                    if (content != null) {
-                        JSONObject json = new JSONObject(content);
-                        if (json.has("types")) {
-                            typesPath = json.optString("types", null);
-                        } else if (json.has("typings")) {
-                            typesPath = json.optString("typings", null);
-                        }
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-
-            if (typesPath != null && !typesPath.isEmpty()) {
-                File directFile = new File(pkgDir, typesPath);
-                if (directFile.exists()) return directFile;
-                File withDts = new File(pkgDir, typesPath + ".d.ts");
-                if (withDts.exists()) return withDts;
-            }
-
-            // Fallback 1: index.d.ts inside package root
-            File indexDts = new File(pkgDir, "index.d.ts");
-            if (indexDts.exists()) return indexDts;
+            collectPackageTypesFromDir(pkgDir, result, seen);
         }
 
-        // Fallback 2: @types/<packageName>/index.d.ts
-        File atTypesDts = new File(projectRoot, "node_modules/@types/" + packageName + "/index.d.ts");
-        if (atTypesDts.exists()) return atTypesDts;
-
-        // Fallback 3: check if @types/<packageName> has package.json with types or another .d.ts
-        File atTypesDir = new File(projectRoot, "node_modules/@types/" + packageName);
+        String atTypesName = packageName.startsWith("@") && packageName.contains("/")
+                ? packageName.substring(1).replace("/", "__")
+                : packageName;
+        File atTypesDir = new File(projectRoot, "node_modules/@types/" + atTypesName);
         if (atTypesDir.exists() && atTypesDir.isDirectory()) {
-            File atTypesJson = new File(atTypesDir, "package.json");
-            if (atTypesJson.exists()) {
-                try {
-                    String content = FileUtils.readFile(atTypesJson);
-                    if (content != null) {
-                        JSONObject json = new JSONObject(content);
-                        String tPath = json.optString("types", json.optString("typings", null));
-                        if (tPath != null) {
-                            File tFile = new File(atTypesDir, tPath);
-                            if (tFile.exists()) return tFile;
-                        }
+            collectPackageTypesFromDir(atTypesDir, result, seen);
+        }
+
+        return result;
+    }
+
+    private static void collectPackageTypesFromDir(@NonNull File pkgDir,
+                                                   @NonNull List<File> out,
+                                                   @NonNull Set<String> seen) {
+        List<String> relCandidates = new ArrayList<>();
+        File pkgJson = new File(pkgDir, "package.json");
+        if (pkgJson.exists() && pkgJson.isFile()) {
+            try {
+                String content = FileUtils.readFile(pkgJson);
+                if (content != null && !content.trim().isEmpty()) {
+                    JSONObject json = new JSONObject(content);
+                    addNonEmptyPath(json.optString("types", null), relCandidates);
+                    addNonEmptyPath(json.optString("typings", null), relCandidates);
+
+                    if (json.has("exports")) {
+                        collectExportTypesPaths(json.opt("exports"), relCandidates);
                     }
-                } catch (Exception ignored) {
                 }
+            } catch (Exception ignored) {
             }
         }
 
+        for (String rel : relCandidates) {
+            addResolvedDtsFile(pkgDir, rel, out, seen);
+        }
+
+        if (out.isEmpty()) {
+            addResolvedDtsFile(pkgDir, "index.d.ts", out, seen);
+            addResolvedDtsFile(pkgDir, "index.d.mts", out, seen);
+            addResolvedDtsFile(pkgDir, "index.d.cts", out, seen);
+        }
+    }
+
+    private static void addNonEmptyPath(@Nullable String raw, @NonNull List<String> out) {
+        if (raw == null) return;
+        String trimmed = raw.trim();
+        if (!trimmed.isEmpty() && !trimmed.contains("*")) {
+            out.add(trimmed);
+        }
+    }
+
+    private static void collectExportTypesPaths(@Nullable Object exportsNode, @NonNull List<String> out) {
+        if (exportsNode == null) return;
+
+        if (exportsNode instanceof String) {
+            String path = ((String) exportsNode).trim();
+            if (isDtsPath(path)) {
+                addNonEmptyPath(path, out);
+            }
+            return;
+        }
+
+        if (exportsNode instanceof JSONArray) {
+            JSONArray arr = (JSONArray) exportsNode;
+            for (int i = 0; i < arr.length(); i++) {
+                collectExportTypesPaths(arr.opt(i), out);
+            }
+            return;
+        }
+
+        if (exportsNode instanceof JSONObject) {
+            JSONObject obj = (JSONObject) exportsNode;
+
+            // Prioritize root "." entry before subpath entries
+            if (obj.has(".")) {
+                collectTypesConditionValues(obj.opt("."), out);
+            }
+
+            // Handle top-level condition maps (e.g. { "types": "./index.d.ts", "import": ... })
+            collectTypesConditionValues(obj, out);
+
+            // Collect subpath "./..." entries that declare a "types" condition
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (key == null || ".".equals(key)) continue;
+                if (key.startsWith("./")) {
+                    collectTypesConditionValues(obj.opt(key), out);
+                }
+            }
+        }
+    }
+
+    private static void collectTypesConditionValues(@Nullable Object node, @NonNull List<String> out) {
+        if (node == null || node == JSONObject.NULL) return;
+
+        if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                collectTypesConditionValues(arr.opt(i), out);
+            }
+            return;
+        }
+
+        if (!(node instanceof JSONObject)) {
+            return;
+        }
+
+        JSONObject obj = (JSONObject) node;
+        if (obj.has("types")) {
+            extractTypeTargetPaths(obj.opt("types"), out);
+        }
+
+        // Nested conditions such as { "import": { "types": "./esm/index.d.mts" } }
+        String[] nestedConditions = {"import", "require", "node", "browser", "default", "module"};
+        for (String cond : nestedConditions) {
+            if (obj.has(cond)) {
+                collectTypesConditionValues(obj.opt(cond), out);
+            }
+        }
+    }
+
+    private static void extractTypeTargetPaths(@Nullable Object targetNode, @NonNull List<String> out) {
+        if (targetNode instanceof String) {
+            addNonEmptyPath((String) targetNode, out);
+        } else if (targetNode instanceof JSONArray) {
+            JSONArray arr = (JSONArray) targetNode;
+            for (int i = 0; i < arr.length(); i++) {
+                extractTypeTargetPaths(arr.opt(i), out);
+            }
+        } else if (targetNode instanceof JSONObject) {
+            JSONObject obj = (JSONObject) targetNode;
+            String[] order = {"default", "import", "require", "node", "browser"};
+            for (String key : order) {
+                if (obj.has(key)) {
+                    extractTypeTargetPaths(obj.opt(key), out);
+                }
+            }
+            Iterator<String> remaining = obj.keys();
+            while (remaining.hasNext()) {
+                String k = remaining.next();
+                extractTypeTargetPaths(obj.opt(k), out);
+            }
+        }
+    }
+
+    private static boolean isDtsPath(@Nullable String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".d.ts") || lower.endsWith(".d.mts") || lower.endsWith(".d.cts");
+    }
+
+    private static void addResolvedDtsFile(@NonNull File baseDir,
+                                           @NonNull String relPath,
+                                           @NonNull List<File> out,
+                                           @NonNull Set<String> seen) {
+        File resolved = resolveDtsCandidateFile(baseDir, relPath);
+        if (resolved == null) return;
+        String key;
+        try {
+            key = resolved.getCanonicalPath();
+        } catch (Exception e) {
+            key = resolved.getAbsolutePath();
+        }
+        if (seen.add(key)) {
+            out.add(resolved);
+        }
+    }
+
+    @Nullable
+    private static File resolveDtsCandidateFile(@NonNull File baseDir, @NonNull String relPath) {
+        if (baseDir == null || relPath == null || relPath.trim().isEmpty()) {
+            return null;
+        }
+        String clean = relPath.trim();
+        File direct = new File(baseDir, clean);
+        if (direct.exists() && direct.isFile()) {
+            return direct;
+        }
+        if (!isDtsPath(clean)) {
+            // Map ESM/CJS extensions referenced by NodeNext declarations (e.g. ./foo.js -> ./foo.d.ts)
+            String stem = clean;
+            if (clean.endsWith(".js") || clean.endsWith(".mjs") || clean.endsWith(".cjs")) {
+                stem = clean.substring(0, clean.lastIndexOf('.'));
+            }
+            String[] exts = {".d.ts", ".d.mts", ".d.cts"};
+            for (String ext : exts) {
+                File candidate = new File(baseDir, stem + ext);
+                if (candidate.exists() && candidate.isFile()) {
+                    return candidate;
+                }
+            }
+            File dirTarget = new File(baseDir, clean);
+            if (dirTarget.exists() && dirTarget.isDirectory()) {
+                for (String ext : exts) {
+                    File indexCandidate = new File(dirTarget, "index" + ext);
+                    if (indexCandidate.exists() && indexCandidate.isFile()) {
+                        return indexCandidate;
+                    }
+                }
+            }
+        }
         return null;
     }
 
-    private static void parseDtsPackage(@NonNull File projectRoot,
-                                        @NonNull String packageName,
-                                        @NonNull File entryDts,
+    private static void parseDtsPackage(@NonNull String packageName,
+                                        @NonNull List<File> entryFiles,
                                         @NonNull List<CompletionItem> members,
                                         @NonNull List<CompletionItem> exports) {
         Set<String> seenMembers = new HashSet<>();
         Set<String> seenExports = new HashSet<>();
         Set<String> visitedPaths = new HashSet<>();
-        List<File> toProcess = new ArrayList<>();
-        toProcess.add(entryDts);
+        Queue<DtsQueueEntry> toProcess = new ArrayDeque<>();
+        for (File entry : entryFiles) {
+            if (entry != null) {
+                toProcess.add(new DtsQueueEntry(entry, 0));
+            }
+        }
 
-        int maxFiles = 40; // Guard against unbounded scanning
+        while (!toProcess.isEmpty() && visitedPaths.size() < MAX_DTS_FILES) {
+            DtsQueueEntry currEntry = toProcess.poll();
+            if (currEntry == null) continue;
+            File curr = currEntry.file;
 
-        while (!toProcess.isEmpty() && visitedPaths.size() < maxFiles) {
-            File curr = toProcess.remove(0);
             String path;
             try {
                 path = curr.getCanonicalPath();
             } catch (Exception e) {
                 path = curr.getAbsolutePath();
             }
-            if (!visitedPaths.add(path) || !curr.exists() || !curr.isFile()) {
+            if (!curr.exists() || !curr.isFile() || !visitedPaths.add(path)) {
                 continue;
             }
 
@@ -277,24 +485,45 @@ public final class TypeDefinitionIndexer {
 
             parseDtsContent(packageName, content, seenMembers, seenExports, members, exports);
 
-            // Check for /// <reference path="..." />
+            if (currEntry.depth >= MAX_DTS_DEPTH) {
+                continue;
+            }
+
+            File parentDir = curr.getParentFile();
+            if (parentDir == null) {
+                continue;
+            }
+            int nextDepth = currEntry.depth + 1;
+
+            // Follow /// <reference path="..." /> directives
             Matcher refMatcher = PAT_REFERENCE_PATH.matcher(content);
             while (refMatcher.find()) {
                 String rel = refMatcher.group(1);
-                File refFile = new File(curr.getParentFile(), rel);
-                if (refFile.exists()) {
-                    toProcess.add(refFile);
+                File refFile = resolveDtsCandidateFile(parentDir, rel);
+                if (refFile != null) {
+                    toProcess.add(new DtsQueueEntry(refFile, nextDepth));
                 }
             }
 
-            // Check for export * from '...' or import ... from '...'
+            // Follow export * from './...', export { ... } from './...', and relative import ... from './...'
             Matcher expFromMatcher = PAT_EXPORT_FROM.matcher(content);
             while (expFromMatcher.find()) {
                 String rel = expFromMatcher.group(1);
-                if (rel.startsWith(".")) {
-                    File expFile = new File(curr.getParentFile(), rel.endsWith(".d.ts") ? rel : (rel + ".d.ts"));
-                    if (expFile.exists()) {
-                        toProcess.add(expFile);
+                if (rel != null && rel.startsWith(".")) {
+                    File expFile = resolveDtsCandidateFile(parentDir, rel);
+                    if (expFile != null) {
+                        toProcess.add(new DtsQueueEntry(expFile, nextDepth));
+                    }
+                }
+            }
+
+            Matcher sideEffectMatcher = PAT_SIDE_EFFECT_IMPORT.matcher(content);
+            while (sideEffectMatcher.find()) {
+                String rel = sideEffectMatcher.group(1);
+                if (rel != null && rel.startsWith(".")) {
+                    File impFile = resolveDtsCandidateFile(parentDir, rel);
+                    if (impFile != null) {
+                        toProcess.add(new DtsQueueEntry(impFile, nextDepth));
                     }
                 }
             }
@@ -324,6 +553,19 @@ public final class TypeDefinitionIndexer {
             }
         }
 
+        // 1b. Exported classes
+        Matcher classMatcher = PAT_EXPORT_CLASS.matcher(content);
+        while (classMatcher.find()) {
+            String name = classMatcher.group(1);
+            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+                CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.FUNCTION, 0);
+                exports.add(item);
+                if (seenMembers.add(name)) {
+                    members.add(item);
+                }
+            }
+        }
+
         // 2. Exported variables / constants
         Matcher varMatcher = PAT_EXPORT_VAR.matcher(content);
         while (varMatcher.find()) {
@@ -341,7 +583,9 @@ public final class TypeDefinitionIndexer {
         Matcher defaultMatcher = PAT_EXPORT_DEFAULT.matcher(content);
         while (defaultMatcher.find()) {
             String name = defaultMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+            if (ProjectSymbolIndex.isValidJsIdentifier(name)
+                    && !"function".equals(name) && !"class".equals(name)
+                    && seenExports.add(name)) {
                 CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
                 exports.add(item);
                 if (seenMembers.add(name)) {
@@ -429,12 +673,24 @@ public final class TypeDefinitionIndexer {
         Set<String> seenExports = new HashSet<>();
         String detail = packageName + " (npm)";
 
-        // 1. Scan individual JS files in package root (e.g. lodash has debounce.js, throttle.js, etc.)
+        // 1. Extract exported functions and classes from the main .js/.mjs entry point via SymbolExtractor
+        File mainJs = resolveJsMainFile(pkgDir, packageName);
+        if (mainJs != null && mainJs.exists() && mainJs.isFile()) {
+            String content = readFileContent(mainJs);
+            if (content != null && !content.isEmpty()) {
+                extractJsExportsWithSymbolExtractor(packageName, mainJs, content, seenMembers, seenExports, members, exports);
+                parseJsContent(packageName, content, seenMembers, seenExports, members, exports);
+            }
+        }
+
+        // 2. Scan individual JS/MJS helper files in package root (e.g. lodash/debounce.js, throttle.js)
         File[] files = pkgDir.listFiles();
         if (files != null) {
             for (File f : files) {
-                if (f.isFile() && f.getName().endsWith(".js")) {
-                    String baseName = f.getName().substring(0, f.getName().length() - 3);
+                String fileName = f.getName();
+                int extLen = fileName.endsWith(".mjs") ? 4 : (fileName.endsWith(".js") ? 3 : 0);
+                if (f.isFile() && extLen > 0) {
+                    String baseName = fileName.substring(0, fileName.length() - extLen);
                     if (ProjectSymbolIndex.isValidJsIdentifier(baseName)
                             && !"index".equals(baseName) && !"main".equals(baseName)
                             && !packageName.equalsIgnoreCase(baseName)) {
@@ -451,45 +707,147 @@ public final class TypeDefinitionIndexer {
                 }
             }
         }
+    }
 
-        // 2. Scan main JS file if available
-        File mainJs = resolveJsMainFile(pkgDir, packageName);
-        if (mainJs != null && mainJs.exists() && mainJs.isFile()) {
-            String content = readFileContent(mainJs);
-            if (content != null && !content.isEmpty()) {
-                parseJsContent(packageName, content, seenMembers, seenExports, members, exports);
+    private static void extractJsExportsWithSymbolExtractor(@NonNull String packageName,
+                                                            @NonNull File entryFile,
+                                                            @NonNull String content,
+                                                            @NonNull Set<String> seenMembers,
+                                                            @NonNull Set<String> seenExports,
+                                                            @NonNull List<CompletionItem> members,
+                                                            @NonNull List<CompletionItem> exports) {
+        try {
+            String detail = packageName + " (npm)";
+            LspDocument doc = new LspDocument(entryFile.getAbsolutePath(), content, "javascript", 1);
+            List<IndexSymbolEntry> exportedEntries = SymbolExtractor.extractIndexEntries(doc, entryFile.getName(), 0);
+            List<SymbolEntry> astSymbols = SymbolExtractor.extractSymbols(doc);
+
+            Map<String, SymbolEntry> symbolByName = new HashMap<>();
+            for (SymbolEntry sym : astSymbols) {
+                if (sym != null && sym.name != null && !symbolByName.containsKey(sym.name)) {
+                    symbolByName.put(sym.name, sym);
+                }
             }
+
+            for (IndexSymbolEntry entry : exportedEntries) {
+                if (entry == null || entry.getKind() != IndexSymbolEntry.KIND_JS_EXPORT) {
+                    continue;
+                }
+                String name = entry.getName();
+                if (!ProjectSymbolIndex.isValidJsIdentifier(name)
+                        || "function".equals(name)
+                        || "class".equals(name)) {
+                    continue;
+                }
+                SymbolEntry sym = symbolByName.get(name);
+                if (sym == null) {
+                    continue;
+                }
+                if (sym.kind != SymbolEntry.KIND_FUNCTION && sym.kind != SymbolEntry.KIND_CLASS) {
+                    continue;
+                }
+                if (seenExports.add(name)) {
+                    String itemDetail = detail;
+                    String displaySig = IndexSymbolEntry.extractSignature(entry.getDetail());
+                    if (sym.kind == SymbolEntry.KIND_FUNCTION && displaySig != null
+                            && !displaySig.isEmpty()
+                            && !"Export".equals(displaySig)
+                            && !"Default Export".equals(displaySig)) {
+                        itemDetail = displaySig;
+                    } else if (sym.detail != null && !sym.detail.isEmpty()) {
+                        itemDetail = "(" + sym.detail + ")";
+                    }
+                    String insertText = sym.kind == SymbolEntry.KIND_CLASS ? name : (name + "(|)");
+                    CompletionItem item = new CompletionItem(name, insertText, itemDetail, CompletionItem.Type.FUNCTION, 0);
+                    exports.add(item);
+                    if (seenMembers.add(name)) {
+                        members.add(item);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall back cleanly to pattern matching when malformed JS prevents AST parsing.
         }
     }
 
     @Nullable
     private static File resolveJsMainFile(@NonNull File pkgDir, @NonNull String packageName) {
         File pkgJson = new File(pkgDir, "package.json");
-        String mainPath = null;
+        List<String> candidates = new ArrayList<>();
         if (pkgJson.exists()) {
             try {
                 String content = FileUtils.readFile(pkgJson);
                 if (content != null) {
                     JSONObject json = new JSONObject(content);
-                    mainPath = json.optString("main", null);
+                    if (json.has("exports")) {
+                        collectJsExportEntries(json.opt("exports"), candidates);
+                    }
+                    addNonEmptyPath(json.optString("module", null), candidates);
+                    addNonEmptyPath(json.optString("main", null), candidates);
                 }
             } catch (Exception ignored) {
             }
         }
 
-        if (mainPath != null && !mainPath.isEmpty()) {
-            File direct = new File(pkgDir, mainPath);
-            if (direct.exists() && direct.isFile()) return direct;
-            File withJs = new File(pkgDir, mainPath + ".js");
-            if (withJs.exists() && withJs.isFile()) return withJs;
+        for (String rel : candidates) {
+            File candidate = resolveJsCandidateFile(pkgDir, rel);
+            if (candidate != null) return candidate;
         }
 
-        File indexJs = new File(pkgDir, "index.js");
-        if (indexJs.exists() && indexJs.isFile()) return indexJs;
+        String[] defaults = {"index.mjs", "index.js", packageName + ".mjs", packageName + ".js"};
+        for (String def : defaults) {
+            File candidate = new File(pkgDir, def);
+            if (candidate.exists() && candidate.isFile()) return candidate;
+        }
+        return null;
+    }
 
-        File namedJs = new File(pkgDir, packageName + ".js");
-        if (namedJs.exists() && namedJs.isFile()) return namedJs;
+    private static void collectJsExportEntries(@Nullable Object exportsNode, @NonNull List<String> out) {
+        if (exportsNode instanceof String) {
+            String path = ((String) exportsNode).trim();
+            if (!path.isEmpty() && !path.contains("*")) {
+                out.add(path);
+            }
+            return;
+        }
+        if (exportsNode instanceof JSONArray) {
+            JSONArray arr = (JSONArray) exportsNode;
+            for (int i = 0; i < arr.length(); i++) {
+                collectJsExportEntries(arr.opt(i), out);
+            }
+            return;
+        }
+        if (exportsNode instanceof JSONObject) {
+            JSONObject obj = (JSONObject) exportsNode;
+            if (obj.has(".")) {
+                collectJsExportEntries(obj.opt("."), out);
+            }
+            String[] conditions = {"import", "module", "default", "node", "require"};
+            for (String cond : conditions) {
+                if (obj.has(cond)) {
+                    collectJsExportEntries(obj.opt(cond), out);
+                }
+            }
+        }
+    }
 
+    @Nullable
+    private static File resolveJsCandidateFile(@NonNull File pkgDir, @NonNull String relPath) {
+        if (relPath == null || relPath.trim().isEmpty()) return null;
+        String clean = relPath.trim();
+        File direct = new File(pkgDir, clean);
+        if (direct.exists() && direct.isFile()) return direct;
+        String[] exts = {".mjs", ".js"};
+        for (String ext : exts) {
+            File withExt = new File(pkgDir, clean + ext);
+            if (withExt.exists() && withExt.isFile()) return withExt;
+        }
+        if (direct.exists() && direct.isDirectory()) {
+            for (String idx : new String[]{"index.mjs", "index.js"}) {
+                File indexFile = new File(direct, idx);
+                if (indexFile.exists() && indexFile.isFile()) return indexFile;
+            }
+        }
         return null;
     }
 

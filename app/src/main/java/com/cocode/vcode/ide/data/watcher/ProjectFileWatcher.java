@@ -74,8 +74,10 @@ public class ProjectFileWatcher {
     )));
 
     private static final Set<ProjectFileWatcher> ACTIVE_WATCHERS = ConcurrentHashMap.newKeySet();
+    private static final Map<ProjectFileWatcher, Integer> COORDINATOR_PAUSE_COUNTS = new ConcurrentHashMap<>();
     private static final Map<String, Long> HEADLESS_PAUSE_TIMESTAMPS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> HEADLESS_PAUSE_COUNTS = new ConcurrentHashMap<>();
+    private static final ProjectFileWatcher INSTANCE = new ProjectFileWatcher();
 
     private static final int MAX_WATCHED_DIRS = 200;
     private static final long DEBOUNCE_DELAY_MS = 250L;
@@ -93,6 +95,22 @@ public class ProjectFileWatcher {
     private volatile boolean isPaused = false;
     private int pauseDepth = 0;
     private volatile long pausedAtTimestampMs = 0L;
+
+    private ProjectFileWatcher() {
+        this.projectRoot = null;
+        this.callback = null;
+        this.mainHandler = null;
+        this.debounceRunnable = null;
+    }
+
+    /**
+     * Returns the shared watcher coordinator used by bulk workspace operations (such as
+     * npm package extraction) to pause and resume event delivery across all active watchers.
+     */
+    @NonNull
+    public static ProjectFileWatcher getInstance() {
+        return INSTANCE;
+    }
 
     public ProjectFileWatcher(@NonNull File projectRoot, @NonNull Callback callback) {
         this.projectRoot = projectRoot;
@@ -148,10 +166,21 @@ public class ProjectFileWatcher {
      */
     public synchronized void pauseWatching() {
         pauseDepth++;
+        if (this == INSTANCE) {
+            isPaused = true;
+            if (pauseDepth == 1) {
+                pausedAtTimestampMs = System.currentTimeMillis();
+            }
+            for (ProjectFileWatcher watcher : ACTIVE_WATCHERS) {
+                watcher.pauseWatching();
+                COORDINATOR_PAUSE_COUNTS.merge(watcher, 1, Integer::sum);
+            }
+            return;
+        }
         if (pauseDepth > 1 && isPaused) return;
         isPaused = true;
         pausedAtTimestampMs = System.currentTimeMillis();
-        if (mainHandler != null) {
+        if (mainHandler != null && debounceRunnable != null) {
             mainHandler.removeCallbacks(debounceRunnable);
         }
         pendingChanges.clear();
@@ -169,6 +198,26 @@ public class ProjectFileWatcher {
         if (!isPaused && pauseDepth <= 0) return;
         if (pauseDepth > 0) {
             pauseDepth--;
+        }
+        if (this == INSTANCE) {
+            for (Map.Entry<ProjectFileWatcher, Integer> entry : COORDINATOR_PAUSE_COUNTS.entrySet()) {
+                ProjectFileWatcher watcher = entry.getKey();
+                Integer count = entry.getValue();
+                if (count != null && count > 0) {
+                    if (count == 1) {
+                        COORDINATOR_PAUSE_COUNTS.remove(watcher, 1);
+                    } else {
+                        COORDINATOR_PAUSE_COUNTS.put(watcher, count - 1);
+                    }
+                    watcher.resumeWatching();
+                }
+            }
+            if (pauseDepth == 0) {
+                isPaused = false;
+                pausedAtTimestampMs = 0L;
+                COORDINATOR_PAUSE_COUNTS.clear();
+            }
+            return;
         }
         if (pauseDepth > 0) return;
         long sinceMs = pausedAtTimestampMs;
@@ -328,10 +377,21 @@ public class ProjectFileWatcher {
         return canonicalPath(a).equals(bCanon);
     }
 
-    public synchronized void startWatching() {
-        if (isWatching) return;
-        isWatching = true;
-        ACTIVE_WATCHERS.add(this);
+    public void startWatching() {
+        if (this == INSTANCE) return;
+        synchronized (INSTANCE) {
+            synchronized (this) {
+                if (isWatching) return;
+                isWatching = true;
+                ACTIVE_WATCHERS.add(this);
+                if (INSTANCE.pauseDepth > 0) {
+                    for (int i = 0; i < INSTANCE.pauseDepth; i++) {
+                        pauseWatching();
+                    }
+                    COORDINATOR_PAUSE_COUNTS.merge(this, INSTANCE.pauseDepth, Integer::sum);
+                }
+            }
+        }
         ExecutorProvider.getInstance().runOnIo(() -> {
             if (isWatching) {
                 registerObserversRecursive(projectRoot, 0);
@@ -340,12 +400,14 @@ public class ProjectFileWatcher {
     }
 
     public synchronized void stopWatching() {
+        if (this == INSTANCE) return;
         isWatching = false;
         isPaused = false;
         pauseDepth = 0;
         pausedAtTimestampMs = 0L;
         ACTIVE_WATCHERS.remove(this);
-        if (mainHandler != null) {
+        COORDINATOR_PAUSE_COUNTS.remove(this);
+        if (mainHandler != null && debounceRunnable != null) {
             mainHandler.removeCallbacks(debounceRunnable);
         }
         pendingChanges.clear();

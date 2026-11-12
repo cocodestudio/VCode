@@ -3,12 +3,20 @@ package com.cocode.vcode.ide.data.npm.sync;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.utils.FileUtils;
+import com.cocode.vcode.ide.views.CodeEditText;
 
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -83,7 +91,7 @@ public final class PackageJsonSync {
             json.put(KEY_DEV_DEPENDENCIES, new JSONObject());
 
             File file = new File(projectRoot, PACKAGE_JSON);
-            FileUtils.writeFile(file, json.toString(2));
+            writeManifestAndSync(projectRoot, file, json.toString(2));
         } catch (Exception ignored) {
         }
         return json;
@@ -147,7 +155,7 @@ public final class PackageJsonSync {
             targetObj.put(packageName, semver);
 
             File file = new File(projectRoot, PACKAGE_JSON);
-            FileUtils.writeFile(file, json.toString(2));
+            writeManifestAndSync(projectRoot, file, json.toString(2));
             com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
                     new com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent(
                             projectRoot, packageName,
@@ -185,7 +193,7 @@ public final class PackageJsonSync {
         if (modified) {
             File file = new File(projectRoot, PACKAGE_JSON);
             try {
-                FileUtils.writeFile(file, json.toString(2));
+                writeManifestAndSync(projectRoot, file, json.toString(2));
                 com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
                         new com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent(
                                 projectRoot, packageName,
@@ -196,6 +204,59 @@ public final class PackageJsonSync {
             }
         }
         return true;
+    }
+
+    /**
+     * Atomically writes formatted manifest JSON to disk and synchronizes any open buffer in
+     * {@link DocumentStore} and live {@link CodeEditText} tabs without resetting cursor stability.
+     */
+    public static void writeManifestAndSync(@Nullable File projectRoot,
+                                            @NonNull File targetFile,
+                                            @NonNull String formattedJson) throws IOException {
+        FileUtils.atomicWrite(null, VirtualFile.fromFile(targetFile), formattedJson);
+        DefaultVirtualFileSystem.getInstance().invalidateDirectory(targetFile.getParentFile());
+
+        DocumentStore documentStore = DocumentStore.getInstance();
+        String openKey = resolveOpenDocumentKey(documentStore, targetFile);
+        if (openKey != null) {
+            int nextVersion = Math.max(1, documentStore.getDocumentVersion(openKey) + 1);
+            documentStore.applyChange(openKey, nextVersion, null, 0, formattedJson);
+            WorkspaceIndexService.getInstance().updateDocumentSnapshot(
+                    targetFile.getAbsolutePath(), formattedJson, "json");
+            CodeEditText.refreshActiveEditorsForFile(targetFile.getAbsolutePath(), formattedJson);
+            if (projectRoot != null) {
+                WorkspaceEventManager.getInstance().notifyWorkspaceSync(
+                        projectRoot, Collections.singletonList(targetFile.getAbsolutePath()), true);
+            }
+        } else {
+            // Even when closed in DocumentStore, refresh any active editor view bound directly
+            // to this file path and notify workspace listeners of the updated manifest.
+            CodeEditText.refreshActiveEditorsForFile(targetFile.getAbsolutePath(), formattedJson);
+        }
+    }
+
+    @Nullable
+    private static String resolveOpenDocumentKey(@NonNull DocumentStore store, @NonNull File file) {
+        String absNorm = UriNormalizer.normalize(file.getAbsolutePath());
+        if (absNorm != null && store.isDocumentOpen(absNorm)) {
+            return absNorm;
+        }
+        try {
+            String canonNorm = UriNormalizer.normalize(file.getCanonicalPath());
+            if (canonNorm != null && store.isDocumentOpen(canonNorm)) {
+                return canonNorm;
+            }
+        } catch (Exception ignored) {
+        }
+        for (String openPath : store.getOpenDocumentPaths()) {
+            if (openPath == null || openPath.isEmpty() || UriNormalizer.isContentUri(openPath)) {
+                continue;
+            }
+            if (FileUtils.isSameFile(file, new File(openPath))) {
+                return openPath;
+            }
+        }
+        return null;
     }
 
     /**

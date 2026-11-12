@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.utils.FileUtils;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.Map;
 
 /**
  * Generates and synchronizes npm-compliant package-lock.json (lockfileVersion 3)
@@ -72,7 +73,7 @@ public final class PackageLockJsonSync {
             json.put("packages", packages);
 
             File file = new File(projectRoot, PACKAGE_LOCK_JSON);
-            FileUtils.writeFile(file, json.toString(2));
+            PackageJsonSync.writeManifestAndSync(projectRoot, file, json.toString(2));
         } catch (Exception ignored) {
         }
         return json;
@@ -97,6 +98,23 @@ public final class PackageLockJsonSync {
                                         @Nullable String integrity,
                                         @Nullable String license,
                                         boolean isDev) {
+        return recordPackage(projectRoot, packageName, version, tarballUrl, integrity, license, isDev, true, null);
+    }
+
+    /**
+     * Records an installed package in {@code package-lock.json}. Transitive dependencies
+     * ({@code isDirect == false}) are recorded under {@code packages["node_modules/<pkg>"]}
+     * without polluting the root workspace dependency list.
+     */
+    public static boolean recordPackage(@NonNull File projectRoot,
+                                        @NonNull String packageName,
+                                        @NonNull String version,
+                                        @Nullable String tarballUrl,
+                                        @Nullable String integrity,
+                                        @Nullable String license,
+                                        boolean isDev,
+                                        boolean isDirect,
+                                        @Nullable Map<String, String> packageDependencies) {
         JSONObject lockJson = readPackageLockJson(projectRoot);
         if (lockJson == null) {
             lockJson = ensurePackageLockJson(projectRoot);
@@ -109,41 +127,43 @@ public final class PackageLockJsonSync {
                 lockJson.put("packages", packages);
             }
 
-            // 1. Update root project descriptor inside packages[""]
-            JSONObject rootPkg = packages.optJSONObject("");
-            if (rootPkg == null) {
-                rootPkg = new JSONObject();
-                rootPkg.put("name", lockJson.optString("name", "vcode-project"));
-                rootPkg.put("version", lockJson.optString("version", "1.0.0"));
-                packages.put("", rootPkg);
+            if (isDirect) {
+                // Update root project descriptor inside packages[""] for direct installs only.
+                JSONObject rootPkg = packages.optJSONObject("");
+                if (rootPkg == null) {
+                    rootPkg = new JSONObject();
+                    rootPkg.put("name", lockJson.optString("name", "vcode-project"));
+                    rootPkg.put("version", lockJson.optString("version", "1.0.0"));
+                    packages.put("", rootPkg);
+                }
+
+                String semver = version;
+                if (!semver.startsWith("^") && !semver.startsWith("~") && !semver.startsWith("=") && !semver.startsWith(">") && !semver.startsWith("*")) {
+                    semver = "^" + semver;
+                }
+
+                JSONObject rootDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
+                if (rootDeps == null) {
+                    rootDeps = new JSONObject();
+                    rootPkg.put(PackageJsonSync.KEY_DEPENDENCIES, rootDeps);
+                }
+
+                JSONObject rootDevDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
+                if (rootDevDeps == null) {
+                    rootDevDeps = new JSONObject();
+                    rootPkg.put(PackageJsonSync.KEY_DEV_DEPENDENCIES, rootDevDeps);
+                }
+
+                if (isDev) {
+                    rootDevDeps.put(packageName, semver);
+                    rootDeps.remove(packageName);
+                } else {
+                    rootDeps.put(packageName, semver);
+                    rootDevDeps.remove(packageName);
+                }
             }
 
-            String semver = version;
-            if (!semver.startsWith("^") && !semver.startsWith("~") && !semver.startsWith("=") && !semver.startsWith(">") && !semver.startsWith("*")) {
-                semver = "^" + semver;
-            }
-
-            JSONObject rootDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
-            if (rootDeps == null) {
-                rootDeps = new JSONObject();
-                rootPkg.put(PackageJsonSync.KEY_DEPENDENCIES, rootDeps);
-            }
-
-            JSONObject rootDevDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
-            if (rootDevDeps == null) {
-                rootDevDeps = new JSONObject();
-                rootPkg.put(PackageJsonSync.KEY_DEV_DEPENDENCIES, rootDevDeps);
-            }
-
-            if (isDev) {
-                rootDevDeps.put(packageName, semver);
-                rootDeps.remove(packageName);
-            } else {
-                rootDeps.put(packageName, semver);
-                rootDevDeps.remove(packageName);
-            }
-
-            // 2. Update node_modules/<packageName> entry
+            // Update node_modules/<packageName> entry
             String pkgKey = "node_modules/" + packageName;
             JSONObject pkgEntry = new JSONObject();
             pkgEntry.put("version", version);
@@ -160,11 +180,14 @@ public final class PackageLockJsonSync {
             if (isDev) {
                 pkgEntry.put("dev", true);
             }
+            if (packageDependencies != null && !packageDependencies.isEmpty()) {
+                pkgEntry.put(PackageJsonSync.KEY_DEPENDENCIES, new JSONObject(packageDependencies));
+            }
 
             packages.put(pkgKey, pkgEntry);
 
             File file = new File(projectRoot, PACKAGE_LOCK_JSON);
-            FileUtils.writeFile(file, lockJson.toString(2));
+            PackageJsonSync.writeManifestAndSync(projectRoot, file, lockJson.toString(2));
             return true;
         } catch (Exception e) {
             return false;
@@ -205,7 +228,7 @@ public final class PackageLockJsonSync {
 
             if (modified) {
                 File file = new File(projectRoot, PACKAGE_LOCK_JSON);
-                FileUtils.writeFile(file, lockJson.toString(2));
+                PackageJsonSync.writeManifestAndSync(projectRoot, file, lockJson.toString(2));
                 return true;
             }
             return true;
