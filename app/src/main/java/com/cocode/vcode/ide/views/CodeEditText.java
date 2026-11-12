@@ -133,6 +133,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private final SignatureHintPopup signatureHintPopup;
     private final HoverDocPopup hoverDocPopup;
     private LspNavigationToolbar lspNavigationToolbar;
+    @Nullable
+    private CodeEditorLayout codeEditorLayout;
     private LineNumberView lineNumberView;
     private static final String FOLD_ELLIPSIS = " ...";
     private List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> foldingRanges = Collections.emptyList();
@@ -389,13 +391,28 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return tabSize;
     }
 
-    public void setTabSize(int size) {
+    private void applyTabSizeInternal(int size) {
         if (size <= 0) size = 2;
+        if (this.tabSize == size && this.indentEngine != null && this.tabSpaces != null
+                && this.tabSpaces.length() == size) {
+            return;
+        }
         this.tabSize = size;
         StringBuilder sb = new StringBuilder(size);
         for (int i = 0; i < size; i++) sb.append(' ');
         this.tabSpaces = sb.toString();
         this.indentEngine = new IndentationEngine(size);
+    }
+
+    public void setTabSize(int size) {
+        int previousTabSize = this.tabSize;
+        applyTabSizeInternal(size);
+        if (previousTabSize != this.tabSize && wordWrap && content != null) {
+            invalidateAndRebuildVisualLayout();
+            requestLayout();
+            invalidate();
+            repositionVisiblePopups();
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -407,15 +424,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         setBackgroundColor(ContextCompat.getColor(context, R.color.vcode_bg_surface));
 
         textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setTypeface(codeFont);
-        textPaint.setTextSize(spToPx(14, context));
         defaultTextColor = ContextCompat.getColor(context, R.color.vcode_text_primary);
         textPaint.setColor(defaultTextColor);
-
-        Paint.FontMetricsInt fm = textPaint.getFontMetricsInt();
-        lineHeightPx = fm.descent - fm.ascent + 2;
-        charWidth = textPaint.measureText("m");
-        spaceWidth = textPaint.measureText(" ");
+        applyFontMetrics(14f, codeFont);
 
         lineHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         lineHighlightPaint.setColor(ContextCompat.getColor(context, R.color.vcode_active_line_highlight));
@@ -1387,6 +1398,9 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 scheduleHighlight();
             }
         }
+        if ((wordWrap && w != oldw) || h != oldh) {
+            repositionVisiblePopups();
+        }
     }
 
     public void ensureCursorVisible() {
@@ -1459,8 +1473,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (isApplyingHighlight || isUndoRedoActive || isSettingText)
             return super.onKeyDown(keyCode, event);
 
-        // Autocomplete keyboard navigation
-        if (autoCompletePopup != null && autoCompletePopup.isShowing()) {
+        boolean hasCommandModifier = event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed();
+
+        // Modal precedence 1: active autocomplete popup owns list navigation, accept, and dismiss keys
+        // unless Ctrl/Meta/Alt is held (exception: Shift+Tab retreats an active snippet choice stop).
+        if (!hasCommandModifier && isAutoCompletePopupShowing()) {
             switch (keyCode) {
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                     autoCompletePopup.moveSelection(1);
@@ -1469,26 +1486,46 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     autoCompletePopup.moveSelection(-1);
                     return true;
                 case KeyEvent.KEYCODE_TAB:
-                    if (event.isShiftPressed() && hasActiveSnippetSession()) {
-                        break;
+                    if (event.isShiftPressed() && isSnippetSessionActive()) {
+                        retreatSnippetTabstop();
+                        return true;
                     }
+                    // Fall through to accept suggestion
                 case KeyEvent.KEYCODE_ENTER: {
                     CompletionItem selected = autoCompletePopup.getSelectedItem();
                     if (selected != null) {
                         insertCompletion(selected);
-                        return true;
+                    } else {
+                        dismissAutoCompletePopup();
                     }
-                    break;
+                    return true;
                 }
                 case KeyEvent.KEYCODE_ESCAPE:
-                    autoCompletePopup.dismiss();
+                    dismissAutoCompletePopup();
                     return true;
+            }
+        }
+
+        // Modal precedence 2: active snippet session owns Tab/Shift+Tab tabstop jumps and Escape cancel
+        // before KeybindingManager shortcuts or indentation run.
+        if (!hasCommandModifier && isSnippetSessionActive()) {
+            if (keyCode == KeyEvent.KEYCODE_TAB) {
+                if (event.isShiftPressed()) {
+                    retreatSnippetTabstop();
+                } else {
+                    advanceSnippetTabstop();
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                cancelSnippetSession();
+                return true;
             }
         }
 
         // 1. Dispatch configured shortcuts through KeybindingManager
         KeybindingManager km = KeybindingManager.getInstance(getContext());
-        KeyCommand cmd = km.findCommand(event, KeyCommand.Scope.EDITOR);
+        KeyCommand cmd = km.findCommand(event, KeyCommand.Scope.EDITOR, this);
         if (cmd != null && executeEditorCommand(cmd)) {
             return true;
         }
@@ -1503,7 +1540,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         // forward it to the host Activity
         if (cmd == null && (event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed()
                 || (keyCode >= KeyEvent.KEYCODE_F1 && keyCode <= KeyEvent.KEYCODE_F12))) {
-            KeyCommand globalCmd = km.findCommand(event, KeyCommand.Scope.GLOBAL);
+            KeyCommand globalCmd = km.findCommand(event, KeyCommand.Scope.GLOBAL, this);
             if (globalCmd != null && getContext() instanceof Activity) {
                 if (((Activity) getContext()).dispatchKeyEvent(event)) {
                     return true;
@@ -2869,8 +2906,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             return;
         }
         int flatCursor = content.flatOffset(cursor);
-        int[] coords = getCursorScreenCoords(flatCursor);
-        hoverDocPopup.show(info, this, coords[0], coords[1]);
+        hoverDocPopup.show(info, this, flatCursor);
     }
 
     public void dismissHoverDoc() {
@@ -2891,16 +2927,50 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return autoCompletePopup != null && autoCompletePopup.isShowing();
     }
 
+    public boolean isAutoCompletePopupShowing() {
+        return isAutoCompleteVisible();
+    }
+
+    public boolean isSnippetSessionActive() {
+        return hasActiveSnippetSession();
+    }
+
     @VisibleForTesting
     @Nullable
-    AutoCompletePopup getAutoCompletePopupForTest() {
+    public AutoCompletePopup getAutoCompletePopupForTest() {
         return autoCompletePopup;
     }
 
     @VisibleForTesting
     @Nullable
-    SnippetSession getActiveSnippetSessionForTest() {
+    public SignatureHintPopup getSignatureHintPopupForTest() {
+        return signatureHintPopup;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public HoverDocPopup getHoverDocPopupForTest() {
+        return hoverDocPopup;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public SnippetSession getActiveSnippetSessionForTest() {
         return activeSnippetSession;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public int[] getLineWrapBreaksForTest(int line) {
+        if (lineWrapBreaks == null || line < 0 || line >= lineWrapBreaks.length) {
+            return null;
+        }
+        return lineWrapBreaks[line];
+    }
+
+    @VisibleForTesting
+    public int getTotalVisualRowsForTest() {
+        return totalVisualRows;
     }
 
     public boolean isProgrammaticChange() {
@@ -3451,15 +3521,141 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     private float fontSizeSp = 14f;
 
-    public void setTextSize(float sizeSp) {
-        this.fontSizeSp = sizeSp;
-        textPaint.setTextSize(spToPx(sizeSp, getContext()));
-        Paint.FontMetricsInt fm = textPaint.getFontMetricsInt();
-        lineHeightPx = fm.descent - fm.ascent + 2;
-        charWidth = textPaint.measureText("m");
-        spaceWidth = textPaint.measureText(" ");
+    public void setCodeEditorLayout(@Nullable CodeEditorLayout codeEditorLayout) {
+        this.codeEditorLayout = codeEditorLayout;
+        syncLineMetricsToGutter();
+    }
+
+    /**
+     * Reconfigures editor typography, gutter metrics, word wrap break offsets, behavior flags, and
+     * visible floating popups from {@link AppSettings}.
+     */
+    public void reconfigureFromSettings(@Nullable AppSettings settings) {
+        if (settings == null) {
+            return;
+        }
+        boolean wordWrapChanged = (this.wordWrap != settings.wordWrap);
+        int topLogicalLine = 0;
+        int subRowOffset = 0;
+        if (wordWrapChanged) {
+            int scrollY = getScrollY();
+            int topVisualRow = lineHeightPx > 0 ? scrollY / lineHeightPx : 0;
+            topLogicalLine = visualRowToLogicalLine(topVisualRow);
+            subRowOffset = lineHeightPx > 0 ? scrollY % lineHeightPx : 0;
+        }
+
+        Typeface codeFont = textPaint.getTypeface();
+        if (codeFont == null) {
+            codeFont = FontManager.getInstance().getCodeFont(getContext());
+        }
+        applyFontMetrics(settings.getFontSize(), codeFont);
+        applyTabSizeInternal(settings.tabSize);
+        this.insertSpaces = settings.insertSpaces;
+        this.autoCloseBrackets = settings.isAutoCloseBrackets();
+        this.autoCloseQuotes = settings.autoCloseQuotes;
+        this.autoCloseHtmlTags = settings.autoCloseHtmlTags;
+        this.autoIndent = settings.autoIndent;
+        this.deleteMatchingPairs = settings.deleteMatchingPairs;
+        this.wordWrap = settings.wordWrap;
+        setRainbowBrackets(settings.rainbowBrackets);
+        setBracketHighlighting(settings.bracketHighlighting);
+        setShowSquigglyLines(settings.enableDiagnostics && settings.showSquigglyLines);
+        setForceLargeFileHighlighting(settings.forceLargeFileHighlighting);
+
+        syncLineMetricsToGutter();
+        invalidateAndRebuildVisualLayout();
         requestLayout();
         invalidate();
+
+        if (wordWrapChanged) {
+            int newTopVisualRow = visualRowOf(topLogicalLine);
+            int targetScrollY = Math.max(0, newTopVisualRow * lineHeightPx + subRowOffset);
+            boolean targetWordWrap = this.wordWrap;
+            post(() -> scrollTo(targetWordWrap ? 0 : getScrollX(), targetScrollY));
+        }
+
+        repositionVisiblePopups();
+    }
+
+    public void setTextSize(float sizeSp) {
+        applyFontMetrics(sizeSp, textPaint.getTypeface());
+        syncLineMetricsToGutter();
+        invalidateAndRebuildVisualLayout();
+        requestLayout();
+        invalidate();
+        repositionVisiblePopups();
+    }
+
+    private void applyFontMetrics(float sizeSp, @Nullable Typeface typeface) {
+        this.fontSizeSp = sizeSp;
+        if (typeface != null) {
+            textPaint.setTypeface(typeface);
+        }
+        float textSizePx = spToPx(sizeSp, getContext());
+        textPaint.setTextSize(textSizePx);
+        Paint.FontMetricsInt fm = textPaint.getFontMetricsInt();
+        int measuredHeight = fm.descent - fm.ascent + 2;
+        float measuredChar = textPaint.measureText("m");
+        float measuredSpace = textPaint.measureText(" ");
+        boolean isStubbedPaint = textSizePx > 4f
+                && (measuredChar <= 0f || textPaint.measureText("mm") <= 2.01f);
+        lineHeightPx = (!isStubbedPaint && measuredHeight > 2)
+                ? measuredHeight
+                : Math.max(1, Math.round(textSizePx * 1.3f));
+        charWidth = !isStubbedPaint ? measuredChar : Math.max(1f, textSizePx * 0.6f);
+        spaceWidth = (!isStubbedPaint && measuredSpace > 0f) ? measuredSpace : charWidth;
+    }
+
+    private void syncLineMetricsToGutter() {
+        float textSizePx = textPaint != null ? textPaint.getTextSize() : 0f;
+        Typeface typeface = textPaint != null ? textPaint.getTypeface() : null;
+        if (codeEditorLayout != null) {
+            codeEditorLayout.syncLineMetrics(lineHeightPx, textSizePx, typeface);
+        } else if (lineNumberView != null) {
+            if (typeface != null) {
+                lineNumberView.setTypeface(typeface);
+            }
+            if (textSizePx > 0f) {
+                lineNumberView.setTextSize(textSizePx);
+            }
+            lineNumberView.setLineHeight(lineHeightPx);
+            lineNumberView.updateGutterWidth(getLogicalLineCount());
+            lineNumberView.invalidate();
+        }
+    }
+
+    private void invalidateAndRebuildVisualLayout() {
+        lineWrapBreaks = null;
+        cachedWrapCharsPerRow = -1;
+        visualRowStarts = null;
+        rebuildVisualLayout();
+    }
+
+    private void repositionVisiblePopups() {
+        int flatCursor = (content != null && cursor != null) ? content.flatOffset(cursor) : 0;
+        // Recompute current screen anchor before shifting any visible popup.
+        getCursorScreenCoords(flatCursor);
+        if (isAutoCompletePopupShowing()) {
+            autoCompletePopup.updatePosition();
+        }
+        if (signatureHintPopup != null && signatureHintPopup.isShowing()) {
+            signatureHintPopup.updatePosition();
+        }
+        if (hoverDocPopup != null && hoverDocPopup.isShowing()) {
+            hoverDocPopup.updatePosition();
+        }
+    }
+
+    public float getCharWidth() {
+        return charWidth;
+    }
+
+    public float getSpaceWidth() {
+        return spaceWidth;
+    }
+
+    public float getTextSizePx() {
+        return textPaint != null ? textPaint.getTextSize() : 0f;
     }
 
     public float getFontSizeSp() {
@@ -6749,7 +6945,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     }
                     return true;
                 case android.view.KeyEvent.KEYCODE_ENTER:
-                    if ((editor.autoCompletePopup != null && editor.autoCompletePopup.isShowing())
+                    if (editor.isAutoCompletePopupShowing()
                             || event.isCtrlPressed() || event.isMetaPressed()
                             || event.isShiftPressed() || event.isAltPressed()) {
                         if (editor.onKeyDown(event.getKeyCode(), event)) {
@@ -6767,8 +6963,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                         }
                         return false;
                     }
-                    if ((editor.autoCompletePopup != null && editor.autoCompletePopup.isShowing())
-                            || editor.hasActiveSnippetSession()
+                    if (editor.isAutoCompletePopupShowing()
+                            || editor.isSnippetSessionActive()
                             || event.isShiftPressed() || event.isAltPressed() || editor.hasSelection()) {
                         if (editor.onKeyDown(event.getKeyCode(), event)) {
                             return true;

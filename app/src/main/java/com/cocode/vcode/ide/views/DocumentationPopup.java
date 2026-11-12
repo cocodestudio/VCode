@@ -60,6 +60,12 @@ public class DocumentationPopup {
     private final int colorComment;
 
     private PopupMode currentMode = PopupMode.NONE;
+    private View activeAnchorView;
+    private int activeCursorOffset = -1;
+    private int lastScreenX;
+    private int lastScreenY;
+    private int lastPopupX;
+    private int lastPopupY;
 
     public DocumentationPopup(Context context) {
         this.context = context;
@@ -166,6 +172,11 @@ public class DocumentationPopup {
         popupWindow.setFocusable(false);
         popupWindow.setElevation(10f);
         popupWindow.setAnimationStyle(android.R.style.Animation_Toast);
+        popupWindow.setOnDismissListener(() -> {
+            currentMode = PopupMode.NONE;
+            activeAnchorView = null;
+            activeCursorOffset = -1;
+        });
     }
 
     /**
@@ -824,9 +835,34 @@ public class DocumentationPopup {
      * @param screenY vertical screen coordinate
      */
     public void showHover(HoverInfo info, View anchor, int screenX, int screenY) {
+        if (!bindHoverViews(info)) {
+            return;
+        }
+        updatePositionForCoordinates(anchor, screenX, screenY);
+    }
+
+    /**
+     * Shows hover documentation card positioned relative to the cursor caret offset in the code editor.
+     *
+     * @param info LSP hover information with rich markdown
+     * @param editorView the code editor view hosting the popup
+     * @param cursorOffset character flat offset where the cursor is placed
+     */
+    public void showHover(HoverInfo info, View editorView, int cursorOffset) {
+        if (!bindHoverViews(info)) {
+            return;
+        }
+        if (editorView instanceof CodeEditText) {
+            updatePositionForEditor(editorView, cursorOffset);
+        } else {
+            updatePositionForCoordinates(editorView, 0, 0);
+        }
+    }
+
+    private boolean bindHoverViews(HoverInfo info) {
         if (info == null || info.getMarkdownContent() == null || info.getMarkdownContent().trim().isEmpty()) {
             dismiss();
-            return;
+            return false;
         }
 
         currentMode = PopupMode.HOVER;
@@ -894,28 +930,12 @@ public class DocumentationPopup {
             vDivider.setVisibility(View.GONE);
             scrollView.setVisibility(View.GONE);
         }
-
-        updatePositionForCoordinates(anchor, screenX, screenY);
-    }
-
-    /**
-     * Shows hover documentation card positioned relative to the cursor caret offset in the code editor.
-     *
-     * @param info LSP hover information with rich markdown
-     * @param editorView the code editor view hosting the popup
-     * @param cursorOffset character flat offset where the cursor is placed
-     */
-    public void showHover(HoverInfo info, View editorView, int cursorOffset) {
-        if (editorView instanceof CodeEditText) {
-            CodeEditText codeEditor = (CodeEditText) editorView;
-            int[] coords = codeEditor.getCursorScreenCoords(cursorOffset);
-            showHover(info, editorView, coords[0], coords[1]);
-        } else {
-            showHover(info, editorView, 0, 0);
-        }
+        return true;
     }
 
     private void updatePositionForEditor(View editorView, int cursorOffset) {
+        this.activeAnchorView = editorView;
+        this.activeCursorOffset = cursorOffset;
         int windowX = 0;
         int windowYTop = 0;
         int windowYBottom = 0;
@@ -977,6 +997,8 @@ public class DocumentationPopup {
             x = margin;
         }
 
+        lastPopupX = x;
+        lastPopupY = y;
         popupWindow.setWidth(popupWidth);
         popupWindow.setHeight(popupHeight);
 
@@ -988,6 +1010,10 @@ public class DocumentationPopup {
     }
 
     private void updatePositionForCoordinates(View anchor, int screenX, int screenY) {
+        this.activeAnchorView = anchor;
+        this.activeCursorOffset = -1;
+        this.lastScreenX = screenX;
+        this.lastScreenY = screenY;
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int minPopupWidth = context.getResources().getDimensionPixelSize(R.dimen.vcode_doc_popup_min_width);
         int maxPopupWidth = Math.min(context.getResources().getDimensionPixelSize(R.dimen.vcode_doc_popup_max_width), (int) (screenWidth * 0.90f));
@@ -1037,6 +1063,8 @@ public class DocumentationPopup {
             x = margin;
         }
 
+        lastPopupX = x;
+        lastPopupY = y;
         popupWindow.setWidth(popupWidth);
         popupWindow.setHeight(popupHeight);
 
@@ -1045,6 +1073,30 @@ public class DocumentationPopup {
         } else {
             popupWindow.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
         }
+    }
+
+    /**
+     * Recalculates popup screen coordinates when font metrics, wrapping, or layout change.
+     */
+    public void updatePosition() {
+        if (!isShowing() || activeAnchorView == null) {
+            return;
+        }
+        if (activeCursorOffset >= 0 && activeAnchorView instanceof CodeEditText) {
+            CodeEditText editor = (CodeEditText) activeAnchorView;
+            int safeOffset = Math.max(0, Math.min(activeCursorOffset, editor.getContent().totalLength()));
+            updatePositionForEditor(activeAnchorView, safeOffset);
+        } else {
+            updatePositionForCoordinates(activeAnchorView, lastScreenX, lastScreenY);
+        }
+    }
+
+    public int getLastPopupX() {
+        return lastPopupX;
+    }
+
+    public int getLastPopupY() {
+        return lastPopupY;
     }
 
     /**
@@ -1058,6 +1110,8 @@ public class DocumentationPopup {
 
     public void dismiss() {
         currentMode = PopupMode.NONE;
+        activeAnchorView = null;
+        activeCursorOffset = -1;
         if (popupWindow.isShowing()) {
             popupWindow.dismiss();
         }

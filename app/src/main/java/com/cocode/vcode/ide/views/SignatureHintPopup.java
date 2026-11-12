@@ -44,6 +44,12 @@ public class SignatureHintPopup {
         }
     }
 
+    public void updatePosition() {
+        if (delegate != null && isShowing()) {
+            delegate.updatePosition();
+        }
+    }
+
     public boolean isShowing() {
         return delegate != null && delegate.isSignatureMode();
     }

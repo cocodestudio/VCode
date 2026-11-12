@@ -5,6 +5,7 @@ import android.view.KeyEvent;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.views.CodeEditText;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -187,11 +188,58 @@ public class KeybindingManager {
     }
 
     /**
+     * Returns true when a modal UI interaction on {@code focusedEditor} (an open autocomplete
+     * popup or active snippet session) must consume {@code event} directly instead of dispatching
+     * any editor or global shortcut.
+     */
+    public boolean isModalIntercepted(@Nullable KeyEvent event, @Nullable CodeEditText focusedEditor) {
+        if (event == null || event.getAction() != KeyEvent.ACTION_DOWN || focusedEditor == null) {
+            return false;
+        }
+        // Modifier chords such as Ctrl+Tab belong to window/tab navigation rather than modal navigation.
+        if (event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed()) {
+            return false;
+        }
+        int keyCode = event.getKeyCode();
+        if (focusedEditor.isAutoCompletePopupShowing()) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_TAB:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        if (focusedEditor.isSnippetSessionActive()) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_TAB:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Resolves an incoming hardware KeyEvent into a matching KeyCommand using GLOBAL scope.
      */
     @Nullable
     public KeyCommand findCommand(@Nullable KeyEvent event) {
-        return findCommand(event, KeyCommand.Scope.GLOBAL);
+        return findCommand(event, KeyCommand.Scope.GLOBAL, null);
+    }
+
+    /**
+     * Resolves an incoming hardware KeyEvent into a matching KeyCommand using GLOBAL scope,
+     * honoring modal interaction precedence on {@code focusedEditor}.
+     */
+    @Nullable
+    public KeyCommand findCommand(@Nullable KeyEvent event, @Nullable CodeEditText focusedEditor) {
+        return findCommand(event, KeyCommand.Scope.GLOBAL, focusedEditor);
     }
 
     /**
@@ -200,7 +248,21 @@ public class KeybindingManager {
      */
     @Nullable
     public KeyCommand findCommand(@Nullable KeyEvent event, @NonNull KeyCommand.Scope activeScope) {
+        return findCommand(event, activeScope, null);
+    }
+
+    /**
+     * Resolves an incoming hardware KeyEvent into a matching KeyCommand while checking
+     * {@code focusedEditor} for modal states (autocomplete popup or snippet session) first.
+     */
+    @Nullable
+    public KeyCommand findCommand(@Nullable KeyEvent event,
+                                  @NonNull KeyCommand.Scope activeScope,
+                                  @Nullable CodeEditText focusedEditor) {
         if (event == null || event.getAction() != KeyEvent.ACTION_DOWN) {
+            return null;
+        }
+        if (isModalIntercepted(event, focusedEditor)) {
             return null;
         }
 

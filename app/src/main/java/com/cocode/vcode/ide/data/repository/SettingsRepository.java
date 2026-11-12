@@ -3,13 +3,18 @@ package com.cocode.vcode.ide.data.repository;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.prefs.PreferenceKeys;
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
+import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -17,25 +22,129 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Repository for managing global IDE settings (via {@link SharedPreferences}) and per-project settings overrides.
+ *
+ * <p>Propagates in-memory settings changes immediately to UI listeners on the main thread while
+ * debouncing {@code settings.json} and preference disk writes on the I/O executor.
  */
 public class SettingsRepository {
 
+    public static final long DISK_WRITE_DEBOUNCE_MS = 400L;
     private static final String PREFS_NAME = "vcode_settings";
+    private static final Object CHANNEL_MAP_LOCK = new Object();
+    private static final Map<Context, SharedSettingsChannel> CHANNELS = new WeakHashMap<>();
+
+    public interface OnSettingsChangedListener {
+        void onSettingsChanged(@NonNull AppSettings settings);
+    }
+
+    private static final class SharedSettingsChannel {
+        final Object lock = new Object();
+        final List<OnSettingsChangedListener> listeners = new CopyOnWriteArrayList<>();
+        final Context appContext;
+        final SharedPreferences prefs;
+        @Nullable
+        final Handler debounceHandler;
+        @Nullable
+        AppSettings inMemorySnapshot;
+        @Nullable
+        AppSettings pendingDiskSnapshot;
+        long latestRevision = 0L;
+        long persistedRevision = 0L;
+        final Runnable debouncedDiskWriteRunnable;
+
+        SharedSettingsChannel(@NonNull Context appContext, @NonNull SharedPreferences prefs) {
+            this.appContext = appContext;
+            this.prefs = prefs;
+            Handler handler = null;
+            try {
+                Looper mainLooper = Looper.getMainLooper();
+                if (mainLooper != null) {
+                    handler = new Handler(mainLooper);
+                }
+            } catch (Throwable ignored) {
+            }
+            this.debounceHandler = handler;
+            this.debouncedDiskWriteRunnable = () -> {
+                final AppSettings toWrite;
+                final long targetRev;
+                synchronized (lock) {
+                    toWrite = pendingDiskSnapshot;
+                    targetRev = latestRevision;
+                    pendingDiskSnapshot = null;
+                }
+                if (toWrite != null) {
+                    ExecutorProvider.getInstance().runOnIo(() -> persistAndFinalizeRevision(toWrite, targetRev));
+                }
+            };
+        }
+
+        void persistAndFinalizeRevision(@NonNull AppSettings snapshot, long revision) {
+            try {
+                writeSettingsSync(appContext, prefs, snapshot);
+            } finally {
+                synchronized (lock) {
+                    if (revision > persistedRevision) {
+                        persistedRevision = revision;
+                    }
+                    // Clear the transient in-memory override once disk catches up so subsequent
+                    // external edits to settings.json are still observable on reload.
+                    if (latestRevision == persistedRevision && pendingDiskSnapshot == null) {
+                        inMemorySnapshot = null;
+                    }
+                }
+            }
+        }
+    }
+
     private final SharedPreferences prefs;
     private final Context context;
+    private final SharedSettingsChannel channel;
 
     public SettingsRepository(Context context) {
         this.context = context.getApplicationContext();
         this.prefs = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.channel = getOrCreateChannel(this.context, this.prefs);
+    }
+
+    @NonNull
+    private static SharedSettingsChannel getOrCreateChannel(@NonNull Context appContext, @NonNull SharedPreferences prefs) {
+        synchronized (CHANNEL_MAP_LOCK) {
+            SharedSettingsChannel existing = CHANNELS.get(appContext);
+            if (existing == null) {
+                existing = new SharedSettingsChannel(appContext, prefs);
+                CHANNELS.put(appContext, existing);
+            }
+            return existing;
+        }
+    }
+
+    public void addListener(@NonNull OnSettingsChangedListener listener) {
+        if (!channel.listeners.contains(listener)) {
+            channel.listeners.add(listener);
+        }
+    }
+
+    public void removeListener(@NonNull OnSettingsChangedListener listener) {
+        channel.listeners.remove(listener);
     }
 
     /**
-     * Loads the global application settings from SharedPreferences.
+     * Loads the global application settings, preferring the latest unflushed in-memory snapshot
+     * if a debounced write is still pending.
      */
     public AppSettings loadSettings() {
+        synchronized (channel.lock) {
+            if (channel.inMemorySnapshot != null) {
+                return new AppSettings(channel.inMemorySnapshot);
+            }
+        }
         AppSettings s = new AppSettings();
 
         // Editor layout preferences
@@ -190,10 +299,92 @@ public class SettingsRepository {
     }
 
     /**
-     * Saves the global application settings to SharedPreferences.
+     * Propagates updated settings immediately to UI listeners on the main thread while
+     * debouncing SharedPreferences, Git author store, and {@code settings.json} persistence
+     * by {@value #DISK_WRITE_DEBOUNCE_MS} ms on the I/O executor.
      */
     public void saveSettings(AppSettings s) {
         if (s == null) return;
+        if (!s.enableDiagnostics) {
+            s.showSquigglyLines = false;
+        }
+        AppSettings snapshot = new AppSettings(s);
+
+        synchronized (channel.lock) {
+            channel.latestRevision++;
+            channel.inMemorySnapshot = snapshot;
+            channel.pendingDiskSnapshot = snapshot;
+        }
+
+        scheduleDebouncedDiskWrite(channel);
+
+        Runnable notifyTask = () -> {
+            for (OnSettingsChangedListener listener : channel.listeners) {
+                listener.onSettingsChanged(new AppSettings(snapshot));
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            notifyTask.run();
+        } else {
+            ExecutorProvider.getInstance().runOnMain(notifyTask);
+        }
+    }
+
+    private static void scheduleDebouncedDiskWrite(@NonNull SharedSettingsChannel channel) {
+        Handler mainHandler = channel.debounceHandler;
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(channel.debouncedDiskWriteRunnable);
+            mainHandler.postDelayed(channel.debouncedDiskWriteRunnable, DISK_WRITE_DEBOUNCE_MS);
+        } else {
+            // Fallback for headless environments lacking a main Looper.
+            ExecutorProvider.getInstance().runOnIo(channel.debouncedDiskWriteRunnable);
+        }
+    }
+
+    /**
+     * Returns true if a debounced or in-flight disk persistence operation is still pending.
+     */
+    public boolean hasPendingDiskWrite() {
+        synchronized (channel.lock) {
+            return channel.pendingDiskSnapshot != null || channel.latestRevision > channel.persistedRevision;
+        }
+    }
+
+    /**
+     * Cancels any active 400ms debounce delay and dispatches the pending snapshot immediately to the I/O executor.
+     */
+    public void flushPendingSaves() {
+        Handler mainHandler = channel.debounceHandler;
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(channel.debouncedDiskWriteRunnable);
+        }
+        channel.debouncedDiskWriteRunnable.run();
+    }
+
+    /**
+     * Synchronously flushes any pending debounced write on the calling thread. Intended for shutdown or unit tests.
+     */
+    @VisibleForTesting
+    public void flushPendingSavesSync() {
+        Handler mainHandler = channel.debounceHandler;
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(channel.debouncedDiskWriteRunnable);
+        }
+        final AppSettings toWrite;
+        final long targetRev;
+        synchronized (channel.lock) {
+            toWrite = channel.pendingDiskSnapshot;
+            targetRev = channel.latestRevision;
+            channel.pendingDiskSnapshot = null;
+        }
+        if (toWrite != null) {
+            channel.persistAndFinalizeRevision(toWrite, targetRev);
+        }
+    }
+
+    private static void writeSettingsSync(@NonNull Context appContext,
+                                          @NonNull SharedPreferences prefs,
+                                          @NonNull AppSettings s) {
         SharedPreferences.Editor ed = prefs.edit();
 
         ed.putInt(PreferenceKeys.FONT_SIZE, s.fontSize);
@@ -254,14 +445,14 @@ public class SettingsRepository {
         // Update Git author credentials store
         GitCredentialStore credentialStore = new GitCredentialStore();
         credentialStore.saveLocalAuthor(
-                context,
+                appContext,
                 s.gitAuthorName != null ? s.gitAuthorName : "",
                 s.gitAuthorEmail != null ? s.gitAuthorEmail : ""
         );
 
         // Sync external settings.json file
         try {
-            File extFile = SettingsJsonSerializer.getExternalSettingsFile(context);
+            File extFile = SettingsJsonSerializer.getExternalSettingsFile(appContext);
             SettingsJsonSerializer.writeSettingsToFile(extFile, s);
         } catch (Exception ignored) {
         }

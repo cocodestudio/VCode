@@ -68,6 +68,59 @@ public class AppSettings {
     public AppSettings() {
     }
 
+    /**
+     * Deep-copy constructor used to snapshot settings before asynchronous persistence or listener dispatch.
+     */
+    public AppSettings(@Nullable AppSettings other) {
+        if (other == null) {
+            return;
+        }
+        this.fontSize = other.fontSize;
+        this.tabSize = other.tabSize;
+        this.insertSpaces = other.insertSpaces;
+        this.showLineNumbers = other.showLineNumbers;
+        this.autoCloseBrackets = other.autoCloseBrackets;
+        this.autoCloseHtmlTags = other.autoCloseHtmlTags;
+        this.autoCloseQuotes = other.autoCloseQuotes;
+        this.wordWrap = other.wordWrap;
+        this.highlightCurrentLine = other.highlightCurrentLine;
+        this.autoIndent = other.autoIndent;
+        this.matchBrackets = other.matchBrackets;
+        this.rainbowBrackets = other.rainbowBrackets;
+        this.bracketHighlighting = other.bracketHighlighting;
+        this.enableDiagnostics = other.enableDiagnostics;
+        this.showSquigglyLines = other.showSquigglyLines;
+        this.deleteMatchingPairs = other.deleteMatchingPairs;
+        this.forceLargeFileHighlighting = other.forceLargeFileHighlighting;
+        this.showQuickSymbolBar = other.showQuickSymbolBar;
+        this.quickSymbols = other.quickSymbols != null ? new java.util.ArrayList<>(other.quickSymbols) : null;
+
+        this.jsonIndentSize = other.jsonIndentSize;
+        this.jsonFormatOnSave = other.jsonFormatOnSave;
+
+        this.gitAuthorName = other.gitAuthorName;
+        this.gitAuthorEmail = other.gitAuthorEmail;
+        this.gitDefaultBranch = other.gitDefaultBranch;
+        this.gitAutoFetch = other.gitAutoFetch;
+        this.gitConfirmPush = other.gitConfirmPush;
+        this.gitConfirmHardReset = other.gitConfirmHardReset;
+        this.gitShowFileTreeStatus = other.gitShowFileTreeStatus;
+        this.gitDefaultRemote = other.gitDefaultRemote;
+
+        this.theme = other.theme;
+
+        this.openPreviewInApp = other.openPreviewInApp;
+        this.autoRefreshPreview = other.autoRefreshPreview;
+
+        this.autoSave = other.autoSave;
+        this.autoSaveDelay = other.autoSaveDelay;
+
+        this.desktopTerminalEnabled = other.desktopTerminalEnabled;
+
+        this.confirmOnTabClose = other.confirmOnTabClose;
+        this.confirmOnProjectDelete = other.confirmOnProjectDelete;
+    }
+
     public boolean isDesktopTerminalEnabled() {
         return desktopTerminalEnabled;
     }

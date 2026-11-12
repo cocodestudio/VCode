@@ -1,17 +1,21 @@
 package com.cocode.vcode.ide.views;
 
 import android.content.Context;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
+import com.cocode.vcode.ide.data.model.AppSettings;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,6 +72,7 @@ public class CodeEditorLayout extends LinearLayout {
         addView(codeEditText);
 
         lineNumberView.bindEditor(codeEditText);
+        codeEditText.setCodeEditorLayout(this);
 
         selectionToolbar = new SelectionToolbar(context);
         selectionToolbar.bindEditor(codeEditText);
@@ -159,10 +164,45 @@ public class CodeEditorLayout extends LinearLayout {
         int lineCount = codeEditText.getLogicalLineCount();
 
         lineNumberView.setLineCount();
-        lineNumberView.setLineHeight();
+        lineNumberView.setLineHeight(codeEditText.getEditorLineHeight());
+        lineNumberView.setTextSize(codeEditText.getTextSizePx());
+        lineNumberView.setTypeface(codeEditText.getTypeface());
         lineNumberView.setCursorOffset(codeEditText.getSelectionStart());
         lineNumberView.setScrollY(codeEditText.getScrollY());
         lineNumberView.updateGutterWidth(lineCount);
+    }
+
+    /**
+     * Pushes updated editor row height, text size, and typeface to the line number gutter immediately.
+     */
+    public void syncLineMetrics(int lineHeightPx, float textSizePx, @Nullable Typeface typeface) {
+        if (lineNumberView == null) {
+            return;
+        }
+        if (typeface != null) {
+            lineNumberView.setTypeface(typeface);
+        }
+        if (textSizePx > 0f) {
+            lineNumberView.setTextSize(textSizePx);
+        }
+        lineNumberView.setLineHeight(lineHeightPx);
+        if (codeEditText != null) {
+            lineNumberView.updateGutterWidth(codeEditText.getLogicalLineCount());
+        }
+        lineNumberView.invalidate();
+    }
+
+    /**
+     * Reconfigures both the code editor view and line number gutter from updated settings.
+     */
+    public void reconfigureFromSettings(@Nullable AppSettings settings) {
+        if (settings == null) {
+            return;
+        }
+        if (codeEditText != null) {
+            codeEditText.reconfigureFromSettings(settings);
+        }
+        setShowLineNumbers(settings.isShowLineNumbers());
     }
 
     /**

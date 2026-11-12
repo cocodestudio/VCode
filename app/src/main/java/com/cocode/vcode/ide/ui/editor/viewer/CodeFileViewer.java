@@ -9,6 +9,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -173,23 +175,7 @@ public class CodeFileViewer implements IFileViewer {
         if (codeEditText == null) return;
 
         AppSettings settings = viewModel.getSettingsLiveData().getValue();
-        if (settings != null) {
-            codeEditText.setTextSize(settings.getFontSize());
-            codeEditText.setTabSize(settings.tabSize);
-            codeEditText.setInsertSpaces(settings.insertSpaces);
-            codeEditText.setAutoCloseBrackets(settings.isAutoCloseBrackets());
-            codeEditText.setAutoCloseQuotes(settings.autoCloseQuotes);
-            codeEditText.setAutoCloseHtmlTags(settings.autoCloseHtmlTags);
-            codeEditText.setWordWrap(settings.wordWrap);
-            codeEditText.setAutoIndent(settings.autoIndent);
-            codeEditText.setRainbowBrackets(settings.rainbowBrackets);
-            codeEditText.setBracketHighlighting(settings.bracketHighlighting);
-            codeEditText.setShowSquigglyLines(settings.enableDiagnostics && settings.showSquigglyLines);
-            codeEditText.setDeleteMatchingPairs(settings.deleteMatchingPairs);
-            codeEditText.setForceLargeFileHighlighting(settings.forceLargeFileHighlighting);
-            editorLayout.setShowLineNumbers(settings.isShowLineNumbers());
-            lspBridge.setDiagnosticsEnabled(settings.enableDiagnostics);
-        }
+        applySettings(settings);
 
         codeEditText.setTag(file.getId());
         codeEditText.setCurrentFile(file.getFile());
@@ -406,6 +392,22 @@ public class CodeFileViewer implements IFileViewer {
         currentFile = null;
         viewModel = null;
         editorCallback = null;
+    }
+
+    /**
+     * Reconfigures editor typography, gutter metrics, word wrap, and active popups when settings change
+     * without rebinding the buffer or resetting cursor/scroll state.
+     */
+    public void applySettings(@Nullable AppSettings settings) {
+        if (settings == null || codeEditText == null) {
+            return;
+        }
+        if (editorLayout != null) {
+            editorLayout.reconfigureFromSettings(settings);
+        } else {
+            codeEditText.reconfigureFromSettings(settings);
+        }
+        lspBridge.setDiagnosticsEnabled(settings.enableDiagnostics);
     }
 
     @Override

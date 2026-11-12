@@ -51,6 +51,8 @@ public class AutoCompletePopup {
     private int selectedIndex = 0;
     private View activeEditorView;
     private int activeCursorOffset;
+    private int lastPopupX;
+    private int lastPopupY;
 
     public AutoCompletePopup(Context context) {
         this.context = context;
@@ -148,6 +150,30 @@ public class AutoCompletePopup {
 
     public boolean isShowing() {
         return popupWindow.isShowing();
+    }
+
+    public int getLastPopupX() {
+        return lastPopupX;
+    }
+
+    public int getLastPopupY() {
+        return lastPopupY;
+    }
+
+    /**
+     * Recalculates cursor screen coordinates and updates the floating suggestion window
+     * when font metrics, word wrapping, or layout geometry change.
+     */
+    public void updatePosition() {
+        if (!isShowing() || activeEditorView == null) {
+            return;
+        }
+        int offset = activeCursorOffset;
+        if (activeEditorView instanceof CodeEditText) {
+            int docLen = ((CodeEditText) activeEditorView).getContent().totalLength();
+            offset = Math.max(0, Math.min(offset, docLen));
+        }
+        repositionPopup(activeEditorView, offset);
     }
 
     /**
@@ -272,6 +298,8 @@ public class AutoCompletePopup {
         }
         x = Math.max(0, x);
 
+        lastPopupX = x;
+        lastPopupY = y;
         popupWindow.setHeight(estimatedHeight);
 
         if (popupWindow.isShowing()) {

@@ -26,9 +26,21 @@ public class HoverDocPopup {
         }
     }
 
+    public void show(HoverInfo info, View editorView, int cursorOffset) {
+        if (delegate != null) {
+            delegate.showHover(info, editorView, cursorOffset);
+        }
+    }
+
     public void dismiss() {
         if (delegate != null) {
             delegate.dismiss();
+        }
+    }
+
+    public void updatePosition() {
+        if (delegate != null && isShowing()) {
+            delegate.updatePosition();
         }
     }
 

@@ -25,10 +25,19 @@ public class SettingsViewModel extends ViewModel {
 
     private final SettingsRepository settingsRepo;
     private final MutableLiveData<AppSettings> settingsLiveData = new MutableLiveData<>();
+    private final SettingsRepository.OnSettingsChangedListener settingsChangedListener =
+            updated -> settingsLiveData.setValue(updated);
 
     public SettingsViewModel(SettingsRepository settingsRepo) {
         this.settingsRepo = settingsRepo;
+        this.settingsRepo.addListener(settingsChangedListener);
         loadSettings();
+    }
+
+    @Override
+    protected void onCleared() {
+        super.onCleared();
+        settingsRepo.removeListener(settingsChangedListener);
     }
 
     public LiveData<AppSettings> getSettingsLiveData() {
@@ -46,14 +55,12 @@ public class SettingsViewModel extends ViewModel {
     }
 
     /**
-     * Persists the provided settings model to disk asynchronously.
+     * Applies updated settings immediately to UI observers and delegates debounced disk persistence
+     * to {@link SettingsRepository#saveSettings(AppSettings)}.
      */
     public void saveSettings(AppSettings newSettings) {
         if (newSettings == null) return;
-        ExecutorProvider.getInstance().runOnIo(() -> {
-            settingsRepo.saveSettings(newSettings);
-            settingsLiveData.postValue(newSettings);
-        });
+        settingsRepo.saveSettings(newSettings);
     }
 
     /**

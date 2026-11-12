@@ -94,6 +94,19 @@ public class EditorViewModel extends ViewModel {
     private boolean skipDefaultFileOpen = false;
     private boolean isFromIntent = false;
 
+    private final SettingsRepository.OnSettingsChangedListener settingsChangedListener = updated -> {
+        // Push the updated global snapshot immediately on the main thread for snappy slider/toggle
+        // updates, then reconcile any project-level overrides asynchronously when a project is open.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            settingsLiveData.setValue(updated);
+        } else {
+            settingsLiveData.postValue(updated);
+        }
+        if (projectRoot != null) {
+            reloadSettings();
+        }
+    };
+
     private final com.cocode.vcode.ide.core.event.WorkspaceEventManager.WorkspaceSyncListener workspaceSyncListener =
             (changedRoot, forceReloadPaths, alreadyDeltaIndexed) -> {
                 if (changedRoot == null || (projectRoot != null && FileUtils.isSameFile(changedRoot, projectRoot))) {
@@ -110,6 +123,7 @@ public class EditorViewModel extends ViewModel {
         this.stateRepo = stateRepo;
         this.settingsRepo = settingsRepo;
         this.projectRepo = projectRepo;
+        this.settingsRepo.addListener(settingsChangedListener);
         reloadSettings();
         com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().addSyncListener(workspaceSyncListener);
     }
@@ -1559,6 +1573,7 @@ public class EditorViewModel extends ViewModel {
 
         updateCurrentStateObject();
         stateRepo.saveStateSync(projectRoot, currentState, isFromIntent);
+        settingsRepo.flushPendingSaves();
     }
 
     private void saveDirtyVirtualFilesSync() {
@@ -1706,6 +1721,7 @@ public class EditorViewModel extends ViewModel {
             projectFileWatcher = null;
         }
         com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().removeSyncListener(workspaceSyncListener);
+        settingsRepo.removeListener(settingsChangedListener);
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(diagnosticWatchdogRunnable);
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(autoSaveRunnable);
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(refreshFileTreeRunnable);

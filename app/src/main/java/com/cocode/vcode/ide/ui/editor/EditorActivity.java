@@ -422,24 +422,30 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 }
             }
 
-            KeyCommand cmd = KeybindingManager.getInstance(this).findCommand(event);
+            boolean findBarFocused = binding.findReplaceBar.getVisibility() == View.VISIBLE
+                    && binding.findReplaceBar.hasFocus();
+            CodeEditText focusedEditor = null;
+            if (!findBarFocused && activeViewer instanceof com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) {
+                CodeEditText candidate = ((com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer).getCodeEditor();
+                if (candidate != null && (candidate.isFocused()
+                        || candidate.isAutoCompletePopupShowing()
+                        || candidate.isSnippetSessionActive())) {
+                    focusedEditor = candidate;
+                }
+            }
+
+            KeybindingManager km = KeybindingManager.getInstance(this);
+            KeyCommand cmd = km.findCommand(event, focusedEditor);
             if (cmd != null && handleGlobalCommand(cmd)) {
                 return true;
             }
 
-            // Route editor-scoped shortcuts directly to the active editor
-            if (activeViewer instanceof com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) {
-                boolean findBarFocused = binding.findReplaceBar.getVisibility() == View.VISIBLE
-                        && binding.findReplaceBar.hasFocus();
-                if (!findBarFocused) {
-                    CodeEditText editor = ((com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer).getCodeEditor();
-                    if (editor != null) {
-                        KeyCommand editorCmd = KeybindingManager.getInstance(this).findCommand(event, KeyCommand.Scope.EDITOR);
-                        if (editorCmd != null && editorCmd.getScope() == KeyCommand.Scope.EDITOR
-                                && editor.executeEditorCommand(editorCmd)) {
-                            return true;
-                        }
-                    }
+            // Route editor-scoped shortcuts directly to the active editor when not modal-intercepted
+            if (focusedEditor != null) {
+                KeyCommand editorCmd = km.findCommand(event, KeyCommand.Scope.EDITOR, focusedEditor);
+                if (editorCmd != null && editorCmd.getScope() == KeyCommand.Scope.EDITOR
+                        && focusedEditor.executeEditorCommand(editorCmd)) {
+                    return true;
                 }
             }
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE) {
@@ -766,8 +772,10 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 mode = AppCompatDelegate.MODE_NIGHT_NO;
             AppCompatDelegate.setDefaultNightMode(mode);
 
-            // Rebind the active viewer so settings take effect
-            if (activeViewer != null) {
+            // Apply updated settings live to the active viewer without resetting scroll/buffer state
+            if (activeViewer instanceof com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) {
+                ((com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer).applySettings(settings);
+            } else if (activeViewer != null) {
                 int activeIndex = viewModel.getActiveTabIndex().getValue() != null ? viewModel.getActiveTabIndex().getValue() : -1;
                 List<EditorFile> files = viewModel.getOpenFiles().getValue();
                 if (files != null && activeIndex >= 0 && activeIndex < files.size()) {

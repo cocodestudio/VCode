@@ -3,10 +3,12 @@ package com.cocode.vcode.ide.views;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
@@ -40,6 +42,8 @@ public class LineNumberView extends View {
     private Paint bgPaint;
     private Paint dividerPaint;
     private int gutterWidth = 0;
+    private int lineHeightPx = 0;
+    private float textSizePx = 0f;
     private CodeEditText editor;
     private int cursorOffset = 0;
     // Perf: cache color lookups (ContextCompat.getColor is not free)
@@ -67,8 +71,9 @@ public class LineNumberView extends View {
         bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         bgPaint.setColor(ContextCompat.getColor(getContext(), R.color.vcode_line_number_bg));
 
+        textSizePx = spToPx(13);
         numberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        numberPaint.setTextSize(spToPx(13));
+        numberPaint.setTextSize(textSizePx);
         numberPaint.setTextAlign(Paint.Align.RIGHT);
 
         foldChevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -121,7 +126,7 @@ public class LineNumberView extends View {
         int action = event.getAction();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
-            int lineH = editor.getEditorLineHeight();
+            int lineH = this.lineHeightPx > 0 ? this.lineHeightPx : editor.getEditorLineHeight();
             if (lineH > 0) {
                 int visualRow = (int) (y / lineH);
                 int line = editor.visualRowToLogicalLine(visualRow);
@@ -132,7 +137,7 @@ public class LineNumberView extends View {
             return super.onTouchEvent(event);
         } else if (action == android.view.MotionEvent.ACTION_UP) {
             float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
-            int lineH = editor.getEditorLineHeight();
+            int lineH = this.lineHeightPx > 0 ? this.lineHeightPx : editor.getEditorLineHeight();
             if (lineH > 0) {
                 int visualRow = (int) (y / lineH);
                 int line = editor.visualRowToLogicalLine(visualRow);
@@ -154,7 +159,7 @@ public class LineNumberView extends View {
         canvas.drawLine(getWidth() - DIVIDER_WIDTH_PX, 0,
                 getWidth() - DIVIDER_WIDTH_PX, getHeight(), dividerPaint);
 
-        int lineH = editor.getEditorLineHeight();
+        int lineH = this.lineHeightPx > 0 ? this.lineHeightPx : editor.getEditorLineHeight();
         if (lineH <= 0) return;
 
         int scrollY = editor.getScrollY();
@@ -203,9 +208,23 @@ public class LineNumberView extends View {
     public void bindEditor(CodeEditText editor) {
         this.editor = editor;
         if (editor != null) {
-            numberPaint.setTypeface(FontManager.getInstance().getCodeFont(getContext()));
-            foldChevronPaint.setTypeface(FontManager.getInstance().getCodeFont(getContext()));
+            Typeface editorTypeface = editor.getTypeface();
+            if (editorTypeface == null) {
+                editorTypeface = FontManager.getInstance().getCodeFont(getContext());
+            }
+            numberPaint.setTypeface(editorTypeface);
+            foldChevronPaint.setTypeface(editorTypeface);
+            float editorTextSize = editor.getTextSizePx();
+            if (editorTextSize > 0f) {
+                this.textSizePx = editorTextSize;
+                numberPaint.setTextSize(editorTextSize);
+                foldChevronPaint.setTextSize(Math.max(spToPx(8), editorTextSize * 0.85f));
+            }
+            if (editor.getEditorLineHeight() > 0) {
+                this.lineHeightPx = editor.getEditorLineHeight();
+            }
             editor.setLineNumberView(this);
+            updateGutterWidth(editor.getLogicalLineCount());
         }
         invalidate();
     }
@@ -231,6 +250,64 @@ public class LineNumberView extends View {
     }
 
     public void setLineHeight() {
+        if (editor != null) {
+            setLineHeight(editor.getEditorLineHeight());
+        }
+    }
+
+    /**
+     * Updates the gutter row pitch in pixels to keep line numbers aligned with editor lines.
+     */
+    public void setLineHeight(int lineHeightPx) {
+        if (lineHeightPx > 0 && this.lineHeightPx != lineHeightPx) {
+            this.lineHeightPx = lineHeightPx;
+            invalidate();
+        }
+    }
+
+    /**
+     * Updates the gutter numeral size (and proportionally scales fold chevrons) to match the editor paint.
+     */
+    public void setTextSize(float textSizePx) {
+        if (textSizePx <= 0f) {
+            return;
+        }
+        if (Math.abs(this.textSizePx - textSizePx) > 0.01f) {
+            this.textSizePx = textSizePx;
+            numberPaint.setTextSize(textSizePx);
+            foldChevronPaint.setTextSize(Math.max(spToPx(8), textSizePx * 0.85f));
+            if (editor != null) {
+                updateGutterWidth(editor.getLogicalLineCount());
+            }
+            invalidate();
+        }
+    }
+
+    /**
+     * Applies the editor code font typeface to gutter numerals and fold indicators.
+     */
+    public void setTypeface(@Nullable Typeface typeface) {
+        if (typeface != null) {
+            numberPaint.setTypeface(typeface);
+            foldChevronPaint.setTypeface(typeface);
+            if (editor != null) {
+                updateGutterWidth(editor.getLogicalLineCount());
+            }
+            invalidate();
+        }
+    }
+
+    public int getLineHeightPx() {
+        return lineHeightPx > 0 ? lineHeightPx : (editor != null ? editor.getEditorLineHeight() : 0);
+    }
+
+    public float getTextSizePx() {
+        return numberPaint.getTextSize();
+    }
+
+    @Nullable
+    public Typeface getTypeface() {
+        return numberPaint.getTypeface();
     }
 
     /**
