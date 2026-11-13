@@ -2,7 +2,11 @@ package com.cocode.vcode.ide.views;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.KeyEvent;
@@ -18,11 +22,14 @@ import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import org.robolectric.shadows.ShadowLooper;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -1321,5 +1328,419 @@ public class CodeEditTextTest {
         // Undo the choice replacement reverts both primary & mirror atomically in one step
         editor.undo();
         assertEquals("let kind: string = default_string;", editor.getText().toString());
+    }
+
+    @Test
+    public void testImeComposingInterruptedByTouchTapFlushesUndo() {
+        editor.getContent().loadText("hello world");
+        editor.getUndoStack().reset();
+        editor.setSelection(11);
+
+        inputConnection.setComposingText("!", 1);
+        assertEquals("hello world!", editor.getText().toString());
+        assertTrue(editor.composingStart != -1);
+
+        long downTime = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 0f, 0f, 0);
+        MotionEvent up = MotionEvent.obtain(downTime, downTime + 20, MotionEvent.ACTION_UP, 0f, 0f, 0);
+        try {
+            editor.onTouchEvent(down);
+            editor.onTouchEvent(up);
+        } finally {
+            down.recycle();
+            up.recycle();
+        }
+        ShadowLooper.idleMainLooper();
+
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertTrue("Touch tap during composing must preserve composing undo entry", editor.canUndo());
+
+        editor.undo();
+        assertEquals("hello world", editor.getText().toString());
+        assertEquals(11, editor.getSelectionStart());
+
+        editor.redo();
+        assertEquals("hello world!", editor.getText().toString());
+    }
+
+    @Test
+    public void testImeComposingInterruptedByCursorMovesAndSelectionFlushesUndo() {
+        editor.getContent().loadText("alpha ");
+        editor.getUndoStack().reset();
+        editor.setSelection(6);
+
+        // 1. Interrupted by moveCursorHorizontal
+        inputConnection.setComposingText("beta", 1);
+        assertEquals("alpha beta", editor.getText().toString());
+        editor.moveCursorHorizontal(false, false);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertTrue(editor.canUndo());
+        editor.undo();
+        assertEquals("alpha ", editor.getText().toString());
+
+        // 2. Interrupted by InputConnection.setSelection
+        editor.setSelection(6);
+        inputConnection.setComposingText("gamma", 1);
+        assertEquals("alpha gamma", editor.getText().toString());
+        inputConnection.setSelection(0, 0);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertTrue(editor.canUndo());
+        editor.undo();
+        assertEquals("alpha ", editor.getText().toString());
+    }
+
+    @Test
+    public void testImeComposingInterruptedByRestartInputAndCloseConnectionFlushesUndo() {
+        editor.getContent().loadText("start ");
+        editor.getUndoStack().reset();
+        editor.setSelection(6);
+
+        // 1. InputMethodManager.restartInput() calls onCreateInputConnection()
+        inputConnection.setComposingText("mid", 1);
+        assertEquals("start mid", editor.getText().toString());
+        InputConnection restartedIc = editor.onCreateInputConnection(new EditorInfo());
+        assertNotNull(restartedIc);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertTrue("Restarting input connection must flush composing undo", editor.canUndo());
+
+        editor.undo();
+        assertEquals("start ", editor.getText().toString());
+
+        // 2. Closing the InputConnection directly must also flush composing undo
+        restartedIc.setComposingText("end", 1);
+        assertEquals("start end", editor.getText().toString());
+        restartedIc.closeConnection();
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertTrue("Closing input connection must flush composing undo", editor.canUndo());
+
+        editor.undo();
+        assertEquals("start ", editor.getText().toString());
+    }
+
+    @Test
+    public void testUnmodifiedComposingRegionDoesNotPushNoOpUndoOnInterrupt() {
+        editor.getContent().loadText("hello");
+        editor.getUndoStack().reset();
+        editor.setSelection(5);
+
+        inputConnection.setComposingRegion(0, 5);
+        assertEquals(0, editor.composingStart);
+        assertEquals(5, editor.composingEnd);
+
+        editor.setSelection(0);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertFalse("Unmodified composing region must not push a bogus undo entry", editor.canUndo());
+    }
+
+    @Test
+    public void testMirroredSnippetComposingInterruptedByRestartInputAndSelectionPreservesAtomicUndo() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("assign", "const ${1:x} = $1;$0", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+        assertEquals("const x = x;", editor.getText().toString());
+
+        // Start IME composing in mirrored placeholder and interrupt with IMM restartInput()
+        inputConnection.setComposingText("val", 1);
+        assertEquals("const val = val;", editor.getText().toString());
+        InputConnection restarted = editor.onCreateInputConnection(new EditorInfo());
+        assertNotNull(restarted);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+
+        // Single undo reverts both primary and mirror atomically
+        editor.undo();
+        assertEquals("const x = x;", editor.getText().toString());
+
+        // Interrupt composing with selection change + focus loss inside non-mirrored text
+        editor.undo(); // revert snippet
+        editor.getContent().loadText("base ");
+        editor.getUndoStack().reset();
+        editor.setSelection(5);
+        restarted.setComposingText("added", 1);
+        assertEquals("base added", editor.getText().toString());
+        editor.setSelection(0);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        editor.undo();
+        assertEquals("base ", editor.getText().toString());
+    }
+
+    @Test
+    public void testFlushActiveComposingSyncImeGuardPreventsRecursion() {
+        editor.getContent().loadText("word");
+        editor.getUndoStack().reset();
+        editor.setSelection(4);
+
+        // No active composition -> syncIme=true must NOT call restartInput.
+        int baselineRestarts = editor.composingRestartInputCountForTest;
+        assertFalse(editor.flushActiveComposingToUndo(true));
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
+
+        // Internal IME lifecycle paths (commitText, finishComposingText, onCreateInputConnection,
+        // closeConnection, onFocusChanged(false), onDetachedFromWindow) must NEVER call restartInput.
+        inputConnection.setComposingText("ing", 1);
+        assertEquals("wording", editor.getText().toString());
+        inputConnection.finishComposingText();
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
+
+        inputConnection.setComposingText("s", 1);
+        inputConnection.commitText("smith", 1);
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
+
+        inputConnection.setComposingText("2", 1);
+        InputConnection secondIc = editor.onCreateInputConnection(new EditorInfo());
+        assertNotNull(secondIc);
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
+
+        secondIc.setComposingText("x", 1);
+        secondIc.closeConnection();
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
+
+        secondIc = editor.onCreateInputConnection(new EditorInfo());
+        secondIc.setComposingText("y", 1);
+        editor.onFocusChanged(false, 0, null);
+        assertEquals(baselineRestarts, editor.composingRestartInputCountForTest);
+
+        // External user action (cursor move / undo / touch) with active composing MUST sync IME once.
+        secondIc.setComposingText("z", 1);
+        assertTrue(editor.composingStart >= 0);
+        editor.moveCursorHorizontal(false, false);
+        assertEquals(baselineRestarts + 1, editor.composingRestartInputCountForTest);
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+    }
+
+    @Test
+    public void testSetComposingTextOverSelectionPreservesOriginalTextAndSelectionOnUndo() {
+        // 1. Forward selection [6, 11] ("world")
+        editor.getContent().loadText("hello world!");
+        editor.getUndoStack().reset();
+        editor.setSelection(6, 11);
+        assertEquals("world", editor.getSelectedText());
+
+        inputConnection.setComposingText("th", 1);
+        assertEquals("hello th!", editor.getText().toString());
+        inputConnection.setComposingText("there", 1);
+        assertEquals("hello there!", editor.getText().toString());
+        inputConnection.finishComposingText();
+        assertEquals("hello there!", editor.getText().toString());
+
+        editor.undo();
+        assertEquals("hello world!", editor.getText().toString());
+        assertEquals(6, editor.getSelectionStart());
+        assertEquals(11, editor.getSelectionEnd());
+
+        editor.redo();
+        assertEquals("hello there!", editor.getText().toString());
+
+        // 2. Reversed selection (cursor at 6, anchor at 11)
+        editor.getContent().loadText("hello world!");
+        editor.getUndoStack().reset();
+        editor.setSelection(11);
+        for (int i = 0; i < 5; i++) {
+            editor.moveCursorHorizontal(false, true);
+        }
+        assertEquals("world", editor.getSelectedText());
+        assertEquals(6, editor.getSelectionStart());
+        assertEquals(11, editor.getSelectionEnd());
+
+        inputConnection.setComposingText("VCode", 1);
+        assertEquals("hello VCode!", editor.getText().toString());
+        inputConnection.commitText("VCode", 1);
+        assertEquals("hello VCode!", editor.getText().toString());
+
+        editor.undo();
+        assertEquals("hello world!", editor.getText().toString());
+        assertEquals(6, editor.getSelectionStart());
+        assertEquals(11, editor.getSelectionEnd());
+    }
+
+    @Test
+    public void testDeleteSurroundingTextExpandsSurrogatePairsAtomicallyAndFlushesComposing() {
+        editor.getContent().loadText("A🚀B");
+        editor.getUndoStack().reset();
+        editor.setSelection(3); // right after "A🚀"
+
+        // Asking to delete 1 UTF-16 code unit before cursor would split \uD83D\uDE80.
+        inputConnection.deleteSurroundingText(1, 0);
+        assertEquals("AB", editor.getText().toString());
+        assertEquals(1, editor.getSelectionStart());
+
+        editor.undo();
+        assertEquals("A🚀B", editor.getText().toString());
+        assertEquals(3, editor.getSelectionStart());
+
+        // Asking to delete 1 UTF-16 code unit after cursor before "🚀" must also remove full pair.
+        editor.setSelection(1);
+        inputConnection.deleteSurroundingText(0, 1);
+        assertEquals("AB", editor.getText().toString());
+        assertEquals(1, editor.getSelectionStart());
+
+        // Active composing is flushed cleanly to undo before deleteSurroundingText runs.
+        editor.getContent().loadText("foo");
+        editor.getUndoStack().reset();
+        editor.setSelection(3);
+        inputConnection.setComposingText("bar", 1);
+        assertEquals("foobar", editor.getText().toString());
+        inputConnection.deleteSurroundingText(1, 0);
+        assertEquals("fooba", editor.getText().toString());
+        assertTrue(editor.canUndo());
+        editor.undo();
+        assertEquals("foobar", editor.getText().toString());
+        editor.undo();
+        assertEquals("foo", editor.getText().toString());
+    }
+
+    @Test
+    public void testImeBatchEditCoalescesNotificationsAndUnwindsSafelyOnClose() {
+        editor.getContent().loadText("");
+        editor.getUndoStack().reset();
+        editor.setSelection(0);
+
+        AtomicInteger contentChanges = new AtomicInteger(0);
+        editor.addContentChangeListener(contentChanges::incrementAndGet);
+
+        // Nested beginBatchEdit defers listener notifications until outermost endBatchEdit.
+        assertTrue(inputConnection.beginBatchEdit());
+        assertEquals(1, editor.getImeBatchDepthForTest());
+        inputConnection.commitText("a", 1);
+        inputConnection.commitText("b", 1);
+        assertEquals(0, contentChanges.get());
+
+        assertTrue(inputConnection.beginBatchEdit());
+        assertEquals(2, editor.getImeBatchDepthForTest());
+        inputConnection.commitText("c", 1);
+        assertTrue(inputConnection.endBatchEdit());
+        assertEquals(1, editor.getImeBatchDepthForTest());
+        assertEquals(0, contentChanges.get());
+
+        assertTrue(inputConnection.endBatchEdit());
+        assertEquals(0, editor.getImeBatchDepthForTest());
+        assertEquals(1, contentChanges.get());
+
+        // UndoStack must remain unstuck after batch edits.
+        assertEquals("abc", editor.getText().toString());
+        assertTrue(editor.canUndo());
+        editor.undo();
+        assertEquals("", editor.getText().toString());
+
+        // Aborted batch without endBatchEdit must unwind cleanly in closeConnection & onCreateInputConnection.
+        editor.setSelection(0);
+        inputConnection.beginBatchEdit();
+        inputConnection.commitText("x", 1);
+        assertEquals(1, editor.getImeBatchDepthForTest());
+        assertEquals(2, contentChanges.get()); // +1 from undo above, batch edit still deferred
+        inputConnection.closeConnection();
+        assertEquals(0, editor.getImeBatchDepthForTest());
+        assertEquals(3, contentChanges.get());
+
+        InputConnection freshIc = editor.onCreateInputConnection(new EditorInfo());
+        freshIc.beginBatchEdit();
+        freshIc.commitText("y", 1);
+        assertEquals(1, editor.getImeBatchDepthForTest());
+        editor.onCreateInputConnection(new EditorInfo());
+        assertEquals(0, editor.getImeBatchDepthForTest());
+        assertEquals(4, contentChanges.get());
+        assertEquals("xy", editor.getText().toString());
+        editor.undo();
+        assertEquals("", editor.getText().toString());
+        editor.redo();
+        assertEquals("xy", editor.getText().toString());
+    }
+
+    @Test
+    public void testOnDrawTabStopsSplitColorRunsWithoutResettingVisualCol() {
+        editor.setTabSize(4);
+        editor.setWordWrap(false);
+        editor.getContent().loadText("a\tb\tc");
+        ContentLine line0 = editor.getContent().getLine(0);
+        line0.setTokens(Arrays.asList(
+                new HighlightToken(0, 0, 1, 0xFFFF0000, false),
+                new HighlightToken(0, 1, 2, 0xFF00FF00, false),
+                new HighlightToken(0, 2, 3, 0xFF0000FF, false),
+                new HighlightToken(0, 3, 5, 0xFFFFFF00, false)
+        ));
+
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, 1200, 400);
+
+        List<String> drawnTexts = new ArrayList<>();
+        List<Float> drawnXs = new ArrayList<>();
+        Canvas recordingCanvas = new Canvas() {
+            @Override
+            public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
+                drawnTexts.add(new String(text, index, count));
+                drawnXs.add(x);
+            }
+
+            @Override
+            public void drawText(String text, float x, float y, Paint paint) {
+                drawnTexts.add(text);
+                drawnXs.add(x);
+            }
+        };
+
+        editor.onDraw(recordingCanvas);
+
+        for (String segment : drawnTexts) {
+            assertFalse("Canvas.drawText must never receive raw tab characters", segment.contains("\t"));
+        }
+
+        int idxA = drawnTexts.indexOf("a");
+        int idxB = drawnTexts.indexOf("b");
+        int idxC = drawnTexts.indexOf("c");
+        assertTrue(idxA >= 0 && idxB >= 0 && idxC >= 0);
+
+        float spaceW = editor.getCharWidth();
+        float padL = editor.getPaddingLeft();
+
+        // "a" is at visualCol 0; '\t' advances 1 -> 4; "b" is at visualCol 4; '\t' advances 5 -> 8; "c" at 8.
+        assertEquals(padL, drawnXs.get(idxA), 0.5f);
+        assertEquals(padL + 4f * spaceW, drawnXs.get(idxB), 0.5f);
+        assertEquals(padL + 8f * spaceW, drawnXs.get(idxC), 0.5f);
+
+        // getCursorScreenCoords() and touchToPosition() must match onDraw() X coordinates.
+        assertEquals(Math.round(drawnXs.get(idxB)), editor.getCursorScreenCoords(2)[0], 1.5f);
+        assertEquals(Math.round(drawnXs.get(idxC)), editor.getCursorScreenCoords(4)[0], 1.5f);
+
+        float touchY = editor.getPaddingTop() + 1f;
+        assertEquals(new ContentPosition(0, 2), editor.touchToPosition(drawnXs.get(idxB) + spaceW * 0.25f, touchY));
+        assertEquals(new ContentPosition(0, 4), editor.touchToPosition(drawnXs.get(idxC) + spaceW * 0.25f, touchY));
+
+        // Verify unpaired high surrogate never causes an infinite draw loop.
+        editor.getContent().loadText("x\uD83Dy");
+        editor.onDraw(recordingCanvas);
+
+        // Wrapped sub-rows reset visualCol to 0 at srStart so tabs on sub-row 1 stay consistent.
+        float wrapW = 10f * spaceW + editor.getPaddingLeft() + editor.getPaddingRight();
+        int wrapPx = Math.round(wrapW);
+        editor.setWordWrap(true);
+        editor.getContent().loadText("hello w\tz");
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(wrapPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, wrapPx, 400);
+        drawnTexts.clear();
+        drawnXs.clear();
+        editor.onDraw(recordingCanvas);
+
+        int idxZ = drawnTexts.indexOf("z");
+        assertTrue("Wrapped sub-row tail 'z' must be drawn", idxZ >= 0);
+        assertEquals(Math.round(drawnXs.get(idxZ)), editor.getCursorScreenCoords(8)[0], 1.5f);
+        assertEquals(new ContentPosition(0, 8),
+                editor.touchToPosition(drawnXs.get(idxZ) + spaceW * 0.25f, editor.getPaddingTop() + editor.getEditorLineHeight() + 1f));
     }
 }

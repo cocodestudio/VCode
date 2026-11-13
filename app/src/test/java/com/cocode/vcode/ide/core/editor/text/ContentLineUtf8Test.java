@@ -105,5 +105,82 @@ public class ContentLineUtf8Test {
         assertEquals(10, line1.getUtf8ByteLength());
         assertEquals(10, line1.getUtf8ByteOffset(line1.length()));
     }
+
+    @Test
+    public void testSurrogatePairSplitAndJoinAtEditBoundaries() {
+        // Isolated surrogates encode as 3 bytes each in UTF-8/WTF-8.
+        ContentLine highOnly = new ContentLine("\uD83D");
+        assertEquals(3, highOnly.getUtf8ByteLength());
+        assertEquals(3, highOnly.getUtf8ByteOffset(1));
+
+        ContentLine lowOnly = new ContentLine("\uDE80");
+        assertEquals(3, lowOnly.getUtf8ByteLength());
+        assertEquals(3, lowOnly.getUtf8ByteOffset(1));
+
+        // Completing an isolated high surrogate with a low surrogate forms a 4-byte pair (+1 byte).
+        highOnly.insert(1, "\uDE80");
+        assertEquals("🚀", highOnly.toLineString());
+        assertEquals(4, highOnly.getUtf8ByteLength());
+        assertEquals(4, highOnly.getUtf8ByteOffset(2));
+
+        // Completing an isolated low surrogate by inserting a high surrogate in front -> 4 bytes.
+        lowOnly.insert(0, "\uD83D");
+        assertEquals("🚀", lowOnly.toLineString());
+        assertEquals(4, lowOnly.getUtf8ByteLength());
+
+        // Splitting an existing surrogate pair with an ASCII char turns 4 bytes into 3 + 1 + 3 = 7.
+        ContentLine split = new ContentLine("🚀");
+        split.insert(1, "a");
+        assertEquals(7, split.getUtf8ByteLength());
+        assertEquals(0, split.getUtf8ByteOffset(0));
+        assertEquals(3, split.getUtf8ByteOffset(1));
+        assertEquals(4, split.getUtf8ByteOffset(2));
+        assertEquals(7, split.getUtf8ByteOffset(3));
+
+        // Deleting the inserted separator re-joins the surrogate pair back to 4 bytes.
+        split.delete(1, 2);
+        assertEquals("🚀", split.toLineString());
+        assertEquals(4, split.getUtf8ByteLength());
+        assertEquals(4, split.getUtf8ByteOffset(2));
+
+        // Deleting half of a surrogate pair leaves a 3-byte isolated surrogate.
+        ContentLine dropLow = new ContentLine("🚀");
+        dropLow.delete(1, 2);
+        assertEquals(3, dropLow.getUtf8ByteLength());
+        assertEquals(3, dropLow.getUtf8ByteOffset(1));
+
+        ContentLine dropHigh = new ContentLine("🚀");
+        dropHigh.delete(0, 1);
+        assertEquals(3, dropHigh.getUtf8ByteLength());
+        assertEquals(3, dropHigh.getUtf8ByteOffset(1));
+
+        // Appending a low surrogate onto a trailing high surrogate via appendFrom -> 4 bytes total.
+        ContentLine tailHigh = new ContentLine("a\uD83D");
+        ContentLine headLow = new ContentLine("\uDE80b");
+        assertEquals(4, tailHigh.getUtf8ByteLength());
+        assertEquals(4, headLow.getUtf8ByteLength());
+        tailHigh.appendFrom(headLow, 0);
+        assertEquals("a🚀b", tailHigh.toLineString());
+        assertEquals(6, tailHigh.getUtf8ByteLength());
+        assertEquals(6, tailHigh.getUtf8ByteOffset(tailHigh.length()));
+    }
+
+    @Test
+    public void testGetUtf8ByteOffsetFastPathsAndBoundaryClamping() {
+        ContentLine ascii = new ContentLine("abcdef");
+        assertEquals(0, ascii.getUtf8ByteOffset(-3));
+        assertEquals(0, ascii.getUtf8ByteOffset(0));
+        assertEquals(6, ascii.getUtf8ByteOffset(6));
+        assertEquals(6, ascii.getUtf8ByteOffset(999));
+
+        ContentLine multiByte = new ContentLine("aé🚀b");
+        assertEquals(0, multiByte.getUtf8ByteOffset(-1));
+        assertEquals(0, multiByte.getUtf8ByteOffset(0));
+        assertEquals(1, multiByte.getUtf8ByteOffset(1));
+        assertEquals(3, multiByte.getUtf8ByteOffset(2));
+        assertEquals(7, multiByte.getUtf8ByteOffset(4));
+        assertEquals(multiByte.getUtf8ByteLength(), multiByte.getUtf8ByteOffset(multiByte.length()));
+        assertEquals(multiByte.getUtf8ByteLength(), multiByte.getUtf8ByteOffset(multiByte.length() + 50));
+    }
 }
 

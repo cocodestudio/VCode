@@ -37,29 +37,22 @@ public final class ContentLine implements CharSequence {
     public ContentLine(CharSequence text) {
         int len = text.length();
         this.buffer = new char[Math.max(MIN_CAPACITY, len + MIN_CAPACITY)];
-        int bytes = 0;
         for (int i = 0; i < len; i++) {
-            char c = text.charAt(i);
-            this.buffer[i] = c;
-            bytes += utf8BytesForChar(c);
+            this.buffer[i] = text.charAt(i);
         }
-        this.utf8ByteLen = bytes;
         this.gapStart = len;
         this.gapEnd = this.buffer.length;
         this.tokenizerEndState = 0;
+        this.utf8ByteLen = utf8BytesInRange(0, len, len);
     }
 
     ContentLine(char[] src, int offset, int count) {
         this.buffer = new char[Math.max(MIN_CAPACITY, count + MIN_CAPACITY)];
         System.arraycopy(src, offset, this.buffer, 0, count);
-        int bytes = 0;
-        for (int i = 0; i < count; i++) {
-            bytes += utf8BytesForChar(src[offset + i]);
-        }
-        this.utf8ByteLen = bytes;
         this.gapStart = count;
         this.gapEnd = this.buffer.length;
         this.tokenizerEndState = 0;
+        this.utf8ByteLen = utf8BytesInRange(0, count, count);
     }
 
     private void moveGap(int target) {
@@ -95,16 +88,20 @@ public final class ContentLine implements CharSequence {
 
     public void insert(int column, char[] src, int srcOffset, int count) {
         if (count <= 0) return;
-        int col = Math.max(0, Math.min(column, length()));
+        int oldLen = length();
+        int col = Math.max(0, Math.min(column, oldLen));
+        // Measure the edit boundary [col - 1, col + 1) so surrogate splits/joins stay exact.
+        int beforeStart = Math.max(0, col - 1);
+        int beforeEnd = Math.min(oldLen, col + 1);
+        int beforeBytes = utf8BytesInRange(beforeStart, beforeEnd, oldLen);
         moveGap(col);
         ensureGapSize(count);
         System.arraycopy(src, srcOffset, buffer, gapStart, count);
-        int addedBytes = 0;
-        for (int i = 0; i < count; i++) {
-            addedBytes += utf8BytesForChar(src[srcOffset + i]);
-        }
-        utf8ByteLen += addedBytes;
         gapStart += count;
+        int newLen = length();
+        int afterEnd = Math.min(newLen, col + count + 1);
+        int afterBytes = utf8BytesInRange(beforeStart, afterEnd, newLen);
+        utf8ByteLen += afterBytes - beforeBytes;
         shiftTokensOnInsert(col, count);
         tokenizerEndState = 0;
         bracketEndDepth = 0;
@@ -114,17 +111,21 @@ public final class ContentLine implements CharSequence {
     public void insert(int column, CharSequence text) {
         int count = text.length();
         if (count == 0) return;
-        int col = Math.max(0, Math.min(column, length()));
+        int oldLen = length();
+        int col = Math.max(0, Math.min(column, oldLen));
+        int beforeStart = Math.max(0, col - 1);
+        int beforeEnd = Math.min(oldLen, col + 1);
+        int beforeBytes = utf8BytesInRange(beforeStart, beforeEnd, oldLen);
         moveGap(col);
         ensureGapSize(count);
-        int addedBytes = 0;
         for (int i = 0; i < count; i++) {
-            char c = text.charAt(i);
-            buffer[gapStart + i] = c;
-            addedBytes += utf8BytesForChar(c);
+            buffer[gapStart + i] = text.charAt(i);
         }
-        utf8ByteLen += addedBytes;
         gapStart += count;
+        int newLen = length();
+        int afterEnd = Math.min(newLen, col + count + 1);
+        int afterBytes = utf8BytesInRange(beforeStart, afterEnd, newLen);
+        utf8ByteLen += afterBytes - beforeBytes;
         shiftTokensOnInsert(col, count);
         tokenizerEndState = 0;
         bracketEndDepth = 0;
@@ -132,17 +133,21 @@ public final class ContentLine implements CharSequence {
     }
 
     public void delete(int startColumn, int endColumn) {
-        int len = length();
-        int s = Math.max(0, Math.min(len, startColumn));
-        int e = Math.max(0, Math.min(len, endColumn));
+        int oldLen = length();
+        int s = Math.max(0, Math.min(oldLen, startColumn));
+        int e = Math.max(0, Math.min(oldLen, endColumn));
         if (s >= e) return;
-        int deletedBytes = 0;
-        for (int i = s; i < e; i++) {
-            deletedBytes += utf8BytesForChar(charAt(i));
-        }
+        // Include one code unit on each side of [s, e) because removing half of a surrogate
+        // pair turns its surviving partner from 0/4 bytes into an isolated 3-byte surrogate.
+        int beforeStart = Math.max(0, s - 1);
+        int beforeEnd = Math.min(oldLen, e + 1);
+        int beforeBytes = utf8BytesInRange(beforeStart, beforeEnd, oldLen);
         moveGap(s);
         gapEnd += (e - s);
-        utf8ByteLen -= deletedBytes;
+        int newLen = length();
+        int afterEnd = Math.min(newLen, s + 1);
+        int afterBytes = utf8BytesInRange(beforeStart, afterEnd, newLen);
+        utf8ByteLen += afterBytes - beforeBytes;
         shiftTokensOnDelete(s, e - s);
         tokenizerEndState = 0;
         bracketEndDepth = 0;
@@ -152,15 +157,16 @@ public final class ContentLine implements CharSequence {
     void appendFrom(ContentLine other, int otherColumn) {
         int count = other.length() - otherColumn;
         if (count <= 0) return;
-        moveGap(length());
+        int oldLen = length();
+        int beforeStart = Math.max(0, oldLen - 1);
+        int beforeBytes = utf8BytesInRange(beforeStart, oldLen, oldLen);
+        moveGap(oldLen);
         ensureGapSize(count);
         other.getChars(otherColumn, other.length(), buffer, gapStart);
-        int addedBytes = 0;
-        for (int i = otherColumn; i < other.length(); i++) {
-            addedBytes += utf8BytesForChar(other.charAt(i));
-        }
-        utf8ByteLen += addedBytes;
         gapStart += count;
+        int newLen = length();
+        int afterBytes = utf8BytesInRange(beforeStart, newLen, newLen);
+        utf8ByteLen += afterBytes - beforeBytes;
         tokenizerEndState = 0;
         bracketEndDepth = 0;
         tokensDirty = true;
@@ -375,30 +381,49 @@ public final class ContentLine implements CharSequence {
      * @return exact byte offset in UTF-8
      */
     public int getUtf8ByteOffset(int utf16Col) {
+        if (utf16Col <= 0) return 0;
         int len = length();
-        int col = Math.max(0, Math.min(utf16Col, len));
-        if (col == 0) return 0;
-        if (col == len) return utf8ByteLen;
+        if (utf16Col >= len) return utf8ByteLen;
 
         int offset = 0;
-        int firstPart = Math.min(col, gapStart);
-        for (int i = 0; i < firstPart; i++) {
-            offset += utf8BytesForChar(buffer[i]);
-        }
-        if (col > gapStart) {
-            int secondPart = col - gapStart;
-            int startIdx = gapEnd;
-            for (int i = 0; i < secondPart; i++) {
-                offset += utf8BytesForChar(buffer[startIdx + i]);
-            }
+        for (int i = 0; i < utf16Col; i++) {
+            offset += utf8BytesAt(this, i, len);
         }
         return offset;
     }
 
+    private int utf8BytesInRange(int start, int end, int len) {
+        int bytes = 0;
+        for (int i = start; i < end; i++) {
+            bytes += utf8BytesAt(this, i, len);
+        }
+        return bytes;
+    }
+
     /**
-     * Determines the UTF-8 byte length for a given UTF-16 character.
-     * High surrogates contribute 4 bytes, low surrogates contribute 0 bytes,
-     * ensuring that surrogate pairs are measured as 4 bytes in total.
+     * Computes UTF-8/WTF-8 byte contribution for {@code seq.charAt(index)} within a sequence
+     * of length {@code len}: valid surrogate pairs count 4 bytes total (4 on high, 0 on low),
+     * while isolated high or low surrogates count 3 bytes each.
+     */
+    static int utf8BytesAt(CharSequence seq, int index, int len) {
+        char c = seq.charAt(index);
+        if (c <= 0x7F) {
+            return 1;
+        } else if (c <= 0x7FF) {
+            return 2;
+        } else if (Character.isHighSurrogate(c)) {
+            return (index + 1 < len && Character.isLowSurrogate(seq.charAt(index + 1))) ? 4 : 3;
+        } else if (Character.isLowSurrogate(c)) {
+            return (index > 0 && Character.isHighSurrogate(seq.charAt(index - 1))) ? 0 : 3;
+        } else {
+            return 3;
+        }
+    }
+
+    /**
+     * Determines the UTF-8 byte length for an isolated UTF-16 code unit when adjacent context
+     * is unavailable. High surrogates contribute 4 bytes, low surrogates contribute 0 bytes.
+     * Prefer {@link #utf8BytesAt(CharSequence, int, int)} wherever neighbors are inspectable.
      */
     public static int utf8BytesForChar(char c) {
         if (c <= 0x7F) {

@@ -83,6 +83,87 @@ public final class Content implements CharSequence {
     private volatile String cachedFullText = null;
     private volatile int cachedTextModCount = -1;
 
+    /**
+     * Per-thread line cursor cache turning sequential {@link #charAt(int)} scans
+     * (such as {@link java.util.regex.Pattern#matcher(CharSequence)}) from O(log N) into O(1).
+     */
+    private final ThreadLocal<CursorCache> cursorCache = new ThreadLocal<CursorCache>() {
+        @Override
+        protected CursorCache initialValue() {
+            return new CursorCache();
+        }
+    };
+
+    private static final class CursorCache {
+        long cachedVersion = -1L;
+        int cachedTotalLength = 0;
+        int cachedLineIdx = 0;
+        int lineStartOffset = 0;
+        int lineEndOffset = -1;
+        final ContentPosition tempPos = new ContentPosition(0, 0);
+    }
+
+    /**
+     * Lightweight zero-copy {@link CharSequence} view over a flat slice of {@link Content}.
+     */
+    private static final class ContentSubSequence implements CharSequence {
+        private final Content content;
+        private final int start;
+        private final int length;
+
+        ContentSubSequence(Content content, int start, int length) {
+            this.content = content;
+            this.start = start;
+            this.length = length;
+        }
+
+        @Override
+        public int length() {
+            return length;
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (index < 0 || index >= length) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", length: " + length);
+            }
+            return content.charAt(start + index);
+        }
+
+        @NonNull
+        @Override
+        public CharSequence subSequence(int subStart, int subEnd) {
+            if (subStart < 0 || subEnd < subStart || subEnd > length) {
+                throw new IndexOutOfBoundsException(
+                        "start: " + subStart + ", end: " + subEnd + ", length: " + length);
+            }
+            if (subStart == subEnd) {
+                return "";
+            }
+            return new ContentSubSequence(content, start + subStart, subEnd - subStart);
+        }
+
+        @NonNull
+        @Override
+        public String toString() {
+            if (length <= 0) {
+                return "";
+            }
+            content.acquireReadLock();
+            try {
+                int total = (int) (content.bitQuery(content.lines.size()) - 1);
+                int sliceStart = Math.max(0, start);
+                int sliceEnd = Math.min(total, start + length);
+                if (sliceStart >= sliceEnd) {
+                    return "";
+                }
+                return content.getSubstringLocked(sliceStart, sliceEnd);
+            } finally {
+                content.releaseReadLock();
+            }
+        }
+    }
+
     // Construction
 
     public Content() {
@@ -175,27 +256,35 @@ public final class Content implements CharSequence {
         if (text == null || text.length() == 0) return;
         boolean hasListeners = !listeners.isEmpty();
         int startByte = 0, newEndByte = 0, safeLine = 0, startColByte = 0, newEndRow = 0, newEndColByte = 0;
+        long newVer = 0L;
         lock.writeLock().lock();
         try {
+            int oldTotalBytes = 0;
             if (hasListeners) {
                 safeLine = lines.isEmpty() ? 0 : Math.max(0, Math.min(line, lines.size() - 1));
                 ContentLine target = lines.isEmpty() ? null : lines.get(safeLine);
                 int safeCol = target != null ? Math.max(0, Math.min(column, target.length())) : 0;
                 startColByte = target != null ? target.getUtf8ByteOffset(safeCol) : 0;
                 startByte = lines.isEmpty() ? 0 : queryUtf8PrefixSum(safeLine - 1) + startColByte;
+                oldTotalBytes = lines.isEmpty() ? 0 : queryUtf8PrefixSum(lines.size() - 1) - 1;
             }
             insertInternal(line, column, text);
             modCount++;
             cachedFullText = null;
+            // Bump version inside the write lock so readers holding readLock cannot pair
+            // mutated lines with the previous version and reuse a stale CursorCache.
+            newVer = version.incrementAndGet();
+            if (hasListeners) {
+                int newTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                newEndByte = startByte + (newTotalBytes - oldTotalBytes);
+            }
         } finally {
             lock.writeLock().unlock();
         }
-        long newVer = version.incrementAndGet();
         if (hasListeners) {
             long rc = computeUtf8RowColDelta(safeLine, startColByte, text);
             newEndRow = (int) (rc >>> 32);
             newEndColByte = (int) (rc & 0xFFFFFFFFL);
-            newEndByte = startByte + computeUtf8ByteCount(text);
             notifyUtf8Edit(newVer - 1, newVer, startByte, startByte, newEndByte,
                     safeLine, startColByte, safeLine, startColByte, newEndRow, newEndColByte);
         }
@@ -212,9 +301,11 @@ public final class Content implements CharSequence {
         if (startLine == endLine && startColumn == endColumn) return;
         int deletedLength;
         boolean hasListeners = !listeners.isEmpty();
-        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0;
+        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
+        long newVer = 0L;
         lock.writeLock().lock();
         try {
+            int oldTotalBytes = 0;
             if (hasListeners && !lines.isEmpty()) {
                 sLine = Math.max(0, Math.min(startLine, lines.size() - 1));
                 eLine = Math.max(0, Math.min(endLine, lines.size() - 1));
@@ -232,6 +323,7 @@ public final class Content implements CharSequence {
                 startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
                 eColByte = lastCl.getUtf8ByteOffset(eCol);
                 oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
+                oldTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
             }
             int startOffset = (int) bitQuery(startLine) + startColumn;
             int endOffset = (int) bitQuery(endLine) + endColumn;
@@ -239,13 +331,20 @@ public final class Content implements CharSequence {
             deleteInternal(startLine, startColumn, endLine, endColumn);
             modCount++;
             cachedFullText = null;
+            newVer = version.incrementAndGet();
+            if (hasListeners) {
+                int newTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                newEndByte = oldEndByte + (newTotalBytes - oldTotalBytes);
+                if (startByte > newEndByte) {
+                    startByte = Math.max(0, newEndByte);
+                }
+            }
         } finally {
             lock.writeLock().unlock();
         }
-        long newVer = version.incrementAndGet();
         if (hasListeners) {
-            notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, startByte,
-                    sLine, sColByte, eLine, eColByte, sLine, sColByte);
+            notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, newEndByte,
+                    sLine, sColByte, eLine, eColByte, sLine, Math.min(sColByte, Math.max(0, newEndByte - startByte + sColByte)));
         }
         notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
     }
@@ -259,9 +358,11 @@ public final class Content implements CharSequence {
         int deletedLength;
         CharSequence safeNewText = newText != null ? newText : "";
         boolean hasListeners = !listeners.isEmpty();
-        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0;
+        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
+        long newVer = 0L;
         lock.writeLock().lock();
         try {
+            int oldTotalBytes = 0;
             if (hasListeners && !lines.isEmpty()) {
                 sLine = Math.max(0, Math.min(startLine, lines.size() - 1));
                 eLine = Math.max(0, Math.min(endLine, lines.size() - 1));
@@ -279,6 +380,7 @@ public final class Content implements CharSequence {
                 startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
                 eColByte = lastCl.getUtf8ByteOffset(eCol);
                 oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
+                oldTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
             }
             int startOffset = (int) bitQuery(startLine) + startColumn;
             int endOffset = (int) bitQuery(endLine) + endColumn;
@@ -287,15 +389,21 @@ public final class Content implements CharSequence {
             insertInternal(startLine, startColumn, safeNewText);
             modCount++;
             cachedFullText = null;
+            newVer = version.incrementAndGet();
+            if (hasListeners) {
+                int newTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                newEndByte = oldEndByte + (newTotalBytes - oldTotalBytes);
+                if (startByte > newEndByte) {
+                    startByte = Math.max(0, newEndByte);
+                }
+            }
         } finally {
             lock.writeLock().unlock();
         }
-        long newVer = version.incrementAndGet();
         if (hasListeners) {
             long rc = computeUtf8RowColDelta(sLine, sColByte, safeNewText);
             int newEndRow = (int) (rc >>> 32);
             int newEndColByte = (int) (rc & 0xFFFFFFFFL);
-            int newEndByte = startByte + computeUtf8ByteCount(safeNewText);
             notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, newEndByte,
                     sLine, sColByte, eLine, eColByte, newEndRow, newEndColByte);
         }
@@ -328,10 +436,10 @@ public final class Content implements CharSequence {
             rebuildBit();
             modCount++;
             cachedFullText = null;
+            version.incrementAndGet();
         } finally {
             lock.writeLock().unlock();
         }
-        version.incrementAndGet();
     }
 
 
@@ -350,10 +458,10 @@ public final class Content implements CharSequence {
             cachedMaxLineLength = loaded.longestLineLength;
             modCount++;
             cachedFullText = null;
+            version.incrementAndGet();
         } finally {
             lock.writeLock().unlock();
         }
-        version.incrementAndGet();
     }
 
     /**
@@ -487,44 +595,48 @@ public final class Content implements CharSequence {
     public void positionAt(int offset, @NonNull ContentPosition outPos) {
         lock.readLock().lock();
         try {
-            if (offset <= 0) {
-                if (outPos != ContentPosition.ZERO) {
-                    outPos.set(0, 0);
-                }
-                return;
-            }
-            int lineCount = lines.size();
-            long total = bitQuery(lineCount) - 1;
-            if (offset >= total) {
-                int lastLine = lineCount - 1;
-                outPos.set(lastLine, lines.get(lastLine).length());
-                return;
-            }
-
-            int index = 0;
-            long currentSum = 0;
-            int highestOneBit = Integer.highestOneBit(lineCount);
-
-            for (int i = highestOneBit; i > 0; i >>= 1) {
-                int next = index + i;
-                if (next <= lineCount && currentSum + bit[next] <= offset) {
-                    index = next;
-                    currentSum += bit[index];
-                }
-            }
-
-            int line = index;
-            int col = offset - (int) currentSum;
-            if (line >= lineCount) {
-                line = lineCount - 1;
-                col = lines.get(line).length();
-            } else {
-                col = Math.min(col, lines.get(line).length());
-            }
-            outPos.set(line, col);
+            positionAtLocked(offset, outPos);
         } finally {
             lock.readLock().unlock();
         }
+    }
+
+    private void positionAtLocked(int offset, @NonNull ContentPosition outPos) {
+        if (offset <= 0) {
+            if (outPos != ContentPosition.ZERO) {
+                outPos.set(0, 0);
+            }
+            return;
+        }
+        int lineCount = lines.size();
+        long total = bitQuery(lineCount) - 1;
+        if (offset >= total) {
+            int lastLine = lineCount - 1;
+            outPos.set(lastLine, lines.get(lastLine).length());
+            return;
+        }
+
+        int index = 0;
+        long currentSum = 0;
+        int highestOneBit = Integer.highestOneBit(lineCount);
+
+        for (int i = highestOneBit; i > 0; i >>= 1) {
+            int next = index + i;
+            if (next <= lineCount && currentSum + bit[next] <= offset) {
+                index = next;
+                currentSum += bit[index];
+            }
+        }
+
+        int line = index;
+        int col = offset - (int) currentSum;
+        if (line >= lineCount) {
+            line = lineCount - 1;
+            col = lines.get(line).length();
+        } else {
+            col = Math.min(col, lines.get(line).length());
+        }
+        outPos.set(line, col);
     }
 
     public ContentPosition positionAt(int offset) {
@@ -551,16 +663,64 @@ public final class Content implements CharSequence {
     public char charAt(int index) {
         lock.readLock().lock();
         try {
-            int total = (int) (bitQuery(lines.size()) - 1);
-            if (index < 0 || index >= total) {
-                throw new IndexOutOfBoundsException("Index: " + index + ", length: " + total);
+            CursorCache cache = cursorCache.get();
+            long currentVersion = version.get();
+            int lineCount = lines.size();
+
+            if (cache.cachedVersion == currentVersion) {
+                int total = cache.cachedTotalLength;
+                if (index < 0 || index >= total) {
+                    throw new IndexOutOfBoundsException("Index: " + index + ", length: " + total);
+                }
+                if (index >= cache.lineStartOffset && index <= cache.lineEndOffset) {
+                    ContentLine line = lines.get(cache.cachedLineIdx);
+                    int col = index - cache.lineStartOffset;
+                    return col < line.length() ? line.charAt(col) : '\n';
+                }
+                int nextLineIdx = cache.cachedLineIdx + 1;
+                if (nextLineIdx < lineCount) {
+                    int nextStart = cache.lineEndOffset + 1;
+                    ContentLine nextLine = lines.get(nextLineIdx);
+                    int nextEnd = nextStart + nextLine.length();
+                    if (index >= nextStart && index <= nextEnd) {
+                        cache.cachedLineIdx = nextLineIdx;
+                        cache.lineStartOffset = nextStart;
+                        cache.lineEndOffset = nextEnd;
+                        int col = index - nextStart;
+                        return col < nextLine.length() ? nextLine.charAt(col) : '\n';
+                    }
+                }
+                if (index < cache.lineStartOffset && cache.cachedLineIdx > 0) {
+                    int prevIdx = cache.cachedLineIdx - 1;
+                    ContentLine prevLine = lines.get(prevIdx);
+                    int prevLen = prevLine.length();
+                    int prevStart = cache.lineStartOffset - (prevLen + 1);
+                    int prevEnd = cache.lineStartOffset - 1;
+                    if (index >= prevStart && index <= prevEnd) {
+                        cache.cachedLineIdx = prevIdx;
+                        cache.lineStartOffset = prevStart;
+                        cache.lineEndOffset = prevEnd;
+                        return (index == prevEnd) ? '\n' : prevLine.charAt(index - prevStart);
+                    }
+                }
+            } else {
+                int total = (int) (bitQuery(lineCount) - 1);
+                cache.cachedVersion = currentVersion;
+                cache.cachedTotalLength = total;
+                cache.lineEndOffset = -1;
+                if (index < 0 || index >= total) {
+                    throw new IndexOutOfBoundsException("Index: " + index + ", length: " + total);
+                }
             }
-            ContentPosition pos = positionAt(index);
-            ContentLine line = lines.get(pos.line);
-            if (pos.column < line.length()) {
-                return line.charAt(pos.column);
-            }
-            return '\n';
+
+            positionAtLocked(index, cache.tempPos);
+            int lineIdx = cache.tempPos.line;
+            int col = cache.tempPos.column;
+            ContentLine line = lines.get(lineIdx);
+            cache.cachedLineIdx = lineIdx;
+            cache.lineStartOffset = index - col;
+            cache.lineEndOffset = cache.lineStartOffset + line.length();
+            return col < line.length() ? line.charAt(col) : '\n';
         } finally {
             lock.readLock().unlock();
         }
@@ -573,7 +733,10 @@ public final class Content implements CharSequence {
         if (start < 0 || end < start || end > total) {
             throw new IndexOutOfBoundsException("start: " + start + ", end: " + end + ", length: " + total);
         }
-        return getSubstring(start, end);
+        if (start == end) {
+            return "";
+        }
+        return new ContentSubSequence(this, start, end - start);
     }
 
     @NonNull
@@ -699,34 +862,40 @@ public final class Content implements CharSequence {
             if (startFlat < 0) startFlat = 0;
             if (endFlat > total) endFlat = total;
             if (startFlat >= endFlat) return "";
-
-            ContentPosition startPos = positionAt(startFlat);
-            ContentPosition endPos = positionAt(endFlat);
-
-            int len = endFlat - startFlat;
-            StringBuilder sb = new StringBuilder(len);
-
-            if (startPos.line == endPos.line) {
-                ContentLine cl = lines.get(startPos.line);
-                cl.appendTo(sb, startPos.column, endPos.column);
-            } else {
-                ContentLine cl = lines.get(startPos.line);
-                cl.appendTo(sb, startPos.column, cl.length());
-                sb.append('\n');
-                for (int i = startPos.line + 1; i < endPos.line; i++) {
-                    ContentLine line = lines.get(i);
-                    line.appendTo(sb);
-                    sb.append('\n');
-                }
-                ContentLine endCl = lines.get(endPos.line);
-                if (endPos.column > 0) {
-                    endCl.appendTo(sb, 0, endPos.column);
-                }
-            }
-            return sb.toString();
+            return getSubstringLocked(startFlat, endFlat);
         } finally {
             lock.readLock().unlock();
         }
+    }
+
+    /** Caller must hold {@link #lock}'s read lock with clamped {@code 0 <= startFlat < endFlat <= total}. */
+    private String getSubstringLocked(int startFlat, int endFlat) {
+        ContentPosition startPos = new ContentPosition(0, 0);
+        ContentPosition endPos = new ContentPosition(0, 0);
+        positionAtLocked(startFlat, startPos);
+        positionAtLocked(endFlat, endPos);
+
+        int len = endFlat - startFlat;
+        StringBuilder sb = new StringBuilder(len);
+
+        if (startPos.line == endPos.line) {
+            ContentLine cl = lines.get(startPos.line);
+            cl.appendTo(sb, startPos.column, endPos.column);
+        } else {
+            ContentLine cl = lines.get(startPos.line);
+            cl.appendTo(sb, startPos.column, cl.length());
+            sb.append('\n');
+            for (int i = startPos.line + 1; i < endPos.line; i++) {
+                ContentLine line = lines.get(i);
+                line.appendTo(sb);
+                sb.append('\n');
+            }
+            ContentLine endCl = lines.get(endPos.line);
+            if (endPos.column > 0) {
+                endCl.appendTo(sb, 0, endPos.column);
+            }
+        }
+        return sb.toString();
     }
 
     /**
@@ -944,7 +1113,7 @@ public final class Content implements CharSequence {
         int len = s.length();
         int bytes = 0;
         for (int i = 0; i < len; i++) {
-            bytes += ContentLine.utf8BytesForChar(s.charAt(i));
+            bytes += ContentLine.utf8BytesAt(s, i, len);
         }
         return bytes;
     }
@@ -960,7 +1129,7 @@ public final class Content implements CharSequence {
                     row++;
                     colByte = 0;
                 } else {
-                    colByte += ContentLine.utf8BytesForChar(c);
+                    colByte += ContentLine.utf8BytesAt(s, i, len);
                 }
             }
         }

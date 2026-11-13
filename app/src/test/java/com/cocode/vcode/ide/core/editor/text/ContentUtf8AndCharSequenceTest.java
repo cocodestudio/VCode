@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.editor.text;
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -103,6 +104,174 @@ public class ContentUtf8AndCharSequenceTest {
         content.getPositionFromOffset(7, out);
         assertEquals(1, out.line);
         assertEquals(1, out.column);
+    }
+
+    @Test
+    public void testSequentialAndRandomCharAtAcrossEmptyAndMultilineLines() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            if (i % 7 == 0) {
+                sb.append('\n'); // empty line
+            } else {
+                sb.append("line_").append(i).append("_value\n");
+            }
+        }
+        sb.append("tail");
+        String doc = sb.toString();
+        Content content = new Content(doc);
+
+        // Full sequential forward scan exercises same-line + next-line cache hits
+        for (int i = 0; i < doc.length(); i++) {
+            assertEquals("Sequential mismatch at " + i, doc.charAt(i), content.charAt(i));
+        }
+
+        // Random backward/forward jumps
+        int[] probes = {doc.length() - 1, 0, doc.length() / 2, 17, doc.length() - 5, 1, 0};
+        for (int p : probes) {
+            assertEquals("Jump mismatch at " + p, doc.charAt(p), content.charAt(p));
+        }
+
+        // Mutate document and confirm CursorCache invalidates cleanly
+        content.insert(3, 0, "INSERTED\n");
+        String updated = content.toString();
+        for (int i = 0; i < updated.length(); i++) {
+            assertEquals("Post-mutation mismatch at " + i, updated.charAt(i), content.charAt(i));
+        }
+
+        // Regex across Content using Pattern.matcher
+        Matcher m = Pattern.compile("line_150_value").matcher(content);
+        assertTrue(m.find());
+        assertEquals("line_150_value", m.group());
+    }
+
+    @Test
+    public void testSubSequenceReturnsZeroCopyView() {
+        Content content = new Content("alpha\nbeta\ngamma");
+        CharSequence slice = content.subSequence(3, 13); // "ha\nbeta\nga"
+        assertEquals(10, slice.length());
+        assertEquals("ha\nbeta\nga", slice.toString());
+        for (int i = 0; i < slice.length(); i++) {
+            assertEquals("ha\nbeta\nga".charAt(i), slice.charAt(i));
+        }
+
+        // Nested subSequence stays lightweight and accurate
+        CharSequence nested = slice.subSequence(3, 7);
+        assertEquals(4, nested.length());
+        assertEquals("beta", nested.toString());
+        assertEquals("", content.subSequence(4, 4));
+    }
+
+    @Test
+    public void testContentSurrogateSplitAndMergeUtf8Consistency() {
+        Content content = new Content("A🚀B");
+        assertEquals(6, content.getUtf8ByteOffset(0, 4));
+
+        // Splitting surrogate pair across a newline via Content.insert leaves 3-byte surrogates on each line
+        content.insert(0, 2, "\n");
+        assertEquals(2, content.lineCount());
+        assertEquals(4, content.getLine(0).getUtf8ByteLength()); // "A" (1) + lone high surrogate (3)
+        assertEquals(4, content.getLine(1).getUtf8ByteLength()); // lone low surrogate (3) + "B" (1)
+        assertEquals(5, content.queryUtf8PrefixSum(0)); // line 0 (4) + '\n' (1)
+        assertEquals(5, content.getUtf8ByteOffset(1, 0));
+
+        // Deleting the newline rejoins the surrogate pair into 4 bytes again
+        content.delete(0, 2, 1, 0);
+        assertEquals("A🚀B", content.toString());
+        assertEquals(1, content.lineCount());
+        assertEquals(6, content.getLine(0).getUtf8ByteLength());
+    }
+
+    @Test
+    public void testThreadLocalCursorCacheIsolationAndConcurrentVersionBump() throws Exception {
+        StringBuilder initial = new StringBuilder();
+        for (int i = 0; i < 60; i++) {
+            initial.append("row_").append(i).append("_content\n");
+        }
+        Content content = new Content(initial.toString());
+
+        // Scan half on main thread so main thread's CursorCache sits around middle of doc,
+        // then mutate and verify both threads observe consistent post-mutation characters.
+        assertEquals('r', content.charAt(0));
+        int mid = content.length() / 2;
+        content.charAt(mid);
+
+        AtomicReference<Throwable> workerError = new AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                for (int round = 0; round < 5; round++) {
+                    String snapshot;
+                    content.acquireReadLock();
+                    try {
+                        snapshot = content.getText();
+                        int len = content.length();
+                        assertEquals(snapshot.length(), len);
+                        for (int i = 0; i < len; i++) {
+                            assertEquals(snapshot.charAt(i), content.charAt(i));
+                        }
+                    } finally {
+                        content.releaseReadLock();
+                    }
+                    Thread.yield();
+                }
+            } catch (Throwable t) {
+                workerError.set(t);
+            }
+        });
+        worker.start();
+        for (int r = 0; r < 5; r++) {
+            content.insert(r, 0, "// prefix\n");
+        }
+        worker.join(5000);
+        if (workerError.get() != null) {
+            throw new AssertionError("Concurrent reader failed", workerError.get());
+        }
+
+        String finalDoc = content.toString();
+        for (int i = 0; i < finalDoc.length(); i++) {
+            assertEquals("Post-concurrent mismatch at " + i, finalDoc.charAt(i), content.charAt(i));
+        }
+    }
+
+    @Test
+    public void testBackwardSingleLineAndJumpCharAt() {
+        String doc = "first\n\n中🚀\nend\n";
+        Content content = new Content(doc);
+
+        // Prime CursorCache at the end of the document, then step strictly backward char by char.
+        assertEquals(doc.length(), content.length());
+        assertEquals('\n', content.charAt(doc.length() - 1));
+        for (int i = doc.length() - 1; i >= 0; i--) {
+            assertEquals("Backward sequential mismatch at " + i, doc.charAt(i), content.charAt(i));
+        }
+
+        // Jump to the end and verify multi-line backward jumps fall back cleanly to positionAtLocked.
+        assertEquals('\n', content.charAt(doc.length() - 1));
+        assertEquals('i', content.charAt(1)); // jumps across empty line + CJK/surrogate line back to line 0
+        assertEquals("🚀", content.subSequence(8, 10).toString());
+        assertEquals(doc.charAt(8), content.charAt(8));
+        assertEquals(doc.charAt(9), content.charAt(9));
+        assertEquals('\n', content.charAt(6)); // empty line 1
+        assertEquals('n', content.charAt(12)); // last text line 3
+        assertEquals('s', content.charAt(3)); // backward multi-line jump back to line 0
+    }
+
+    @Test
+    public void testContentSubSequenceToStringBulkEdgeCases() {
+        String doc = "alpha\n\nbeta 🚀\ngamma\n";
+        Content content = new Content(doc);
+
+        assertEquals("", content.subSequence(0, 0).toString());
+        assertEquals("", content.subSequence(doc.length(), doc.length()).toString());
+        assertEquals("alpha", content.subSequence(0, 5).toString());
+        assertEquals("pha\n\nbeta 🚀\ngam", content.subSequence(2, 18).toString());
+        assertEquals("gamma\n", content.subSequence(15, doc.length()).toString());
+
+        CharSequence multi = content.subSequence(5, doc.length());
+        assertEquals("\n\nbeta 🚀\ngamma\n", multi.toString());
+        assertEquals("\nbeta 🚀\nga", multi.subSequence(1, 12).toString());
+
+        content.insert(1, 0, "inserted");
+        assertEquals("\ninserted", content.subSequence(5, 14).toString());
     }
 }
 
