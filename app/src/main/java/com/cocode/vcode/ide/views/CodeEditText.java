@@ -2998,6 +2998,106 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return hasActiveSnippetSession();
     }
 
+    /**
+     * Returns true if {@code c} is a legal identifier character (letter, digit, _, $).
+     */
+    public static boolean isIdentifierChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
+    /**
+     * Language-aware identifier character check. Permits hyphens for CSS/SCSS/HTML.
+     */
+    public static boolean isIdentifierChar(char c, @Nullable String languageId) {
+        if (isIdentifierChar(c)) {
+            return true;
+        }
+        if (languageId != null) {
+            String lower = languageId.toLowerCase(java.util.Locale.ROOT);
+            if (("css".equals(lower) || "scss".equals(lower) || "html".equals(lower)) && c == '-') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isIdentifierCharForCurrentFile(char c) {
+        return isIdentifierChar(c, fileType != null ? fileType.getLspLanguageId() : null);
+    }
+
+    /**
+     * Checks if a typed dollar sign at the caret forms part of a template literal trigger (${ or `$).
+     */
+    public boolean isDollarTemplateTriggerAtCursor() {
+        if (content == null || cursor == null) return false;
+        int cLine = cursor.line;
+        int cCol = cursor.column;
+        if (cLine < 0 || cLine >= content.lineCount()) return false;
+        int lineLen = content.lineLength(cLine);
+        char prev = cCol >= 2 ? content.charAt(cLine, cCol - 2) : '\0';
+        char next = cCol < lineLen ? content.charAt(cLine, cCol) : '\0';
+        return prev == '`' || next == '{';
+    }
+
+    /**
+     * Extracts the identifier prefix immediately preceding the cursor on the current line.
+     */
+    public String getWordBeforeCursor() {
+        if (content == null || cursor == null) return "";
+        int line = cursor.line;
+        int col = cursor.column;
+        if (line < 0 || line >= content.lineCount() || col <= 0) return "";
+        int len = content.lineLength(line);
+        col = Math.min(col, len);
+        int start = col;
+        while (start > 0) {
+            char c = content.charAt(line, start - 1);
+            if (isIdentifierCharForCurrentFile(c)) {
+                start--;
+            } else {
+                break;
+            }
+        }
+        if (start == col) return "";
+        StringBuilder sb = new StringBuilder(col - start);
+        for (int i = start; i < col; i++) {
+            sb.append(content.charAt(line, i));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Re-filters and re-ranks currently displayed completion suggestions in memory
+     * on the UI thread without background latency (<1ms).
+     */
+    public boolean refilterAutoCompletePopup() {
+        if (autoCompletePopup != null && autoCompletePopup.isShowing()) {
+            String prefix = getWordBeforeCursor();
+            int offset = content != null && cursor != null ? content.flatOffset(cursor) : 0;
+            return autoCompletePopup.filterAndRank(prefix, offset);
+        }
+        return false;
+    }
+
+    /**
+     * Checks if a debounced background completion query should run even after an instant
+     * UI re-filter (e.g. prefix was shortened via backspace or initial matches were clamped).
+     */
+    public boolean shouldScheduleBackgroundCompletionRefresh() {
+        if (autoCompletePopup == null || !autoCompletePopup.isShowing()) {
+            return true;
+        }
+        if (autoCompletePopup.getBaseItemCount() >= 35) {
+            return true;
+        }
+        String initialPrefix = autoCompletePopup.getInitialPrefix();
+        String currentPrefix = getWordBeforeCursor();
+        if (initialPrefix != null && currentPrefix.length() < initialPrefix.length()) {
+            return true;
+        }
+        return false;
+    }
+
     @VisibleForTesting
     @Nullable
     public AutoCompletePopup getAutoCompletePopupForTest() {
@@ -3096,13 +3196,47 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         boolean wasVisible = isAutoCompleteVisible();
         isDeletingText = true;
         wasAutoCompleteVisibleBeforeDelete = wasVisible;
+        char deletedChar = '\0';
+        boolean singleCharDeleted = false;
+        if (wasVisible && content != null && cursor != null) {
+            if (hasSelection()) {
+                int start = getSelectionStart();
+                int end = getSelectionEnd();
+                if (end - start == 1) {
+                    ContentPosition p = content.positionAt(start);
+                    if (p.line < content.lineCount() && p.column < content.lineLength(p.line)) {
+                        deletedChar = content.charAt(p.line, p.column);
+                        singleCharDeleted = true;
+                    }
+                }
+            } else {
+                int flat = content.flatOffset(cursor);
+                if (flat > 0) {
+                    ContentPosition p = content.positionAt(flat - 1);
+                    if (p.line < content.lineCount() && p.column < content.lineLength(p.line)) {
+                        deletedChar = content.charAt(p.line, p.column);
+                        singleCharDeleted = true;
+                    }
+                }
+            }
+        }
         try {
             deletionAction.run();
         } finally {
             isDeletingText = false;
         }
         if (wasVisible) {
-            scheduleAutoComplete();
+            if (singleCharDeleted && isIdentifierCharForCurrentFile(deletedChar)) {
+                // Instantly re-filter and re-rank on deletion of an identifier character (<1ms)
+                refilterAutoCompletePopup();
+                scheduleAutoComplete();
+            } else if (singleCharDeleted && (deletedChar == '.' || deletedChar == ':' || deletedChar == '<' || deletedChar == '/' || deletedChar == '@')) {
+                // Backspacing over a trigger character terminates active member/tag completion
+                dismissAutoCompletePopup();
+                cancelAutoComplete();
+            } else {
+                scheduleAutoComplete();
+            }
         } else {
             cancelAutoComplete();
         }
@@ -5778,6 +5912,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     identCol--;
                 } else break;
             }
+            int currentWordLen = cursor.column - identCol;
+
+            // Update matched item replacement length if standard completion
+            if (!item.isSnippetChoice() && item.getReplaceAfterLength() <= 0
+                    && (item.getAdditionalTextEdits() == null || item.getAdditionalTextEdits().isEmpty())) {
+                item.setReplaceLength(currentWordLen);
+            }
 
             int col;
             if (item.getReplaceLength() > 0) {
@@ -5786,7 +5927,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     col = identCol;
                 }
             } else if (item.getReplaceLength() == 0) {
-                col = cursor.column;
+                if (currentWordLen > 0) {
+                    col = identCol;
+                } else {
+                    col = cursor.column;
+                }
             } else {
                 col = identCol;
                 if (col > 0 && linePrefix.charAt(col - 1) == '<' && insertText.startsWith("<")) {
@@ -7296,7 +7441,22 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             if (endsWithCompletionTerminator(text)) {
                 editor.cancelAutoComplete();
             } else {
-                editor.scheduleAutoComplete();
+                boolean fastFiltered = false;
+                char typed = text.charAt(0);
+                boolean isTemplateDollar = typed == '$' && editor.isDollarTemplateTriggerAtCursor();
+                if (editor.isAutoCompletePopupShowing() && text.length() == 1
+                        && editor.isIdentifierCharForCurrentFile(typed) && !isTemplateDollar) {
+                    fastFiltered = editor.refilterAutoCompletePopup();
+                }
+                if (fastFiltered) {
+                    if (editor.shouldScheduleBackgroundCompletionRefresh()) {
+                        editor.scheduleAutoComplete();
+                    } else {
+                        editor.cancelAutoComplete();
+                    }
+                } else {
+                    editor.scheduleAutoComplete();
+                }
             }
             editor.mainHandler.removeCallbacks(editor.bracketMatchRunnable);
             editor.mainHandler.postDelayed(editor.bracketMatchRunnable, 150);
@@ -7347,7 +7507,22 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             if (replacement == null || replacement.isEmpty() || endsWithCompletionTerminator(replacement)) {
                 editor.cancelAutoComplete();
             } else {
-                editor.scheduleAutoComplete();
+                boolean fastFiltered = false;
+                char typed = replacement.charAt(0);
+                boolean isTemplateDollar = typed == '$' && editor.isDollarTemplateTriggerAtCursor();
+                if (editor.isAutoCompletePopupShowing() && replacement.length() == 1
+                        && editor.isIdentifierCharForCurrentFile(typed) && !isTemplateDollar) {
+                    fastFiltered = editor.refilterAutoCompletePopup();
+                }
+                if (fastFiltered) {
+                    if (editor.shouldScheduleBackgroundCompletionRefresh()) {
+                        editor.scheduleAutoComplete();
+                    } else {
+                        editor.cancelAutoComplete();
+                    }
+                } else {
+                    editor.scheduleAutoComplete();
+                }
             }
         }
 

@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
 import com.cocode.vcode.ide.core.language.js.DocCommentParser;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
@@ -282,7 +283,12 @@ public final class JsLspServer implements LspServer {
         if (offset < 0) offset = doc.text.length();
 
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
-        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset);
+        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
+                .normalizedUri(doc.uri)
+                .docVersion(doc.version)
+                .currentFile(new File(doc.uri))
+                .build();
+        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
         if (suggestions == null || suggestions.isEmpty()) return Collections.emptyList();
 
         List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> out = new ArrayList<>(suggestions.size());
@@ -301,7 +307,12 @@ public final class JsLspServer implements LspServer {
         if (offset < 0) offset = doc.text.length();
 
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
-        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset);
+        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
+                .normalizedUri(doc.uri)
+                .docVersion(doc.version)
+                .currentFile(new File(doc.uri))
+                .build();
+        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
         if (suggestions == null) return Collections.emptyList();
 
         return convertCompletions(suggestions);

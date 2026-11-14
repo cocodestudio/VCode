@@ -8,6 +8,7 @@ import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
@@ -162,8 +163,16 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
                 }
                 if (vJs != null) {
-                    jsEngine.setClassicScriptMode(!activeRegion.isModule);
-                    return jsEngine.getSuggestions(vJs, cursorPos);
+                    ensureHtmlSelectorsResolved(fullText);
+                    ensureHtmlJsSymbolsResolved(fullText);
+                    CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
+                            .currentFile(currentFile)
+                            .classicScriptMode(!activeRegion.isModule)
+                            .scopedHtmlSymbols(cachedHtmlJsSymbols)
+                            .scopedHtmlIds(cachedHtmlIdItems)
+                            .scopedHtmlClasses(cachedHtmlClassItems)
+                            .build();
+                    return jsEngine.getSuggestions(vJs, cursorPos, reqCtx);
                 }
             }
         }
@@ -195,8 +204,14 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 String typedValue = ctx.currentAttributeValue != null ? ctx.currentAttributeValue : "";
                 ensureHtmlSelectorsResolved(fullText);
                 ensureHtmlJsSymbolsResolved(fullText);
-                jsEngine.setClassicScriptMode(true);
-                List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length()));
+                CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
+                        .currentFile(currentFile)
+                        .classicScriptMode(true)
+                        .scopedHtmlSymbols(cachedHtmlJsSymbols)
+                        .scopedHtmlIds(cachedHtmlIdItems)
+                        .scopedHtmlClasses(cachedHtmlClassItems)
+                        .build();
+                List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length(), reqCtx));
                 String eventWord = getWordBeforeCursor(typedValue, typedValue.length());
                 Set<String> seen = new HashSet<>();
                 for (CompletionItem ci : jsItems) {

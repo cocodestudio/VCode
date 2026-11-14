@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.databinding.ItemAutocompleteSuggestionBinding;
 import com.cocode.vcode.ide.databinding.PopupAutocompleteBinding;
@@ -27,7 +28,9 @@ import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.UiUtils;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Custom completion suggestion overlay for the editor view.
@@ -53,6 +56,9 @@ public class AutoCompletePopup {
     private int activeCursorOffset;
     private int lastPopupX;
     private int lastPopupY;
+    private List<CompletionItem> baseItems = new ArrayList<>();
+    private int initialShowCursorOffset = 0;
+    private String initialPrefix = "";
 
     public AutoCompletePopup(Context context) {
         this.context = context;
@@ -109,19 +115,45 @@ public class AutoCompletePopup {
     public void show(List<CompletionItem> items, View editorView, int cursorOffset) {
         this.activeEditorView = editorView;
         this.activeCursorOffset = cursorOffset;
+        this.initialShowCursorOffset = cursorOffset;
+        if (editorView instanceof CodeEditText) {
+            this.initialPrefix = ((CodeEditText) editorView).getWordBeforeCursor();
+        } else {
+            this.initialPrefix = "";
+        }
 
         if (items == null || items.isEmpty()) {
+            this.baseItems = new ArrayList<>();
             dismiss();
             return;
         }
 
-        // Reset selection to top when new suggestions arrive
+        // Cache base items for instantaneous in-memory fuzzy filtering on subsequent keystrokes
+        this.baseItems = new ArrayList<>();
+        for (CompletionItem item : items) {
+            if (item != null) {
+                if (item.getInitialReplaceLength() < 0 && item.getReplaceLength() >= 0) {
+                    item.setInitialReplaceLength(item.getReplaceLength());
+                }
+                if (item.getInitialSortScore() < 0 && item.getSortScore() >= 0) {
+                    item.setInitialSortScore(item.getSortScore());
+                }
+                this.baseItems.add(item);
+            }
+        }
         selectedIndex = 0;
         adapter.setItems(items);
         adapter.setSelectedIndex(selectedIndex);
 
         updateDocPreview(adapter.getItemAt(selectedIndex));
         repositionPopup(editorView, cursorOffset);
+    }
+
+    public void show(List<CompletionItem> items, View editorView, int cursorOffset, @Nullable String prefix) {
+        show(items, editorView, cursorOffset);
+        if (prefix != null) {
+            this.initialPrefix = prefix;
+        }
     }
 
     /**
@@ -134,10 +166,191 @@ public class AutoCompletePopup {
         if (newItems == null || newItems.isEmpty() || !popupWindow.isShowing()) {
             return;
         }
+        for (CompletionItem item : newItems) {
+            if (item != null && item.getLabel() != null) {
+                boolean found = false;
+                for (CompletionItem existing : baseItems) {
+                    if (existing != null && item.getLabel().equals(existing.getLabel())) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    if (item.getInitialReplaceLength() < 0 && item.getReplaceLength() >= 0) {
+                        item.setInitialReplaceLength(item.getReplaceLength());
+                    }
+                    if (item.getInitialSortScore() < 0 && item.getSortScore() >= 0) {
+                        item.setInitialSortScore(item.getSortScore());
+                    }
+                    baseItems.add(item);
+                }
+            }
+        }
         adapter.appendUniqueItems(newItems);
         if (activeEditorView != null) {
             repositionPopup(activeEditorView, activeCursorOffset);
         }
+    }
+
+    /**
+     * Filters and ranks candidate items against the current word prefix in memory.
+     * Preserves proximity tier boost, updates replaceLength according to regression guardrails,
+     * and sorts deterministically.
+     */
+    @NonNull
+    public static List<CompletionItem> filterAndRankItems(@NonNull List<CompletionItem> sourceItems,
+                                                         @Nullable String currentPrefix,
+                                                         int currentCursorOffset,
+                                                         int initialShowCursorOffset) {
+        return filterAndRankItems(sourceItems, currentPrefix, null, currentCursorOffset, initialShowCursorOffset);
+    }
+
+    /**
+     * Filters and ranks candidate items with bidirectional delta calculation based on initialPrefix.
+     */
+    @NonNull
+    public static List<CompletionItem> filterAndRankItems(@NonNull List<CompletionItem> sourceItems,
+                                                         @Nullable String currentPrefix,
+                                                         @Nullable String initialPrefix,
+                                                         int currentCursorOffset,
+                                                         int initialShowCursorOffset) {
+        if (sourceItems.isEmpty()) {
+            return Collections.emptyList();
+        }
+        for (CompletionItem item : sourceItems) {
+            if (item != null) {
+                if (item.getInitialReplaceLength() < 0 && item.getReplaceLength() >= 0) {
+                    item.setInitialReplaceLength(item.getReplaceLength());
+                }
+                if (item.getInitialSortScore() < 0 && item.getSortScore() >= 0) {
+                    item.setInitialSortScore(item.getSortScore());
+                }
+            }
+        }
+        int prefixLen = currentPrefix != null ? currentPrefix.length() : 0;
+        int delta;
+        if (initialPrefix != null) {
+            delta = prefixLen - initialPrefix.length();
+        } else {
+            delta = currentCursorOffset - initialShowCursorOffset;
+        }
+        List<CompletionItem> filtered;
+
+        if (currentPrefix == null || currentPrefix.isEmpty()) {
+            filtered = new ArrayList<>();
+            for (CompletionItem item : sourceItems) {
+                if (item == null) continue;
+                updateItemReplaceLength(item, 0, delta);
+                int baseScore = item.getInitialSortScore() >= 0 ? item.getInitialSortScore() : 0;
+                item.setSortScore(baseScore + item.getProximityBoost());
+                filtered.add(item);
+            }
+            Collections.sort(filtered, (a, b) -> {
+                int scoreDiff = b.getSortScore() - a.getSortScore();
+                if (scoreDiff != 0) return scoreDiff;
+                int boostDiff = b.getProximityBoost() - a.getProximityBoost();
+                if (boostDiff != 0) return boostDiff;
+                return b.getTypePriority() - a.getTypePriority();
+            });
+            if (filtered.size() > 35) {
+                filtered = filtered.subList(0, 35);
+            }
+        } else {
+            String lowerPrefix = currentPrefix.toLowerCase(Locale.ROOT);
+            filtered = new ArrayList<>();
+            for (CompletionItem item : sourceItems) {
+                if (item == null || item.getLabel() == null) continue;
+                if ("Word".equals(item.getDetail()) && item.getLabel().equalsIgnoreCase(currentPrefix)) {
+                    continue;
+                }
+                int score = AutoCompleteEngine.computeFuzzyScore(item.getLabel(), lowerPrefix);
+                if (item.getFilterText() != null && !item.getFilterText().isEmpty()) {
+                    int filterScore = AutoCompleteEngine.computeFuzzyScore(item.getFilterText(), lowerPrefix);
+                    if (filterScore > score) {
+                        score = filterScore;
+                    }
+                }
+                if (score > 0) {
+                    updateItemReplaceLength(item, prefixLen, delta);
+                    int totalScore = score + item.getProximityBoost();
+                    item.setSortScore(totalScore);
+                    filtered.add(item);
+                }
+            }
+            Collections.sort(filtered, (a, b) -> {
+                int scoreDiff = b.getSortScore() - a.getSortScore();
+                if (scoreDiff != 0) return scoreDiff;
+                int boostDiff = b.getProximityBoost() - a.getProximityBoost();
+                if (boostDiff != 0) return boostDiff;
+                return b.getTypePriority() - a.getTypePriority();
+            });
+            if (filtered.size() > 35) {
+                filtered = filtered.subList(0, 35);
+            }
+        }
+        return filtered;
+    }
+
+    private static void updateItemReplaceLength(@NonNull CompletionItem item, int prefixLen, int delta) {
+        if (item.isSnippetChoice()) {
+            // REGRESSION GUARD: Do NOT overwrite replaceLength on snippet choice items
+            return;
+        }
+        if (item.getReplaceAfterLength() > 0
+                || (item.getAdditionalTextEdits() != null && !item.getAdditionalTextEdits().isEmpty())) {
+            // Explicit full-range edit or custom replaceAfterLength: adjust for ALL delta (grew, same, or backspaced)
+            int initLen = Math.max(0, item.getInitialReplaceLength());
+            item.setReplaceLength(Math.max(0, initLen + delta));
+        } else {
+            // Standard identifier / member completion: update replacement length to match prefix length
+            item.setReplaceLength(prefixLen);
+        }
+    }
+
+    /**
+     * Immediately re-filters and re-ranks currently displayed suggestions in memory
+     * on the UI thread using fuzzy matching against {@code currentPrefix}.
+     * Returns true if suggestions remain visible, or false if dismissed due to no matches.
+     */
+    public boolean filterAndRank(String currentPrefix) {
+        return filterAndRank(currentPrefix, activeCursorOffset);
+    }
+
+    public boolean filterAndRank(String currentPrefix, int cursorOffset) {
+        if (!isShowing() || baseItems == null || baseItems.isEmpty()) {
+            return false;
+        }
+        this.activeCursorOffset = cursorOffset;
+        List<CompletionItem> filtered = filterAndRankItems(baseItems, currentPrefix, initialPrefix, cursorOffset, initialShowCursorOffset);
+
+        if (filtered.isEmpty()) {
+            dismiss();
+            return false;
+        }
+
+        selectedIndex = 0;
+        adapter.setItems(filtered);
+        adapter.setSelectedIndex(selectedIndex);
+        updateDocPreview(adapter.getItemAt(selectedIndex));
+        repositionPopup(activeEditorView, activeCursorOffset);
+        return true;
+    }
+
+    @NonNull
+    public List<CompletionItem> getBaseItems() {
+        return Collections.unmodifiableList(baseItems);
+    }
+
+    public int getBaseItemCount() {
+        return baseItems != null ? baseItems.size() : 0;
+    }
+
+    public String getInitialPrefix() {
+        return initialPrefix != null ? initialPrefix : "";
+    }
+
+    public int getInitialShowCursorOffset() {
+        return initialShowCursorOffset;
     }
 
     public void dismiss() {
@@ -146,6 +359,11 @@ public class AutoCompletePopup {
         }
         selectedIndex = 0;
         activeEditorView = null;
+        initialPrefix = "";
+        initialShowCursorOffset = 0;
+        if (baseItems != null) {
+            baseItems.clear();
+        }
     }
 
     public boolean isShowing() {

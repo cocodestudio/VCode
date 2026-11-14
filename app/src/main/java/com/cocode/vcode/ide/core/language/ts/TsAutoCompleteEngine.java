@@ -2,7 +2,10 @@ package com.cocode.vcode.ide.core.language.ts;
 
 import android.content.Context;
 
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsContextScanner;
 import com.cocode.vcode.ide.core.language.js.JsKeywords;
@@ -56,10 +59,15 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
     @Override
     public List<CompletionItem> getSuggestions(String fullText, int cursorPos) {
+        return getSuggestions(fullText, cursorPos, null);
+    }
+
+    @Override
+    public List<CompletionItem> getSuggestions(String fullText, int cursorPos, @Nullable CompletionRequestContext requestContext) {
         if (fullText == null || cursorPos < 0 || cursorPos > fullText.length())
             return new ArrayList<>();
 
-        ensureDocumentIndexed(fullText);
+        ensureDocumentIndexed(fullText, requestContext);
 
         JsContextScanner.JsContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveJsContext(getActiveParseResult(fullText, "typescript"), fullText, cursorPos, true);
 
@@ -87,7 +95,7 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
         // 4. Dot-member access completions (strictly isolated to object members)
         if (ctx.type == JsContextScanner.ContextType.DOT_MEMBER) {
-            return super.getSuggestions(fullText, cursorPos);
+            return super.getSuggestions(fullText, cursorPos, requestContext);
         }
 
         // 5. TypeScript type annotation, generic type argument, or type assertion positions
@@ -110,17 +118,17 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
         // 8. Event name string completions
         if (ctx.type == JsContextScanner.ContextType.EVENT_NAME) {
-            return super.getSuggestions(fullText, cursorPos);
+            return super.getSuggestions(fullText, cursorPos, requestContext);
         }
 
         // 9. DOM getElementById ID completions
         if (ctx.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID) {
-            return super.getSuggestions(fullText, cursorPos);
+            return super.getSuggestions(fullText, cursorPos, requestContext);
         }
 
         // 10. DOM querySelector CSS selector completions
         if (ctx.type == JsContextScanner.ContextType.DOM_SELECTOR) {
-            return super.getSuggestions(fullText, cursorPos);
+            return super.getSuggestions(fullText, cursorPos, requestContext);
         }
 
         // 11. Fallback check for type annotation position
@@ -129,7 +137,7 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         }
 
         // 12. Lexical scope, globals and keywords
-        List<CompletionItem> base = super.getSuggestions(fullText, cursorPos);
+        List<CompletionItem> base = super.getSuggestions(fullText, cursorPos, requestContext);
         if (ctx.word.isEmpty()) return base;
 
         List<CompletionItem> tsItems = new ArrayList<>();

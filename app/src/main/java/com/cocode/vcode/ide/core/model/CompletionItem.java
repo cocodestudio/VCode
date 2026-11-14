@@ -11,8 +11,10 @@ public class CompletionItem {
     private String detail;
     private Type type;
     private int replaceLength = -1;
+    private int initialReplaceLength = -1;
     private int replaceAfterLength = 0;
     private int sortScore = 0;
+    private int initialSortScore = -1;
     /**
      * Absolute URI of the file this completion came from. Used by
      * cross-file completion to remember the source
@@ -83,8 +85,10 @@ public class CompletionItem {
         this.type = other.type;
         this.cursorOffset = other.cursorOffset;
         this.replaceLength = other.replaceLength;
+        this.initialReplaceLength = other.initialReplaceLength;
         this.replaceAfterLength = other.replaceAfterLength;
         this.sortScore = other.sortScore;
+        this.initialSortScore = other.initialSortScore;
         this.sourceUri = other.sourceUri;
         this.autoImportPath = other.autoImportPath;
         this.proximityBoost = other.proximityBoost;
@@ -187,6 +191,17 @@ public class CompletionItem {
 
     public void setReplaceLength(int replaceLength) {
         this.replaceLength = replaceLength;
+        if (this.initialReplaceLength < 0) {
+            this.initialReplaceLength = replaceLength;
+        }
+    }
+
+    public int getInitialReplaceLength() {
+        return initialReplaceLength >= 0 ? initialReplaceLength : replaceLength;
+    }
+
+    public void setInitialReplaceLength(int initialReplaceLength) {
+        this.initialReplaceLength = initialReplaceLength;
     }
 
     public int getReplaceAfterLength() {
@@ -203,6 +218,17 @@ public class CompletionItem {
 
     public void setSortScore(int sortScore) {
         this.sortScore = sortScore;
+        if (this.initialSortScore < 0) {
+            this.initialSortScore = sortScore;
+        }
+    }
+
+    public int getInitialSortScore() {
+        return initialSortScore >= 0 ? initialSortScore : sortScore;
+    }
+
+    public void setInitialSortScore(int initialSortScore) {
+        this.initialSortScore = initialSortScore;
     }
 
     /**

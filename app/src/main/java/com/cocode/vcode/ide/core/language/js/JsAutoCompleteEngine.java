@@ -41,6 +41,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -73,49 +74,80 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
     // Instance state
     private final List<CompletionItem> builtinItems = new ArrayList<>();
-    private final List<CompletionItem> cachedGenericSymbols = new ArrayList<>();
-    private final Map<String, String> varTypeMap = new HashMap<>();
-    private int lastTextHash = 0;
-    private JsSyntaxTree cachedTree;
-    private com.cocode.vcode.ide.core.diagnostic.util.TokenStream cachedTokens;
-    private ScopeTree cachedScopeTree;
-    private final Map<String, List<String>> bufferObjectShapes = new HashMap<>();
-    private final Map<String, CompletionItem> bufferDeclarations = new LinkedHashMap<>();
 
-    private List<CompletionItem> scopedHtmlSymbols;
-    private List<CompletionItem> scopedHtmlIds;
-    private List<CompletionItem> scopedHtmlClasses;
-    private boolean classicScriptMode = false;
+    // Request-scoped analysis & thread-confinement
+    private static final int MAX_ANALYSIS_CACHE_SIZE = 64;
+    private static final Map<String, JsDocumentAnalysis> ANALYSIS_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, JsDocumentAnalysis>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, JsDocumentAnalysis> eldest) {
+                    return size() > MAX_ANALYSIS_CACHE_SIZE;
+                }
+            }
+    );
 
-    public void setScopedHtmlSymbols(List<CompletionItem> symbols) {
-        this.scopedHtmlSymbols = symbols;
+    private final ThreadLocal<JsDocumentAnalysis> currentAnalysis = new ThreadLocal<>();
+    private volatile JsDocumentAnalysis lastAnalysis = JsDocumentAnalysis.EMPTY;
+
+    // Thread-local fallbacks for legacy mutable setters so singletons remain safe across workers
+    private final ThreadLocal<List<CompletionItem>> threadScopedHtmlSymbols = new ThreadLocal<>();
+    private final ThreadLocal<List<CompletionItem>> threadScopedHtmlIds = new ThreadLocal<>();
+    private final ThreadLocal<List<CompletionItem>> threadScopedHtmlClasses = new ThreadLocal<>();
+    private final ThreadLocal<Boolean> threadClassicScriptMode = new ThreadLocal<>();
+
+    @NonNull
+    public JsDocumentAnalysis getCurrentAnalysis() {
+        JsDocumentAnalysis analysis = currentAnalysis.get();
+        if (analysis != null) {
+            return analysis;
+        }
+        return lastAnalysis != null ? lastAnalysis : JsDocumentAnalysis.EMPTY;
     }
 
-    public void setScopedHtmlIdsAndClasses(List<CompletionItem> ids, List<CompletionItem> classes) {
-        this.scopedHtmlIds = ids;
-        this.scopedHtmlClasses = classes;
+    public void setScopedHtmlSymbols(@Nullable List<CompletionItem> symbols) {
+        this.threadScopedHtmlSymbols.set(symbols != null ? Collections.unmodifiableList(new ArrayList<>(symbols)) : null);
+    }
+
+    public void setScopedHtmlIdsAndClasses(@Nullable List<CompletionItem> ids, @Nullable List<CompletionItem> classes) {
+        this.threadScopedHtmlIds.set(ids != null ? Collections.unmodifiableList(new ArrayList<>(ids)) : null);
+        this.threadScopedHtmlClasses.set(classes != null ? Collections.unmodifiableList(new ArrayList<>(classes)) : null);
     }
 
     /**
      * Enables classic (non-module) script mode, e.g. for inline {@code <script>} tags
      * or JS files loaded without {@code type="module"}, suppressing ES6 import edits.
+     * Confined to the calling thread so singleton instances are never corrupted globally.
      */
     public void setClassicScriptMode(boolean classicScriptMode) {
-        this.classicScriptMode = classicScriptMode;
+        this.threadClassicScriptMode.set(classicScriptMode);
     }
 
     public boolean isClassicScriptMode() {
-        return classicScriptMode;
+        JsDocumentAnalysis analysis = currentAnalysis.get();
+        if (analysis != null) {
+            return analysis.isClassicScriptMode();
+        }
+        Boolean b = threadClassicScriptMode.get();
+        return b != null ? b : false;
     }
 
-    private boolean isScopedHtmlId(String token) {
-        if (scopedHtmlIds == null || token == null) return false;
-        for (CompletionItem ci : scopedHtmlIds) {
-            if (token.equals(ci.getLabel())) {
-                return true;
-            }
-        }
-        return false;
+    private boolean isScopedHtmlId(@Nullable String token) {
+        return getCurrentAnalysis().isScopedHtmlId(token);
+    }
+
+    @Nullable
+    private List<CompletionItem> getScopedHtmlSymbolsFallback() {
+        return threadScopedHtmlSymbols.get();
+    }
+
+    @Nullable
+    private List<CompletionItem> getScopedHtmlIdsFallback() {
+        return threadScopedHtmlIds.get();
+    }
+
+    @Nullable
+    private List<CompletionItem> getScopedHtmlClassesFallback() {
+        return threadScopedHtmlClasses.get();
     }
     public JsAutoCompleteEngine(Context context) {
         super(context);
@@ -173,6 +205,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     public static synchronized void resetForTest() {
         CACHED_CSS_STYLE_ITEMS = null;
         BuiltinTypeTable.clear();
+        ANALYSIS_CACHE.clear();
     }
 
     /**
@@ -417,10 +450,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     @Override
     public void setCurrentFile(File file) {
         super.setCurrentFile(file);
-        this.scopedHtmlSymbols = null;
-        this.scopedHtmlIds = null;
-        this.scopedHtmlClasses = null;
-        this.classicScriptMode = false;
+        this.threadScopedHtmlSymbols.remove();
+        this.threadScopedHtmlIds.remove();
+        this.threadScopedHtmlClasses.remove();
+        this.threadClassicScriptMode.remove();
         if (pathEngine != null) {
             pathEngine.setCurrentFile(file);
         }
@@ -479,8 +512,21 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     // Main entry point
     @Override
     public List<CompletionItem> getSuggestions(String fullText, int cursorPos) {
+        return getSuggestions(fullText, cursorPos, null);
+    }
+
+    public List<CompletionItem> getSuggestions(String fullText, int cursorPos, @Nullable CompletionRequestContext requestContext) {
         if (fullText == null || fullText.isEmpty()) return new ArrayList<>();
-        ensureDocumentIndexed(fullText);
+        JsDocumentAnalysis analysis = ensureDocumentIndexed(fullText, requestContext);
+        currentAnalysis.set(analysis);
+        try {
+            return computeSuggestionsInternal(fullText, cursorPos, requestContext, analysis);
+        } finally {
+            currentAnalysis.remove();
+        }
+    }
+
+    private List<CompletionItem> computeSuggestionsInternal(String fullText, int cursorPos, @Nullable CompletionRequestContext requestContext, @NonNull JsDocumentAnalysis analysis) {
         if (cursorPos < 0 || cursorPos > fullText.length()) return new ArrayList<>();
 
         String langId = getLanguageId();
@@ -611,6 +657,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             added.add(item.getLabel());
         }
 
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
+        List<CompletionItem> cachedGenericSymbols = analysis.getGenericSymbols();
+        Map<String, CompletionItem> bufferDeclarations = analysis.getBufferDeclarations();
+        List<CompletionItem> scopedHtmlSymbols = !analysis.getScopedHtmlSymbols().isEmpty() ? analysis.getScopedHtmlSymbols() : null;
+        List<CompletionItem> scopedHtmlIds = !analysis.getScopedHtmlIds().isEmpty() ? analysis.getScopedHtmlIds() : null;
+
         if (cachedTree != null && cachedScopeTree != null) {
             int currentScope = cachedScopeTree.findScopeAt(cursorPos, cachedTree);
             for (String name : cachedScopeTree.symbols.keySet()) {
@@ -723,7 +776,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
-        boolean isClassicScript = classicScriptMode || indexService.isClassicScriptFile(currentFile);
+        boolean isClassicScript = isClassicScriptMode() || indexService.isClassicScriptFile(currentFile);
         boolean isExplicitModule = !isClassicScript && indexService.isExplicitModuleScriptFile(currentFile);
 
         String currentRelPath = null;
@@ -906,8 +959,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
     private List<CompletionItem> collectDomIdCandidates() {
         // Keep active HTML buffer isolation intact when HtmlAutoCompleteEngine scopes IDs explicitly.
-        if (scopedHtmlIds != null) {
-            return scopedHtmlIds;
+        List<CompletionItem> scoped = getCurrentAnalysis().getScopedHtmlIds();
+        if (scoped != null && !scoped.isEmpty()) {
+            return scoped;
+        }
+        List<CompletionItem> fallback = getScopedHtmlIdsFallback();
+        if (fallback != null && !fallback.isEmpty()) {
+            return fallback;
         }
         Map<String, CompletionItem> byCleanName = new LinkedHashMap<>();
         List<IndexSymbolEntry> liveIds = WorkspaceIndexService.getInstance().queryPrefix("html:id:");
@@ -938,8 +996,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private List<CompletionItem> collectDomClassCandidates() {
-        if (scopedHtmlClasses != null) {
-            return scopedHtmlClasses;
+        List<CompletionItem> scoped = getCurrentAnalysis().getScopedHtmlClasses();
+        if (scoped != null && !scoped.isEmpty()) {
+            return scoped;
+        }
+        List<CompletionItem> fallback = getScopedHtmlClassesFallback();
+        if (fallback != null && !fallback.isEmpty()) {
+            return fallback;
         }
         Map<String, CompletionItem> byCleanName = new LinkedHashMap<>();
         List<IndexSymbolEntry> liveClasses = WorkspaceIndexService.getInstance().queryPrefix("css:class:");
@@ -1080,6 +1143,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         // Exclude class bodies, switch statements, and block-level code scopes
+        JsSyntaxTree cachedTree = getCurrentAnalysis().getSyntaxTree();
         if (cachedTree != null && cachedTree.nodesByOffset != null && cachedTree.nodeCount > 1) {
             int deepest = 0;
             int minLen = Integer.MAX_VALUE;
@@ -1305,7 +1369,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      */
     private int findMatchingBrace(String text, int cursorPos) {
         int depth = 0;
-        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = cachedTokens;
+        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = getCurrentAnalysis().getTokens();
         for (int i = cursorPos - 1; i >= 0; i--) {
             if (tokens != null && i < tokens.length) {
                 byte t = tokens.types[i];
@@ -1872,6 +1936,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     private String inferCallbackParamType(String paramName, int dotPos, String text) {
         if (paramName == null || paramName.isEmpty()) return null;
 
+        JsDocumentAnalysis analysis = getCurrentAnalysis();
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
+        Map<String, String> varTypeMap = analysis.getVarTypeMap();
+
         if (cachedScopeTree != null && cachedTree != null) {
             int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
             int[] sym = cachedScopeTree.lookupSymbol(paramName, scopeId, dotPos, cachedTree);
@@ -2071,6 +2140,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         String importModulePath = null;
         String importedName = baseToken;
 
+        JsDocumentAnalysis analysis = getCurrentAnalysis();
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
+
         if (cachedTree != null && cachedScopeTree != null) {
             int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
             int[] sym = cachedScopeTree.lookupSymbol(baseToken, scopeId, dotPos, cachedTree);
@@ -2245,6 +2318,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private List<CompletionItem> getMemberCompletions(String text, int dotPos, String word, @Nullable String receiverExpression) {
+        JsDocumentAnalysis analysis = getCurrentAnalysis();
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
+        ConcurrentHashMap<String, String> varTypeMap = analysis.getVarTypeMapInternal();
+        ConcurrentHashMap<String, List<String>> bufferObjectShapes = analysis.getBufferObjectShapesInternal();
+
         List<String> chain = extractChainBeforeDot(text, dotPos);
         if (receiverExpression != null && !receiverExpression.trim().isEmpty()) {
             String trimmedReceiver = receiverExpression.trim();
@@ -3529,6 +3608,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private List<String> extractChainBeforeDot(String text, int dotPos) {
+        JsDocumentAnalysis analysis = getCurrentAnalysis();
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
+        Map<String, String> varTypeMap = analysis.getVarTypeMap();
+
         List<String> chain = new ArrayList<>();
         int i = dotPos - 1;
         while (i >= 0) {
@@ -3792,7 +3876,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private String[] findReturnShapeDFS(int nodeId) {
-        return findReturnShapeDFS(cachedTree, nodeId);
+        return findReturnShapeDFS(getCurrentAnalysis().getSyntaxTree(), nodeId);
     }
 
     private int findReturnObjectLiteralNode(JsSyntaxTree tree, int nodeId) {
@@ -3844,7 +3928,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private String getShapeOfProperty(int objNodeId, String propName) {
-        return getShapeOfProperty(cachedTree, objNodeId, propName);
+        return getShapeOfProperty(getCurrentAnalysis().getSyntaxTree(), objNodeId, propName);
     }
 
     private int findPropertyNodeId(JsSyntaxTree tree, int parentNodeId, String propName) {
@@ -3879,7 +3963,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private int findPropertyNodeId(int parentNodeId, String propName) {
-        return findPropertyNodeId(cachedTree, parentNodeId, propName);
+        return findPropertyNodeId(getCurrentAnalysis().getSyntaxTree(), parentNodeId, propName);
     }
 
     private int findChildObjectLiteral(JsSyntaxTree tree, int nodeId) {
@@ -4121,6 +4205,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      * Checks if the cursor offset is within the declaring class boundaries.
      */
     private boolean isCursorInsideClass(int dotPos, int classNodeId) {
+        JsSyntaxTree cachedTree = getCurrentAnalysis().getSyntaxTree();
         if (cachedTree == null || classNodeId <= 0 || classNodeId >= cachedTree.nodeCount) return false;
         return dotPos >= cachedTree.nodeStart[classNodeId] && dotPos <= cachedTree.nodeEnd[classNodeId];
     }
@@ -4129,6 +4214,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      * Returns members for `this.` by inspecting the enclosing class body or object literal.
      */
     private List<CompletionItem> getCurrentClassMembers(int dotPos) {
+        JsDocumentAnalysis analysis = getCurrentAnalysis();
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
         if (cachedTree == null || cachedScopeTree == null) return new ArrayList<>();
 
         int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
@@ -4181,6 +4269,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      * Resolves inherited members for `super.` completion in derived classes.
      */
     private List<CompletionItem> getSuperClassMembers(int dotPos) {
+        JsDocumentAnalysis analysis = getCurrentAnalysis();
+        JsSyntaxTree cachedTree = analysis.getSyntaxTree();
+        ScopeTree cachedScopeTree = analysis.getScopeTree();
         if (cachedTree == null || cachedScopeTree == null) return new ArrayList<>();
 
         int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
@@ -4239,6 +4330,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
      * Resolves class members directly from the AST and shape table for a named class.
      */
     private List<CompletionItem> getLocalClassMembers(String className) {
+        JsSyntaxTree cachedTree = getCurrentAnalysis().getSyntaxTree();
         if (cachedTree == null) return new ArrayList<>();
         for (int i = 1; i < cachedTree.nodeCount; i++) {
             if (cachedTree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL && className.equals(cachedTree.nodeName[i])) {
@@ -4388,80 +4480,125 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     // Document symbol indexing
+
+    public static String resolveAnalysisCacheKey(String text, @Nullable CompletionRequestContext requestContext, @Nullable File currentFile) {
+        int textLength = text != null ? text.length() : 0;
+        int textHash = text != null ? (text.hashCode() ^ (textLength << 16)) : 0;
+        if (requestContext != null && requestContext.getNormalizedUri() != null && !requestContext.getNormalizedUri().isEmpty()) {
+            return requestContext.getNormalizedUri() + "#" + requestContext.getDocVersion() + "#"
+                    + textLength + "#" + textHash
+                    + (requestContext.isClassicScriptMode() ? ":classic" : ":mod");
+        }
+        String path = (requestContext != null && requestContext.getCurrentFile() != null)
+                ? requestContext.getCurrentFile().getAbsolutePath()
+                : (currentFile != null ? currentFile.getAbsolutePath() : "");
+        return path + "#" + textLength + "#" + textHash;
+    }
+
+    public static void clearAnalysisCache() {
+        ANALYSIS_CACHE.clear();
+    }
+
     protected void ensureDocumentIndexed(String text) {
-        int len = text.length();
-        int hash = text.hashCode() ^ (len << 16);
-        if (hash == lastTextHash) return;
-        lastTextHash = hash;
-        varTypeMap.clear();
-        cachedGenericSymbols.clear();
-        bufferObjectShapes.clear();
-        bufferDeclarations.clear();
-        scanBufferDeclarations(text);
+        ensureDocumentIndexed(text, null);
+    }
+
+    public JsDocumentAnalysis ensureDocumentIndexed(String text, @Nullable CompletionRequestContext requestContext) {
+        String cacheKey = resolveAnalysisCacheKey(text, requestContext, currentFile);
+
+        JsDocumentAnalysis cached = ANALYSIS_CACHE.get(cacheKey);
+        if (cached != null && cached.matchesSource(text)) {
+            boolean reqClassic = requestContext != null ? requestContext.isClassicScriptMode() : isClassicScriptMode();
+            if (cached.isClassicScriptMode() == reqClassic) {
+                lastAnalysis = cached;
+                return cached;
+            }
+        }
+
+        JsDocumentAnalysis analysis = buildDocumentAnalysis(text, requestContext);
+        ANALYSIS_CACHE.put(cacheKey, analysis);
+        lastAnalysis = analysis;
+        return analysis;
+    }
+
+    public JsDocumentAnalysis buildDocumentAnalysis(String text, @Nullable CompletionRequestContext requestContext) {
+        int textLength = text.length();
+        int textHash = text.hashCode() ^ (textLength << 16);
+
+        ConcurrentHashMap<String, String> varTypeMap = new ConcurrentHashMap<>();
+        ConcurrentHashMap<String, List<String>> bufferObjectShapes = new ConcurrentHashMap<>();
+        Map<String, CompletionItem> bufferDeclarations = new LinkedHashMap<>();
+        List<CompletionItem> genericSymbols = new ArrayList<>();
+
+        scanBufferDeclarations(text, bufferDeclarations, bufferObjectShapes, varTypeMap);
 
         boolean parsedViaCst = false;
         ParseResult activePr = getActiveParseResult(text, getLanguageId());
+        JsSyntaxTree syntaxTree = null;
+        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = null;
+        ScopeTree scopeTree = null;
+
         if (activePr != null && !activePr.isClosed() && activePr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
             JsSyntaxTree tree = activePr.getSyntaxTree();
             if (tree != null && tree.nodeCount > 1) {
-                cachedTree = tree;
-                cachedTokens = null;
-                cachedScopeTree = ScopeTree.build(cachedTree);
+                syntaxTree = tree;
+                tokens = null;
+                scopeTree = ScopeTree.build(syntaxTree);
                 parsedViaCst = true;
             }
         }
 
         if (!parsedViaCst) {
-            cachedTokens = JsLexer.tokenize(text);
-            cachedTree = JsParser.parseFull(text, cachedTokens);
-            if (cachedTree != null) {
-                cachedTree.buildNodesByOffset();
+            tokens = JsLexer.tokenize(text);
+            syntaxTree = JsParser.parseFull(text, tokens);
+            if (syntaxTree != null) {
+                syntaxTree.buildNodesByOffset();
             }
-            cachedScopeTree = ScopeTree.build(cachedTree);
+            scopeTree = ScopeTree.build(syntaxTree);
         }
 
         CstContextResolver.populateScopeAndTypesFromCst(
                 parsedViaCst ? activePr : null,
                 text,
-                cachedScopeTree,
+                scopeTree,
                 varTypeMap,
-                cachedTree
+                syntaxTree
         );
 
         Set<String> builtinNames = new HashSet<>();
         for (CompletionItem item : builtinItems) builtinNames.add(item.getLabel());
 
-        if (cachedTree != null) {
-            for (int id = 1; id < cachedTree.nodeCount; id++) {
-                int type = cachedTree.nodeType[id];
-                String name = cachedTree.nodeName[id];
+        if (syntaxTree != null) {
+            for (int id = 1; id < syntaxTree.nodeCount; id++) {
+                int type = syntaxTree.nodeType[id];
+                String name = syntaxTree.nodeName[id];
                 if (name == null || name.isEmpty() || builtinNames.contains(name)) continue;
 
                 if (type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_PARAM) {
-                    if (cachedTree.nodeTypeAnn[id] != null) {
-                        String ann = cachedTree.nodeTypeAnn[id];
+                    if (syntaxTree.nodeTypeAnn[id] != null) {
+                        String ann = syntaxTree.nodeTypeAnn[id];
                         if (ann.startsWith("@ELEMENT_OF:") || ann.startsWith("@AWAIT_ELEMENT_OF:")) {
-                            ann = resolveElementType(text, ann, cachedTree.nodeStart[id]);
+                            ann = resolveElementType(text, ann, syntaxTree.nodeStart[id], syntaxTree, scopeTree, varTypeMap);
                         }
                         varTypeMap.put(name, ann);
                     } else {
-                        String jsDocType = extractJsDocType(text, cachedTree.nodeStart[id]);
+                        String jsDocType = extractJsDocType(text, syntaxTree.nodeStart[id]);
                         if (jsDocType != null) {
                             varTypeMap.put(name, jsDocType.toLowerCase());
                         } else if (type == JsSyntaxTree.N_VAR_DECL) {
-                            int declPos = cachedTree.nodeStart[id] + (name != null ? name.length() : 0);
-                            inferVariableType(text, declPos, name, text.length());
+                            int declPos = syntaxTree.nodeStart[id] + (name != null ? name.length() : 0);
+                            inferVariableType(text, declPos, name, text.length(), syntaxTree, scopeTree, varTypeMap);
                         }
                     }
                 } else if (type == JsSyntaxTree.N_IMPORT) {
-                    int child = cachedTree.nodeChild[id];
+                    int child = syntaxTree.nodeChild[id];
                     int childLoop = 0;
-                    while (child > 0 && child < cachedTree.nodeCount && ++childLoop <= cachedTree.nodeCount) {
-                        String cName = cachedTree.nodeName[child];
+                    while (child > 0 && child < syntaxTree.nodeCount && ++childLoop <= syntaxTree.nodeCount) {
+                        String cName = syntaxTree.nodeName[child];
                         if (cName != null && !cName.isEmpty()) {
-                            cachedGenericSymbols.add(new CompletionItem(cName, cName, "Module", CompletionItem.Type.KEYWORD, 0));
+                            genericSymbols.add(new CompletionItem(cName, cName, "Module", CompletionItem.Type.KEYWORD, 0));
                         }
-                        child = cachedTree.nodeSibling[child];
+                        child = syntaxTree.nodeSibling[child];
                     }
                 }
             }
@@ -4469,14 +4606,14 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         List<int[]> classRanges = new ArrayList<>();
         Set<String> classMembers = new HashSet<>();
-        if (cachedTree != null) {
-            for (int i = 1; i < cachedTree.nodeCount; i++) {
-                if (cachedTree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL || cachedTree.nodeType[i] == JsSyntaxTree.N_INTERFACE) {
-                    classRanges.add(new int[]{cachedTree.nodeStart[i], cachedTree.nodeEnd[i]});
+        if (syntaxTree != null) {
+            for (int i = 1; i < syntaxTree.nodeCount; i++) {
+                if (syntaxTree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL || syntaxTree.nodeType[i] == JsSyntaxTree.N_INTERFACE) {
+                    classRanges.add(new int[]{syntaxTree.nodeStart[i], syntaxTree.nodeEnd[i]});
                 }
             }
-            if (cachedTree.shapeTable != null) {
-                for (String[] members : cachedTree.shapeTable.values()) {
+            if (syntaxTree.shapeTable != null) {
+                for (String[] members : syntaxTree.shapeTable.values()) {
                     if (members != null) {
                         for (String m : members) {
                             if (m != null && !m.isEmpty()) classMembers.add(m);
@@ -4488,14 +4625,15 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         if (parsedViaCst && activePr != null && activePr.getNativeTreeHandle() != 0L) {
             try {
+                final ScopeTree finalScopeTree = scopeTree;
                 NativeTreeSitterBridge.nativeExtractSymbols(activePr.getNativeTreeHandle(), (descriptors, names) -> {
                     if (names != null) {
                         for (String symName : names) {
                             if (symName != null && symName.length() >= 1
                                     && !builtinNames.contains(symName)
                                     && !classMembers.contains(symName)
-                                    && (cachedScopeTree == null || !cachedScopeTree.symbols.containsKey(symName))) {
-                                cachedGenericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
+                                    && (finalScopeTree == null || !finalScopeTree.symbols.containsKey(symName))) {
+                                genericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
                             }
                         }
                     }
@@ -4504,7 +4642,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokensToScan = cachedTokens;
+        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokensToScan = tokens;
         if (tokensToScan == null) {
             try {
                 tokensToScan = JsLexer.tokenize(text);
@@ -4539,16 +4677,56 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                         String w = text.substring(start, end);
                         if (!builtinNames.contains(w)
                                 && !classMembers.contains(w)
-                                && (cachedScopeTree == null || !cachedScopeTree.symbols.containsKey(w))) {
-                            cachedGenericSymbols.add(new CompletionItem(w, w, "Word", CompletionItem.Type.VALUE, 0));
+                                && (scopeTree == null || !scopeTree.symbols.containsKey(w))) {
+                            genericSymbols.add(new CompletionItem(w, w, "Word", CompletionItem.Type.VALUE, 0));
                         }
                     }
                 }
             }
         }
+
+        boolean classicScriptMode = (requestContext != null)
+                ? requestContext.isClassicScriptMode()
+                : isClassicScriptMode();
+
+        List<CompletionItem> scopedHtmlSymbols = (requestContext != null && requestContext.getScopedHtmlSymbols() != null)
+                ? requestContext.getScopedHtmlSymbols()
+                : getScopedHtmlSymbolsFallback();
+
+        List<CompletionItem> scopedHtmlIds = (requestContext != null && requestContext.getScopedHtmlIds() != null)
+                ? requestContext.getScopedHtmlIds()
+                : getScopedHtmlIdsFallback();
+
+        List<CompletionItem> scopedHtmlClasses = (requestContext != null && requestContext.getScopedHtmlClasses() != null)
+                ? requestContext.getScopedHtmlClasses()
+                : getScopedHtmlClassesFallback();
+
+        return new JsDocumentAnalysis(
+                scopeTree,
+                varTypeMap,
+                bufferObjectShapes,
+                classicScriptMode,
+                scopedHtmlSymbols,
+                scopedHtmlIds,
+                scopedHtmlClasses,
+                syntaxTree,
+                tokens,
+                bufferDeclarations,
+                genericSymbols,
+                textHash,
+                textLength
+        );
     }
 
     private void scanBufferDeclarations(String text) {
+        JsDocumentAnalysis a = getCurrentAnalysis();
+        scanBufferDeclarations(text, a.getBufferDeclarations(), a.getBufferObjectShapesInternal(), a.getVarTypeMapInternal());
+    }
+
+    private void scanBufferDeclarations(String text,
+                                        @NonNull Map<String, CompletionItem> bufferDeclarations,
+                                        @NonNull ConcurrentHashMap<String, List<String>> bufferObjectShapes,
+                                        @NonNull ConcurrentHashMap<String, String> varTypeMap) {
         if (text == null || text.isEmpty()) return;
 
         Matcher varMatcher = Pattern.compile(
@@ -4655,6 +4833,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private String resolveElementType(String text, String typeAnn, int dotPos) {
+        JsDocumentAnalysis a = getCurrentAnalysis();
+        return resolveElementType(text, typeAnn, dotPos, a.getSyntaxTree(), a.getScopeTree(), a.getVarTypeMap());
+    }
+
+    private String resolveElementType(String text, String typeAnn, int dotPos,
+                                      @Nullable JsSyntaxTree cachedTree, @Nullable ScopeTree cachedScopeTree, @NonNull Map<String, String> varTypeMap) {
         if (typeAnn == null) return null;
         boolean isAwait = typeAnn.startsWith("@AWAIT_ELEMENT_OF:");
         if (!isAwait && !typeAnn.startsWith("@ELEMENT_OF:")) {
@@ -4769,6 +4953,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private void inferVariableType(String text, int afterDeclEnd, String varName, int scanLimit) {
+        JsDocumentAnalysis a = getCurrentAnalysis();
+        inferVariableType(text, afterDeclEnd, varName, scanLimit, a.getSyntaxTree(), a.getScopeTree(), a.getVarTypeMapInternal());
+    }
+
+    private void inferVariableType(String text, int afterDeclEnd, String varName, int scanLimit,
+                                   @Nullable JsSyntaxTree cachedTree, @Nullable ScopeTree cachedScopeTree, @NonNull ConcurrentHashMap<String, String> varTypeMap) {
         if (afterDeclEnd >= scanLimit) return;
         int maxEnd = Math.min(afterDeclEnd + 500, scanLimit);
         int eqPos = findDeclarationInitializerEquals(text, afterDeclEnd, maxEnd);
@@ -4928,11 +5118,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     public JsSyntaxTree getCachedTree() {
-        return cachedTree;
+        return getCurrentAnalysis().getSyntaxTree();
     }
 
     public ScopeTree getCachedScopeTree() {
-        return cachedScopeTree;
+        return getCurrentAnalysis().getScopeTree();
     }
 
     private int findTokenIndexAtOffset(com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens, int cursorPos) {

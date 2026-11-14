@@ -562,6 +562,22 @@ public final class LspEditorBridge {
             cancelPendingCompletion();
             editor.dismissAutoCompletePopup();
         } else {
+            if (editor.isAutoCompletePopupShowing()) {
+                Content content = editor.getContent();
+                int cursorLine = editor.getCursorLine();
+                int cursorCol = editor.getCursorColumn();
+                if (content != null && cursorLine >= 0 && cursorLine < content.lineCount()) {
+                    int lineLen = content.lineLength(cursorLine);
+                    int col = Math.min(cursorCol, lineLen);
+                    char lastChar = col > 0 ? content.charAt(cursorLine, col - 1) : '\0';
+                    char prevChar = col >= 2 ? content.charAt(cursorLine, col - 2) : '\0';
+                    boolean isTemplateDollar = lastChar == '$'
+                            && (prevChar == '`' || (col < lineLen && content.charAt(cursorLine, col) == '{'));
+                    if (CodeEditText.isIdentifierChar(lastChar) && !isTemplateDollar) {
+                        editor.refilterAutoCompletePopup();
+                    }
+                }
+            }
             scheduleCompletion();
         }
 
@@ -603,11 +619,52 @@ public final class LspEditorBridge {
 
     /**
      * Debounces keystroke-triggered completion requests through the unified bridge pipeline.
+     * Trigger characters (., :, <, /, @, ${) dispatch immediately with 0ms debounce.
      */
     public void scheduleCompletion() {
+        scheduleCompletion(-1L);
+    }
+
+    /**
+     * Dispatches completion requests with a custom debounce or auto-detected trigger bypass.
+     */
+    public void scheduleCompletion(long customDebounceMs) {
         if (!attached || editor == null) return;
         mainHandler.removeCallbacks(completionRunnable);
-        mainHandler.postDelayed(completionRunnable, COMPLETION_DEBOUNCE_MS);
+
+        long delay = customDebounceMs;
+        if (delay < 0) {
+            Content content = editor.getContent();
+            int cursorLine = editor.getCursorLine();
+            int cursorCol = editor.getCursorColumn();
+            if (content != null && cursorLine >= 0 && cursorLine < content.lineCount()) {
+                int lineLen = content.lineLength(cursorLine);
+                int col = Math.min(cursorCol, lineLen);
+                char lastChar = col > 0 ? content.charAt(cursorLine, col - 1) : '\0';
+                char prevChar = col >= 2 ? content.charAt(cursorLine, col - 2) : '\0';
+                boolean isTrigger = isTriggerSequence(lastChar, prevChar);
+                if (isTrigger && lastChar == '$' && editor.isAutoCompletePopupShowing()) {
+                    boolean isTemplateTrigger = (prevChar == '`')
+                            || (col < lineLen && content.charAt(cursorLine, col) == '{');
+                    if (!isTemplateTrigger) {
+                        isTrigger = false;
+                    }
+                }
+                if (isTrigger) {
+                    delay = 0L;
+                } else {
+                    delay = COMPLETION_DEBOUNCE_MS;
+                }
+            } else {
+                delay = COMPLETION_DEBOUNCE_MS;
+            }
+        }
+
+        if (delay == 0L) {
+            mainHandler.post(completionRunnable);
+        } else {
+            mainHandler.postDelayed(completionRunnable, delay);
+        }
     }
 
     /**
@@ -619,6 +676,43 @@ public final class LspEditorBridge {
             activeCompletionToken.cancel();
             activeCompletionToken = null;
         }
+    }
+
+    /**
+     * Checks if the character is an immediate completion trigger bypassing debounce.
+     */
+    public static boolean isTriggerChar(char c) {
+        return c == '.' || c == ':' || c == '<' || c == '/' || c == '@' || c == '"' || c == '\'';
+    }
+
+    /**
+     * Checks if the trailing character sequence is an immediate trigger bypassing debounce.
+     */
+    public static boolean isTriggerSequence(char lastChar, char prevChar) {
+        return isTriggerChar(lastChar) || (lastChar == '{' && prevChar == '$') || lastChar == '$';
+    }
+
+    /**
+     * Checks if the character is a standard identifier character.
+     */
+    public static boolean isIdentifierChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
+    /**
+     * Language-aware identifier character check. Permits hyphens for CSS/SCSS/HTML.
+     */
+    public static boolean isIdentifierChar(char c, @androidx.annotation.Nullable String languageId) {
+        if (isIdentifierChar(c)) {
+            return true;
+        }
+        if (languageId != null) {
+            String lower = languageId.toLowerCase(java.util.Locale.ROOT);
+            if (("css".equals(lower) || "scss".equals(lower) || "html".equals(lower)) && c == '-') {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void setEditorCallback(IEditorCallback callback) {
@@ -1579,6 +1673,9 @@ public final class LspEditorBridge {
 
         final String currentUri = currentFile.getAbsolutePath();
         final int capturedVersion = docVersion.get();
+        final long capturedContentVersion = content.getVersion();
+        final int capturedLine = cursorLine;
+        final int capturedCol = cursorCol;
         final com.cocode.vcode.ide.core.editor.text.Content.ContentSnapshot contentSnap = content.snapshot();
         activeCompletionToken = new CancellationToken();
         final CancellationToken token = activeCompletionToken;
@@ -1639,10 +1736,17 @@ public final class LspEditorBridge {
             LanguageServiceFacade.getInstance().requestCompletion(doc.uri, pos, token, new Callback<List<com.cocode.vcode.ide.core.lsp.model.CompletionItem>>() {
                 @Override
                 public void onResult(List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> result) {
-                    if (capturedVersion != docVersion.get() || !attached || editor == null || (token != null && token.isCancelled())) {
-                        return;
-                    }
-                    if (result != null && !result.isEmpty()) {
+                    mainHandler.post(() -> {
+                        if (token != null && token.isCancelled()) return;
+                        if (!attached || editor == null) return;
+                        Content curContent = editor.getContent();
+                        if (curContent == null) return;
+
+                        if (result == null || result.isEmpty()) {
+                            editor.dismissAutoCompletePopup();
+                            return;
+                        }
+
                         List<CompletionItem> items = new ArrayList<>(result.size());
                         for (com.cocode.vcode.ide.core.lsp.model.CompletionItem ci : result) {
                             CompletionItem.Type type = (ci.kind == com.cocode.vcode.ide.core.lsp.model.CompletionItemKind.FOLDER)
@@ -1660,10 +1764,36 @@ public final class LspEditorBridge {
                             }
                             items.add(item);
                         }
+
+                        if (curContent.getVersion() != capturedContentVersion) {
+                            int curLine = editor.getCursorLine();
+                            int curCol = editor.getCursorColumn();
+                            if (curLine != capturedLine || curLine < 0 || curLine >= curContent.lineCount()) {
+                                return;
+                            }
+                            int curLineLen = curContent.lineLength(curLine);
+                            if (curCol < 0 || curCol > curLineLen) {
+                                return;
+                            }
+                            int minCol = Math.min(capturedCol, curCol);
+                            int maxCol = Math.max(capturedCol, curCol);
+                            for (int k = minCol; k < maxCol; k++) {
+                                char ch = curContent.charAt(curLine, k);
+                                if (!isIdentifierChar(ch, "gitignore")) {
+                                    return;
+                                }
+                            }
+                            editor.showLspCompletions(items);
+                            editor.refilterAutoCompletePopup();
+                            return;
+                        }
+
+                        if (capturedVersion != docVersion.get()) {
+                            return;
+                        }
+
                         editor.showLspCompletions(items);
-                    } else {
-                        editor.dismissAutoCompletePopup();
-                    }
+                    });
                 }
 
                 @Override
@@ -1754,6 +1884,9 @@ public final class LspEditorBridge {
         flushPendingChangesSync();
         final LspPosition pos = new LspPosition(cursorLine, cursorCol);
         final int requestVersion = docVersion.get();
+        final long requestContentVersion = content.getVersion();
+        final int requestLine = cursorLine;
+        final int requestCol = cursorCol;
         final String currentUri = currentFile.getAbsolutePath();
         final Content.ContentSnapshot contentSnap = content.snapshot();
 
@@ -1796,18 +1929,49 @@ public final class LspEditorBridge {
                 @Override
                 public void onResult(List<LspCompletionItem> result) {
                     mainHandler.post(() -> {
-                        if (requestVersion != docVersion.get() || !attached || editor == null || (token != null && token.isCancelled())) return;
+                        if (token != null && token.isCancelled()) return;
+                        if (!attached || editor == null) return;
+                        Content curContent = editor.getContent();
+                        if (curContent == null) return;
 
                         List<LspCompletionItem> items = result;
                         if (items != null && isInsideCallArgs) {
                             items = filterForArgumentContext(items);
                         }
 
-                        if (items != null && !items.isEmpty()) {
-                            editor.showLspCompletions(convertToLegacy(items));
-                        } else {
+                        if (items == null || items.isEmpty()) {
                             editor.dismissAutoCompletePopup();
+                            return;
                         }
+
+                        if (curContent.getVersion() != requestContentVersion) {
+                            int curLine = editor.getCursorLine();
+                            int curCol = editor.getCursorColumn();
+                            if (curLine != requestLine || curLine < 0 || curLine >= curContent.lineCount()) {
+                                return;
+                            }
+                            int curLineLen = curContent.lineLength(curLine);
+                            if (curCol < 0 || curCol > curLineLen) {
+                                return;
+                            }
+                            int minCol = Math.min(requestCol, curCol);
+                            int maxCol = Math.max(requestCol, curCol);
+                            for (int k = minCol; k < maxCol; k++) {
+                                char ch = curContent.charAt(curLine, k);
+                                if (!isIdentifierChar(ch, langId)) {
+                                    return;
+                                }
+                            }
+                            editor.showLspCompletions(convertToLegacy(items));
+                            editor.refilterAutoCompletePopup();
+                            return;
+                        }
+
+                        if (requestVersion != docVersion.get()) {
+                            return;
+                        }
+
+                        editor.showLspCompletions(convertToLegacy(items));
                     });
                 }
 

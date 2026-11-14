@@ -12,6 +12,7 @@ import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
@@ -280,7 +281,12 @@ public final class TsLspServer implements LspServer {
         int offset = doc.toOffset(params.position);
         if (offset < 0) offset = doc.text.length();
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
-        List<com.cocode.vcode.ide.core.model.CompletionItem> rawItems = autoCompleteEngine.getSuggestions(doc.text, offset);
+        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
+                .normalizedUri(doc.uri)
+                .docVersion(doc.version)
+                .currentFile(new File(doc.uri))
+                .build();
+        List<com.cocode.vcode.ide.core.model.CompletionItem> rawItems = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
         if (rawItems == null || rawItems.isEmpty()) return Collections.emptyList();
 
         List<CompletionItem> result = new ArrayList<>(rawItems.size());
@@ -301,7 +307,12 @@ public final class TsLspServer implements LspServer {
         if (offset < 0) offset = doc.text.length();
 
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
-        List<com.cocode.vcode.ide.core.model.CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset);
+        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
+                .normalizedUri(doc.uri)
+                .docVersion(doc.version)
+                .currentFile(new File(doc.uri))
+                .build();
+        List<com.cocode.vcode.ide.core.model.CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
         return suggestions != null ? LspCompletionConverter.convert(suggestions) : Collections.emptyList();
     }
 
