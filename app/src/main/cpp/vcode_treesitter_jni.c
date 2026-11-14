@@ -69,6 +69,9 @@ typedef struct {
     TSTree *working_tree;
     uint8_t *utf8_copy;
     uint32_t utf8_len;
+    uint8_t *working_utf8_copy;
+    uint32_t working_utf8_len;
+    bool working_utf8_valid;
     int ref_count;
     bool marked_for_deletion;
 } VCodeTree;
@@ -136,6 +139,10 @@ static void release_tree(VCodeTree *vtree) {
         if (vtree->utf8_copy) {
             free(vtree->utf8_copy);
             vtree->utf8_copy = NULL;
+        }
+        if (vtree->working_utf8_copy) {
+            free(vtree->working_utf8_copy);
+            vtree->working_utf8_copy = NULL;
         }
         free(vtree);
     }
@@ -422,8 +429,8 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         jint startByte, jint oldEndByte, jint newEndByte,
         jint startRow, jint startColByte,
         jint oldEndRow, jint oldEndColByte,
-        jint newEndRow, jint newEndColByte) {
-    (void)env;
+        jint newEndRow, jint newEndColByte,
+        jbyteArray newBytes) {
     (void)clazz;
     if (treeHandle == 0) return;
     VCodeTree *vtree = acquire_tree(treeHandle);
@@ -451,8 +458,101 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     if (vtree->working_tree) {
         ts_tree_edit(vtree->working_tree, &edit);
     }
+
+    // Keep vtree->utf8_copy and vtree->utf8_len 100% immutable for the entire lifetime of vtree
+    // so active leased queries never experience use-after-free or buffer tearing.
+    // All incremental slice edits mutate working_utf8_copy exclusively.
+    if (vtree->working_utf8_valid) {
+        if (!newBytes) {
+            if (vtree->working_utf8_copy) {
+                free(vtree->working_utf8_copy);
+                vtree->working_utf8_copy = NULL;
+            }
+            vtree->working_utf8_len = 0;
+            vtree->working_utf8_valid = false;
+        } else {
+            // Lazily clone the immutable source buffer on the first edit in this edit cycle
+            if (!vtree->working_utf8_copy) {
+                if (vtree->utf8_copy) {
+                    vtree->working_utf8_copy = (uint8_t *)malloc(vtree->utf8_len + 1);
+                    if (vtree->working_utf8_copy) {
+                        if (vtree->utf8_len > 0) {
+                            memcpy(vtree->working_utf8_copy, vtree->utf8_copy, vtree->utf8_len);
+                        }
+                        vtree->working_utf8_copy[vtree->utf8_len] = 0;
+                        vtree->working_utf8_len = vtree->utf8_len;
+                    } else {
+                        vtree->working_utf8_len = 0;
+                        vtree->working_utf8_valid = false;
+                    }
+                } else {
+                    vtree->working_utf8_valid = false;
+                }
+            }
+
+            if (vtree->working_utf8_valid && vtree->working_utf8_copy) {
+                uint32_t sb = edit.start_byte;
+                uint32_t oeb = edit.old_end_byte;
+                uint32_t neb = edit.new_end_byte;
+                uint32_t current_len = vtree->working_utf8_len;
+
+                if (sb <= oeb && oeb <= current_len) {
+                    uint32_t old_deleted_len = oeb - sb;
+                    uint32_t new_slice_len = (neb >= sb) ? (neb - sb) : 0;
+                    jsize byte_arr_len = (*env)->GetArrayLength(env, newBytes);
+                    if (new_slice_len == (uint32_t)byte_arr_len) {
+                        uint32_t new_total_len = current_len - old_deleted_len + new_slice_len;
+                        uint8_t *patched = (uint8_t *)realloc(vtree->working_utf8_copy, new_total_len + 1);
+                        if (patched) {
+                            vtree->working_utf8_copy = patched;
+                            if (current_len > oeb) {
+                                memmove(vtree->working_utf8_copy + neb,
+                                        vtree->working_utf8_copy + oeb,
+                                        current_len - oeb);
+                            }
+                            if (new_slice_len > 0) {
+                                (*env)->GetByteArrayRegion(env, newBytes, 0, (jsize)new_slice_len,
+                                                           (jbyte *)(vtree->working_utf8_copy + sb));
+                            }
+                            vtree->working_utf8_copy[new_total_len] = 0;
+                            vtree->working_utf8_len = new_total_len;
+                        } else {
+                            free(vtree->working_utf8_copy);
+                            vtree->working_utf8_copy = NULL;
+                            vtree->working_utf8_len = 0;
+                            vtree->working_utf8_valid = false;
+                        }
+                    } else {
+                        free(vtree->working_utf8_copy);
+                        vtree->working_utf8_copy = NULL;
+                        vtree->working_utf8_len = 0;
+                        vtree->working_utf8_valid = false;
+                    }
+                } else {
+                    free(vtree->working_utf8_copy);
+                    vtree->working_utf8_copy = NULL;
+                    vtree->working_utf8_len = 0;
+                    vtree->working_utf8_valid = false;
+                }
+            }
+        }
+    }
     pthread_mutex_unlock(&s_tree_mutex);
     release_tree(vtree);
+}
+
+JNIEXPORT void JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeEditTree__JIIIIIIIII_3B(
+        JNIEnv *env, jclass clazz, jlong treeHandle,
+        jint startByte, jint oldEndByte, jint newEndByte,
+        jint startRow, jint startColByte,
+        jint oldEndRow, jint oldEndColByte,
+        jint newEndRow, jint newEndColByte,
+        jbyteArray newBytes) {
+    Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeEditTree(
+            env, clazz, treeHandle, startByte, oldEndByte, newEndByte,
+            startRow, startColByte, oldEndRow, oldEndColByte,
+            newEndRow, newEndColByte, newBytes);
 }
 
 JNIEXPORT jlong JNICALL
@@ -492,9 +592,10 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     if (utf8Bytes) {
         jsize len = (*env)->GetArrayLength(env, utf8Bytes);
         if (len > 0) {
-            utf8_copy = (uint8_t *)malloc(len);
+            utf8_copy = (uint8_t *)malloc(len + 1);
             if (utf8_copy) {
                 (*env)->GetByteArrayRegion(env, utf8Bytes, 0, len, (jbyte *)utf8_copy);
+                utf8_copy[len] = 0;
                 utf8_len = (uint32_t)len;
             }
         } else {
@@ -504,6 +605,30 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 utf8_len = 0;
             }
         }
+    } else if (old_vtree) {
+        pthread_mutex_lock(&s_tree_mutex);
+        if (old_vtree->working_utf8_valid) {
+            if (old_vtree->working_utf8_copy != NULL) {
+                // Transfer ownership of working_utf8_copy with zero extra allocation or copying
+                utf8_copy = old_vtree->working_utf8_copy;
+                utf8_len = old_vtree->working_utf8_len;
+                old_vtree->working_utf8_copy = NULL;
+                old_vtree->working_utf8_len = 0;
+                old_vtree->working_utf8_valid = false;
+                old_vtree->working_tree = NULL;
+            } else if (old_vtree->utf8_copy != NULL) {
+                // No edits occurred: duplicate old_vtree->utf8_copy
+                utf8_copy = (uint8_t *)malloc(old_vtree->utf8_len + 1);
+                if (utf8_copy) {
+                    if (old_vtree->utf8_len > 0) {
+                        memcpy(utf8_copy, old_vtree->utf8_copy, old_vtree->utf8_len);
+                    }
+                    utf8_copy[old_vtree->utf8_len] = 0;
+                    utf8_len = old_vtree->utf8_len;
+                }
+            }
+        }
+        pthread_mutex_unlock(&s_tree_mutex);
     }
 
     TSTree *new_ts_tree = NULL;
@@ -568,6 +693,9 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     vtree->working_tree = NULL;
     vtree->utf8_copy = utf8_copy;
     vtree->utf8_len = utf8_len;
+    vtree->working_utf8_copy = NULL;
+    vtree->working_utf8_len = 0;
+    vtree->working_utf8_valid = true;
 
     register_tree(vtree);
     return (jlong)(intptr_t)vtree;
@@ -1215,6 +1343,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             continue;
         }
         childVTree->tree = childTree;
+        childVTree->working_utf8_valid = true;
         if (hostTree->utf8_copy && hostTree->utf8_len > 0) {
             childVTree->utf8_copy = (uint8_t *)malloc(hostTree->utf8_len);
             if (childVTree->utf8_copy) {

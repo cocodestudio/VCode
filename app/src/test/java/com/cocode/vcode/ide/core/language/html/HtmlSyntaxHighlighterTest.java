@@ -301,4 +301,159 @@ public class HtmlSyntaxHighlighterTest {
         assertTrue("In HTML STATE_NORMAL, plain 'const v... = ...;' text has no HTML tokens",
                 content.getLine(checkLine).getTokens().isEmpty());
     }
+
+    @Test
+    public void testSingleLineEditEarlyStateConvergence() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!DOCTYPE html>\n");
+        sb.append("<html>\n");
+        sb.append("<body>\n");
+        for (int i = 0; i < 40; i++) {
+            sb.append("<div class=\"row\">Item ").append(i).append("</div>\n");
+        }
+        sb.append("</body>\n");
+        sb.append("</html>\n");
+
+        Content content = new Content(sb.toString());
+        htmlHighlighter.setContent(content);
+
+        // Pre-highlight viewport across the document
+        htmlHighlighter.highlightViewport(content, 0, 35);
+        int initialStartState = content.getLine(30).getTokenizerStartState();
+        assertEquals("Initial start state of line 30 must be normal HTML", 0, initialStartState);
+
+        // Single-line edit on line 10 that keeps end-state unchanged (editing inside tag)
+        content.insert(10, 4, " data-test=\"value\"");
+
+        // Highlight downstream viewport
+        htmlHighlighter.highlightViewport(content, 25, 35);
+        assertEquals("Downstream line start state must remain valid after early convergence",
+                0, content.getLine(30).getTokenizerStartState());
+        assertNotNull("Downstream line tokens must remain valid", content.getLine(30).getTokens());
+        assertFalse("Downstream line tokens must not be empty", content.getLine(30).getTokens().isEmpty());
+    }
+
+    @Test
+    public void testEnterAndAutoIndentDoesNotPrematurelyConvergeOverShiftedLines() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            sb.append("<div class=\"row\">Item ").append(i).append("</div>\n");
+        }
+        sb.append("<script>\n"); // line 20
+        for (int i = 0; i < 40; i++) {
+            sb.append("let jsVar").append(i).append(" = ").append(i).append(";\n"); // lines 21..60
+        }
+        sb.append("</script>\n");
+        sb.append("</html>\n");
+
+        Content content = new Content(sb.toString());
+        htmlHighlighter.setContent(content);
+
+        // Pre-compute full document state
+        htmlHighlighter.highlightViewport(content, 0, 62);
+        assertTrue("Pre-condition: line 50 must start inside <script>",
+                content.getLine(50).getTokenizerStartState() != 0);
+
+        // Step 1: User types Enter at line 5 (multi-line insert)
+        content.insert(5, 0, "\n");
+
+        // Step 2: Auto-indent immediately inserts spaces on line 6 before any highlight pass
+        content.insert(6, 0, "    ");
+
+        // Viewport highlight around shifted line 51 (previously line 50)
+        htmlHighlighter.highlightViewport(content, 45, 55);
+
+        // Shifted line 51 must start inside script content without premature convergence over shifted lines
+        int shiftedStartState = content.getLine(51).getTokenizerStartState();
+        assertTrue("Shifted line 51 must start inside <script> after Enter + auto-indent",
+                shiftedStartState != 0);
+        List<HighlightToken> tokens = content.getLine(51).getTokens();
+        assertNotNull(tokens);
+        assertFalse("Shifted line 51 must have JavaScript tokens", tokens.isEmpty());
+    }
+
+    @Test
+    public void testConsecutiveSingleLineEditsDoNotOverwriteEditedEndLine() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            sb.append("<p>Paragraph ").append(i).append("</p>\n");
+        }
+        sb.append("<style>\n"); // line 40
+        for (int i = 0; i < 25; i++) {
+            sb.append(".item").append(i).append(" { color: red; }\n"); // lines 41..65
+        }
+        sb.append("</style>\n");
+        sb.append("</html>\n");
+
+        Content content = new Content(sb.toString());
+        htmlHighlighter.setContent(content);
+
+        // Pre-compute full document state
+        htmlHighlighter.highlightViewport(content, 0, 66);
+        assertTrue("Pre-condition: line 50 must start inside <style>",
+                content.getLine(50).getTokenizerStartState() != 0);
+
+        // Edit 1: Single-line edit at line 50 inside <style>
+        content.insert(50, 0, "/* test */ ");
+
+        // Edit 2: Single-line edit at earlier line 5 before highlight pass runs
+        content.insert(5, 0, " ");
+
+        // Viewport highlight around line 50
+        htmlHighlighter.highlightViewport(content, 45, 55);
+
+        // Line 50 must be recomputed accurately inside <style>
+        assertTrue("Line 50 must still start inside <style> block",
+                content.getLine(50).getTokenizerStartState() != 0);
+        List<HighlightToken> tokens = content.getLine(50).getTokens();
+        assertNotNull(tokens);
+        assertFalse("Line 50 must have tokens", tokens.isEmpty());
+    }
+
+    @Test
+    public void testEnterAtTopOfLargeFileDoesNotDisableSubsequentSingleLineConvergence() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            sb.append("<div class=\"row\">Item ").append(i).append("</div>\n");
+        }
+        Content content = new Content(sb.toString());
+        htmlHighlighter.setContent(content);
+
+        // Step 1: Initial viewport highlight [0, 30]
+        htmlHighlighter.highlightViewport(content, 0, 30);
+        assertEquals("validUpToLine must reach 30 after initial viewport pass",
+                30, htmlHighlighter.getValidUpToLineForTesting());
+        assertFalse("hasUnresolvedMultiLineEdit must be false after initial pass",
+                htmlHighlighter.hasUnresolvedMultiLineEditForTesting());
+
+        // Step 2: Multi-line edit at line 5 (\n) followed immediately by auto-indent ("    ")
+        content.insert(5, 0, "\n");
+        content.insert(6, 0, "    ");
+
+        // Run highlightViewport(0, 30) over the edited region
+        htmlHighlighter.highlightViewport(content, 0, 30);
+        assertEquals("validUpToLine must reach 30 after viewport pass over lines 0..30",
+                30, htmlHighlighter.getValidUpToLineForTesting());
+        assertFalse("hasUnresolvedMultiLineEdit must reset to false after viewport covers editedEndLine",
+                htmlHighlighter.hasUnresolvedMultiLineEditForTesting());
+
+        // Step 3: Set sentinel tokenizer start state on line 10 to detect if ensureStatesUpTo touches it
+        content.getLine(10).setTokenizerStartState(999);
+
+        // Step 4: Perform a single-line edit at line 2 that leaves end-state unchanged
+        content.insert(2, 4, " data-flag=\"test\"");
+
+        // Step 5: Highlight viewport [15, 30]
+        htmlHighlighter.highlightViewport(content, 15, 30);
+
+        // Verify that early convergence occurred at line 2:
+        // - validUpToLine must have fast-forwarded to at least 30
+        // - line 10's tokenizerStartState must still be the sentinel 999 (not re-scanned)
+        assertEquals("Sentinel on line 10 must be preserved without re-scanning lines 3..14",
+                999, content.getLine(10).getTokenizerStartState());
+        assertTrue("validUpToLine must be at least 30 after early convergence fast-forward",
+                htmlHighlighter.getValidUpToLineForTesting() >= 30);
+        assertFalse("hasUnresolvedMultiLineEdit must remain false",
+                htmlHighlighter.hasUnresolvedMultiLineEditForTesting());
+    }
 }

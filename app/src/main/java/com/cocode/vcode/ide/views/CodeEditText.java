@@ -5455,6 +5455,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         int safeStart = Math.max(0, Math.min(startLine, lineCount - 1));
         int safeEnd = Math.max(safeStart, Math.min(endLine, lineCount - 1));
         long packed = (((long) safeStart) << 32) | (safeEnd & 0xFFFFFFFFL);
+
+        // Strict happens-before write ordering: publish the packed viewport range first,
+        // then increment the request sequence number so any worker thread reading seq
+        // is guaranteed to observe this range or a newer one.
         pendingHighlightRange.set(packed);
         highlightRequestSeq.incrementAndGet();
 
@@ -5466,20 +5470,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     private void runViewportHighlightWorker() {
-        boolean workerActive = true;
+        // Strict happens-before read ordering: read the sequence number first,
+        // then read the pending viewport range.
+        long handledSeq = highlightRequestSeq.get();
         try {
             int abortRetries = 0;
             while (true) {
-                long seqAtStart = highlightRequestSeq.get();
+                handledSeq = highlightRequestSeq.get();
                 long packed = pendingHighlightRange.get();
                 if (packed < 0L) {
-                    workerActive = false;
-                    isHighlightScheduled.set(false);
-                    if (highlightRequestSeq.get() != seqAtStart
-                            && isHighlightScheduled.compareAndSet(false, true)) {
-                        workerActive = true;
-                        continue;
-                    }
                     break;
                 }
 
@@ -5492,13 +5491,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 final int gen = highlightGeneration.get();
 
                 if (hl == null) {
-                    workerActive = false;
-                    isHighlightScheduled.set(false);
-                    if (highlightRequestSeq.get() != seqAtStart
-                            && isHighlightScheduled.compareAndSet(false, true)) {
-                        workerActive = true;
-                        continue;
-                    }
                     break;
                 }
 
@@ -5667,31 +5659,20 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 if (aborted) {
                     abortRetries++;
                     if (abortRetries < 3) {
-                        workerActive = false;
-                        isHighlightScheduled.set(false);
-                        if (highlightRequestSeq.get() != seqAtStart
-                                && isHighlightScheduled.compareAndSet(false, true)) {
-                            workerActive = true;
-                            continue;
-                        }
-                        break;
+                        continue;
                     }
                     break;
                 }
 
-                abortRetries = 0;
-                workerActive = false;
-                isHighlightScheduled.set(false);
-                if (highlightRequestSeq.get() != seqAtStart
-                        && isHighlightScheduled.compareAndSet(false, true)) {
-                    workerActive = true;
-                    continue;
-                }
                 break;
             }
         } finally {
-            if (workerActive) {
-                isHighlightScheduled.set(false);
+            isHighlightScheduled.set(false);
+            // Check if another scroll or edit requested viewport highlighting while this worker was running.
+            // If the sequence moved ahead, re-schedule immediately to eliminate lost-wakeup window.
+            if (highlightRequestSeq.get() != handledSeq
+                    && isHighlightScheduled.compareAndSet(false, true)) {
+                Scheduler.getInstance().runOnCpu(this::runViewportHighlightWorker);
             }
         }
     }

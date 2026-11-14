@@ -984,6 +984,56 @@ public class CodeEditTextTest {
     }
 
     @Test
+    public void testScheduleViewportHighlightLostWakeupReDispatch() throws InterruptedException {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            sb.append("line ").append(i).append(";\n");
+        }
+        editor.getContent().loadText(sb.toString());
+
+        CountDownLatch firstPassEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirstPass = new CountDownLatch(1);
+        CountDownLatch secondPassDone = new CountDownLatch(1);
+        AtomicInteger passes = new AtomicInteger(0);
+        AtomicBoolean sawSecondRange = new AtomicBoolean(false);
+
+        SyntaxHighlighter highlighter = new SyntaxHighlighter((Void) null) {
+            @Override
+            public void highlightViewport(com.cocode.vcode.ide.core.editor.text.Content content, int startLine, int endLine) {
+                int p = passes.incrementAndGet();
+                if (p == 1) {
+                    firstPassEntered.countDown();
+                    try {
+                        releaseFirstPass.await(3, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                    }
+                } else if (p >= 2) {
+                    if (startLine >= 30) {
+                        sawSecondRange.set(true);
+                    }
+                    secondPassDone.countDown();
+                }
+            }
+        };
+
+        editor.setSyntaxHighlighterForTest(highlighter);
+        editor.scheduleViewportHighlight(0, 5);
+
+        assertTrue("First worker must enter execution", firstPassEntered.await(3, TimeUnit.SECONDS));
+
+        // While first worker is actively running, schedule another range.
+        // The CAS will fail to schedule a new worker immediately, but the finally block
+        // must detect the sequence update and re-dispatch on the CPU executor.
+        editor.scheduleViewportHighlight(30, 40);
+
+        releaseFirstPass.countDown();
+
+        assertTrue("Second worker pass must be re-dispatched and complete without lost wakeup",
+                secondPassDone.await(3, TimeUnit.SECONDS));
+        assertTrue("Second worker pass must process updated range", sawSecondRange.get());
+    }
+
+    @Test
     public void testInsertCompletion_dollarIdentifierNotTreatedAsSnippet() {
         editor.setFileType(FileType.JAVASCRIPT);
         editor.setText("$e");

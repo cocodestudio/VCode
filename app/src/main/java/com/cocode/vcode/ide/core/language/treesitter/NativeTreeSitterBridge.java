@@ -43,18 +43,26 @@ public final class NativeTreeSitterBridge {
     public static native long nativeNewParser(int langId);
 
     public static long nativeParse(long parserPtr, TextSource source, long oldTreePtr) {
-        return nativeParse(parserPtr, source, source != null ? source.getUtf8Bytes() : null, oldTreePtr, 0L);
+        return nativeParse(parserPtr, source, (oldTreePtr != 0L || source == null) ? null : source.getUtf8Bytes(), oldTreePtr, 0L);
     }
 
     public static long nativeParse(long parserPtr, TextSource source, long oldTreePtr, long cancellationFlagPtr) {
-        return nativeParse(parserPtr, source, source != null ? source.getUtf8Bytes() : null, oldTreePtr, cancellationFlagPtr);
+        return nativeParse(parserPtr, source, (oldTreePtr != 0L || source == null) ? null : source.getUtf8Bytes(), oldTreePtr, cancellationFlagPtr);
     }
 
-    public static native long nativeParse(long parserPtr, TextSource source, byte[] utf8Bytes, long oldTreePtr, long cancellationFlagPtr);
+    public static native long nativeParse(long parserPtr, TextSource source, @Nullable byte[] utf8Bytes, long oldTreePtr, long cancellationFlagPtr);
+
+    public static void nativeEditTree(long treeHandle, int startByte, int oldEndByte, int newEndByte,
+                                      int startRow, int startColByte, int oldEndRow, int oldEndColByte,
+                                      int newEndRow, int newEndColByte) {
+        nativeEditTree(treeHandle, startByte, oldEndByte, newEndByte,
+                startRow, startColByte, oldEndRow, oldEndColByte,
+                newEndRow, newEndColByte, null);
+    }
 
     public static native void nativeEditTree(long treeHandle, int startByte, int oldEndByte, int newEndByte,
                                             int startRow, int startColByte, int oldEndRow, int oldEndColByte,
-                                            int newEndRow, int newEndColByte);
+                                            int newEndRow, int newEndColByte, @Nullable byte[] newBytes);
 
     public static native void nativeFlattenToSyntaxTree(long treePtr, JsSyntaxTree targetTree);
 

@@ -2,6 +2,8 @@ package com.cocode.vcode.ide.core.language.html;
 
 import android.content.Context;
 
+import androidx.annotation.VisibleForTesting;
+
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
 import com.cocode.vcode.ide.core.editor.text.Content;
@@ -53,6 +55,10 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
     private ContentChangeListener stateListener;
     private long trackedVersion = -1L;
     private int validUpToLine = -1;
+    private int previousValidUpToLine = -1;
+    private boolean singleLineEdit = false;
+    private boolean hasUnresolvedMultiLineEdit = false;
+    private int editedEndLine = -1;
 
     public HtmlSyntaxHighlighter(Context context) {
         super(context);
@@ -227,6 +233,15 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                 state = line.getTokenizerEndState();
                 storeLineEndState(content, i, state, lineCount);
             }
+
+            synchronized (stateMetaLock) {
+                if (trackedContent == content && validUpToLine >= editedEndLine) {
+                    hasUnresolvedMultiLineEdit = false;
+                    singleLineEdit = false;
+                    editedEndLine = -1;
+                    previousValidUpToLine = validUpToLine;
+                }
+            }
         }
     }
 
@@ -254,8 +269,26 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                 state = lastLineState;
                 storeLineEndState(content, i, state, lineCount);
             }
+
+            synchronized (stateMetaLock) {
+                if (trackedContent == content && validUpToLine >= editedEndLine) {
+                    hasUnresolvedMultiLineEdit = false;
+                    singleLineEdit = false;
+                    editedEndLine = -1;
+                    previousValidUpToLine = validUpToLine;
+                }
+            }
             return allTokens;
         }
+    }
+
+    private static boolean containsNewline(CharSequence cs) {
+        if (cs == null) return false;
+        int len = cs.length();
+        for (int i = 0; i < len; i++) {
+            if (cs.charAt(i) == '\n') return true;
+        }
+        return false;
     }
 
     private void attachStateListener(Content content) {
@@ -265,6 +298,10 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             if (trackedContent == content) {
                 if (version != trackedVersion) {
                     validUpToLine = -1;
+                    previousValidUpToLine = -1;
+                    singleLineEdit = false;
+                    hasUnresolvedMultiLineEdit = false;
+                    editedEndLine = -1;
                     trackedVersion = version;
                 }
                 ensureLineEndStatesCapacityLocked(content.lineCount());
@@ -276,33 +313,62 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             trackedContent = content;
             trackedVersion = version;
             validUpToLine = -1;
+            previousValidUpToLine = -1;
+            singleLineEdit = false;
+            hasUnresolvedMultiLineEdit = false;
+            editedEndLine = -1;
             ensureLineEndStatesCapacityLocked(content.lineCount());
             final WeakReference<HtmlSyntaxHighlighter> weakSelf = new WeakReference<>(this);
             stateListener = new ContentChangeListener() {
                 @Override
                 public void onInsert(int line, int column, CharSequence inserted) {
                     HtmlSyntaxHighlighter self = weakSelf.get();
-                    if (self != null) self.invalidateStatesFrom(content, line);
+                    if (self != null) {
+                        boolean singleLine = !containsNewline(inserted);
+                        self.onContentMutated(content, line, line, singleLine);
+                    }
                 }
 
                 @Override
                 public void onDelete(int startLine, int startColumn, int endLine, int endColumn) {
                     HtmlSyntaxHighlighter self = weakSelf.get();
-                    if (self != null) self.invalidateStatesFrom(content, startLine);
+                    if (self != null) {
+                        boolean singleLine = (startLine == endLine);
+                        self.onContentMutated(content, startLine, endLine, singleLine);
+                    }
                 }
             };
             content.addChangeListener(stateListener);
         }
     }
 
-    private void invalidateStatesFrom(Content content, int editedLine) {
+    private void invalidateStatesFrom(int editedStartLine, int editedEndLineParam, boolean singleLine) {
+        if (!singleLine || editedStartLine != editedEndLineParam) {
+            hasUnresolvedMultiLineEdit = true;
+            singleLineEdit = false;
+            validUpToLine = Math.min(validUpToLine, editedStartLine - 1);
+            previousValidUpToLine = validUpToLine;
+            editedEndLine = -1;
+        } else {
+            previousValidUpToLine = Math.max(previousValidUpToLine, validUpToLine);
+            validUpToLine = Math.min(validUpToLine, editedStartLine - 1);
+            editedEndLine = (editedEndLine < 0) ? editedStartLine : Math.max(editedEndLine, editedStartLine);
+            singleLineEdit = !hasUnresolvedMultiLineEdit;
+        }
+    }
+
+    private void onContentMutated(Content content, int startLine, int endLine, boolean singleLine) {
         synchronized (stateMetaLock) {
             if (trackedContent != content) return;
             long version = content.getVersion();
             if (version == trackedVersion + 1 || version == trackedVersion) {
-                validUpToLine = Math.min(validUpToLine, editedLine - 1);
+                invalidateStatesFrom(startLine, endLine, singleLine);
             } else {
                 validUpToLine = -1;
+                previousValidUpToLine = -1;
+                singleLineEdit = false;
+                hasUnresolvedMultiLineEdit = false;
+                editedEndLine = -1;
             }
             trackedVersion = version;
         }
@@ -339,6 +405,10 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
         if (targetLine < 0) return;
         int startFrom;
         int state;
+        int prevValid;
+        int editEnd;
+        boolean isSingleLine;
+
         synchronized (stateMetaLock) {
             ensureLineEndStatesCapacityLocked(lineCount);
             if (validUpToLine >= targetLine) {
@@ -346,6 +416,9 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             }
             startFrom = Math.max(0, validUpToLine + 1);
             state = (startFrom > 0) ? lineEndStates[startFrom - 1] : STATE_NORMAL;
+            prevValid = previousValidUpToLine;
+            editEnd = editedEndLine;
+            isSingleLine = singleLineEdit;
         }
 
         for (int i = startFrom; i <= targetLine && i < lineCount; i++) {
@@ -353,14 +426,59 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             line.setTokenizerStartState(state);
             state = computeEndState(line, state);
             line.setTokenizerEndState(state);
+
             synchronized (stateMetaLock) {
                 if (trackedContent != content) return;
                 ensureLineEndStatesCapacityLocked(lineCount);
+                int oldState = lineEndStates[i];
                 lineEndStates[i] = state;
                 if (i == validUpToLine + 1) {
                     validUpToLine = i;
                 }
+
+                // If this single-line edit did not alter the tokenizer end state at line i
+                // (or if state converged back to previous state at or past the edited line),
+                // subsequent lines remain valid and untouched. We can skip re-scanning them.
+                if (isSingleLine && i >= editEnd && i < prevValid && state == oldState) {
+                    validUpToLine = Math.max(validUpToLine, Math.min(prevValid, lineCount - 1));
+                    singleLineEdit = false;
+                    previousValidUpToLine = validUpToLine;
+                    editedEndLine = -1;
+                    hasUnresolvedMultiLineEdit = false;
+                    if (validUpToLine >= targetLine) {
+                        break;
+                    }
+                    i = validUpToLine;
+                    state = lineEndStates[i];
+                }
             }
+        }
+
+        synchronized (stateMetaLock) {
+            if (validUpToLine >= targetLine && validUpToLine >= editedEndLine) {
+                hasUnresolvedMultiLineEdit = false;
+                singleLineEdit = false;
+                editedEndLine = -1;
+                previousValidUpToLine = validUpToLine;
+            } else if (validUpToLine >= prevValid) {
+                singleLineEdit = false;
+                previousValidUpToLine = -1;
+                editedEndLine = -1;
+            }
+        }
+    }
+
+    @VisibleForTesting
+    int getValidUpToLineForTesting() {
+        synchronized (stateMetaLock) {
+            return validUpToLine;
+        }
+    }
+
+    @VisibleForTesting
+    boolean hasUnresolvedMultiLineEditForTesting() {
+        synchronized (stateMetaLock) {
+            return hasUnresolvedMultiLineEdit;
         }
     }
 

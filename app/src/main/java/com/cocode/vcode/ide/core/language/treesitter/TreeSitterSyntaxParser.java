@@ -14,6 +14,7 @@ import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
@@ -197,10 +198,11 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
             int newEndRow = (int) (packedRowCol >>> 32);
             int newEndColByte = (int) (packedRowCol & 0xFFFFFFFFL);
 
+            byte[] newBytes = edit.newText != null ? edit.newText.getBytes(StandardCharsets.UTF_8) : null;
             NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
-                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte);
+                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte, newBytes);
 
-            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, oldTree, cancelFlag);
+            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, null, oldTree, cancelFlag);
             if (newTree == 0L) {
                 return parse(source, oldResult, token);
             }
@@ -292,10 +294,11 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
             int newEndRow = (int) (packedRowCol >>> 32);
             int newEndColByte = (int) (packedRowCol & 0xFFFFFFFFL);
 
+            byte[] newBytes = editDiff.text != null ? editDiff.text.getBytes(StandardCharsets.UTF_8) : null;
             NativeTreeSitterBridge.nativeEditTree(oldTree, startByte, oldEndByte, newEndByte,
-                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte);
+                    startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte, newBytes);
 
-            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, source.getUtf8Bytes(), oldTree, cancelFlag);
+            long newTree = NativeTreeSitterBridge.nativeParse(parserPtr, source, null, oldTree, cancelFlag);
             if (newTree == 0L) {
                 return parse(source, oldResult, token);
             }
@@ -541,18 +544,30 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         }
 
         try {
+            byte[] singleEditBytes = null;
+            if (edits.size() == 1) {
+                Utf8EditRecord e = edits.get(0);
+                if (e.startRow == e.newEndRow) {
+                    singleEditBytes = extractSliceUtf8Bytes(source, e.startRow, e.startColByte,
+                            e.newEndRow, e.newEndColByte, e.newEndByte - e.startByte);
+                }
+            }
+
             for (int i = 0; i < edits.size(); i++) {
                 Utf8EditRecord e = edits.get(i);
+                byte[] bytesForEdit = (edits.size() == 1) ? singleEditBytes : null;
                 NativeTreeSitterBridge.nativeEditTree(
                         oldTree,
                         e.startByte, e.oldEndByte, e.newEndByte,
                         e.startRow, e.startColByte,
                         e.oldEndRow, e.oldEndColByte,
-                        e.newEndRow, e.newEndColByte);
+                        e.newEndRow, e.newEndColByte,
+                        bytesForEdit);
             }
 
+            byte[] fullBytes = (edits.size() == 1 && singleEditBytes != null) ? null : source.getUtf8Bytes();
             long newTree = NativeTreeSitterBridge.nativeParse(
-                    parserPtr, source, source.getUtf8Bytes(), oldTree, cancelFlag);
+                    parserPtr, source, fullBytes, oldTree, cancelFlag);
             if (newTree == 0L) {
                 return parse(source, oldResult, token);
             }
@@ -570,6 +585,72 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
                 }
             }
         }
+    }
+
+    @Nullable
+    private static byte[] extractSliceUtf8Bytes(@NonNull TextSource source,
+                                               int startRow, int startColByte,
+                                               int endRow, int endColByte,
+                                               int expectedByteLen) {
+        if (expectedByteLen <= 0) {
+            return new byte[0];
+        }
+        if (expectedByteLen > 8192) {
+            return null;
+        }
+        OffsetIndexCache cache = source.getOffsetIndexCache();
+        int lineStartOffset = (cache != null)
+                ? cache.toOffset(startRow, 0)
+                : getCharOffset(source, startRow, 0);
+
+        int textLen = source.length();
+        int curOffset = lineStartOffset;
+        int curByteCol = 0;
+        int startChar = -1;
+        int endChar = -1;
+
+        while (curOffset < textLen) {
+            if (curByteCol == startColByte && startChar == -1) {
+                startChar = curOffset;
+            }
+            if (curByteCol == endColByte && startChar != -1) {
+                endChar = curOffset;
+                break;
+            }
+            if (curByteCol > endColByte) {
+                break;
+            }
+            char c = source.charAt(curOffset);
+            if (c == '\n') {
+                break;
+            }
+            if (c <= 0x7F) {
+                curByteCol++;
+            } else if (c <= 0x7FF) {
+                curByteCol += 2;
+            } else if (Character.isHighSurrogate(c)) {
+                curByteCol += 4;
+                if (curOffset + 1 < textLen && Character.isLowSurrogate(source.charAt(curOffset + 1))) {
+                    curOffset++;
+                }
+            } else {
+                curByteCol += 3;
+            }
+            curOffset++;
+        }
+
+        if (startChar != -1 && endChar == -1 && curByteCol == endColByte) {
+            endChar = curOffset;
+        }
+
+        if (startChar != -1 && endChar != -1 && endChar >= startChar) {
+            CharSequence sub = source.subSequence(startChar, endChar);
+            byte[] bytes = sub.toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length == expectedByteLen) {
+                return bytes;
+            }
+        }
+        return null;
     }
 
     @Override
