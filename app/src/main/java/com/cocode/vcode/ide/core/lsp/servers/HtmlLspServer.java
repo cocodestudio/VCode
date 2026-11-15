@@ -46,6 +46,8 @@ import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
 import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelpParams;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
@@ -98,7 +100,7 @@ public final class HtmlLspServer implements LspServer {
             .setFormattingProvider(true)
             .setRangeFormattingProvider(false)
             .setFoldingRangeProvider(false)
-            .setSignatureHelpProvider(false)
+            .setSignatureHelpProvider(true)
             .setSemanticTokensProvider(false)
             .setColorProvider(false)
             .build();
@@ -236,7 +238,10 @@ public final class HtmlLspServer implements LspServer {
     private LspDocument getDocument(String uri) {
         if (uri == null) return null;
         LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
-        if (doc != null) return doc;
+        if (doc != null) {
+            doc.getText();
+            return doc;
+        }
         doc = openDocs.get(uri);
         if (doc != null) return doc;
         if (projectIndex != null) {
@@ -985,7 +990,54 @@ public final class HtmlLspServer implements LspServer {
     }
 
     @Override
+    public SignatureHelp signatureHelp(SignatureHelpParams params, CancellationToken token) {
+        if (params == null || params.textDocument == null) return null;
+        LspDocument doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.text == null) return null;
+        if (token != null && token.isCancelled()) return null;
+
+        LspPosition legacyPos = params.position != null ?
+                new LspPosition(params.position.line, params.position.character) :
+                new LspPosition(0, 0);
+
+        int offset = doc.toOffset(legacyPos);
+        if (offset < 0 || offset > doc.text.length()) return null;
+
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+        if (reg != null) {
+            if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
+                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                if (vJs != null) {
+                    return jsServer.signatureHelp(params, token);
+                }
+            } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
+                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                if (vCss != null) {
+                    return cssServer.signatureHelp(params, token);
+                }
+            }
+        }
+        return null;
+    }
+
+    @Override
     public LspSignatureHelp signatureHelp(LspDocument doc, LspPosition pos) {
+        if (doc == null || doc.text == null || pos == null) return null;
+        int offset = doc.toOffset(pos);
+        if (offset < 0 || offset > doc.text.length()) return null;
+
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
+        if (reg != null) {
+            if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
+                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                if (vJs != null) return jsServer.signatureHelp(vJs, pos);
+            } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
+                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                if (vCss != null) return cssServer.signatureHelp(vCss, pos);
+            }
+        }
         return null;
     }
 

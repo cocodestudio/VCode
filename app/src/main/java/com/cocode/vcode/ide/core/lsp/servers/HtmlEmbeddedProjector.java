@@ -278,9 +278,11 @@ public final class HtmlEmbeddedProjector {
     }
 
     /**
-     * Projects HTML source into a space-padded virtual string for the requested embedded type.
-     * All characters outside the requested embedded blocks are replaced with whitespace (' '),
-     * preserving all newlines (\n and \r) to maintain 1:1 line and column coordinate alignment.
+     * Projects HTML source into a space-padded virtual string for the requested embedded region.
+     * When projecting JavaScript (TYPE_JS) for a classic (non-module) &lt;script&gt; region,
+     * copies the character bodies of ALL inline classic &lt;script&gt; regions (without src and
+     * without type="module") into the whitespace-masked buffer at their exact host offsets,
+     * while masking HTML markup and &lt;style&gt; regions with ' ' (preserving \n and \r).
      *
      * @param html source HTML text
      * @param region specific embedded region
@@ -289,6 +291,31 @@ public final class HtmlEmbeddedProjector {
     @Nullable
     public static String projectVirtualText(@Nullable String html, @Nullable EmbeddedRegion region) {
         if (region == null) return null;
+        if (html != null && !html.isEmpty()) {
+            if (region.type == EmbeddedRegion.TYPE_JS && !region.isModule) {
+                List<EmbeddedRegion> docRegions = findEmbeddedRegions(html);
+                List<EmbeddedRegion> classicScripts = new ArrayList<>();
+                for (EmbeddedRegion r : docRegions) {
+                    if (r.type == EmbeddedRegion.TYPE_JS && !r.isModule) {
+                        classicScripts.add(r);
+                    }
+                }
+                if (!classicScripts.isEmpty()) {
+                    return projectVirtualText(html, classicScripts, EmbeddedRegion.TYPE_JS);
+                }
+            } else if (region.type == EmbeddedRegion.TYPE_CSS) {
+                List<EmbeddedRegion> docRegions = findEmbeddedRegions(html);
+                List<EmbeddedRegion> allCss = new ArrayList<>();
+                for (EmbeddedRegion r : docRegions) {
+                    if (r.type == EmbeddedRegion.TYPE_CSS) {
+                        allCss.add(r);
+                    }
+                }
+                if (!allCss.isEmpty()) {
+                    return projectVirtualText(html, allCss, EmbeddedRegion.TYPE_CSS);
+                }
+            }
+        }
         return projectVirtualText(html, Collections.singletonList(region), region.type);
     }
 
@@ -296,6 +323,8 @@ public final class HtmlEmbeddedProjector {
      * Projects HTML source into a space-padded virtual string for the requested embedded type.
      * All characters outside the requested embedded blocks are replaced with whitespace (' '),
      * preserving all newlines (\n and \r) to maintain 1:1 line and column coordinate alignment.
+     * When projecting JavaScript (TYPE_JS) for classic scripts, copies the character bodies of
+     * ALL inline classic &lt;script&gt; regions (without src and without type="module").
      *
      * @param html source HTML text
      * @param regions detected embedded regions (style/script)
@@ -313,7 +342,50 @@ public final class HtmlEmbeddedProjector {
 
         boolean hasRegion = false;
         if (regions != null) {
-            for (EmbeddedRegion r : regions) {
+            boolean hasClassicScript = false;
+            boolean hasCss = false;
+            if (targetType == EmbeddedRegion.TYPE_JS) {
+                for (EmbeddedRegion r : regions) {
+                    if (r.type == EmbeddedRegion.TYPE_JS && !r.isModule) {
+                        hasClassicScript = true;
+                        break;
+                    }
+                }
+            } else if (targetType == EmbeddedRegion.TYPE_CSS) {
+                for (EmbeddedRegion r : regions) {
+                    if (r.type == EmbeddedRegion.TYPE_CSS) {
+                        hasCss = true;
+                        break;
+                    }
+                }
+            }
+
+            List<EmbeddedRegion> effectiveRegions = regions;
+            if (targetType == EmbeddedRegion.TYPE_JS && hasClassicScript) {
+                List<EmbeddedRegion> docRegions = findEmbeddedRegions(html);
+                List<EmbeddedRegion> allClassic = new ArrayList<>();
+                for (EmbeddedRegion r : docRegions) {
+                    if (r.type == EmbeddedRegion.TYPE_JS && !r.isModule) {
+                        allClassic.add(r);
+                    }
+                }
+                if (!allClassic.isEmpty()) {
+                    effectiveRegions = allClassic;
+                }
+            } else if (targetType == EmbeddedRegion.TYPE_CSS && hasCss) {
+                List<EmbeddedRegion> docRegions = findEmbeddedRegions(html);
+                List<EmbeddedRegion> allCss = new ArrayList<>();
+                for (EmbeddedRegion r : docRegions) {
+                    if (r.type == EmbeddedRegion.TYPE_CSS) {
+                        allCss.add(r);
+                    }
+                }
+                if (!allCss.isEmpty()) {
+                    effectiveRegions = allCss;
+                }
+            }
+
+            for (EmbeddedRegion r : effectiveRegions) {
                 if (r.type == targetType) {
                     int s = Math.max(0, Math.min(r.startOffset, html.length()));
                     int e = Math.max(s, Math.min(r.endOffset, html.length()));
@@ -322,6 +394,15 @@ public final class HtmlEmbeddedProjector {
                     }
                     if (s <= e) {
                         hasRegion = true;
+                    }
+
+                    // For classic scripts, write ';' right at r.endOffset (pointing to '<' of </script>),
+                    // strictly outside the script body [r.startOffset, r.endOffset), to prevent ASI / statement bleed
+                    // across multi-script blocks without shifting a single line, column, or UTF-16 index.
+                    if (targetType == EmbeddedRegion.TYPE_JS && !r.isModule) {
+                        if (r.endOffset < mask.length && mask[r.endOffset] == ' ') {
+                            mask[r.endOffset] = ';';
+                        }
                     }
                 }
             }

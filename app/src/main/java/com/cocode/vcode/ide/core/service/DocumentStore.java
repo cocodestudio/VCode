@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.service;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -65,6 +66,9 @@ public final class DocumentStore {
                                      @Nullable String languageId,
                                      int version,
                                      @Nullable CharSequence initialText) {
+        if (initialText instanceof Content.ContentSnapshot) {
+            return openDocument(uri, languageId, version, (Content.ContentSnapshot) initialText);
+        }
         String canonicalUri = UriNormalizer.normalize(uri);
         if (canonicalUri == null) {
             throw new IllegalArgumentException("uri must not be null");
@@ -76,6 +80,67 @@ public final class DocumentStore {
         TextSnapshot snapshot = entry.getSnapshot();
         notifyDocumentOpened(snapshot);
         return snapshot;
+    }
+
+    /**
+     * Opens or registers a document buffer in the store from a lazy snapshot without
+     * flattening line arrays into a String on the calling thread.
+     *
+     * @param uri        document URI or path
+     * @param languageId language identifier (e.g. "javascript", "html")
+     * @param version    initial version counter
+     * @param snapshot   lazy point-in-time content snapshot
+     * @return immutable snapshot of the newly opened document
+     */
+    @NonNull
+    public TextSnapshot openDocument(@NonNull String uri,
+                                     @Nullable String languageId,
+                                     int version,
+                                     @NonNull Content.ContentSnapshot snapshot) {
+        String canonicalUri = UriNormalizer.normalize(uri);
+        if (canonicalUri == null) {
+            throw new IllegalArgumentException("uri must not be null");
+        }
+
+        DocumentEntry entry = new DocumentEntry(canonicalUri, languageId, version, snapshot);
+        documents.put(canonicalUri, entry);
+
+        TextSnapshot snap = entry.getSnapshot();
+        notifyDocumentOpened(snap);
+        return snap;
+    }
+
+    /**
+     * Applies a document replacement from a point-in-time {@link Content.ContentSnapshot},
+     * deferring full-text String materialization until demanded on a background worker thread.
+     *
+     * @param uri      document URI
+     * @param version  monotonically increasing document revision
+     * @param snapshot lazy point-in-time buffer snapshot
+     * @return structured edit diff describing the mutated offset range
+     */
+    @NonNull
+    public EditDiff applyChange(@NonNull String uri,
+                                int version,
+                                @NonNull Content.ContentSnapshot snapshot) {
+        String canonicalUri = UriNormalizer.normalize(uri);
+        if (canonicalUri == null) {
+            throw new IllegalArgumentException("uri must not be null");
+        }
+
+        DocumentEntry entry = documents.computeIfAbsent(canonicalUri,
+                k -> new DocumentEntry(k, "plaintext", version, snapshot));
+
+        EditDiff diff;
+        synchronized (entry) {
+            diff = entry.applyChange(version, snapshot);
+        }
+
+        if (!listeners.isEmpty()) {
+            TextSnapshot textSnapshot = entry.getSnapshot();
+            notifyDocumentChanged(textSnapshot, diff);
+        }
+        return diff;
     }
 
     /**
@@ -252,6 +317,20 @@ public final class DocumentStore {
         private final StringBuilder buffer;
         private OffsetIndexCache offsetIndexCache;
         private TextSnapshot cachedSnapshot;
+        private Content.ContentSnapshot pendingSnapshot;
+
+        DocumentEntry(@NonNull String uri,
+                      @Nullable String languageId,
+                      int version,
+                      @NonNull Content.ContentSnapshot snapshot) {
+            this.uri = uri;
+            this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
+            this.version = version;
+            this.buffer = new StringBuilder(0);
+            this.pendingSnapshot = snapshot;
+            this.offsetIndexCache = snapshot.toOffsetIndexCache();
+            this.cachedSnapshot = new TextSnapshot(uri, version, this.languageId, snapshot::toText, this.offsetIndexCache);
+        }
 
         DocumentEntry(@NonNull String uri,
                       @Nullable String languageId,
@@ -260,13 +339,22 @@ public final class DocumentStore {
             this.uri = uri;
             this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
             this.version = version;
-            int initialCapacity = initialText != null ? Math.max(initialText.length() + 64, 128) : 128;
-            this.buffer = new StringBuilder(initialCapacity);
-            if (initialText != null) {
-                this.buffer.append(initialText);
+            if (initialText instanceof Content.ContentSnapshot) {
+                Content.ContentSnapshot snapshot = (Content.ContentSnapshot) initialText;
+                this.buffer = new StringBuilder(0);
+                this.pendingSnapshot = snapshot;
+                this.offsetIndexCache = snapshot.toOffsetIndexCache();
+                this.cachedSnapshot = new TextSnapshot(uri, version, this.languageId, snapshot::toText, this.offsetIndexCache);
+            } else {
+                int initialCapacity = initialText != null ? Math.max(initialText.length() + 64, 128) : 128;
+                this.buffer = new StringBuilder(initialCapacity);
+                if (initialText != null) {
+                    this.buffer.append(initialText);
+                }
+                this.offsetIndexCache = new OffsetIndexCache(this.buffer);
+                this.cachedSnapshot = null;
+                this.pendingSnapshot = null;
             }
-            this.offsetIndexCache = new OffsetIndexCache(this.buffer);
-            this.cachedSnapshot = null;
         }
 
         synchronized int getVersion() {
@@ -282,8 +370,38 @@ public final class DocumentStore {
             if (cachedSnapshot != null && cachedSnapshot.getVersion() == version) {
                 return cachedSnapshot;
             }
+            if (pendingSnapshot != null) {
+                cachedSnapshot = new TextSnapshot(uri, version, languageId, pendingSnapshot::toText, offsetIndexCache);
+                return cachedSnapshot;
+            }
             cachedSnapshot = new TextSnapshot(uri, version, languageId, () -> buffer.toString(), offsetIndexCache);
             return cachedSnapshot;
+        }
+
+        @NonNull
+        synchronized EditDiff applyChange(int newVersion, @NonNull Content.ContentSnapshot snapshot) {
+            int oldLength = (pendingSnapshot != null) ? pendingSnapshot.length() : buffer.length();
+            int oldEndRow = offsetIndexCache != null ? offsetIndexCache.getLineCount() - 1 : 0;
+            int oldEndCol = 0;
+            if (offsetIndexCache != null && oldLength > 0) {
+                LspPosition endPos = offsetIndexCache.toPosition(oldLength);
+                oldEndRow = endPos.line;
+                oldEndCol = endPos.character;
+            }
+            if (cachedSnapshot != null) {
+                if (pendingSnapshot == null && buffer.length() > 0) {
+                    cachedSnapshot.getText();
+                }
+                cachedSnapshot = null;
+            }
+            this.version = newVersion;
+            this.pendingSnapshot = snapshot;
+            this.offsetIndexCache = snapshot.toOffsetIndexCache();
+            this.cachedSnapshot = new TextSnapshot(uri, newVersion, languageId, snapshot::toText, this.offsetIndexCache);
+            buffer.setLength(0);
+
+            return new EditDiff(0, oldLength, snapshot.length(), "",
+                    0, 0, oldEndRow, oldEndCol, "");
         }
 
         @NonNull
@@ -293,14 +411,16 @@ public final class DocumentStore {
                                            @Nullable String newText) {
             this.version = newVersion;
             if (cachedSnapshot != null) {
-                cachedSnapshot.getText();
+                if (pendingSnapshot == null && buffer.length() > 0) {
+                    cachedSnapshot.getText();
+                }
                 cachedSnapshot = null;
             }
             String textToInsert = (newText != null) ? newText : "";
 
             if (range == null) {
                 // Full buffer replacement
-                int oldLength = buffer.length();
+                int oldLength = (pendingSnapshot != null) ? pendingSnapshot.length() : buffer.length();
                 int oldEndRow = offsetIndexCache != null ? offsetIndexCache.getLineCount() - 1 : 0;
                 int oldEndCol = 0;
                 if (offsetIndexCache != null && oldLength > 0) {
@@ -308,12 +428,19 @@ public final class DocumentStore {
                     oldEndRow = endPos.line;
                     oldEndCol = endPos.character;
                 }
-                String deletedText = buffer.toString();
+                String deletedText = (pendingSnapshot != null) ? "" : buffer.toString();
+                pendingSnapshot = null;
                 buffer.setLength(0);
                 buffer.append(textToInsert);
                 offsetIndexCache = new OffsetIndexCache(buffer);
                 return new EditDiff(0, oldLength, textToInsert.length(), textToInsert,
                         0, 0, oldEndRow, oldEndCol, deletedText);
+            }
+
+            if (pendingSnapshot != null) {
+                buffer.setLength(0);
+                buffer.append(pendingSnapshot.toText());
+                pendingSnapshot = null;
             }
 
             int startOffset = offsetIndexCache.toOffset(range.start);

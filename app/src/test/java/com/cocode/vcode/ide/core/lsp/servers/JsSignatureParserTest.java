@@ -665,5 +665,47 @@ public class JsSignatureParserTest {
         assertEquals(2, scan.openParen);
         assertEquals(1, scan.activeParameterIndex);
     }
+
+    @Test
+    public void testBackwardScanIgnoresCommasAndParenthesesInStringsAndComments() {
+        String[] cases = new String[]{
+                // Single-quoted string with parentheses and commas
+                "function calculate(a, b, c) {}\ncalculate('a(b, c)', ",
+                // Double-quoted string with parentheses and commas
+                "function calculate(a, b, c) {}\ncalculate(\"a(b, c)\", ",
+                // Template literal with parentheses and commas
+                "function calculate(a, b, c) {}\ncalculate(`a(b, c)`, ",
+                // Block comment with parentheses and commas
+                "function calculate(a, b, c) {}\ncalculate(/* (a, b, c) */ x, ",
+                // Line comment with parentheses and commas
+                "function calculate(a, b, c) {}\ncalculate(x, // (a, b, c)\n  ",
+                // Mixed strings and comments
+                "function calculate(a, b, c) {}\ncalculate(\"val (1, 2)\", /* comment (3, 4) */ "
+        };
+
+        for (String code : cases) {
+            int line = 0;
+            for (int k = 0; k < code.length(); k++) {
+                if (code.charAt(k) == '\n') line++;
+            }
+            int lastNewline = code.lastIndexOf('\n');
+            int col = code.length() - lastNewline - 1;
+
+            LspDocument doc = new LspDocument("/test_parens.js", code, "javascript", 1);
+            LspPosition pos = new LspPosition(line, col);
+
+            LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+            assertNotNull("Signature help must be resolved for: " + code, help);
+            assertEquals("Parentheses and commas inside strings/comments must not skew active parameter index: " + code,
+                    1, help.activeParameter);
+        }
+
+        // Verify backward scan directly finds the true function call paren
+        String raw = "calculate(\"inner(x, y)\", /* comment (nested) */ ";
+        JsSignatureParser.BackwardCallScan scan = JsSignatureParser.scanBackwardFromCursor(raw, raw.length());
+        assertNotNull(scan);
+        assertEquals(raw.indexOf('('), scan.openParen);
+        assertEquals(1, scan.activeParameterIndex);
+    }
 }
 

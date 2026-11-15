@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.service;
 
+import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
@@ -154,5 +155,116 @@ public class DocumentStoreIncrementalSyncTest {
         // Target threshold: < 2.0 ms
         assertTrue("Incremental sync on 5,000-line buffer must execute in < 2.0 ms (actual: " + elapsedMs + " ms)",
                 elapsedMs < 2.0);
+    }
+
+    @Test
+    public void testLazySnapshotApplyChange_defersMaterialization() {
+        Content content = new Content();
+        content.insert(0, 0, "function greet() {\n  return 'hello';\n}\n");
+        Content.ContentSnapshot snap = content.snapshot();
+
+        documentStore.openDocument(TEST_URI, "javascript", 1, "initial");
+        DocumentStore.EditDiff diff = documentStore.applyChange(TEST_URI, 2, snap);
+
+        assertNotNull(diff);
+        assertEquals(snap.length(), diff.newLength);
+
+        TextSnapshot snapshot = documentStore.getSnapshot(TEST_URI);
+        assertNotNull(snapshot);
+        assertEquals(2, snapshot.getVersion());
+        assertEquals("javascript", snapshot.getLanguageId());
+        assertEquals(content.lineCount(), snapshot.getLineCount());
+        assertEquals(content.length(), snapshot.length());
+
+        // Coordinate conversion without requiring eager text
+        com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(10);
+        assertEquals(0, pos.line);
+        assertEquals(10, pos.character);
+
+        // Materialize on access
+        assertEquals("function greet() {\n  return 'hello';\n}\n", snapshot.getText());
+        assertEquals("  return 'hello';", snapshot.getLine(1));
+    }
+
+    @Test
+    public void testLazySnapshotFollowedByIncrementalEdit() {
+        Content content = new Content();
+        content.insert(0, 0, "line 1\nline 2\nline 3\n");
+        Content.ContentSnapshot snap = content.snapshot();
+
+        documentStore.openDocument(TEST_URI, "javascript", 1, "initial");
+        documentStore.applyChange(TEST_URI, 2, snap);
+
+        // Perform incremental edit on top of snapshot: replace 'line 2' with 'modified line'
+        LspRange range = new LspRange(new LspPosition(1, 0), new LspPosition(1, 6));
+        documentStore.applyChange(TEST_URI, 3, range, 6, "modified line");
+
+        TextSnapshot snapshot = documentStore.getSnapshot(TEST_URI);
+        assertNotNull(snapshot);
+        assertEquals(3, snapshot.getVersion());
+        assertEquals("line 1\nmodified line\nline 3\n", snapshot.getText());
+        assertEquals(4, snapshot.getLineCount());
+    }
+
+    @Test
+    public void testOpenDocumentWithSnapshot() {
+        Content content = new Content();
+        content.insert(0, 0, "const config = { active: true };\n");
+        Content.ContentSnapshot snap = content.snapshot();
+
+        TextSnapshot snapshot = documentStore.openDocument(TEST_URI, "javascript", 1, snap);
+        assertNotNull(snapshot);
+        assertEquals(1, snapshot.getVersion());
+        assertEquals(snap.length(), snapshot.length());
+        assertEquals("const config = { active: true };\n", snapshot.getText());
+    }
+
+    @Test
+    public void testConcurrentGetTextMemoization_invokesSupplierAtMostOnce() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger supplierInvocationCount = new java.util.concurrent.atomic.AtomicInteger(0);
+        String expectedText = "function heavyMaterialization() { return 42; }\n";
+        java.util.function.Supplier<String> supplier = () -> {
+            supplierInvocationCount.incrementAndGet();
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException ignored) {
+            }
+            return expectedText;
+        };
+
+        TextSnapshot snapshot = new TextSnapshot(TEST_URI, 1, "javascript", supplier, null);
+        int threadCount = 8;
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(threadCount);
+        java.util.concurrent.CountDownLatch startLatch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch doneLatch = new java.util.concurrent.CountDownLatch(threadCount);
+        String[] results = new String[threadCount];
+
+        for (int i = 0; i < threadCount; i++) {
+            final int index = i;
+            executor.submit(() -> {
+                try {
+                    startLatch.await();
+                    results[index] = snapshot.getText();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        boolean finished = doneLatch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        executor.shutdown();
+        assertTrue("All concurrent worker threads must complete within timeout", finished);
+
+        assertEquals("Supplier must be invoked at most once across concurrent worker threads",
+                1, supplierInvocationCount.get());
+
+        for (int i = 0; i < threadCount; i++) {
+            assertSame("All threads must receive the exact same memoized String instance",
+                    results[0], results[i]);
+            assertEquals(expectedText, results[i]);
+        }
     }
 }

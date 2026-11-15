@@ -927,14 +927,8 @@ public final class LspEditorBridge {
 
         int committedVersion = docVersion.incrementAndGet();
         Content.ContentSnapshot snap = content.snapshot();
-        String latestText = snap.toText();
 
-        if (existing == null
-                || ("plaintext".equals(existing.getLanguageId()) && !"plaintext".equals(languageId))) {
-            store.openDocument(normalizedUri, languageId, committedVersion, latestText);
-        } else {
-            store.applyChange(normalizedUri, committedVersion, null, 0, latestText);
-        }
+        LanguageServiceFacade.getInstance().didChange(normalizedUri, languageId, committedVersion, snap);
 
         lastSyncedVersion = committedVersion;
         lastFlushedContentVersion = currentContentVersion;
@@ -1401,15 +1395,38 @@ public final class LspEditorBridge {
     private void performChangeSync() {
         if (!attached || editor == null || currentFile == null) return;
         if (contentSyncPending && editor.isSettingText()) return;
-        final int currentVer = docVersion.get();
-        if (currentVer <= lastSyncedVersion) {
+        Content content = editor.getContent();
+        if (content == null) return;
+
+        String normalizedUri = UriNormalizer.normalize(currentFile.getAbsolutePath());
+        if (normalizedUri == null) return;
+
+        long currentContentVersion = content.getVersion();
+        int currentDocVersion = docVersion.get();
+        DocumentStore store = DocumentStore.getInstance();
+        TextSnapshot existing = store.getSnapshot(normalizedUri);
+        FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
+        String languageId = resolvedType != null ? resolvedType.getLspLanguageId() : "plaintext";
+
+        boolean hasPendingChange = currentDocVersion > lastSyncedVersion
+                || currentContentVersion != lastFlushedContentVersion
+                || existing == null
+                || ("plaintext".equals(existing.getLanguageId()) && !"plaintext".equals(languageId));
+
+        if (!hasPendingChange) {
             return;
         }
-        lastSyncedVersion = currentVer;
-        Content content = editor.getContent();
-        if (content != null) {
-            lastFlushedContentVersion = content.getVersion();
-        }
+
+        int committedVersion = (currentDocVersion > lastSyncedVersion)
+                ? currentDocVersion
+                : docVersion.incrementAndGet();
+        Content.ContentSnapshot snap = content.snapshot();
+
+        LanguageServiceFacade.getInstance().didChange(normalizedUri, languageId, committedVersion, snap);
+
+        lastSyncedVersion = committedVersion;
+        lastFlushedContentVersion = currentContentVersion;
+        invalidateSnapshotCache();
 
         String uri = currentFile.getAbsolutePath();
         LanguageServiceFacade.getInstance().requestFoldingRanges(uri, new Callback<List<FoldingRange>>() {

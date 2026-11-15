@@ -21,7 +21,7 @@ public final class TextSnapshot {
     private final int version;
     private final String languageId;
     private volatile String text;
-    private final java.util.function.Supplier<String> textSupplier;
+    private volatile java.util.function.Supplier<String> textSupplier;
     private volatile OffsetIndexCache offsetIndexCache;
 
     public TextSnapshot(@NonNull String uri,
@@ -74,18 +74,19 @@ public final class TextSnapshot {
 
     @NonNull
     public String getText() {
-        String t = text;
-        if (t == null) {
+        String result = this.text;
+        if (result == null) {
             synchronized (this) {
-                t = text;
-                if (t == null) {
-                    t = (textSupplier != null) ? textSupplier.get() : "";
-                    if (t == null) t = "";
-                    text = t;
+                result = this.text;
+                if (result == null && this.textSupplier != null) {
+                    result = this.textSupplier.get();
+                    if (result == null) result = "";
+                    this.text = result;
+                    this.textSupplier = null; // Release snapshot reference for GC
                 }
             }
         }
-        return t;
+        return result != null ? result : "";
     }
 
     public int length() {
@@ -150,7 +151,7 @@ public final class TextSnapshot {
      */
     @NonNull
     public LspDocument toLspDocument() {
-        return new LspDocument(uri, getText(), languageId, version, getOffsetIndexCache());
+        return new LspDocument(this);
     }
 
     @Override

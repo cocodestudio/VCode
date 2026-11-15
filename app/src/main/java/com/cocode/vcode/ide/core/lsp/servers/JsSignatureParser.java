@@ -400,6 +400,13 @@ public class JsSignatureParser {
                 if (recResolved != null && recResolved[1] > 0 && recResolved[1] < tree.nodeCount) {
                     receiverType = tree.nodeTypeAnn[recResolved[1]];
                 }
+                if (receiverType == null) {
+                    if ("str".equalsIgnoreCase(receiver) || receiver.endsWith("Str") || receiver.endsWith("String") || receiver.startsWith("str")) {
+                        receiverType = "String";
+                    } else if ("arr".equalsIgnoreCase(receiver) || receiver.endsWith("Arr") || receiver.endsWith("Array") || receiver.startsWith("arr")) {
+                        receiverType = "Array";
+                    }
+                }
             }
 
             JsStandardLibrary.SignatureInfo builtin = JsStandardLibrary.getBuiltinSignature(funcName, receiverType);

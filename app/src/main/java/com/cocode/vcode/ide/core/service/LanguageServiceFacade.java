@@ -18,7 +18,9 @@ import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.lsp.model.ClientCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -246,6 +248,105 @@ public final class LanguageServiceFacade {
     }
 
     /**
+     * Dispatches a point-in-time lazy {@link Content.ContentSnapshot} buffer change to
+     * {@link DocumentStore}, invalidates any stale entry in the AST cache, and schedules
+     * a non-blocking live buffer update on {@link WorkspaceIndexService}.
+     *
+     * @param uri document URI or filesystem path
+     * @param languageId LSP language identifier, or null to auto-resolve from URI
+     * @param version document version stamp
+     * @param snapshot point-in-time line snapshot captured from editor content
+     */
+    public void didChange(@NonNull String uri,
+                          @Nullable String languageId,
+                          int version,
+                          @NonNull Content.ContentSnapshot snapshot) {
+        String normalizedUri = UriNormalizer.normalize(uri);
+        if (normalizedUri == null) {
+            normalizedUri = uri;
+        }
+
+        TextSnapshot existing = documentStore.getSnapshot(normalizedUri);
+        String lang = (languageId != null && !languageId.isEmpty())
+                ? languageId
+                : (existing != null ? existing.getLanguageId() : resolveLanguageId(normalizedUri));
+
+        if (existing == null || ("plaintext".equals(existing.getLanguageId()) && !"plaintext".equals(lang))) {
+            documentStore.openDocument(normalizedUri, lang, version, snapshot);
+        } else {
+            documentStore.applyChange(normalizedUri, version, snapshot);
+        }
+
+        String canonicalKey = DocumentStore.canonicalize(normalizedUri);
+        if (canonicalKey != null) {
+            invalidateAstCacheEntry(canonicalKey);
+        }
+
+        final String finalUri = normalizedUri;
+        scheduler.runOnCpu(() -> {
+            try {
+                TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
+                if (currentSnapshot != null) {
+                    LspDocument doc = currentSnapshot.toLspDocument();
+                    doc.getText(); // Materialize text on background CPU worker for indexer
+                    WorkspaceIndexService.getInstance().updateDocument(doc);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    /**
+     * Backward-compatible overload for callers/tests that pass raw String text.
+     */
+    public void didChange(@NonNull String uri,
+                          @Nullable String text,
+                          int version) {
+        String normalizedUri = UriNormalizer.normalize(uri);
+        if (normalizedUri == null) {
+            normalizedUri = uri;
+        }
+
+        TextSnapshot existing = documentStore.getSnapshot(normalizedUri);
+        String lang = (existing != null) ? existing.getLanguageId() : resolveLanguageId(normalizedUri);
+
+        if (existing == null || ("plaintext".equals(existing.getLanguageId()) && !"plaintext".equals(lang))) {
+            documentStore.openDocument(normalizedUri, lang, version, text != null ? text : "");
+        } else {
+            documentStore.applyChange(normalizedUri, version, null, 0, text != null ? text : "");
+        }
+
+        String canonicalKey = DocumentStore.canonicalize(normalizedUri);
+        if (canonicalKey != null) {
+            invalidateAstCacheEntry(canonicalKey);
+        }
+
+        final String finalUri = normalizedUri;
+        scheduler.runOnCpu(() -> {
+            try {
+                TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
+                if (currentSnapshot != null) {
+                    LspDocument doc = currentSnapshot.toLspDocument();
+                    doc.getText(); // Materialize text on background CPU worker for indexer
+                    WorkspaceIndexService.getInstance().updateDocument(doc);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void invalidateAstCacheEntry(@NonNull String canonicalKey) {
+        astLocks.remove(canonicalKey);
+        VersionedParseResult removed = astCache.remove(canonicalKey);
+        if (removed != null && removed.parseResult != null) {
+            try {
+                removed.parseResult.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
      * Notifies the facade that an active document was closed.
      */
     public void didClose(@NonNull String uri) {
@@ -255,14 +356,7 @@ public final class LanguageServiceFacade {
         if (key != null) {
             activeDiagnostics.remove(key);
             lastEditDiffs.remove(key);
-            astLocks.remove(key);
-            VersionedParseResult removed = astCache.remove(key);
-            if (removed != null && removed.parseResult != null) {
-                try {
-                    removed.parseResult.close();
-                } catch (Throwable ignored) {
-                }
-            }
+            invalidateAstCacheEntry(key);
         }
         WorkspaceIndexService.getInstance().closeDocument(uri);
         scheduler.runOnCpu(() -> {

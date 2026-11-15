@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.core.lsp;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.views.CodeEditText;
 
 import org.junit.After;
@@ -126,5 +128,31 @@ public class LspEditorBridgeSnapshotTest {
         assertNotNull(rebuiltSnapshot);
         assertNotSame("Resetting bridge must invalidate cached snapshot",
                 firstSnapshot, rebuiltSnapshot);
+    }
+
+    @Test
+    public void testFlushPendingChangesSync_commitsLazySnapshotToDocumentStore() {
+        bridge.clearContentSyncPending();
+        DocumentStore store = DocumentStore.getInstance();
+        store.clear();
+
+        editor.getContent().insert(0, 0, "function testSnapshot() {\n  return 42;\n}\n");
+        bridge.flushPendingChangesSync();
+
+        TextSnapshot snapshot = store.getSnapshot(testFile1.getAbsolutePath());
+        assertNotNull("DocumentStore must have snapshot after flushPendingChangesSync", snapshot);
+        assertEquals("javascript", snapshot.getLanguageId());
+        assertEquals("function testSnapshot() {\n  return 42;\n}\n", snapshot.getText());
+
+        int initialVersion = snapshot.getVersion();
+
+        // Perform edit in editor
+        editor.getContent().insert(0, 0, "// leading comment\n");
+        bridge.flushPendingChangesSync();
+
+        TextSnapshot updatedSnapshot = store.getSnapshot(testFile1.getAbsolutePath());
+        assertNotNull(updatedSnapshot);
+        assertEquals(initialVersion + 1, updatedSnapshot.getVersion());
+        assertEquals("// leading comment\nfunction testSnapshot() {\n  return 42;\n}\n", updatedSnapshot.getText());
     }
 }

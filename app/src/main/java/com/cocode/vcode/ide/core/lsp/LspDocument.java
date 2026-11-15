@@ -15,9 +15,10 @@ public final class LspDocument {
     public final String uri;
 
     /**
-     * Full text content of the document at this version.
+     * Full text content of the document at this version. May be lazily materialized
+     * via {@link #getText()} when wrapped around an immutable {@link com.cocode.vcode.ide.core.service.TextSnapshot}.
      */
-    public final String text;
+    public volatile String text;
 
     /**
      * LSP language identifier (e.g. {@code "html"}, {@code "css"}, {@code "javascript"}).
@@ -36,16 +37,54 @@ public final class LspDocument {
      */
     private final OffsetIndexCache indexCache;
 
+    /**
+     * Underlying immutable text snapshot if this document view was created lazily.
+     */
+    private final com.cocode.vcode.ide.core.service.TextSnapshot snapshot;
+
     public LspDocument(String uri, String text, String languageId, int version) {
         this(uri, text, languageId, version, null);
     }
 
     public LspDocument(String uri, String text, String languageId, int version, OffsetIndexCache cache) {
+        this.snapshot = null;
         this.uri = uri;
         this.text = text != null ? text : "";
         this.languageId = languageId != null ? languageId : "plaintext";
         this.version = version;
         this.indexCache = (cache != null) ? cache : new OffsetIndexCache(this.text);
+    }
+
+    /**
+     * Constructs a lightweight {@link LspDocument} view wrapping a {@link com.cocode.vcode.ide.core.service.TextSnapshot}
+     * without eagerly materializing its text string.
+     */
+    public LspDocument(@androidx.annotation.NonNull com.cocode.vcode.ide.core.service.TextSnapshot snapshot) {
+        this.snapshot = java.util.Objects.requireNonNull(snapshot, "snapshot must not be null");
+        this.uri = snapshot.getUri();
+        this.languageId = snapshot.getLanguageId();
+        this.version = snapshot.getVersion();
+        this.indexCache = snapshot.getOffsetIndexCache();
+        this.text = null;
+    }
+
+    /**
+     * Returns the full text content of this document, lazily materializing it from the
+     * underlying {@link com.cocode.vcode.ide.core.service.TextSnapshot} if deferred.
+     */
+    @androidx.annotation.NonNull
+    public String getText() {
+        String t = text;
+        if (t == null) {
+            if (snapshot != null) {
+                t = snapshot.getText();
+                this.text = t;
+            } else {
+                t = "";
+                this.text = t;
+            }
+        }
+        return t;
     }
 
     /**
@@ -67,7 +106,7 @@ public final class LspDocument {
      * Returns an empty string if the line index is out of bounds.
      */
     public String getLine(int lineIndex) {
-        return indexCache.getLine(text, lineIndex);
+        return indexCache.getLine(getText(), lineIndex);
     }
 
     /**
