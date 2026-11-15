@@ -20,6 +20,7 @@ import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.snippet.SnippetSession;
 import org.robolectric.shadows.ShadowLooper;
 
 import java.util.ArrayList;
@@ -1235,6 +1236,164 @@ public class CodeEditTextTest {
         // One redo restores entire composition across both primary and mirror
         editor.redo();
         assertEquals("const count = count;", editor.getText().toString());
+    }
+
+    @Test
+    public void testPrecedingMirrorShiftsCaretCompensationInCodeEditText() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        // Preceding mirror at [0, 3], primary at [6, 9], trailing mirror at [12, 15]
+        SnippetSession.TabstopGroup g1 = new SnippetSession.TabstopGroup(
+                1, new SnippetSession.TextRange(6, 9, 2), "foo", null);
+        g1.addMirrorRange(new SnippetSession.TextRange(0, 3, 1));
+        g1.addMirrorRange(new SnippetSession.TextRange(12, 15, 3));
+        SnippetSession.TabstopGroup g0 = new SnippetSession.TabstopGroup(
+                0, new SnippetSession.TextRange(15, 15, 4), "", null);
+
+        SnippetSession session = new SnippetSession(Arrays.asList(g1, g0), "foo + foo + foo", 0, 15);
+        editor.startSnippetSession(session);
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals("foo + foo + foo", editor.getText().toString());
+        assertEquals(6, editor.getSelectionStart());
+        assertEquals(9, editor.getSelectionEnd());
+
+        // Replace selected primary "foo" with "counter" (3 chars -> 7 chars, delta = +4)
+        inputConnection.commitText("counter", 1);
+        ShadowLooper.idleMainLooper();
+
+        // Preceding mirror at [0, 3] was also replaced with "counter" (+4 chars).
+        // Text is now: "counter + counter + counter"
+        // Primary was originally [6, 9], now shifted to [10, 17].
+        // Active caret must be at offset 17 (immediately after "counter"), NOT lagged at 13.
+        assertEquals("counter + counter + counter", editor.getText().toString());
+        assertEquals(17, editor.getSelectionStart());
+        assertEquals(17, editor.getSelectionEnd());
+    }
+
+    @Test
+    public void testPrecedingMirrorImeComposingShiftBounds() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        // Preceding mirror at [0, 3], primary at [6, 9], trailing mirror at [12, 15]
+        SnippetSession.TabstopGroup g1 = new SnippetSession.TabstopGroup(
+                1, new SnippetSession.TextRange(6, 9, 2), "foo", null);
+        g1.addMirrorRange(new SnippetSession.TextRange(0, 3, 1));
+        g1.addMirrorRange(new SnippetSession.TextRange(12, 15, 3));
+        SnippetSession.TabstopGroup g0 = new SnippetSession.TabstopGroup(
+                0, new SnippetSession.TextRange(15, 15, 4), "", null);
+
+        SnippetSession session = new SnippetSession(Arrays.asList(g1, g0), "foo + foo + foo", 0, 15);
+        editor.startSnippetSession(session);
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals(6, editor.getSelectionStart());
+        assertEquals(9, editor.getSelectionEnd());
+
+        // First IME composing step: "c" (replaces selected primary "foo" [6, 9] with "c")
+        // Preceding mirror shrank from 3 to 1 (-2), shifting primary from 6 to 4.
+        inputConnection.setComposingText("c", 1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("c + c + c", editor.getText().toString());
+        assertEquals(4, editor.composingStart);
+        assertEquals(5, editor.composingEnd);
+
+        // Second IME composing step: "counter" (must replace [4, 5], NOT stale [6, 9])
+        inputConnection.setComposingText("counter", 1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("counter + counter + counter", editor.getText().toString());
+        // Preceding mirror grew from 1 to 7 (+6), shifting primary from 4 to 10.
+        assertEquals(10, editor.composingStart);
+        assertEquals(17, editor.composingEnd);
+        assertEquals(17, editor.getSelectionStart());
+
+        // Finish composing
+        inputConnection.finishComposingText();
+        ShadowLooper.idleMainLooper();
+        assertEquals("counter + counter + counter", editor.getText().toString());
+        assertEquals(-1, editor.composingStart);
+    }
+
+    @Test
+    public void testSnippetChoiceCompletionDismissesPopupAndAdvancesOnTab() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("cls",
+                "${1|public,private,protected|} class ${2:MyClass} { $0 }", "snippet", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertTrue("Choice popup must be showing for tabstop with choices", editor.isAutoCompletePopupShowing());
+
+        // Select the 'protected' choice
+        CompletionItem choiceItem = new CompletionItem("protected", "protected", "choice", CompletionItem.Type.VALUE, 0);
+        choiceItem.setSnippetChoice(true);
+        editor.insertCompletion(choiceItem);
+        ShadowLooper.idleMainLooper();
+
+        // Popup must be dismissed immediately and caret parked at end of primary without re-opening popup
+        assertFalse("Choice popup must be dismissed after selecting choice", editor.isAutoCompletePopupShowing());
+        assertEquals("protected class MyClass {  }", editor.getText().toString());
+        assertEquals(9, editor.getSelectionStart());
+        assertEquals(9, editor.getSelectionEnd());
+
+        // Pressing Tab must now advance to $2 ("MyClass")
+        KeyEvent tabEvent = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB);
+        assertTrue(editor.onKeyDown(KeyEvent.KEYCODE_TAB, tabEvent));
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals(2, editor.getActiveSnippetSessionForTest().getActiveGroup().getIndex());
+        assertEquals("MyClass", editor.getSelectedText());
+    }
+
+    @Test
+    public void testSnippetSessionSurvivesUndoOfTypingAndCancelsOnInitialExpansionUndo() {
+        editor.getContent().loadText("");
+        editor.setSelection(0);
+
+        CompletionItem snippet = new CompletionItem("tag", "<${1:tag}></$1>$0", "HTML tag", CompletionItem.Type.SNIPPET, 0);
+        editor.insertCompletion(snippet);
+        ShadowLooper.idleMainLooper();
+
+        assertTrue(editor.hasActiveSnippetSession());
+        assertEquals("<tag></tag>", editor.getText().toString());
+
+        // Type 'div' in $1
+        inputConnection.commitText("div", 1);
+        ShadowLooper.idleMainLooper();
+        assertEquals("<div></div>", editor.getText().toString());
+        assertTrue(editor.hasActiveSnippetSession());
+
+        // Undo typing: restores '<tag></tag>'
+        editor.undo();
+        ShadowLooper.idleMainLooper();
+        assertEquals("<tag></tag>", editor.getText().toString());
+        assertTrue("Session must survive undo of edit inside tabstop", editor.hasActiveSnippetSession());
+
+        // Redo typing: restores '<div></div>'
+        editor.redo();
+        ShadowLooper.idleMainLooper();
+        assertEquals("<div></div>", editor.getText().toString());
+        assertTrue("Session must survive redo", editor.hasActiveSnippetSession());
+
+        // Undo back down to original expanded snippet
+        editor.undo();
+        ShadowLooper.idleMainLooper();
+        assertEquals("<tag></tag>", editor.getText().toString());
+        assertTrue(editor.hasActiveSnippetSession());
+
+        // Undo initial snippet expansion: reverts buffer to empty
+        editor.undo();
+        ShadowLooper.idleMainLooper();
+        assertEquals("", editor.getText().toString());
+        assertFalse("Session must terminate when initial snippet expansion is undone", editor.hasActiveSnippetSession());
     }
 
     @Test

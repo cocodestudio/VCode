@@ -33,10 +33,16 @@ public class SnippetSession {
     public static final class TextRange {
         private int start;
         private int end;
+        private int creationOrder;
 
         public TextRange(int start, int end) {
+            this(start, end, 0);
+        }
+
+        public TextRange(int start, int end, int creationOrder) {
             this.start = start;
             this.end = end;
+            this.creationOrder = creationOrder;
         }
 
         public int getStart() {
@@ -45,6 +51,14 @@ public class SnippetSession {
 
         public int getEnd() {
             return end;
+        }
+
+        public int getCreationOrder() {
+            return creationOrder;
+        }
+
+        public void setCreationOrder(int creationOrder) {
+            this.creationOrder = creationOrder;
         }
 
         public int getLength() {
@@ -71,7 +85,7 @@ public class SnippetSession {
         @NonNull
         @Override
         public String toString() {
-            return "[" + start + ", " + end + "]";
+            return "[" + start + ", " + end + " (order=" + creationOrder + ")]";
         }
     }
 
@@ -169,7 +183,10 @@ public class SnippetSession {
      */
     public interface SessionListener {
         void onSessionTerminated(boolean cancelled);
-        void onMirrorSynchronized();
+        default void onMirrorSynchronized() {}
+        default void onMirrorSynchronized(int cursorShiftDelta) {
+            onMirrorSynchronized();
+        }
     }
 
     private final List<TabstopGroup> groups;
@@ -199,6 +216,26 @@ public class SnippetSession {
             this.parentRangeMap.putAll(astParentMap);
         } else {
             inferGeometricParentMap(this.groups, this.parentRangeMap);
+        }
+
+        // Ensure every TextRange has a non-zero, monotonic creationOrder
+        int maxOrder = 0;
+        for (TabstopGroup group : this.groups) {
+            maxOrder = Math.max(maxOrder, group.getPrimaryRange().getCreationOrder());
+            for (TextRange mirror : group.getMirrorRanges()) {
+                maxOrder = Math.max(maxOrder, mirror.getCreationOrder());
+            }
+        }
+        int nextOrder = maxOrder + 1;
+        for (TabstopGroup group : this.groups) {
+            if (group.getPrimaryRange().getCreationOrder() <= 0) {
+                group.getPrimaryRange().setCreationOrder(nextOrder++);
+            }
+            for (TextRange mirror : group.getMirrorRanges()) {
+                if (mirror.getCreationOrder() <= 0) {
+                    mirror.setCreationOrder(nextOrder++);
+                }
+            }
         }
 
         // Advance to the first active positive tabstop, or terminate immediately if none exist
@@ -262,9 +299,10 @@ public class SnippetSession {
         Map<Integer, TextRange> primaryRanges = new LinkedHashMap<>();
         Map<Integer, List<TextRange>> mirrorRanges = new LinkedHashMap<>();
         Map<TextRange, TextRange> astParentMap = new IdentityHashMap<>();
+        int[] orderCounter = new int[]{1};
 
         expandNodeList(snippet.getRootNodes(), expandedBuffer, insertionOffset, baseIndent, indentUnit,
-                defaultValues, choicesMap, primaryRanges, mirrorRanges, null, astParentMap);
+                defaultValues, choicesMap, primaryRanges, mirrorRanges, null, astParentMap, orderCounter);
 
         // 3. Assemble ordered TabstopGroup sequence
         List<TabstopGroup> groups = new ArrayList<>();
@@ -272,7 +310,7 @@ public class SnippetSession {
             TextRange primary = primaryRanges.get(idx);
             if (primary == null) {
                 int at = insertionOffset + expandedBuffer.length();
-                primary = new TextRange(at, at);
+                primary = new TextRange(at, at, orderCounter[0]++);
             }
             String defVal = defaultValues.getOrDefault(idx, "");
             List<String> choices = choicesMap.get(idx);
@@ -331,7 +369,8 @@ public class SnippetSession {
                                        @NonNull Map<Integer, TextRange> primaryRanges,
                                        @NonNull Map<Integer, List<TextRange>> mirrorRanges,
                                        @Nullable TextRange enclosingRange,
-                                       @NonNull Map<TextRange, TextRange> astParentMap) {
+                                       @NonNull Map<TextRange, TextRange> astParentMap,
+                                       @NonNull int[] orderCounter) {
         for (SnippetNode node : nodes) {
             if (node instanceof TextNode) {
                 String text = normalizeSnippetText(((TextNode) node).getText(), baseIndent, indentUnit);
@@ -340,7 +379,7 @@ public class SnippetSession {
                 TabstopNode tabstop = (TabstopNode) node;
                 int idx = tabstop.getIndex();
                 int rangeStart = insertionOffset + sb.length();
-                TextRange range = new TextRange(rangeStart, rangeStart);
+                TextRange range = new TextRange(rangeStart, rangeStart, orderCounter[0]++);
                 if (enclosingRange != null) {
                     astParentMap.put(range, enclosingRange);
                 }
@@ -353,7 +392,7 @@ public class SnippetSession {
                 } else if (tabstop instanceof PlaceholderNode) {
                     PlaceholderNode pn = (PlaceholderNode) tabstop;
                     expandNodeList(pn.getChildren(), sb, insertionOffset, baseIndent, indentUnit,
-                            defaultValues, choicesMap, primaryRanges, mirrorRanges, range, astParentMap);
+                            defaultValues, choicesMap, primaryRanges, mirrorRanges, range, astParentMap, orderCounter);
                 } else {
                     // Simple TabstopNode ($1, $0)
                     String def = (idx == 0) ? "" : defaultValues.getOrDefault(idx, "");
@@ -565,14 +604,104 @@ public class SnippetSession {
      * @param charsDeleted  Number of characters removed.
      * @param charsInserted Number of characters added.
      * @param content       The document content model.
+     * @return Accumulated caret compensation delta for mirrors preceding the active primary tabstop,
+     *         or {@code 0} if no preceding mirrors changed length or session is inactive.
      */
-    public void handleTextChange(int editOffset, int charsDeleted, int charsInserted, @Nullable Content content) {
+    public int handleTextChange(int editOffset, int charsDeleted, int charsInserted, @Nullable Content content) {
+        return handleTextChange(editOffset, charsDeleted, charsInserted, content, false);
+    }
+
+    /**
+     * Processes document text edits with explicit awareness of whether the edit originates from
+     * an undo/redo stack replay.
+     *
+     * @param editOffset    Document flat offset where mutation began.
+     * @param charsDeleted  Number of characters removed.
+     * @param charsInserted Number of characters added.
+     * @param content       The document content model.
+     * @param isUndoRedo    True if this text mutation is replayed by {@code UndoStack}, in which case
+     *                      mirrors are already replayed and must not be double-synchronized.
+     * @return Accumulated caret compensation delta for mirrors preceding the active primary tabstop,
+     *         or {@code 0} if no preceding mirrors changed length or session is inactive.
+     */
+    public int handleTextChange(int editOffset, int charsDeleted, int charsInserted, @Nullable Content content, boolean isUndoRedo) {
         if (!active || isSynchronizingMirrors) {
-            return;
+            return 0;
         }
 
         int netDelta = charsInserted - charsDeleted;
         TabstopGroup currentGroup = getActiveGroup();
+
+        // Cleanly terminate session if the entire snippet span was deleted (e.g. undoing initial snippet expansion
+        // or mass-deleting across the snippet). Do not cancel if the edit is simply an edit wholly inside activePrimary.
+        if (charsDeleted > 0 && editOffset <= snippetStart && (editOffset + charsDeleted) >= snippetEnd) {
+            boolean isEditWhollyInsidePrimary = currentGroup != null
+                    && !currentGroup.isFinalTabstop()
+                    && editOffset >= currentGroup.getPrimaryRange().getStart()
+                    && (editOffset + charsDeleted) <= currentGroup.getPrimaryRange().getEnd();
+            if (!isEditWhollyInsidePrimary) {
+                cancel();
+                return 0;
+            }
+        }
+
+        if (isUndoRedo) {
+            // UndoStack is already replaying each individual edit in the atomic group.
+            // Do NOT call synchronizeMirrors. Locate target range, update its end, snippetEnd, and downstream ranges.
+            TextRange targetRange = null;
+            if (currentGroup != null) {
+                TextRange primary = currentGroup.getPrimaryRange();
+                if (editOffset >= primary.getStart() && (editOffset + charsDeleted) <= primary.getEnd()) {
+                    targetRange = primary;
+                }
+            }
+            if (targetRange == null) {
+                int minLength = Integer.MAX_VALUE;
+                for (TabstopGroup group : groups) {
+                    TextRange pr = group.getPrimaryRange();
+                    if (editOffset >= pr.getStart() && (editOffset + charsDeleted) <= pr.getEnd()) {
+                        if (pr.getLength() < minLength) {
+                            minLength = pr.getLength();
+                            targetRange = pr;
+                        }
+                    }
+                    for (TextRange mr : group.getMirrorRanges()) {
+                        if (editOffset >= mr.getStart() && (editOffset + charsDeleted) <= mr.getEnd()) {
+                            if (mr.getLength() < minLength) {
+                                minLength = mr.getLength();
+                                targetRange = mr;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (targetRange != null) {
+                int oldTargetEnd = targetRange.getEnd();
+                targetRange.setEnd(oldTargetEnd + netDelta);
+                TextRange ancestor = parentRangeMap.get(targetRange);
+                while (ancestor != null) {
+                    ancestor.setEnd(Math.max(ancestor.getStart(), ancestor.getEnd() + netDelta));
+                    ancestor = parentRangeMap.get(ancestor);
+                }
+                snippetEnd = Math.max(snippetStart, snippetEnd + netDelta);
+                for (TabstopGroup group : groups) {
+                    TextRange pr = group.getPrimaryRange();
+                    if (pr != targetRange && isDownstream(pr, targetRange, oldTargetEnd)) {
+                        pr.shift(netDelta);
+                    }
+                    for (TextRange mr : group.getMirrorRanges()) {
+                        if (mr != targetRange && isDownstream(mr, targetRange, oldTargetEnd)) {
+                            mr.shift(netDelta);
+                        }
+                    }
+                }
+            } else {
+                snippetEnd = Math.max(snippetStart, snippetEnd + netDelta);
+                adjustRangesAfterGeneralEdit(currentGroup, editOffset, charsDeleted, charsInserted, netDelta);
+            }
+            return 0;
+        }
 
         if (currentGroup != null && !currentGroup.isFinalTabstop()) {
             TextRange primary = currentGroup.getPrimaryRange();
@@ -587,7 +716,7 @@ public class SnippetSession {
                 int newPrimaryEnd = oldPrimaryEnd + netDelta;
                 if (newPrimaryEnd < oldPrimaryStart) {
                     cancel();
-                    return;
+                    return 0;
                 }
 
                 // 1. Update active primary range and dynamic snippetEnd first
@@ -598,10 +727,18 @@ public class SnippetSession {
                 adjustRangesAfterPrimaryEdit(primary, editOffset, charsDeleted, charsInserted, oldPrimaryEnd, netDelta);
 
                 // 3. Synchronize mirrors sorted by start offset ascending
+                int prePrimaryDelta = 0;
                 if (content != null && currentGroup.hasMirrors()) {
-                    synchronizeMirrors(currentGroup, content);
+                    prePrimaryDelta = synchronizeMirrors(currentGroup, content);
                 }
-                return;
+                return prePrimaryDelta;
+            } else {
+                // Cancel if edit partially straddles activePrimary boundaries
+                int editEnd = editOffset + charsDeleted;
+                if (editOffset < oldPrimaryEnd && editEnd > oldPrimaryStart) {
+                    cancel();
+                    return 0;
+                }
             }
         }
 
@@ -613,11 +750,12 @@ public class SnippetSession {
                 || (charsDeleted > 0 && (editOffset + charsDeleted) > previousSnippetEnd)
                 || updatedSnippetEnd < snippetStart) {
             cancel();
-            return;
+            return 0;
         }
 
         snippetEnd = updatedSnippetEnd;
         adjustRangesAfterGeneralEdit(currentGroup, editOffset, charsDeleted, charsInserted, netDelta);
+        return 0;
     }
 
     private void adjustRangesAfterPrimaryEdit(@NonNull TextRange primary,
@@ -694,7 +832,7 @@ public class SnippetSession {
             return;
         }
 
-        if (target.getStart() >= oldPrimaryEnd) {
+        if (isDownstream(target, activePrimary, oldPrimaryEnd)) {
             target.shift(netDelta);
         }
     }
@@ -799,20 +937,25 @@ public class SnippetSession {
         return group != null && group.hasMirrors();
     }
 
-    private void synchronizeMirrors(@NonNull TabstopGroup group, @NonNull Content content) {
+    private int synchronizeMirrors(@NonNull TabstopGroup group, @NonNull Content content) {
         isSynchronizingMirrors = true;
+        int prePrimaryDelta = 0;
         try {
             TextRange primary = group.getPrimaryRange();
             int docLen = content.totalLength();
             if (primary.getStart() < 0 || primary.getEnd() < primary.getStart() || primary.getEnd() > docLen) {
                 cancel();
-                return;
+                return 0;
             }
             String newText = content.getSubstring(primary.getStart(), primary.getEnd());
 
-            // Sort mirrors by start offset ascending so incremental shifts propagate monotonically
+            // Sort mirrors by start offset ascending, tie-breaking by creation order so incremental shifts propagate monotonically
             List<TextRange> sortedMirrors = new ArrayList<>(group.getMirrorRanges());
-            sortedMirrors.sort(Comparator.comparingInt(TextRange::getStart));
+            sortedMirrors.sort((m1, m2) -> {
+                int cmp = Integer.compare(m1.getStart(), m2.getStart());
+                if (cmp != 0) return cmp;
+                return Integer.compare(m1.getCreationOrder(), m2.getCreationOrder());
+            });
 
             for (TextRange mirror : sortedMirrors) {
                 int mStart = mirror.getStart();
@@ -820,11 +963,17 @@ public class SnippetSession {
                 int currentDocLen = content.totalLength();
                 if (mStart < 0 || oldMirrorEnd < mStart || oldMirrorEnd > currentDocLen) {
                     cancel();
-                    return;
+                    return 0;
                 }
 
                 int mirrorDelta = newText.length() - (oldMirrorEnd - mStart);
                 String oldText = content.getSubstring(mStart, oldMirrorEnd);
+
+                boolean isPreceding = (oldMirrorEnd < primary.getStart())
+                        || (oldMirrorEnd == primary.getStart() && isDownstream(primary, mirror, oldMirrorEnd));
+                if (isPreceding) {
+                    prePrimaryDelta += mirrorDelta;
+                }
 
                 if (documentEditor != null) {
                     documentEditor.replaceText(mStart, oldMirrorEnd, oldText, newText);
@@ -843,8 +992,9 @@ public class SnippetSession {
             }
 
             if (listener != null) {
-                listener.onMirrorSynchronized();
+                listener.onMirrorSynchronized(prePrimaryDelta);
             }
+            return prePrimaryDelta;
         } finally {
             isSynchronizingMirrors = false;
         }
@@ -856,7 +1006,7 @@ public class SnippetSession {
             if (primary != updatedMirror) {
                 if (isNestedIn(updatedMirror, primary)) {
                     primary.setEnd(Math.max(primary.getStart(), primary.getEnd() + mirrorDelta));
-                } else if (primary.getStart() >= oldMirrorEnd) {
+                } else if (isDownstream(primary, updatedMirror, oldMirrorEnd)) {
                     primary.shift(mirrorDelta);
                 }
             }
@@ -864,12 +1014,31 @@ public class SnippetSession {
                 if (targetMirror != updatedMirror) {
                     if (isNestedIn(updatedMirror, targetMirror)) {
                         targetMirror.setEnd(Math.max(targetMirror.getStart(), targetMirror.getEnd() + mirrorDelta));
-                    } else if (targetMirror.getStart() >= oldMirrorEnd) {
+                    } else if (isDownstream(targetMirror, updatedMirror, oldMirrorEnd)) {
                         targetMirror.shift(mirrorDelta);
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Determines whether candidate range {@code b} lies downstream of source range {@code a} whose
+     * previous end coordinate was {@code oldAEnd}.
+     *
+     * <p>For identical boundary offsets (e.g. adjacent zero-width ranges where {@code b.start == oldAEnd}),
+     * range {@code b} is only considered downstream if its monotonic creation order index is greater
+     * than {@code a}'s.
+     */
+    static boolean isDownstream(@NonNull TextRange b, @NonNull TextRange a, int oldAEnd) {
+        int bStart = b.getStart();
+        if (bStart > oldAEnd) {
+            return true;
+        }
+        if (bStart == oldAEnd) {
+            return b.getCreationOrder() > a.getCreationOrder();
+        }
+        return false;
     }
 }
 

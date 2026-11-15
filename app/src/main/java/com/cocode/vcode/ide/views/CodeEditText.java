@@ -4868,7 +4868,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     private void handleSnippetTextChange(int flatOffset, int deletedCount, int insertedCount) {
         SnippetSession session = activeSnippetSession;
-        if (session == null || isUndoRedoActive || !session.isActive() || session.isSynchronizingMirrors()) {
+        if (session == null || !session.isActive() || session.isSynchronizingMirrors()) {
+            return;
+        }
+        if (isUndoRedoActive) {
+            session.handleTextChange(flatOffset, deletedCount, insertedCount, content, true);
             return;
         }
         boolean wrapAtomic = !isSuppressingMirrorUndo && session.activeGroupHasMirrors();
@@ -4876,12 +4880,39 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             undoStack.beginAtomicGroup();
         }
         try {
-            session.handleTextChange(flatOffset, deletedCount, insertedCount, content);
+            session.handleTextChange(flatOffset, deletedCount, insertedCount, content, false);
         } finally {
             if (wrapAtomic) {
                 undoStack.endAtomicGroup();
             }
         }
+    }
+
+    /**
+     * Shifts active caret and selection coordinates by {@code delta} characters to compensate
+     * for preceding mirror replacements during snippet synchronization.
+     */
+    private void shiftCaretAndSelection(int delta) {
+        if (delta == 0) return;
+        int total = content.totalLength();
+        if (selectionAnchor != null) {
+            int anchorFlat = content.flatOffset(selectionAnchor);
+            int newAnchorFlat = Math.max(0, Math.min(total, anchorFlat + delta));
+            selectionAnchor = content.positionAt(newAnchorFlat);
+        }
+        int cursorFlat = content.flatOffset(cursor);
+        int newCursorFlat = Math.max(0, Math.min(total, cursorFlat + delta));
+        cursor = content.positionAt(newCursorFlat);
+        if (composingStart != -1) {
+            composingStart = Math.max(0, Math.min(total, composingStart + delta));
+            composingEnd = Math.max(composingStart, Math.min(total, composingEnd + delta));
+            if (initialComposingStart >= 0) {
+                initialComposingStart = Math.max(0, Math.min(total, initialComposingStart + delta));
+            }
+        }
+        cursorVisible = true;
+        post(this::ensureCursorVisible);
+        notifySelectionChanged();
     }
 
     private static final class ComposingMirrorEntry {
@@ -5161,11 +5192,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
         }
 
+        dismissAutoCompletePopup();
+        int finalCursorOffset = Math.max(0, Math.min(primary.getEnd(), content.totalLength()));
         isNavigatingSnippetTabstop = true;
         try {
-            cursor = afterCursor;
-            selectionAnchor = null;
-            notifySelectionChanged();
+            setSelection(finalCursorOffset, finalCursorOffset);
         } finally {
             isNavigatingSnippetTabstop = false;
         }
@@ -5232,12 +5263,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     public void startSnippetSession(@NonNull ParsedSnippet snippet, int insertionOffset) {
-        flushActiveComposingToUndo();
-        if (activeSnippetSession != null) {
-            activeSnippetSession.cancel();
-            activeSnippetSession = null;
-        }
-
         ContentPosition pos = content.positionAt(insertionOffset);
         String lineText = content.getLineCopy(pos.line);
         StringBuilder baseIndent = new StringBuilder();
@@ -5251,6 +5276,18 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
 
         SnippetSession session = SnippetSession.create(snippet, insertionOffset, baseIndent.toString(), getIndentUnit());
+        startSnippetSession(session);
+    }
+
+    public void startSnippetSession(@NonNull SnippetSession session) {
+        flushActiveComposingToUndo();
+        if (activeSnippetSession != null) {
+            activeSnippetSession.cancel();
+            activeSnippetSession = null;
+        }
+
+        int insertionOffset = session.getSnippetStart();
+        ContentPosition pos = content.positionAt(insertionOffset);
         session.setListener(new SnippetSession.SessionListener() {
             @Override
             public void onSessionTerminated(boolean cancelled) {
@@ -5262,7 +5299,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
 
             @Override
-            public void onMirrorSynchronized() {
+            public void onMirrorSynchronized(int cursorShiftDelta) {
+                if (cursorShiftDelta != 0) {
+                    shiftCaretAndSelection(cursorShiftDelta);
+                }
                 invalidate();
             }
         });
@@ -5407,9 +5447,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public void undo() {
         flushActiveComposingToUndo();
-        if (activeSnippetSession != null) {
-            cancelSnippetSession();
-        }
         undoStack.commitPending();
         if (!undoStack.canUndo()) return;
         isUndoRedoActive = true;
@@ -7025,6 +7062,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
 
             editor.composingEnd = editor.composingStart + str.length();
+            editor.cursor = editor.content.positionAt(editor.composingEnd);
             return true;
         }
 

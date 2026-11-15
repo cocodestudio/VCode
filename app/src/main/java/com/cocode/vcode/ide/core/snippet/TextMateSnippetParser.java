@@ -160,6 +160,7 @@ public class TextMateSnippetParser {
                 parent.add(placeholder);
             } else if (currentToken.type == TokenType.Pipe) {
                 // ${1|one,two,three|}
+                scanner.setInChoice(true);
                 nextToken();
                 ChoiceNode choice = parseChoice(index);
                 parent.add(choice);
@@ -219,7 +220,7 @@ public class TextMateSnippetParser {
             if (currentToken.type == TokenType.Pipe) {
                 Token next = scanner.next();
                 if (next.type == TokenType.CurlyClose) {
-                    choices.add(currentChoice.toString());
+                    choices.add(unescapeChoice(currentChoice.toString()));
                     scanner.setInChoice(false);
                     currentToken = scanner.next(); // advance past '}'
                     return new ChoiceNode(index, choices);
@@ -229,7 +230,7 @@ public class TextMateSnippetParser {
                     continue;
                 }
             } else if (currentToken.type == TokenType.Comma) {
-                choices.add(currentChoice.toString());
+                choices.add(unescapeChoice(currentChoice.toString()));
                 currentChoice.setLength(0);
                 nextToken();
             } else {
@@ -238,9 +239,28 @@ public class TextMateSnippetParser {
             }
         }
 
-        choices.add(currentChoice.toString());
+        choices.add(unescapeChoice(currentChoice.toString()));
         scanner.setInChoice(false);
         return new ChoiceNode(index, choices);
+    }
+
+    @NonNull
+    private static String unescapeChoice(@NonNull String text) {
+        if (text.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length()) {
+                char next = text.charAt(i + 1);
+                if (next == ',' || next == '|' || next == '\\') {
+                    sb.append(next);
+                    i++;
+                    continue;
+                }
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     private void addText(@NonNull List<SnippetNode> nodes, @NonNull String text) {
