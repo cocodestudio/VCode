@@ -206,6 +206,22 @@ public class IndexCatalog {
         return fileToFingerprint.get(relativePath);
     }
 
+    public synchronized int getSegmentId(String relativePath) {
+        if (relativePath == null) return -1;
+        FileFingerprint fp = fileToFingerprint.get(relativePath);
+        if (fp == null) {
+            fp = fileToFingerprint.get(relativePath.replace('\\', '/'));
+        }
+        return fp != null ? fp.segmentId : -1;
+    }
+
+    public synchronized int getSegmentIdForFileId(int fileId) {
+        if (fileId <= 0) return -1;
+        String path = idToPath.get(fileId);
+        if (path == null) return -1;
+        return getSegmentId(path);
+    }
+
     public synchronized int allocateNextSegmentId() {
         return nextSegmentId++;
     }

@@ -50,4 +50,25 @@ public final class SegmentSearchQuery {
     public boolean matchesKind(byte kind) {
         return kindFilter == NO_KIND_FILTER || kindFilter == kind;
     }
+
+    /**
+     * Checks whether an entry from a segment should be skipped because the file it belongs to
+     * is no longer authoritatively mapped to this reader's segment in the catalog (e.g. re-indexed into
+     * another segment while compaction was in flight, or removed from the catalog).
+     */
+    public static boolean shouldSkipSupercededEntry(IndexSymbolEntry entry, int readerSegId, IndexCatalog catalog) {
+        if (catalog == null || readerSegId <= 0) return false;
+        if (entry == null) return false;
+        int fileId = entry.getFileId();
+        if (fileId <= 0) return false;
+        int activeSegId = catalog.getSegmentIdForFileId(fileId);
+        return activeSegId <= 0 || activeSegId != readerSegId;
+    }
+
+    /**
+     * Instance helper delegating to {@link #shouldSkipSupercededEntry(IndexSymbolEntry, int, IndexCatalog)}.
+     */
+    public boolean shouldSkip(IndexSymbolEntry entry, int readerSegId, IndexCatalog catalog) {
+        return shouldSkipSupercededEntry(entry, readerSegId, catalog);
+    }
 }

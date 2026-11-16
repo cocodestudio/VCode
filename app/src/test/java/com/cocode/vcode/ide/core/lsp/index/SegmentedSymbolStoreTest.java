@@ -737,4 +737,252 @@ public class SegmentedSymbolStoreTest {
         assertEquals("All 17 symbols must remain queryable after compaction", 17, allExports.size());
         store.close();
     }
+
+    @Test
+    public void testCompactionDoesNotOverwriteNewerSegmentFile() throws Exception {
+        SegmentedSymbolStore store = new SegmentedSymbolStore(projectRoot);
+        IndexCatalog catalog = store.getCatalog();
+
+        File fileA = new File(projectRoot, "fileA.js");
+        File fileB = new File(projectRoot, "fileB.js");
+        File fileC = new File(projectRoot, "fileC.js");
+
+        String codeA = "export function fnA_v1() {}";
+        String codeB = "export function fnB() {}";
+        String codeC = "export function fnC() {}";
+
+        try (FileWriter fw = new FileWriter(fileA)) { fw.write(codeA); }
+        try (FileWriter fw = new FileWriter(fileB)) { fw.write(codeB); }
+        try (FileWriter fw = new FileWriter(fileC)) { fw.write(codeC); }
+
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeA, relPath, fileId));
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileB), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeB, relPath, fileId));
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileC), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeC, relPath, fileId));
+
+        int segA_initial = catalog.getSegmentId("fileA.js");
+        int segB_initial = catalog.getSegmentId("fileB.js");
+        int segC_initial = catalog.getSegmentId("fileC.js");
+        assertTrue(segA_initial > 0);
+        assertTrue(segB_initial > 0);
+        assertTrue(segC_initial > 0);
+        assertEquals(3, store.getActiveSegmentCount());
+
+        // Simulate race: re-index fileA into a newer segment while compaction is in flight
+        final int[] segA_v2 = new int[1];
+        store.onCompactionBeforeCommitForTest = () -> {
+            try {
+                String codeA_v2 = "export function fnA_v2() {}";
+                try (FileWriter fw = new FileWriter(fileA)) { fw.write(codeA_v2); }
+                fileA.setLastModified(System.currentTimeMillis() + 2000L);
+
+                store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(),
+                        (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeA_v2, relPath, fileId));
+                segA_v2[0] = catalog.getSegmentId("fileA.js");
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
+            }
+        };
+
+        // Run compaction
+        store.compactSegments();
+        store.onCompactionBeforeCommitForTest = null;
+
+        assertTrue("fileA should have moved to a newer segment", segA_v2[0] > segA_initial);
+
+        // File B and C should be consolidated
+        int segB_compacted = catalog.getSegmentId("fileB.js");
+        int segC_compacted = catalog.getSegmentId("fileC.js");
+        assertEquals("File B and C should share consolidated segment", segB_compacted, segC_compacted);
+
+        // Verify file A's catalog mapping was NOT overwritten to consolidated segment
+        assertEquals("File A must remain mapped to newer segment " + segA_v2[0], segA_v2[0], catalog.getSegmentId("fileA.js"));
+
+        // Query symbols: fnA_v2 must be returned, fnA_v1 must be skipped
+        List<IndexSymbolEntry> results = store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_JS_EXPORT_SCOPED, 50));
+        boolean foundV2 = false;
+        boolean foundV1 = false;
+        for (IndexSymbolEntry e : results) {
+            if ("fnA_v2".equals(e.getName())) foundV2 = true;
+            if ("fnA_v1".equals(e.getName())) foundV1 = true;
+        }
+        assertTrue("fnA_v2 from newer segment must be present in query results", foundV2);
+        assertFalse("Stale fnA_v1 must be skipped in query results", foundV1);
+
+        store.close();
+    }
+
+    @Test
+    public void testSegmentSearchQuerySkipsSupercededEntries() {
+        IndexCatalog catalog = new IndexCatalog();
+        File dummyFile = new File(projectRoot, "test.js");
+        int fileId = catalog.getOrAssignFileId("test.js");
+        catalog.recordFile("test.js", dummyFile, 5);
+
+        IndexSymbolEntry entry = new IndexSymbolEntry("key", "testSymbol", IndexSymbolEntry.KIND_JS_EXPORT,
+                IndexSymbolEntry.FLAG_NONE, fileId, 1, "test");
+
+        assertTrue("Should skip older segment entry", SegmentSearchQuery.shouldSkipSupercededEntry(entry, 4, catalog));
+        assertFalse("Should not skip active segment entry", SegmentSearchQuery.shouldSkipSupercededEntry(entry, 5, catalog));
+
+        IndexSymbolEntry noFileEntry = new IndexSymbolEntry("key", "testSymbol", IndexSymbolEntry.KIND_JS_EXPORT,
+                IndexSymbolEntry.FLAG_NONE, 0, 1, "test");
+        assertFalse("Should not skip entry with no fileId", SegmentSearchQuery.shouldSkipSupercededEntry(noFileEntry, 4, catalog));
+
+        catalog.removeFile("test.js");
+        assertTrue("Should skip deleted file entry", SegmentSearchQuery.shouldSkipSupercededEntry(entry, 4, catalog));
+        assertTrue("Should skip deleted file entry even if matching old segment", SegmentSearchQuery.shouldSkipSupercededEntry(entry, 5, catalog));
+    }
+
+    @Test
+    public void testShouldSkipSupercededEntryWhenDeltaSegmentIdIsLowerOrHigher() {
+        IndexCatalog catalog = new IndexCatalog();
+        File file = new File(projectRoot, "test.js");
+        int fileId = catalog.getOrAssignFileId("test.js");
+
+        // Suppose consolidated segment is 10, but file was re-indexed into delta segment 8 (lower)
+        catalog.recordFile("test.js", file, 8);
+        IndexSymbolEntry entryInConsolidated = new IndexSymbolEntry("key", "testSymbol",
+                IndexSymbolEntry.KIND_JS_EXPORT, IndexSymbolEntry.FLAG_NONE, fileId, 1, "detail");
+
+        assertTrue("Must skip entry in consolidated segment (10) when active segment is lower (8)",
+                SegmentSearchQuery.shouldSkipSupercededEntry(entryInConsolidated, 10, catalog));
+        assertFalse("Must NOT skip entry in active segment (8)",
+                SegmentSearchQuery.shouldSkipSupercededEntry(entryInConsolidated, 8, catalog));
+
+        // Suppose consolidated segment is 10, but file was re-indexed into delta segment 12 (higher)
+        catalog.recordFile("test.js", file, 12);
+        assertTrue("Must skip entry in consolidated segment (10) when active segment is higher (12)",
+                SegmentSearchQuery.shouldSkipSupercededEntry(entryInConsolidated, 10, catalog));
+        assertFalse("Must NOT skip entry in active segment (12)",
+                SegmentSearchQuery.shouldSkipSupercededEntry(entryInConsolidated, 12, catalog));
+
+        // When file is deleted, activeSegId <= 0
+        catalog.removeFile("test.js");
+        assertTrue("Must skip entry in any segment when file is deleted",
+                SegmentSearchQuery.shouldSkipSupercededEntry(entryInConsolidated, 10, catalog));
+        assertTrue("Must skip entry in any segment when file is deleted",
+                SegmentSearchQuery.shouldSkipSupercededEntry(entryInConsolidated, 8, catalog));
+    }
+
+    @Test
+    public void testCompactionDoesNotCrashWithClosedChannelWhenOldSegmentRefCountDropsToZeroDuringCompaction() throws Exception {
+        SegmentedSymbolStore store = new SegmentedSymbolStore(projectRoot);
+        IndexCatalog catalog = store.getCatalog();
+
+        File fileA = new File(projectRoot, "fileA.js");
+        File fileB = new File(projectRoot, "fileB.js");
+
+        String codeA = "export function funcA() {}";
+        String codeB = "export function funcB() {}";
+
+        try (FileWriter fw = new FileWriter(fileA)) { fw.write(codeA); }
+        try (FileWriter fw = new FileWriter(fileB)) { fw.write(codeB); }
+
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeA, relPath, fileId));
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileB), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeB, relPath, fileId));
+
+        int segA_old = catalog.getSegmentId("fileA.js");
+        int segB_old = catalog.getSegmentId("fileB.js");
+        assertTrue(segA_old > 0);
+        assertTrue(segB_old > 0);
+
+        // Hook triggered before commit: re-index fileA into a new segment so segA_old refCount becomes 0
+        store.onCompactionBeforeCommitForTest = () -> {
+            try {
+                String codeA_v2 = "export function funcA_v2() {}";
+                try (FileWriter fw = new FileWriter(fileA)) { fw.write(codeA_v2); }
+                fileA.setLastModified(System.currentTimeMillis() + 2000L);
+
+                store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(),
+                        (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeA_v2, relPath, fileId));
+
+                // Verify segA_old refCount dropped to 0 while compaction was in flight
+                assertEquals(0, catalog.getSegmentRefCount(segA_old));
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
+            }
+        };
+
+        // Compaction must not crash with ClosedChannelException even though segA_old had 0 refCount
+        store.compactSegments();
+        store.onCompactionBeforeCommitForTest = null;
+
+        int segB_compacted = catalog.getSegmentId("fileB.js");
+        int segA_current = catalog.getSegmentId("fileA.js");
+
+        assertNotEquals(segA_old, segA_current);
+        assertNotEquals(segA_current, segB_compacted);
+
+        List<IndexSymbolEntry> results = store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_JS_EXPORT_SCOPED, 50));
+        boolean foundV2 = false;
+        boolean foundV1 = false;
+        boolean foundB = false;
+        for (IndexSymbolEntry e : results) {
+            if ("funcA_v2".equals(e.getName())) foundV2 = true;
+            if ("funcA".equals(e.getName())) foundV1 = true;
+            if ("funcB".equals(e.getName())) foundB = true;
+        }
+        assertTrue("Fresh funcA_v2 should be found", foundV2);
+        assertFalse("Stale funcA should be skipped", foundV1);
+        assertTrue("funcB should be found", foundB);
+
+        store.close();
+    }
+
+    @Test
+    public void testCompactionCleansUpZeroRefConsolidatedSegmentWhenAllFilesMoved() throws Exception {
+        SegmentedSymbolStore store = new SegmentedSymbolStore(projectRoot);
+        IndexCatalog catalog = store.getCatalog();
+
+        File fileA = new File(projectRoot, "fileA.js");
+        File fileB = new File(projectRoot, "fileB.js");
+
+        String codeA = "export function funcA() {}";
+        String codeB = "export function funcB() {}";
+
+        try (FileWriter fw = new FileWriter(fileA)) { fw.write(codeA); }
+        try (FileWriter fw = new FileWriter(fileB)) { fw.write(codeB); }
+
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeA, relPath, fileId));
+        store.indexDirtyFiles(projectRoot, Collections.singletonList(fileB), Collections.emptyList(),
+                (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeB, relPath, fileId));
+
+        final int[] nextSegIds = new int[2];
+        store.onCompactionBeforeCommitForTest = () -> {
+            try {
+                String codeA_v2 = "export function funcA_v2() {}";
+                String codeB_v2 = "export function funcB_v2() {}";
+                try (FileWriter fw = new FileWriter(fileA)) { fw.write(codeA_v2); }
+                try (FileWriter fw = new FileWriter(fileB)) { fw.write(codeB_v2); }
+                fileA.setLastModified(System.currentTimeMillis() + 2000L);
+                fileB.setLastModified(System.currentTimeMillis() + 2000L);
+
+                store.indexDirtyFiles(projectRoot, Collections.singletonList(fileA), Collections.emptyList(),
+                        (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeA_v2, relPath, fileId));
+                store.indexDirtyFiles(projectRoot, Collections.singletonList(fileB), Collections.emptyList(),
+                        (file, relPath, fileId) -> SymbolExtractor.extractIndexEntries(file.getName(), codeB, relPath, fileId));
+                nextSegIds[0] = catalog.getSegmentId("fileA.js");
+                nextSegIds[1] = catalog.getSegmentId("fileB.js");
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
+            }
+        };
+
+        store.compactSegments();
+        store.onCompactionBeforeCommitForTest = null;
+
+        assertEquals(nextSegIds[0], catalog.getSegmentId("fileA.js"));
+        assertEquals(nextSegIds[1], catalog.getSegmentId("fileB.js"));
+
+        // Active segment count should be 2, consolidated segment was cleaned up with 0 refCount
+        assertEquals(2, store.getActiveSegmentCount());
+
+        store.close();
+    }
 }

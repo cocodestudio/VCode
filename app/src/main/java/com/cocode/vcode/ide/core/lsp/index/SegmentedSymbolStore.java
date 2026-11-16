@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -35,8 +36,10 @@ public class SegmentedSymbolStore {
     private final Map<Integer, SegmentReader> segmentReaders = new HashMap<>();
     private final List<IndexingProgressListener> listeners = new CopyOnWriteArrayList<>();
     private final Object indexLock = new Object();
-    private final AtomicBoolean compactionScheduled = new AtomicBoolean(false);
+    private final AtomicBoolean isCompacting = new AtomicBoolean(false);
+    private final Set<Integer> pinnedCompactingSegments = ConcurrentHashMap.newKeySet();
     private volatile boolean closed = false;
+    volatile Runnable onCompactionBeforeCommitForTest = null;
 
     public interface SymbolExtractor {
         List<IndexSymbolEntry> extractSymbols(File file, String relativePath, int fileId);
@@ -439,6 +442,9 @@ public class SegmentedSymbolStore {
         if (candidateSegmentIds == null || candidateSegmentIds.isEmpty()) return;
         for (Integer oldSegId : candidateSegmentIds) {
             if (oldSegId == null || oldSegId <= 0) continue;
+            if (pinnedCompactingSegments.contains(oldSegId)) {
+                continue; // Skip closing/deleting pinned segment while compaction is in flight
+            }
             if (catalog.getSegmentRefCount(oldSegId) <= 0) {
                 catalog.removeSegment(oldSegId);
                 SegmentReader oldReader = segmentReaders.remove(oldSegId);
@@ -468,29 +474,54 @@ public class SegmentedSymbolStore {
      */
     private void triggerBackgroundCompaction() {
         if (closed) return;
-        if (compactionScheduled.compareAndSet(false, true)) {
+        if (isCompacting.compareAndSet(false, true)) {
             ExecutorProvider.getInstance().runOnIo(() -> {
                 try {
                     if (!closed) {
                         compactSegments();
                     }
                 } finally {
-                    compactionScheduled.set(false);
+                    isCompacting.set(false);
                 }
             });
         }
     }
 
     /**
-     * Merges all live entries across active segments into a single consolidated segment.
+     * Merges live entries across active segments into a single consolidated segment without
+     * overwriting files that were concurrently re-indexed into newer segments while compaction was in flight.
      */
     public void compactSegments() {
+        final Set<Integer> compactingSegIds;
+        final Map<String, Integer> expectedFileSegIds;
+        final List<SegmentReader> oldReaders;
+        final int consolidatedSegId;
+
         synchronized (indexLock) {
             if (closed || segmentReaders.size() <= 1) return;
 
-            Map<String, IndexSymbolEntry> mergedMap = new LinkedHashMap<>();
-            List<SegmentReader> oldReaders = new ArrayList<>(segmentReaders.values());
+            compactingSegIds = new HashSet<>(segmentReaders.keySet());
+            pinnedCompactingSegments.addAll(compactingSegIds);
+            expectedFileSegIds = new HashMap<>();
+            for (String path : catalog.getTrackedFiles()) {
+                int segId = catalog.getSegmentId(path);
+                if (compactingSegIds.contains(segId)) {
+                    expectedFileSegIds.put(path, segId);
+                }
+            }
+            consolidatedSegId = catalog.allocateNextSegmentId();
+            oldReaders = new ArrayList<>();
+            for (int segId : compactingSegIds) {
+                SegmentReader r = segmentReaders.get(segId);
+                if (r != null) {
+                    oldReaders.add(r);
+                }
+            }
+        }
+
+        try {
             oldReaders.sort(Comparator.comparingInt(SegmentReader::getSegmentId));
+            Map<String, IndexSymbolEntry> mergedMap = new LinkedHashMap<>();
 
             for (SegmentReader reader : oldReaders) {
                 int readerSegId = reader.getSegmentId();
@@ -511,48 +542,87 @@ public class SegmentedSymbolStore {
                 }
             }
 
-            int consolidatedSegId = catalog.allocateNextSegmentId();
             File consolidatedFile = new File(cacheDir, String.format(Locale.US, "seg_%04d.bin", consolidatedSegId));
 
             try {
                 SegmentWriter.writeSegment(consolidatedFile, consolidatedSegId, new ArrayList<>(mergedMap.values()));
-
-                // Re-point live tracked files to the consolidated segment BEFORE removing old segments
-                // so fileId and idToPath mappings remain intact.
-                for (String path : new ArrayList<>(catalog.getTrackedFiles())) {
-                    File file = new File(projectRoot, path);
-                    if (file.exists()) {
-                        catalog.recordFile(path, file, consolidatedSegId);
-                    } else {
-                        catalog.removeFile(path);
-                    }
+            } catch (IOException e) {
+                if (consolidatedFile.exists()) {
+                    consolidatedFile.delete();
                 }
-
-                // Close old readers, evict cached blocks, and prune 0-ref old segments
-                for (SegmentReader r : oldReaders) {
-                    int oldId = r.getSegmentId();
-                    r.close();
-                    blockCache.invalidateSegment(oldId);
-                    catalog.removeSegment(oldId);
-                }
-                segmentReaders.clear();
-
-                // Delete old segment files from disk
-                File[] oldFiles = cacheDir.listFiles((dir, name) -> name.startsWith("seg_") && name.endsWith(".bin")
-                        && !name.equals(consolidatedFile.getName()));
-                if (oldFiles != null) {
-                    for (File f : oldFiles) {
-                        f.delete();
-                    }
-                }
-
-                // Register consolidated reader
-                SegmentReader consolidatedReader = new SegmentReader(consolidatedFile, blockCache);
-                segmentReaders.put(consolidatedSegId, consolidatedReader);
-                catalog.save(catalogFile);
-            } catch (IOException ignored) {
-                consolidatedFile.delete();
+                return;
             }
+
+            if (onCompactionBeforeCommitForTest != null) {
+                onCompactionBeforeCommitForTest.run();
+            }
+
+            synchronized (indexLock) {
+                pinnedCompactingSegments.clear();
+                if (closed) {
+                    if (consolidatedFile.exists()) {
+                        consolidatedFile.delete();
+                    }
+                    return;
+                }
+
+                try {
+                    // a) Only repoint files whose segmentId in the catalog has not changed since compaction started
+                    for (Map.Entry<String, Integer> entry : expectedFileSegIds.entrySet()) {
+                        String path = entry.getKey();
+                        Integer expectedSegId = entry.getValue();
+                        int currentSegId = catalog.getSegmentId(path);
+                        if (expectedSegId != null && currentSegId == expectedSegId) {
+                            File file = new File(projectRoot, path);
+                            if (file.exists()) {
+                                catalog.recordFile(path, file, consolidatedSegId);
+                            } else {
+                                catalog.removeFile(path);
+                            }
+                        }
+                        // b) If the file moved to a newer segment during compaction, its mapping remains on the newer segment
+                    }
+
+                    // Close and prune readers that were merged during compaction
+                    for (SegmentReader r : oldReaders) {
+                        int oldId = r.getSegmentId();
+                        r.close();
+                        segmentReaders.remove(oldId);
+                        blockCache.invalidateSegment(oldId);
+                        catalog.removeSegment(oldId);
+                    }
+
+                    // Delete only the compacted segment files from disk, preserving any newer segments
+                    for (int oldId : compactingSegIds) {
+                        File oldFile = new File(cacheDir, String.format(Locale.US, "seg_%04d.bin", oldId));
+                        if (oldFile.exists()) {
+                            oldFile.delete();
+                        }
+                    }
+
+                    // If no live files were repointed to consolidatedSegId (e.g. all were updated or deleted concurrently)
+                    if (catalog.getSegmentRefCount(consolidatedSegId) <= 0) {
+                        catalog.removeSegment(consolidatedSegId);
+                        segmentReaders.remove(consolidatedSegId);
+                        blockCache.invalidateSegment(consolidatedSegId);
+                        if (consolidatedFile.exists()) {
+                            consolidatedFile.delete();
+                        }
+                    } else {
+                        // Register consolidated reader
+                        SegmentReader consolidatedReader = new SegmentReader(consolidatedFile, blockCache);
+                        segmentReaders.put(consolidatedSegId, consolidatedReader);
+                    }
+
+                    catalog.save(catalogFile);
+                } catch (IOException ignored) {
+                    if (consolidatedFile.exists()) {
+                        consolidatedFile.delete();
+                    }
+                }
+            }
+        } finally {
+            pinnedCompactingSegments.clear();
         }
     }
 
@@ -563,6 +633,7 @@ public class SegmentedSymbolStore {
             int limit = query.getLimit() > 0 ? query.getLimit() : Integer.MAX_VALUE;
 
             for (SegmentReader reader : segmentReaders.values()) {
+                int readerSegId = reader.getSegmentId();
                 List<IndexSymbolEntry> entries;
                 if (query.isExact()) {
                     entries = reader.queryExact(query.getQuery());
@@ -571,7 +642,8 @@ public class SegmentedSymbolStore {
                 }
 
                 for (IndexSymbolEntry entry : entries) {
-                    if (catalog != null && entry.getFileId() > 0 && catalog.getPathForFileId(entry.getFileId()) == null) {
+                    if (entry == null) continue;
+                    if (SegmentSearchQuery.shouldSkipSupercededEntry(entry, readerSegId, catalog)) {
                         continue;
                     }
                     if (query.matchesKind(entry.getKind())) {
