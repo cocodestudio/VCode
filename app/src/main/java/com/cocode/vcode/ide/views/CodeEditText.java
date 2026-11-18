@@ -1146,14 +1146,14 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     private void drawWaveUnderline(Canvas canvas, float startX, float endX, float baselineY, Paint paint) {
         if (endX <= startX || paint == null) return;
+        float width = endX - startX;
         float clipPadding = WAVE_AMPLITUDE + paint.getStrokeWidth() + 1f;
         canvas.save();
         canvas.clipRect(startX, baselineY - clipPadding, endX, baselineY + clipPadding);
-        for (float x = startX; x < endX; x += WAVE_SEGMENT_WIDTH) {
-            canvas.save();
-            canvas.translate(x, baselineY);
+        canvas.translate(startX, baselineY);
+        for (float x = 0; x < width; x += WAVE_SEGMENT_WIDTH) {
             canvas.drawPath(staticWavePath, paint);
-            canvas.restore();
+            canvas.translate(WAVE_SEGMENT_WIDTH, 0f);
         }
         canvas.restore();
     }

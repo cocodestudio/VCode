@@ -7,8 +7,8 @@ import java.io.File;
  */
 public class Problem {
     private final File file;
-    private final int line;
-    private final int column;
+    private int line;
+    private int column;
     private final int length;
     private final String message;
     private final Severity severity;
@@ -52,8 +52,26 @@ public class Problem {
         return line;
     }
 
+    /**
+     * Updates the 1-based line coordinate of this problem.
+     * Clears any cached underline rendering path so the squiggle re-anchors to the new line.
+     */
+    public void setLine(int line) {
+        this.line = line;
+        this.cachedPath = null;
+    }
+
     public int getColumn() {
         return column;
+    }
+
+    /**
+     * Updates the 1-based column coordinate of this problem.
+     * Clears any cached underline rendering path so the squiggle re-anchors to the new column.
+     */
+    public void setColumn(int column) {
+        this.column = column;
+        this.cachedPath = null;
     }
 
     public int getLength() {

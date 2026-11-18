@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.diagnostic;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
@@ -67,16 +68,27 @@ public final class DiagnosticCollector {
      * view combining fast-lane and slow-lane problems for that URI.
      */
     @NonNull
-    public List<Problem> updateFastLane(@Nullable String uri, @Nullable List<Problem> fastProblems) {
+    public List<Problem> updateFastLane(@Nullable String uri,
+                                        @Nullable List<Problem> fastProblems,
+                                        @Nullable CancellationToken token) {
         String key = normalizeUriKey(uri);
         if (key == null) {
             return Collections.emptyList();
         }
         List<Problem> snapshot = snapshotList(fastProblems);
         synchronized (laneLock) {
+            File fallbackFile = extractFallbackFile(snapshot, key);
+            if (token != null && token.isCancelled()) {
+                return mergeLocked(key, fallbackFile);
+            }
             fastLaneCache.put(key, snapshot);
-            return mergeLocked(key, extractFallbackFile(snapshot, key));
+            return mergeLocked(key, fallbackFile);
         }
+    }
+
+    @NonNull
+    public List<Problem> updateFastLane(@Nullable String uri, @Nullable List<Problem> fastProblems) {
+        return updateFastLane(uri, fastProblems, null);
     }
 
     /**
@@ -84,16 +96,27 @@ public final class DiagnosticCollector {
      * view combining fast-lane and slow-lane problems without discarding fast-lane errors.
      */
     @NonNull
-    public List<Problem> updateSlowLane(@Nullable String uri, @Nullable List<Problem> slowProblems) {
+    public List<Problem> updateSlowLane(@Nullable String uri,
+                                        @Nullable List<Problem> slowProblems,
+                                        @Nullable CancellationToken token) {
         String key = normalizeUriKey(uri);
         if (key == null) {
             return Collections.emptyList();
         }
         List<Problem> snapshot = snapshotList(slowProblems);
         synchronized (laneLock) {
+            File fallbackFile = extractFallbackFile(snapshot, key);
+            if (token != null && token.isCancelled()) {
+                return mergeLocked(key, fallbackFile);
+            }
             slowLaneCache.put(key, snapshot);
-            return mergeLocked(key, extractFallbackFile(snapshot, key));
+            return mergeLocked(key, fallbackFile);
         }
+    }
+
+    @NonNull
+    public List<Problem> updateSlowLane(@Nullable String uri, @Nullable List<Problem> slowProblems) {
+        return updateSlowLane(uri, slowProblems, null);
     }
 
     /**
@@ -102,9 +125,17 @@ public final class DiagnosticCollector {
     @NonNull
     public List<Problem> updateFastLaneDiagnostics(@Nullable String uri,
                                                    @Nullable File fallbackFile,
-                                                   @Nullable List<Diagnostic> fastDiagnostics) {
+                                                   @Nullable List<Diagnostic> fastDiagnostics,
+                                                   @Nullable CancellationToken token) {
         File resolved = fallbackFile != null ? fallbackFile : fileFromUri(uri);
-        return updateFastLane(uri, toProblems(fastDiagnostics, resolved));
+        return updateFastLane(uri, toProblems(fastDiagnostics, resolved), token);
+    }
+
+    @NonNull
+    public List<Problem> updateFastLaneDiagnostics(@Nullable String uri,
+                                                   @Nullable File fallbackFile,
+                                                   @Nullable List<Diagnostic> fastDiagnostics) {
+        return updateFastLaneDiagnostics(uri, fallbackFile, fastDiagnostics, null);
     }
 
     /**
@@ -113,9 +144,17 @@ public final class DiagnosticCollector {
     @NonNull
     public List<Problem> updateSlowLaneDiagnostics(@Nullable String uri,
                                                    @Nullable File fallbackFile,
-                                                   @Nullable List<Diagnostic> slowDiagnostics) {
+                                                   @Nullable List<Diagnostic> slowDiagnostics,
+                                                   @Nullable CancellationToken token) {
         File resolved = fallbackFile != null ? fallbackFile : fileFromUri(uri);
-        return updateSlowLane(uri, toProblems(slowDiagnostics, resolved));
+        return updateSlowLane(uri, toProblems(slowDiagnostics, resolved), token);
+    }
+
+    @NonNull
+    public List<Problem> updateSlowLaneDiagnostics(@Nullable String uri,
+                                                   @Nullable File fallbackFile,
+                                                   @Nullable List<Diagnostic> slowDiagnostics) {
+        return updateSlowLaneDiagnostics(uri, fallbackFile, slowDiagnostics, null);
     }
 
     /**
@@ -156,6 +195,115 @@ public final class DiagnosticCollector {
             fastLaneCache.clear();
             slowLaneCache.clear();
         }
+    }
+
+    /**
+     * Shifts cached problems in both slow and fast lanes across buffer edits.
+     * Adjusts line and column numbers in place, and removes stale problems whose ranges
+     * are deleted so invalid squiggles do not linger during the slow-lane debounce window.
+     */
+    public void shiftCachedProblems(@Nullable String uri, int startLine1Based, int startCol1Based, int lineDelta, int colDelta) {
+        String key = normalizeUriKey(uri);
+        if (key == null) return;
+        synchronized (laneLock) {
+            shiftLaneListLocked(slowLaneCache, key, startLine1Based, startCol1Based, lineDelta, colDelta);
+            shiftLaneListLocked(fastLaneCache, key, startLine1Based, startCol1Based, lineDelta, colDelta);
+        }
+    }
+
+    /**
+     * Static utility entry point to shift cached problems in both lanes on buffer mutations.
+     */
+    public static void shiftCachedProblemsOnEdit(String uri, int startLine1Based, int startCol1Based, int lineDelta, int colDelta) {
+        DiagnosticEngine.getLaneCollector().shiftCachedProblems(uri, startLine1Based, startCol1Based, lineDelta, colDelta);
+    }
+
+    private void shiftLaneListLocked(@NonNull ConcurrentHashMap<String, List<Problem>> cache,
+                                     @NonNull String key,
+                                     int startLine1Based,
+                                     int startCol1Based,
+                                     int lineDelta,
+                                     int colDelta) {
+        List<Problem> list = cache.get(key);
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+
+        boolean isDeletion = lineDelta < 0 || (lineDelta == 0 && colDelta < 0);
+        int endLine1Based = startLine1Based - lineDelta;
+        int endCol1Based = startCol1Based - colDelta;
+
+        List<Problem> updated = new ArrayList<>(list.size());
+        for (Problem problem : list) {
+            if (problem == null) continue;
+
+            int pLine = problem.getLine();
+            int pCol = problem.getColumn();
+            int pLen = Math.max(1, problem.getLength());
+
+            if (isDeletion) {
+                if (lineDelta == 0) {
+                    if (pLine == startLine1Based) {
+                        int delStart = startCol1Based;
+                        int delEnd = startCol1Based - colDelta;
+                        int probStart = pCol;
+                        int probEnd = pCol + pLen;
+                        if (delStart < probEnd && delEnd > probStart) {
+                            // Deletion spans directly across this problem's range; drop it immediately
+                            continue;
+                        }
+                        if (pCol >= delEnd) {
+                            problem.setColumn(Math.max(1, pCol + colDelta));
+                            problem.setCachedPath(null);
+                        }
+                    }
+                } else {
+                    // Multiline deletion (lineDelta < 0)
+                    if (pLine > startLine1Based && pLine < endLine1Based) {
+                        // Deletion spans across entire line containing the problem; drop
+                        continue;
+                    }
+                    if (pLine == startLine1Based) {
+                        if (pCol + pLen > startCol1Based) {
+                            // Deletion spans across problem from start column to line end; drop
+                            continue;
+                        }
+                    } else if (pLine == endLine1Based) {
+                        if (pCol < endCol1Based) {
+                            // Deletion spans across problem from line start to end column; drop
+                            continue;
+                        }
+                        // Problem is on or after endCol1Based; text survives and moves to startLine1Based
+                        problem.setLine(startLine1Based);
+                        problem.setColumn(Math.max(1, pCol + colDelta));
+                        problem.setCachedPath(null);
+                    } else if (pLine > endLine1Based) {
+                        // Lines below multiline deletion shift up by lineDelta (< 0)
+                        problem.setLine(pLine + lineDelta);
+                        problem.setCachedPath(null);
+                    }
+                }
+            } else {
+                // Insertion or non-deletion edit
+                if (pLine > startLine1Based && lineDelta != 0) {
+                    problem.setLine(pLine + lineDelta);
+                    problem.setCachedPath(null);
+                } else if (pLine == startLine1Based) {
+                    int pEnd = pCol + pLen;
+                    if ((colDelta != 0 || lineDelta != 0) && startCol1Based > pCol && startCol1Based <= pEnd) {
+                        // Interior or boundary edit inside problem span; evict so stale squiggle disappears
+                        continue;
+                    }
+                    if (pCol >= startCol1Based) {
+                        problem.setLine(pLine + lineDelta);
+                        problem.setColumn(Math.max(1, pCol + colDelta));
+                        problem.setCachedPath(null);
+                    }
+                }
+            }
+            updated.add(problem);
+        }
+        cache.put(key, updated.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(updated));
     }
 
     @NonNull

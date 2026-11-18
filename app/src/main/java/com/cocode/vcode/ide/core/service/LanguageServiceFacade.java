@@ -672,8 +672,9 @@ public final class LanguageServiceFacade {
                 List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                DiagnosticEngine.updateFastLane(uri, fastProblems);
-                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems);
+                DiagnosticEngine.updateFastLane(uri, fastProblems, token);
+                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems, token);
+                if (token != null && token.isCancelled()) return;
                 List<Diagnostic> mergedDiags = DiagnosticCollector.toDiagnostics(mergedProblems);
                 setActiveDiagnostics(uri, mergedDiags);
                 deliverResult(cb, mergedDiags);
@@ -747,7 +748,8 @@ public final class LanguageServiceFacade {
                 List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                List<Problem> mergedProblems = DiagnosticEngine.updateFastLane(uri, fastProblems);
+                List<Problem> mergedProblems = DiagnosticEngine.updateFastLane(uri, fastProblems, token);
+                if (token != null && token.isCancelled()) return;
                 setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
                 deliverResult(cb, mergedProblems);
             } catch (Throwable t) {
@@ -780,7 +782,8 @@ public final class LanguageServiceFacade {
                 List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems);
+                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems, token);
+                if (token != null && token.isCancelled()) return;
                 setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
                 deliverResult(cb, mergedProblems);
             } catch (Throwable t) {
@@ -815,8 +818,9 @@ public final class LanguageServiceFacade {
                 List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
                 if (token != null && token.isCancelled()) return;
 
-                DiagnosticEngine.updateFastLane(uri, fastProblems);
-                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems);
+                DiagnosticEngine.updateFastLane(uri, fastProblems, token);
+                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems, token);
+                if (token != null && token.isCancelled()) return;
                 setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
                 deliverResult(cb, mergedProblems);
             } catch (Throwable t) {

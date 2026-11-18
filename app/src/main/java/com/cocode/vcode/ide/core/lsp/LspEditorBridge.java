@@ -585,17 +585,49 @@ public final class LspEditorBridge {
         mainHandler.postDelayed(signatureHelpRunnable, COMPLETION_DEBOUNCE_MS);
     }
 
+    private void editorCallbackReport(List<Problem> problems) {
+        if (editorCallback != null && currentFile != null) {
+            editorCallback.reportProblems(currentFile, problems);
+        }
+    }
+
     private final ContentChangeListener rawContentListener = new ContentChangeListener() {
         @Override
         public void onInsert(int line, int column, CharSequence inserted) {
             if (!attached || editor == null || currentFile == null) return;
             if (contentSyncPending || editor.isSettingText() || editor.isReloadingExternalContent()) return;
+            cancelPendingDiagnostics();
             int newVersion = docVersion.incrementAndGet();
             LspPosition pos = new LspPosition(line, column);
             LspRange range = new LspRange(pos, pos);
             String text = (inserted != null) ? inserted.toString() : "";
             LanguageServiceFacade.getInstance().didChange(currentFile.getAbsolutePath(), newVersion, range, 0, text);
             invalidateSnapshotCache();
+
+            int startLine1Based = line + 1;
+            int startCol1Based = column + 1;
+            int newlines = 0;
+            int lastNewlineIdx = -1;
+            if (inserted != null) {
+                for (int i = 0; i < inserted.length(); i++) {
+                    if (inserted.charAt(i) == '\n') {
+                        newlines++;
+                        lastNewlineIdx = i;
+                    }
+                }
+            }
+            int lineDelta = newlines;
+            int colDelta;
+            if (newlines == 0) {
+                colDelta = (inserted != null) ? inserted.length() : 0;
+            } else {
+                int charsAfterLastNewline = inserted.length() - (lastNewlineIdx + 1);
+                colDelta = (1 + charsAfterLastNewline) - startCol1Based;
+            }
+            DiagnosticEngine.shiftCachedProblemsOnEdit(currentFile.getAbsolutePath(), startLine1Based, startCol1Based, lineDelta, colDelta);
+            List<Problem> shiftedProblems = DiagnosticEngine.getMergedProblems(currentFile.getAbsolutePath());
+            editor.applyDiagnostics(shiftedProblems);
+
             handleContentMutated();
         }
 
@@ -603,12 +635,79 @@ public final class LspEditorBridge {
         public void onDelete(int startLine, int startColumn, int endLine, int endColumn) {
             if (!attached || editor == null || currentFile == null) return;
             if (contentSyncPending || editor.isSettingText() || editor.isReloadingExternalContent()) return;
+            cancelPendingDiagnostics();
             int newVersion = docVersion.incrementAndGet();
             LspPosition start = new LspPosition(startLine, startColumn);
             LspPosition end = new LspPosition(endLine, endColumn);
             LspRange range = new LspRange(start, end);
             LanguageServiceFacade.getInstance().didChange(currentFile.getAbsolutePath(), newVersion, range, 0, "");
             invalidateSnapshotCache();
+
+            int startLine1Based = startLine + 1;
+            int startCol1Based = startColumn + 1;
+            int lineDelta = -(endLine - startLine);
+            int colDelta;
+            if (lineDelta == 0) {
+                colDelta = -(endColumn - startColumn);
+            } else {
+                colDelta = (startColumn + 1) - (endColumn + 1);
+            }
+            DiagnosticEngine.shiftCachedProblemsOnEdit(currentFile.getAbsolutePath(), startLine1Based, startCol1Based, lineDelta, colDelta);
+            List<Problem> shiftedProblems = DiagnosticEngine.getMergedProblems(currentFile.getAbsolutePath());
+            editor.applyDiagnostics(shiftedProblems);
+
+            handleContentMutated();
+        }
+
+        @Override
+        public void onReplace(int startLine, int startColumn,
+                              int endLine, int endColumn,
+                              int deletedLength, CharSequence inserted) {
+            if (!attached || editor == null || currentFile == null) return;
+            if (contentSyncPending || editor.isSettingText() || editor.isReloadingExternalContent()) return;
+            cancelPendingDiagnostics();
+            int newVersion = docVersion.incrementAndGet();
+            LspPosition start = new LspPosition(startLine, startColumn);
+            LspPosition end = new LspPosition(endLine, endColumn);
+            LspRange range = new LspRange(start, end);
+            String text = (inserted != null) ? inserted.toString() : "";
+            LanguageServiceFacade.getInstance().didChange(currentFile.getAbsolutePath(), newVersion, range, deletedLength, text);
+            invalidateSnapshotCache();
+
+            int startLine1Based = startLine + 1;
+            int startCol1Based = startColumn + 1;
+            int delLineDelta = -(endLine - startLine);
+            int delColDelta;
+            if (delLineDelta == 0) {
+                delColDelta = -(endColumn - startColumn);
+            } else {
+                delColDelta = (startColumn + 1) - (endColumn + 1);
+            }
+            DiagnosticEngine.shiftCachedProblemsOnEdit(currentFile.getAbsolutePath(), startLine1Based, startCol1Based, delLineDelta, delColDelta);
+
+            if (inserted != null && inserted.length() > 0) {
+                int newlines = 0;
+                int lastNewlineIdx = -1;
+                for (int i = 0; i < inserted.length(); i++) {
+                    if (inserted.charAt(i) == '\n') {
+                        newlines++;
+                        lastNewlineIdx = i;
+                    }
+                }
+                int insLineDelta = newlines;
+                int insColDelta;
+                if (newlines == 0) {
+                    insColDelta = inserted.length();
+                } else {
+                    int charsAfterLastNewline = inserted.length() - (lastNewlineIdx + 1);
+                    insColDelta = (1 + charsAfterLastNewline) - startCol1Based;
+                }
+                DiagnosticEngine.shiftCachedProblemsOnEdit(currentFile.getAbsolutePath(), startLine1Based, startCol1Based, insLineDelta, insColDelta);
+            }
+
+            List<Problem> shiftedProblems = DiagnosticEngine.getMergedProblems(currentFile.getAbsolutePath());
+            editor.applyDiagnostics(shiftedProblems);
+
             handleContentMutated();
         }
     };
@@ -1637,12 +1736,6 @@ public final class LspEditorBridge {
                     }
                     if (capturedVersion != docVersion.get()) {
                         rescheduleSingleLane(lane);
-                    }
-                }
-
-                private void editorCallbackReport(List<Problem> problems) {
-                    if (editorCallback != null && currentFile != null) {
-                        editorCallback.reportProblems(currentFile, problems);
                     }
                 }
 

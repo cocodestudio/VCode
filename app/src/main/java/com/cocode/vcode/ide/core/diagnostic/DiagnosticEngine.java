@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.language.html.HtmlLinter;
 import com.cocode.vcode.ide.core.language.js.JsLinter;
 import com.cocode.vcode.ide.core.language.json.JsonLinter;
 import com.cocode.vcode.ide.core.language.ts.TsLinter;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -44,20 +45,36 @@ public class DiagnosticEngine {
         return laneCollector;
     }
 
+    public static List<Problem> updateFastLane(String uri, List<Problem> fastProblems, CancellationToken token) {
+        return laneCollector.updateFastLane(uri, fastProblems, token);
+    }
+
     public static List<Problem> updateFastLane(String uri, List<Problem> fastProblems) {
-        return laneCollector.updateFastLane(uri, fastProblems);
+        return laneCollector.updateFastLane(uri, fastProblems, null);
+    }
+
+    public static List<Problem> updateSlowLane(String uri, List<Problem> slowProblems, CancellationToken token) {
+        return laneCollector.updateSlowLane(uri, slowProblems, token);
     }
 
     public static List<Problem> updateSlowLane(String uri, List<Problem> slowProblems) {
-        return laneCollector.updateSlowLane(uri, slowProblems);
+        return laneCollector.updateSlowLane(uri, slowProblems, null);
+    }
+
+    public static List<Problem> updateFastLaneDiagnostics(String uri, File fallbackFile, List<Diagnostic> fastDiagnostics, CancellationToken token) {
+        return laneCollector.updateFastLaneDiagnostics(uri, fallbackFile, fastDiagnostics, token);
     }
 
     public static List<Problem> updateFastLaneDiagnostics(String uri, File fallbackFile, List<Diagnostic> fastDiagnostics) {
-        return laneCollector.updateFastLaneDiagnostics(uri, fallbackFile, fastDiagnostics);
+        return laneCollector.updateFastLaneDiagnostics(uri, fallbackFile, fastDiagnostics, null);
+    }
+
+    public static List<Problem> updateSlowLaneDiagnostics(String uri, File fallbackFile, List<Diagnostic> slowDiagnostics, CancellationToken token) {
+        return laneCollector.updateSlowLaneDiagnostics(uri, fallbackFile, slowDiagnostics, token);
     }
 
     public static List<Problem> updateSlowLaneDiagnostics(String uri, File fallbackFile, List<Diagnostic> slowDiagnostics) {
-        return laneCollector.updateSlowLaneDiagnostics(uri, fallbackFile, slowDiagnostics);
+        return laneCollector.updateSlowLaneDiagnostics(uri, fallbackFile, slowDiagnostics, null);
     }
 
     public static List<Problem> getMergedProblems(String uri) {
@@ -70,6 +87,14 @@ public class DiagnosticEngine {
 
     public static void clearAllLaneCaches() {
         laneCollector.clearLanes();
+    }
+
+    /**
+     * Shifts cached problems across fast and slow lanes on buffer edits to prevent
+     * line drift while waiting for debounced diagnostic passes.
+     */
+    public static void shiftCachedProblemsOnEdit(String uri, int startLine1Based, int startCol1Based, int lineDelta, int colDelta) {
+        laneCollector.shiftCachedProblems(uri, startLine1Based, startCol1Based, lineDelta, colDelta);
     }
 
     private static void registerBuiltInProviders() {
