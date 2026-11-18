@@ -390,42 +390,54 @@ public final class UserlandTarExtractor {
     public static void deleteOrUnlink(@NonNull File file) {
         try {
             android.system.Os.remove(file.getAbsolutePath());
-            return;
         } catch (Throwable ignored) {
         }
         try {
             java.nio.file.Files.deleteIfExists(file.toPath());
-            return;
         } catch (Throwable ignored) {
         }
-        file.delete();
+        if (file.exists()) {
+            file.delete();
+        }
     }
 
     public static boolean createSymlink(@NonNull String target, @NonNull File linkFile) {
         deleteOrUnlink(linkFile);
         try {
             android.system.Os.symlink(target, linkFile.getAbsolutePath());
+            if (linkFile.exists() || isSymbolicLink(linkFile)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        // JVM host / test environment fallback
+        try {
+            java.nio.file.Path link = linkFile.toPath();
+            java.nio.file.Path targetPath = java.nio.file.Paths.get(target);
+            java.nio.file.Files.createSymbolicLink(link, targetPath);
+            if (linkFile.exists() || isSymbolicLink(linkFile)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        // Secondary fallback: write target path content for environments without symlink privilege
+        try {
+            byte[] bytes = target.getBytes(StandardCharsets.UTF_8);
+            try (FileOutputStream fos = new FileOutputStream(linkFile)) {
+                fos.write(bytes);
+            }
             return true;
-        } catch (Throwable t) {
-            // JVM host / test environment fallback
-            try {
-                java.nio.file.Path link = linkFile.toPath();
-                java.nio.file.Path targetPath = java.nio.file.Paths.get(target);
-                java.nio.file.Files.createSymbolicLink(link, targetPath);
-                return true;
-            } catch (Throwable ignored) {
-            }
-            // Secondary fallback: write target path content for environments without symlink privilege
-            try {
-                byte[] bytes = target.getBytes(StandardCharsets.UTF_8);
-                try (FileOutputStream fos = new FileOutputStream(linkFile)) {
-                    fos.write(bytes);
-                }
-                return true;
-            } catch (Throwable ignored) {
-            }
+        } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    private static boolean isSymbolicLink(@NonNull File file) {
+        try {
+            return java.nio.file.Files.isSymbolicLink(file.toPath());
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static void setExecutable(@NonNull File file) {

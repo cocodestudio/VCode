@@ -205,8 +205,7 @@ public class TerminalSession {
         this.initialCols = cols;
         this.initialRows = rows;
         if (emulator != null) {
-            emulator.setColumns(cols);
-            emulator.setRows(rows);
+            emulator.resize(cols, rows);
         }
         if (ptyProcess != null) {
             int ptyCols = 1000;
@@ -383,7 +382,10 @@ public class TerminalSession {
             if (p == null) {
                 isUserlandSession = false;
                 if (isUserland) {
-                    userlandManager.ensureExecutablePermissions(context);
+                    File prefixDir = userlandManager.getPrefixDir(context);
+                    if (!UserlandBootstrapManager.hasPermissionsStamp(prefixDir)) {
+                        userlandManager.ensureExecutablePermissions(context);
+                    }
                 }
                 hostCmdList = userlandManager.buildHostShellCommand(context, currentDir);
                 hostEnv = userlandManager.buildExecutionEnvironment(context, env);
@@ -541,13 +543,19 @@ public class TerminalSession {
             carryOverStream.write(buffer, 0, clampedRead);
             combined = carryOverStream.toByteArray();
             totalLen = combined.length;
-            carryOverStream.reset();
         } else {
             combined = buffer;
             totalLen = clampedRead;
         }
+        // Always reset carry-over before writing newly detected incomplete tail bytes
+        carryOverStream.reset();
 
         int completeLen = findCompleteUtf8Length(combined, totalLen);
+        if (completeLen == 0 && totalLen >= 4) {
+            // Force flush malformed sequences >= 4 bytes so the decoder replaces them rather
+            // than letting invalid bytes accumulate in the carry-over stream indefinitely
+            completeLen = totalLen;
+        }
         if (completeLen < totalLen) {
             carryOverStream.write(combined, completeLen, totalLen - completeLen);
         }

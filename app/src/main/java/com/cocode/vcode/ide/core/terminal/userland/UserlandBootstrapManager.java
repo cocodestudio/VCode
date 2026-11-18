@@ -953,11 +953,70 @@ public final class UserlandBootstrapManager {
     }
 
     /**
+     * File stamp marking that executable permissions (0755) have been verified and applied
+     * across all standard binary and library directories in $PREFIX.
+     */
+    public static final String PERMS_STAMP_FILE = ".vcode_perms_ok";
+
+    /**
+     * Checks whether the executable permission stamp file exists in $PREFIX.
+     */
+    public static boolean hasPermissionsStamp(@NonNull File prefixDir) {
+        return new File(prefixDir, PERMS_STAMP_FILE).exists();
+    }
+
+    /**
+     * Writes the stamp file in $PREFIX after permissions have been established.
+     */
+    public static void markPermissionsOk(@NonNull File prefixDir) {
+        if (!prefixDir.exists()) {
+            return;
+        }
+        try {
+            new File(prefixDir, PERMS_STAMP_FILE).createNewFile();
+        } catch (IOException ignored) {
+        }
+    }
+
+    /**
+     * Deletes the permission stamp file so the next bootstrap check or package update
+     * performs a complete permissions sweep.
+     */
+    public static boolean invalidatePermissionsStamp(@NonNull File prefixDir) {
+        if (!prefixDir.exists()) {
+            return false;
+        }
+        File stamp = new File(prefixDir, PERMS_STAMP_FILE);
+        return stamp.exists() && stamp.delete();
+    }
+
+    /**
+     * Ensures an individual target binary (and its resolved symlink destination) has 0755
+     * permissions when canExecute() returns false, avoiding a full $PREFIX tree walk.
+     */
+    public static void ensureTargetExecutable(@NonNull File prefixDir, @Nullable File target) {
+        if (target == null || !target.exists()) {
+            return;
+        }
+        if (!target.canExecute()) {
+            UserlandTarExtractor.setExecutable(target);
+        }
+        File resolved = resolveGuestFile(prefixDir, target);
+        if (resolved != null && !resolved.equals(target) && resolved.exists() && !resolved.canExecute()) {
+            UserlandTarExtractor.setExecutable(resolved);
+        }
+    }
+
+    /**
      * Applies 0755 permissions across unpacked executable directories (bin, sbin, libexec,
      * usr/bin, usr/sbin, usr/local/bin) and shared libraries/linkers in lib/ directories.
+     * Skips recursive walk if the .vcode_perms_ok stamp file is already present.
      */
     public void ensureExecutablePermissions(@NonNull Context context) {
-        ensureExecutablePermissions(getPrefixDir(context));
+        File prefixDir = getPrefixDir(context);
+        if (!hasPermissionsStamp(prefixDir)) {
+            ensureExecutablePermissions(prefixDir);
+        }
     }
 
     public static void ensureExecutablePermissions(@NonNull File prefixDir) {
@@ -978,6 +1037,7 @@ public final class UserlandBootstrapManager {
             File dir = new File(prefixDir, rel);
             chmodDirectoryExecutables(prefixDir, dir, true, 0);
         }
+        markPermissionsOk(prefixDir);
     }
 
     private static void chmodDirectoryExecutables(@NonNull File prefixDir,
@@ -1508,7 +1568,7 @@ public final class UserlandBootstrapManager {
         for (String shellName : new String[]{"bash", "sh"}) {
             File candidate = resolveUserlandBinary(context, shellName);
             if (candidate != null && isValidElfExecutable(candidate)) {
-                UserlandTarExtractor.setExecutable(candidate);
+                ensureTargetExecutable(prefixDir, candidate);
                 if (Build.VERSION.SDK_INT < 29) {
                     List<String> direct = new ArrayList<>();
                     direct.add(candidate.getAbsolutePath());
@@ -1544,7 +1604,9 @@ public final class UserlandBootstrapManager {
         }
         if (workspaceDir != null && isInstalled(context) && !isProotAvailable(context)) {
             // Ensure prefix executables stay chmod 0755 for direct/linker execution
-            ensureExecutablePermissions(prefixDir);
+            if (!hasPermissionsStamp(prefixDir)) {
+                ensureExecutablePermissions(prefixDir);
+            }
         }
         return fallback;
     }
@@ -1624,7 +1686,7 @@ public final class UserlandBootstrapManager {
         }
 
         if (resolved != null && resolved.exists()) {
-            UserlandTarExtractor.setExecutable(resolved);
+            ensureTargetExecutable(prefixDir, resolved);
 
             // Handle #! shebang scripts safely by routing their interpreter instead of executing filesDir directly
             String[] shebang = readShebang(resolved);
@@ -1929,7 +1991,7 @@ public final class UserlandBootstrapManager {
     }
 
     @Nullable
-    private static String readSymlinkOrFallbackTarget(@NonNull File file) {
+    public static String readSymlinkOrFallbackTarget(@NonNull File file) {
         try {
             Path path = file.toPath();
             if (Files.isSymbolicLink(path)) {
@@ -2000,7 +2062,15 @@ public final class UserlandBootstrapManager {
             return true;
         }
         String prefix = dir.endsWith(File.separator) ? dir : dir + File.separator;
-        return path.startsWith(prefix);
+        if (path.startsWith(prefix)) {
+            return true;
+        }
+        if (File.separatorChar == '\\') {
+            String pLower = path.toLowerCase(Locale.US);
+            String dLower = prefix.toLowerCase(Locale.US);
+            return pLower.equals(dir.toLowerCase(Locale.US)) || pLower.startsWith(dLower);
+        }
+        return false;
     }
 
     @Nullable

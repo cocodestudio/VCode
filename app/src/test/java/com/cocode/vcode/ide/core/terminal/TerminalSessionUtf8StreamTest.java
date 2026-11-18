@@ -195,6 +195,45 @@ public class TerminalSessionUtf8StreamTest {
                 terminalText.contains("\uFFFD"));
     }
 
+    @Test
+    public void testMultipleSequentialSplitChunksResetCarryOverCleanly() {
+        // Split 1: "item " + first 2 bytes of Euro (€ = E2 82 AC)
+        byte[] euro = "€".getBytes(StandardCharsets.UTF_8);
+        byte[] chunk1 = new byte[]{'i', 't', 'e', 'm', ' ', euro[0], euro[1]};
+        String res1 = TerminalSession.decodeUtf8Chunk(chunk1, chunk1.length, carryOver, decoder);
+        assertEquals("item ", res1);
+        assertEquals(2, carryOver.size());
+
+        // Complete split 1: remaining byte of Euro + suffix " ok"
+        byte[] chunk2 = new byte[]{euro[2], ' ', 'o', 'k', ' '};
+        String res2 = TerminalSession.decodeUtf8Chunk(chunk2, chunk2.length, carryOver, decoder);
+        assertEquals("€ ok ", res2);
+        assertEquals(0, carryOver.size());
+
+        // Split 2: new split sequence must not duplicate or accumulate prior carry-over bytes
+        byte[] rocket = "🚀".getBytes(StandardCharsets.UTF_8); // 4 bytes
+        byte[] chunk3 = new byte[]{rocket[0], rocket[1]};
+        String res3 = TerminalSession.decodeUtf8Chunk(chunk3, chunk3.length, carryOver, decoder);
+        assertEquals("", res3);
+        assertEquals(2, carryOver.size());
+
+        // Complete split 2
+        byte[] chunk4 = new byte[]{rocket[2], rocket[3], '!'};
+        String res4 = TerminalSession.decodeUtf8Chunk(chunk4, chunk4.length, carryOver, decoder);
+        assertEquals("🚀!", res4);
+        assertEquals(0, carryOver.size());
+    }
+
+    @Test
+    public void testMalformedFourByteSequenceForcesFlushWithoutStalling() {
+        // Four consecutive invalid continuation/lead bytes that cannot resolve into a UTF-8 sequence
+        byte[] malformed = new byte[]{(byte) 0xE0, (byte) 0x80, (byte) 0x80, (byte) 0x80};
+        String res = TerminalSession.decodeUtf8Chunk(malformed, malformed.length, carryOver, decoder);
+        assertFalse("Malformed 4-byte stream must produce replacement characters", res.isEmpty());
+        assertTrue(res.contains("\uFFFD"));
+        assertEquals("Carry-over stream must be completely drained on 4-byte flush", 0, carryOver.size());
+    }
+
     private static byte[] slice(byte[] src, int from, int to) {
         byte[] copy = new byte[to - from];
         System.arraycopy(src, from, copy, 0, copy.length);

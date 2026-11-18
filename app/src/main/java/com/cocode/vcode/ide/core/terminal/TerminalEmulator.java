@@ -55,6 +55,10 @@ public class TerminalEmulator {
     private static final int STATE_ESCAPE = 1;
     private static final int STATE_CSI = 2;
     private static final int STATE_CSI_IGNORE = 3;
+    private static final int STATE_OSC = 4;
+    private static final int STATE_OSC_ESC = 5;
+
+    public static final int MAX_OSC_BUFFER = 512;
 
     private final TerminalBuffer buffer;
     private TerminalBuffer alternateBuffer = null;
@@ -64,6 +68,7 @@ public class TerminalEmulator {
 
     private int state = STATE_NORMAL;
     private final StringBuilder csiBuffer = new StringBuilder();
+    private final StringBuilder oscBuffer = new StringBuilder();
 
     private int cursorCol = 0;
     private int cursorRow = 0;
@@ -116,6 +121,13 @@ public class TerminalEmulator {
 
     public int getRows() {
         return rows;
+    }
+
+    public synchronized void resize(int columns, int rows) {
+        synchronized (buffer) {
+            setColumns(columns);
+            setRows(rows);
+        }
     }
 
     public void setDarkTheme(boolean darkTheme) {
@@ -180,9 +192,11 @@ public class TerminalEmulator {
     public synchronized void appendOutput(String text) {
         if (text == null || text.isEmpty()) return;
 
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            processChar(c);
+        synchronized (buffer) {
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                processChar(c);
+            }
         }
     }
 
@@ -195,6 +209,9 @@ public class TerminalEmulator {
                 if (c == '[') {
                     state = STATE_CSI;
                     csiBuffer.setLength(0);
+                } else if (c == ']') {
+                    state = STATE_OSC;
+                    oscBuffer.setLength(0);
                 } else if (c == '7') {
                     // DECSC: Save cursor
                     savedCursorRow = cursorRow;
@@ -223,6 +240,36 @@ public class TerminalEmulator {
                     state = STATE_NORMAL;
                 }
                 break;
+            case STATE_OSC:
+                handleOscChar(c);
+                break;
+            case STATE_OSC_ESC:
+                handleOscEscChar(c);
+                break;
+        }
+    }
+
+    private void handleOscChar(char c) {
+        if (c == '\u0007') {
+            state = STATE_NORMAL;
+            oscBuffer.setLength(0);
+        } else if (c == '\033') {
+            state = STATE_OSC_ESC;
+        } else {
+            if (oscBuffer.length() < MAX_OSC_BUFFER) {
+                oscBuffer.append(c);
+            }
+        }
+    }
+
+    private void handleOscEscChar(char c) {
+        if (c == '\\') {
+            state = STATE_NORMAL;
+            oscBuffer.setLength(0);
+        } else {
+            state = STATE_ESCAPE;
+            oscBuffer.setLength(0);
+            processChar(c);
         }
     }
 
@@ -390,7 +437,7 @@ public class TerminalEmulator {
                 }
             } else if (mode == 1) {
                 // Erase from beginning of screen to cursor (ECMA-48 ED 1)
-                getActiveLine().clearTo(cursorCol);
+                getActiveLine().clearTo(cursorCol + 1);
             } else if (mode == 2 || mode == 3) {
                 // Erase entire screen / scrollback (ECMA-48 ED 2 / xterm ED 3)
                 getActiveBuffer().clear();
@@ -406,7 +453,7 @@ public class TerminalEmulator {
                     getActiveLine().setWrapped(false);
                 }
             } else if ("1".equals(params)) {
-                getActiveLine().clearTo(cursorCol);
+                getActiveLine().clearTo(cursorCol + 1);
             } else if ("2".equals(params)) {
                 getActiveLine().clear();
                 getActiveLine().setWrapped(false);
@@ -623,22 +670,28 @@ public class TerminalEmulator {
     }
 
     public synchronized void resetCursor() {
-        cursorCol = 0;
-        cursorRow = Math.max(0, getActiveBuffer().getLineCount() - 1);
-        wrapPending = false;
-        state = STATE_NORMAL;
-        csiBuffer.setLength(0);
-        resetStyles();
+        synchronized (buffer) {
+            cursorCol = 0;
+            cursorRow = Math.max(0, getActiveBuffer().getLineCount() - 1);
+            wrapPending = false;
+            state = STATE_NORMAL;
+            csiBuffer.setLength(0);
+            oscBuffer.setLength(0);
+            resetStyles();
+        }
     }
 
     public synchronized void clear() {
-        getActiveBuffer().clear();
-        cursorCol = 0;
-        cursorRow = 0;
-        wrapPending = false;
-        state = STATE_NORMAL;
-        csiBuffer.setLength(0);
-        resetStyles();
+        synchronized (buffer) {
+            getActiveBuffer().clear();
+            cursorCol = 0;
+            cursorRow = 0;
+            wrapPending = false;
+            state = STATE_NORMAL;
+            csiBuffer.setLength(0);
+            oscBuffer.setLength(0);
+            resetStyles();
+        }
     }
 
     public synchronized int getCursorCol() {

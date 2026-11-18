@@ -311,8 +311,8 @@ public class TerminalView extends View {
         if (session == null) return;
 
         TerminalBuffer buffer = session.getBuffer();
-        int lineCount = buffer.getLineCount();
-        if (lineCount == 0) return;
+        TerminalEmulator emulator = session.getEmulator();
+        if (buffer == null || emulator == null) return;
 
         int maxScrollY = getMaxScrollY();
         if (getScrollY() > maxScrollY) {
@@ -321,17 +321,42 @@ public class TerminalView extends View {
 
         int scrollY = getScrollY();
         int viewHeight = getHeight();
+        int firstVisibleLine;
+        int lastVisibleLine;
+        int cursorRow;
+        int cursorCol;
+        TerminalLine.LineSnapshot[] visibleSnapshots;
 
-        int firstVisibleLine = Math.max(0, (int) (scrollY / lineHeight));
-        int lastVisibleLine = Math.min(lineCount - 1, (int) ((scrollY + viewHeight) / lineHeight) + 1);
+        // Atomically snapshot visible buffer lines under the buffer lock to eliminate race
+        // conditions with daemon output streaming without holding locks across drawing calls
+        synchronized (buffer) {
+            int lineCount = buffer.getLineCount();
+            if (lineCount == 0) return;
+
+            firstVisibleLine = Math.max(0, (int) (scrollY / lineHeight));
+            lastVisibleLine = Math.min(lineCount - 1, (int) ((scrollY + viewHeight) / lineHeight) + 1);
+
+            int count = lastVisibleLine - firstVisibleLine + 1;
+            visibleSnapshots = new TerminalLine.LineSnapshot[count];
+            for (int i = 0; i < count; i++) {
+                visibleSnapshots[i] = buffer.getLine(firstVisibleLine + i).getSnapshot();
+            }
+            cursorRow = emulator.getCursorRow();
+            cursorCol = emulator.getCursorCol();
+        }
 
         float paddingLeft = getPaddingLeft() + 12f;
         float y = (firstVisibleLine * lineHeight) + fontAscent;
 
-        for (int i = firstVisibleLine; i <= lastVisibleLine; i++) {
-            TerminalLine line = buffer.getLine(i);
-            String lineText = line.getText();
-            List<TerminalLine.StyleRun> styles = line.getStyleRuns();
+        for (int idx = 0; idx < visibleSnapshots.length; idx++) {
+            int lineIndex = firstVisibleLine + idx;
+            TerminalLine.LineSnapshot snapshot = visibleSnapshots[idx];
+            if (snapshot == null) {
+                y += lineHeight;
+                continue;
+            }
+            String lineText = snapshot.text;
+            List<TerminalLine.StyleRun> styles = snapshot.styleRuns;
 
             if (styles == null || styles.isEmpty()) {
                 textPaint.setColor(defaultFgColor);
@@ -340,21 +365,24 @@ public class TerminalView extends View {
             } else {
                 int pos = 0;
                 for (TerminalLine.StyleRun style : styles) {
-                    if (style.start > pos && pos < lineText.length()) {
-                        String plain = lineText.substring(pos, Math.min(style.start, lineText.length()));
+                    int runStart = Math.max(0, Math.min(style.start, lineText.length()));
+                    int runEnd = Math.max(runStart, Math.min(style.end, lineText.length()));
+
+                    if (runStart > pos && pos < lineText.length()) {
+                        String plain = lineText.substring(pos, runStart);
                         textPaint.setColor(defaultFgColor);
                         textPaint.setFakeBoldText(false);
                         canvas.drawText(plain, paddingLeft + (pos * charWidth), y, textPaint);
+                        pos = runStart;
                     }
 
-                    int runEnd = Math.min(style.end, lineText.length());
-                    if (style.start < runEnd) {
-                        String chunk = lineText.substring(style.start, runEnd);
+                    if (runStart < runEnd) {
+                        String chunk = lineText.substring(runStart, runEnd);
 
                         if (style.bgColor != 0) {
                             bgPaint.setColor(style.bgColor);
                             reusableBgRect.set(
-                                    paddingLeft + (style.start * charWidth),
+                                    paddingLeft + (runStart * charWidth),
                                     y - fontAscent,
                                     paddingLeft + (runEnd * charWidth),
                                     y - fontAscent + lineHeight
@@ -367,7 +395,7 @@ public class TerminalView extends View {
                                 : style.fgColor;
                         textPaint.setColor(fgColor);
                         textPaint.setFakeBoldText(style.bold);
-                        canvas.drawText(chunk, paddingLeft + (style.start * charWidth), y, textPaint);
+                        canvas.drawText(chunk, paddingLeft + (runStart * charWidth), y, textPaint);
                         pos = runEnd;
                     }
                 }
@@ -380,8 +408,7 @@ public class TerminalView extends View {
             }
 
             // Draw cursor on active line
-            if (i == session.getEmulator().getCursorRow()) {
-                int cursorCol = session.getEmulator().getCursorCol();
+            if (lineIndex == cursorRow) {
                 float cursorX = paddingLeft + (cursorCol * charWidth);
                 float cursorYTop = y - fontAscent + 2;
                 cursorPaint.setAlpha(isFocused() ? 255 : 120);

@@ -96,24 +96,32 @@ public final class UserlandPackageManager {
 
                 notifyProgress(callback, "Unpacking package binaries for " + cleanName + "...", 60);
 
-                // If PRoot container is available, execute native package manager inside container
-                if (UserlandBootstrapManager.getInstance().isProotAvailable(context)) {
-                    String targetPackage = cleanName;
-                    if ("python".equals(cleanName)) {
-                        targetPackage = "python3 py3-pip";
-                    } else if ("pip".equals(cleanName) || "python-pip".equals(cleanName)) {
-                        targetPackage = "py3-pip";
-                    } else if ("node".equals(cleanName)) {
-                        targetPackage = "nodejs npm";
-                    } else if ("gcc".equals(cleanName) || "build-essential".equals(cleanName)) {
-                        targetPackage = "build-base";
-                    }
-                    executePackageCommandInProot(context, "apk add " + targetPackage + " || apt-get install -y " + targetPackage);
-                }
+                // Invalidate permission stamp before running package mutations so failed or partial
+                // installs do not leave stale false-positive permissions on disk
+                UserlandBootstrapManager.invalidatePermissionsStamp(prefixDir);
 
-                // Configure standard desktop package executables and enforce 0755 permissions across prefix
-                deployPackageExecutables(binDir, cleanName);
-                UserlandBootstrapManager.ensureExecutablePermissions(prefixDir);
+                try {
+                    // If PRoot container is available, execute native package manager inside container
+                    if (UserlandBootstrapManager.getInstance().isProotAvailable(context)) {
+                        String targetPackage = cleanName;
+                        if ("python".equals(cleanName)) {
+                            targetPackage = "python3 py3-pip";
+                        } else if ("pip".equals(cleanName) || "python-pip".equals(cleanName)) {
+                            targetPackage = "py3-pip";
+                        } else if ("node".equals(cleanName)) {
+                            targetPackage = "nodejs npm";
+                        } else if ("gcc".equals(cleanName) || "build-essential".equals(cleanName)) {
+                            targetPackage = "build-base";
+                        }
+                        executePackageCommandInProot(context, "apk add " + targetPackage + " || apt-get install -y " + targetPackage);
+                    }
+
+                    // Configure standard desktop package executables
+                    deployPackageExecutables(binDir, cleanName);
+                } finally {
+                    UserlandBootstrapManager.ensureExecutablePermissions(prefixDir);
+                    UserlandBootstrapManager.markPermissionsOk(prefixDir);
+                }
 
                 // Register package in dpkg status file
                 recordPackageInDpkgStatus(dpkgDir, cleanName, resolveDefaultVersion(cleanName));
@@ -141,16 +149,24 @@ public final class UserlandPackageManager {
                     return;
                 }
 
-                // If PRoot container is available, remove package inside container
-                if (UserlandBootstrapManager.getInstance().isProotAvailable(context)) {
-                    executePackageCommandInProot(context, "apk del " + cleanName + " || apt-get remove -y " + cleanName);
+                File prefixDir = UserlandBootstrapManager.getInstance().getPrefixDir(context);
+                UserlandBootstrapManager.invalidatePermissionsStamp(prefixDir);
+
+                try {
+                    // If PRoot container is available, remove package inside container
+                    if (UserlandBootstrapManager.getInstance().isProotAvailable(context)) {
+                        executePackageCommandInProot(context, "apk del " + cleanName + " || apt-get remove -y " + cleanName);
+                    }
+
+                    File dpkgDir = UserlandBootstrapManager.getInstance().getDpkgDir(context);
+                    File binDir = UserlandBootstrapManager.getInstance().getBinDir(context);
+
+                    removePackageFromDpkgStatus(dpkgDir, cleanName);
+                    removePackageExecutables(binDir, cleanName);
+                } finally {
+                    UserlandBootstrapManager.ensureExecutablePermissions(prefixDir);
+                    UserlandBootstrapManager.markPermissionsOk(prefixDir);
                 }
-
-                File dpkgDir = UserlandBootstrapManager.getInstance().getDpkgDir(context);
-                File binDir = UserlandBootstrapManager.getInstance().getBinDir(context);
-
-                removePackageFromDpkgStatus(dpkgDir, cleanName);
-                removePackageExecutables(binDir, cleanName);
 
                 notifySuccess(callback, "Package '" + cleanName + "' removed.");
             } catch (Exception e) {

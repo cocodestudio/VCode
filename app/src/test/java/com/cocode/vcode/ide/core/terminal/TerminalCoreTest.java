@@ -842,5 +842,78 @@ public class TerminalCoreTest {
         assertEquals(0, emulator.getCursorRow());
         assertEquals(0, emulator.getCursorCol());
     }
+
+    @Test
+    public void testOscSequencesAbsorbedCleanlyAcrossChunkBoundaries() {
+        TerminalBuffer buffer = new TerminalBuffer(100);
+        TerminalEmulator emulator = new TerminalEmulator(buffer);
+
+        // 1. BEL terminated OSC title sequence
+        emulator.appendOutput("\033]0;user@vcode: ~\007Hello\n");
+        assertEquals("Hello", buffer.getLine(0).getText());
+
+        // 2. String Terminator (\033\) terminated OSC sequence
+        emulator.appendOutput("\033]0;custom title\033\\World\n");
+        assertEquals("World", buffer.getLine(1).getText());
+
+        // 3. OSC split across two appendOutput calls
+        emulator.appendOutput("\033]0;user@");
+        emulator.appendOutput("vcode: /workspace\007AfterOsc\n");
+        assertEquals("AfterOsc", buffer.getLine(2).getText());
+    }
+
+    @Test
+    public void testCarriageReturnInPlaceOverwrite() {
+        TerminalBuffer buffer = new TerminalBuffer(100);
+        TerminalEmulator emulator = new TerminalEmulator(buffer);
+
+        // Progress bar pattern: \r moves cursor to column 0 and overwrites in-place
+        emulator.appendOutput("Loading 10%\rLoading 100%");
+        TerminalLine line = buffer.getCurrentLine();
+        assertEquals("Loading 100%", line.getText());
+        assertEquals(12, line.length());
+        assertEquals(12, emulator.getCursorCol());
+    }
+
+    @Test
+    public void testEraseInLineCsiKModes() {
+        TerminalBuffer buffer = new TerminalBuffer(100);
+        TerminalEmulator emulator = new TerminalEmulator(buffer);
+
+        // Mode 0: clear from cursor to end of line
+        emulator.appendOutput("Hello World");
+        emulator.appendOutput("\033[5D\033[K"); // Move back 5 cols and clear to end
+        assertEquals("Hello ", buffer.getLine(0).getText());
+
+        // Mode 1: clear from start of line through cursor with spaces
+        emulator.clear();
+        emulator.appendOutput("Hello World");
+        emulator.appendOutput("\033[6D\033[1K"); // Move cursor to col 5 (' ') and clear to cursor
+        assertEquals("      World", buffer.getLine(0).getText());
+
+        // Mode 2: clear entire line
+        emulator.clear();
+        emulator.appendOutput("Pending Text\033[2KReplaced");
+        assertEquals("Replaced", buffer.getLine(0).getText());
+    }
+
+    @Test
+    public void testSurrogatePairInPlaceOverwriteSafety() {
+        TerminalBuffer buffer = new TerminalBuffer(100);
+        TerminalEmulator emulator = new TerminalEmulator(buffer);
+
+        // Smiley emoji: \uD83D\uDE00 (2 chars) + " test"
+        emulator.appendOutput("\uD83D\uDE00 test");
+        TerminalLine line = buffer.getCurrentLine();
+        assertEquals("\uD83D\uDE00 test", line.getText());
+
+        // Return to start and overwrite high surrogate with single ASCII 'Z'
+        emulator.appendOutput("\rZ");
+        String text = line.getText();
+        assertEquals('Z', text.charAt(0));
+        assertFalse("Orphaned low surrogate must be cleared when overwriting",
+                Character.isLowSurrogate(text.charAt(1)));
+        assertTrue(text.endsWith("test"));
+    }
 }
 

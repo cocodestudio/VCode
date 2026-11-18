@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.terminal;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +81,19 @@ public class TerminalLine {
             text.append(c);
             addStyle(index, index + 1, fgColor, bgColor, bold);
         } else {
+            // Guard surrogate pairs from being orphaned during in-place character overwrite
+            char oldChar = text.charAt(index);
+            if (Character.isHighSurrogate(oldChar)) {
+                if (index + 1 < text.length() && Character.isLowSurrogate(text.charAt(index + 1))) {
+                    text.setCharAt(index + 1, ' ');
+                    setStyleAt(index + 1, TerminalEmulator.COLOR_DEFAULT_FG, TerminalEmulator.COLOR_DEFAULT_BG, false);
+                }
+            } else if (Character.isLowSurrogate(oldChar)) {
+                if (index - 1 >= 0 && Character.isHighSurrogate(text.charAt(index - 1))) {
+                    text.setCharAt(index - 1, ' ');
+                    setStyleAt(index - 1, TerminalEmulator.COLOR_DEFAULT_FG, TerminalEmulator.COLOR_DEFAULT_BG, false);
+                }
+            }
             text.setCharAt(index, c);
             setStyleAt(index, fgColor, bgColor, bold);
         }
@@ -87,8 +101,10 @@ public class TerminalLine {
 
     private void setStyleAt(int index, int fgColor, int bgColor, boolean bold) {
         if (styleRuns == null) {
-            styleRuns = new ArrayList<>(2);
-            styleRuns.add(new StyleRun(index, index + 1, fgColor, bgColor, bold));
+            if (fgColor != TerminalEmulator.COLOR_DEFAULT_FG || bgColor != TerminalEmulator.COLOR_DEFAULT_BG || bold) {
+                styleRuns = new ArrayList<>(2);
+                styleRuns.add(new StyleRun(index, index + 1, fgColor, bgColor, bold));
+            }
             return;
         }
 
@@ -112,6 +128,11 @@ public class TerminalLine {
                 }
                 break;
             }
+        }
+
+        // Default attributes do not need dedicated style runs
+        if (fgColor == TerminalEmulator.COLOR_DEFAULT_FG && bgColor == TerminalEmulator.COLOR_DEFAULT_BG && !bold) {
+            return;
         }
 
         // 2. Insert or merge the new styled segment [index, index + 1)
@@ -150,19 +171,37 @@ public class TerminalLine {
 
     public synchronized void deleteCharAt(int index) {
         if (index >= 0 && index < text.length()) {
-            text.deleteCharAt(index);
-            // Adjust styles
+            boolean isPair = false;
+            if (Character.isHighSurrogate(text.charAt(index))
+                    && index + 1 < text.length() && Character.isLowSurrogate(text.charAt(index + 1))) {
+                isPair = true;
+            } else if (Character.isLowSurrogate(text.charAt(index))
+                    && index > 0 && Character.isHighSurrogate(text.charAt(index - 1))) {
+                index--;
+                isPair = true;
+            }
+
+            int deleteCount = isPair ? 2 : 1;
+            text.delete(index, index + deleteCount);
+
             if (styleRuns != null) {
                 for (int i = styleRuns.size() - 1; i >= 0; i--) {
                     StyleRun run = styleRuns.get(i);
-                    if (run.start >= index) {
-                        if (run.end <= index + 1) {
-                            styleRuns.remove(i);
-                        } else {
-                            run.end--;
-                        }
-                    } else if (run.end > index) {
-                        run.end--;
+                    if (run.start >= index + deleteCount) {
+                        run.start -= deleteCount;
+                        run.end -= deleteCount;
+                    } else if (run.end <= index) {
+                        // Unaffected
+                    } else if (run.start >= index && run.end <= index + deleteCount) {
+                        styleRuns.remove(i);
+                    } else if (run.start < index && run.end > index + deleteCount) {
+                        run.end -= deleteCount;
+                    } else if (run.start >= index) {
+                        run.start = index;
+                        run.end -= deleteCount;
+                        if (run.end <= run.start) styleRuns.remove(i);
+                    } else {
+                        run.end = index;
                     }
                 }
             }
@@ -174,10 +213,17 @@ public class TerminalLine {
         if (styleRuns != null) {
             styleRuns.clear();
         }
+        wrapped = false;
     }
 
     public synchronized void clearFrom(int startCol) {
+        if (startCol < 0) startCol = 0;
         if (startCol < text.length()) {
+            if (startCol > 0 && Character.isHighSurrogate(text.charAt(startCol - 1))
+                    && Character.isLowSurrogate(text.charAt(startCol))) {
+                text.setCharAt(startCol - 1, ' ');
+                setStyleAt(startCol - 1, TerminalEmulator.COLOR_DEFAULT_FG, TerminalEmulator.COLOR_DEFAULT_BG, false);
+            }
             text.setLength(startCol);
             if (styleRuns != null) {
                 for (int i = styleRuns.size() - 1; i >= 0; i--) {
@@ -193,8 +239,12 @@ public class TerminalLine {
     }
 
     public synchronized void clearTo(int endCol) {
-        int limit = Math.min(endCol, text.length());
-        for (int i = 0; i < limit; i++) {
+        if (endCol <= 0) return;
+        int clampedEnd = Math.min(endCol, MAX_LINE_LENGTH);
+        while (text.length() < clampedEnd) {
+            text.append(' ');
+        }
+        for (int i = 0; i < clampedEnd; i++) {
             setCharAt(i, ' ', TerminalEmulator.COLOR_DEFAULT_FG, TerminalEmulator.COLOR_DEFAULT_BG, false);
         }
     }
@@ -217,7 +267,40 @@ public class TerminalLine {
         if (styleRuns == null || styleRuns.isEmpty()) {
             return null;
         }
-        return new ArrayList<>(styleRuns);
+        List<StyleRun> copy = new ArrayList<>(styleRuns.size());
+        for (StyleRun run : styleRuns) {
+            copy.add(new StyleRun(run.start, run.end, run.fgColor, run.bgColor, run.bold));
+        }
+        return copy;
+    }
+
+    /**
+     * Immutable snapshot of line text and styled runs captured atomically under buffer lock.
+     */
+    public static final class LineSnapshot {
+        @NonNull
+        public final String text;
+        @Nullable
+        public final List<StyleRun> styleRuns;
+        public final boolean wrapped;
+
+        public LineSnapshot(@NonNull String text, @Nullable List<StyleRun> styleRuns, boolean wrapped) {
+            this.text = text;
+            this.styleRuns = styleRuns;
+            this.wrapped = wrapped;
+        }
+    }
+
+    @NonNull
+    public synchronized LineSnapshot getSnapshot() {
+        List<StyleRun> copy = null;
+        if (styleRuns != null && !styleRuns.isEmpty()) {
+            copy = new ArrayList<>(styleRuns.size());
+            for (StyleRun run : styleRuns) {
+                copy.add(new StyleRun(run.start, run.end, run.fgColor, run.bgColor, run.bold));
+            }
+        }
+        return new LineSnapshot(text.toString(), copy, wrapped);
     }
 
     public synchronized String toAnsiString() {

@@ -153,20 +153,15 @@ typedef struct {
     volatile sig_atomic_t active;
     volatile sig_atomic_t pid;
     volatile sig_atomic_t master_fd;
+    volatile sig_atomic_t reaped;
 } TrackedPtySession;
 
 static TrackedPtySession g_tracked_sessions[MAX_TRACKED_PIDS];
 static pthread_mutex_t g_pids_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static pthread_once_t g_signal_init_once = PTHREAD_ONCE_INIT;
-static struct sigaction g_prev_sigint;
-static struct sigaction g_prev_sigterm;
 static struct sigaction g_prev_sigwinch;
-static volatile sig_atomic_t g_has_prev_sigint = 0;
-static volatile sig_atomic_t g_has_prev_sigterm = 0;
 static volatile sig_atomic_t g_has_prev_sigwinch = 0;
-static volatile sig_atomic_t g_pending_sigint = 0;
-static volatile sig_atomic_t g_pending_sigterm = 0;
 static volatile sig_atomic_t g_pending_sigwinch = 0;
 
 static void reset_child_signals(void) {
@@ -190,15 +185,29 @@ static void reset_child_signals(void) {
     }
 }
 
+static int find_master_fd_for_pid(pid_t pid);
+
 static void deliver_signal_to_pty(pid_t child_pid, int master_fd, int sig) {
+    pid_t host_pgid = getpgrp();
+    if (master_fd < 0 && child_pid > 1) {
+        master_fd = find_master_fd_for_pid(child_pid);
+    }
+    pid_t fg_pgrp = -1;
     if (master_fd >= 0) {
-        pid_t fg_pgrp = -1;
-        if (ioctl(master_fd, TIOCGPGRP, &fg_pgrp) == 0 && fg_pgrp > 1) {
+        // Forward signal to foreground process group inside PTY, never signaling host JVM group
+        if (ioctl(master_fd, TIOCGPGRP, &fg_pgrp) == 0 && fg_pgrp > 1 && fg_pgrp != host_pgid) {
             kill(-fg_pgrp, sig);
         }
     }
     if (child_pid > 1) {
-        kill(-child_pid, sig);
+        pid_t child_pgid = getpgid(child_pid);
+        if (child_pgid > 1 && child_pgid != host_pgid) {
+            if (fg_pgrp <= 1 || fg_pgrp != child_pgid) {
+                kill(-child_pgid, sig);
+            }
+        } else {
+            kill(child_pid, sig);
+        }
         if (sig != SIGWINCH) {
             kill(child_pid, sig);
         }
@@ -207,7 +216,7 @@ static void deliver_signal_to_pty(pid_t child_pid, int master_fd, int sig) {
 
 static void forward_signal_to_tracked_ptys_async(int sig) {
     for (int i = 0; i < MAX_TRACKED_PIDS; i++) {
-        if (g_tracked_sessions[i].active) {
+        if (g_tracked_sessions[i].active && !g_tracked_sessions[i].reaped) {
             pid_t p = (pid_t) g_tracked_sessions[i].pid;
             int mfd = (int) g_tracked_sessions[i].master_fd;
             if (p > 1) {
@@ -220,26 +229,14 @@ static void forward_signal_to_tracked_ptys_async(int sig) {
 static void master_signal_handler(int sig, siginfo_t *info, void *ucontext) {
     int saved_errno = errno;
 
-    if (sig == SIGINT) {
-        g_pending_sigint = 1;
-        forward_signal_to_tracked_ptys_async(SIGINT);
-    } else if (sig == SIGTERM) {
-        g_pending_sigterm = 1;
-        forward_signal_to_tracked_ptys_async(SIGTERM);
-    } else if (sig == SIGWINCH) {
+    if (sig == SIGWINCH) {
         g_pending_sigwinch = 1;
         forward_signal_to_tracked_ptys_async(SIGWINCH);
     }
 
     const struct sigaction *prev = NULL;
     int has_prev = 0;
-    if (sig == SIGINT && g_has_prev_sigint) {
-        prev = &g_prev_sigint;
-        has_prev = 1;
-    } else if (sig == SIGTERM && g_has_prev_sigterm) {
-        prev = &g_prev_sigterm;
-        has_prev = 1;
-    } else if (sig == SIGWINCH && g_has_prev_sigwinch) {
+    if (sig == SIGWINCH && g_has_prev_sigwinch) {
         prev = &g_prev_sigwinch;
         has_prev = 1;
     }
@@ -251,9 +248,6 @@ static void master_signal_handler(int sig, siginfo_t *info, void *ucontext) {
         } else if (prev->sa_handler != SIG_DFL && prev->sa_handler != SIG_IGN
                 && prev->sa_handler != NULL) {
             prev->sa_handler(sig);
-        } else if ((sig == SIGINT || sig == SIGTERM) && prev->sa_handler == SIG_DFL) {
-            sigaction(sig, prev, NULL);
-            kill(getpid(), sig);
         }
     }
 
@@ -280,8 +274,10 @@ static void install_signal_with_chain(int sig, struct sigaction *prev_out, volat
 }
 
 static void init_master_signals_once(void) {
-    install_signal_with_chain(SIGINT, &g_prev_sigint, &g_has_prev_sigint);
-    install_signal_with_chain(SIGTERM, &g_prev_sigterm, &g_has_prev_sigterm);
+    // Process-wide SIGINT and SIGTERM handlers are NEVER installed in the host Android
+    // JVM process. Re-raising SIGINT/SIGTERM with SIG_DFL terminates the Android application.
+    // Instead, terminal signals (SIGINT, SIGTERM, SIGHUP, SIGWINCH) are forwarded explicitly
+    // to the child PTY foreground process group from Java JNI calls.
     install_signal_with_chain(SIGWINCH, &g_prev_sigwinch, &g_has_prev_sigwinch);
 }
 
@@ -296,11 +292,44 @@ static void track_child_session(pid_t pid, int master_fd) {
         if (!g_tracked_sessions[i].active) {
             g_tracked_sessions[i].pid = (sig_atomic_t) pid;
             g_tracked_sessions[i].master_fd = (sig_atomic_t) master_fd;
+            g_tracked_sessions[i].reaped = 0;
             g_tracked_sessions[i].active = 1;
             break;
         }
     }
     pthread_mutex_unlock(&g_pids_mutex);
+}
+
+static int is_session_active_and_not_reaped(pid_t pid) {
+    if (pid <= 1) return 0;
+    int ok = 0;
+    pthread_mutex_lock(&g_pids_mutex);
+    for (int i = 0; i < MAX_TRACKED_PIDS; i++) {
+        if (g_tracked_sessions[i].active && (pid_t) g_tracked_sessions[i].pid == pid) {
+            if (!g_tracked_sessions[i].reaped) {
+                ok = 1;
+            }
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_pids_mutex);
+    return ok;
+}
+
+static pid_t find_active_unreaped_pid_for_master_fd(int master_fd) {
+    if (master_fd < 0) return -1;
+    pid_t pid = -1;
+    pthread_mutex_lock(&g_pids_mutex);
+    for (int i = 0; i < MAX_TRACKED_PIDS; i++) {
+        if (g_tracked_sessions[i].active && (int) g_tracked_sessions[i].master_fd == master_fd) {
+            if (!g_tracked_sessions[i].reaped) {
+                pid = (pid_t) g_tracked_sessions[i].pid;
+            }
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_pids_mutex);
+    return pid;
 }
 
 static int find_master_fd_for_pid(pid_t pid) {
@@ -315,20 +344,6 @@ static int find_master_fd_for_pid(pid_t pid) {
     }
     pthread_mutex_unlock(&g_pids_mutex);
     return fd;
-}
-
-static pid_t find_pid_for_master_fd(int master_fd) {
-    if (master_fd < 0) return -1;
-    pid_t pid = -1;
-    pthread_mutex_lock(&g_pids_mutex);
-    for (int i = 0; i < MAX_TRACKED_PIDS; i++) {
-        if (g_tracked_sessions[i].active && (int) g_tracked_sessions[i].master_fd == master_fd) {
-            pid = (pid_t) g_tracked_sessions[i].pid;
-            break;
-        }
-    }
-    pthread_mutex_unlock(&g_pids_mutex);
-    return pid;
 }
 
 static void clear_master_fd_references(int master_fd) {
@@ -350,6 +365,7 @@ static void untrack_child_pid(pid_t pid) {
             g_tracked_sessions[i].active = 0;
             g_tracked_sessions[i].pid = 0;
             g_tracked_sessions[i].master_fd = -1;
+            g_tracked_sessions[i].reaped = 1;
             break;
         }
     }
@@ -368,6 +384,7 @@ static void reap_tracked_zombies(void) {
                     g_tracked_sessions[i].active = 0;
                     g_tracked_sessions[i].pid = 0;
                     g_tracked_sessions[i].master_fd = -1;
+                    g_tracked_sessions[i].reaped = 1;
                 }
             }
         }
@@ -386,14 +403,6 @@ static void service_pending_master_signals(pid_t child_pid, int master_fd) {
             }
         }
         deliver_signal_to_pty(child_pid, master_fd, SIGWINCH);
-    }
-    if (g_pending_sigint) {
-        g_pending_sigint = 0;
-        deliver_signal_to_pty(child_pid, master_fd, SIGINT);
-    }
-    if (g_pending_sigterm) {
-        g_pending_sigterm = 0;
-        deliver_signal_to_pty(child_pid, master_fd, SIGTERM);
     }
 }
 
@@ -496,7 +505,10 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_createSubprocessNative(
     if (pid < 0) {
         LOGE("fork() failed: %s", strerror(errno));
         close(master);
-        close(slave_fd);
+        if (slave_fd >= 0) {
+            close(slave_fd);
+            slave_fd = -1;
+        }
         free_string_array(argv, cmdLen);
         if (cwdStr) free(cwdStr);
         if (envp) free_string_array(envp, envLen);
@@ -589,7 +601,10 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_createSubprocessNative(
     }
 
     // Parent process: immediately close slave PTY and release temporary strings
-    close(slave_fd);
+    if (slave_fd >= 0) {
+        close(slave_fd);
+        slave_fd = -1;
+    }
     free_string_array(argv, cmdLen);
     if (cwdStr) free(cwdStr);
     if (envp) free_string_array(envp, envLen);
@@ -597,8 +612,7 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_createSubprocessNative(
     jintArray result = (*env)->NewIntArray(env, 2);
     if (!result) {
         close(master);
-        kill(-pid, SIGKILL);
-        kill(pid, SIGKILL);
+        deliver_signal_to_pty((pid_t) pid, -1, SIGKILL);
         waitpid(pid, NULL, 0);
         return NULL;
     }
@@ -621,14 +635,9 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_setWindowSizeNative(
         ws.ws_row = (unsigned short) rows;
         ws.ws_col = (unsigned short) cols;
         if (ioctl(fd, TIOCSWINSZ, &ws) == 0) {
-            pid_t fg_pgrp = -1;
-            if (ioctl(fd, TIOCGPGRP, &fg_pgrp) == 0 && fg_pgrp > 1) {
-                kill(-fg_pgrp, SIGWINCH);
-            } else {
-                pid_t child_pid = find_pid_for_master_fd((int) fd);
-                if (child_pid > 1) {
-                    kill(-child_pid, SIGWINCH);
-                }
+            pid_t child_pid = find_active_unreaped_pid_for_master_fd((int) fd);
+            if (child_pid > 1) {
+                deliver_signal_to_pty(child_pid, (int) fd, SIGWINCH);
             }
         }
     }
@@ -640,10 +649,13 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_sendSignalNative(
     (void) env;
     (void) clazz;
     if (pid > 1) {
+        if (!is_session_active_and_not_reaped((pid_t) pid)) {
+            return;
+        }
         int master_fd = find_master_fd_for_pid((pid_t) pid);
         deliver_signal_to_pty((pid_t) pid, master_fd, sig);
 
-        if (sig == SIGKILL || sig == SIGTERM) {
+        if (sig == SIGKILL || sig == SIGTERM || sig == SIGHUP) {
             int status = 0;
             pid_t res = waitpid((pid_t) pid, &status, WNOHANG);
             if (res > 0 || (res < 0 && errno == ECHILD)) {
@@ -660,9 +672,14 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_destroyProcessNative(
     (void) clazz;
     if (pid <= 1) return;
 
+    if (!is_session_active_and_not_reaped((pid_t) pid)) {
+        return;
+    }
+
     int master_fd = find_master_fd_for_pid((pid_t) pid);
 
-    // 1. Send SIGTERM to active foreground process group, session process group, and process
+    // 1. Explicitly forward SIGHUP and SIGTERM to foreground process group and child process
+    deliver_signal_to_pty((pid_t) pid, master_fd, SIGHUP);
     deliver_signal_to_pty((pid_t) pid, master_fd, SIGTERM);
 
     // 2. Poll up to 10ms (5 iterations * 2ms) to give it a chance to terminate gracefully
@@ -679,8 +696,10 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_destroyProcessNative(
 
     // 3. If process hasn't exited, escalate to SIGKILL to guarantee termination
     if (!reaped) {
-        deliver_signal_to_pty((pid_t) pid, master_fd, SIGKILL);
-        waitpid((pid_t) pid, &status, WNOHANG);
+        if (is_session_active_and_not_reaped((pid_t) pid)) {
+            deliver_signal_to_pty((pid_t) pid, master_fd, SIGKILL);
+            waitpid((pid_t) pid, &status, WNOHANG);
+        }
     }
 
     // Untrack specifically without touching global process table
@@ -701,6 +720,14 @@ Java_com_cocode_vcode_ide_core_terminal_pty_PtyBridge_waitForNative(
     for (;;) {
         service_pending_master_signals((pid_t) pid, master_fd);
         if (waitpid((pid_t) pid, &status, 0) >= 0) {
+            pthread_mutex_lock(&g_pids_mutex);
+            for (int i = 0; i < MAX_TRACKED_PIDS; i++) {
+                if (g_tracked_sessions[i].active && (pid_t) g_tracked_sessions[i].pid == (pid_t) pid) {
+                    g_tracked_sessions[i].reaped = 1;
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&g_pids_mutex);
             break;
         }
         if (errno == EINTR) {
