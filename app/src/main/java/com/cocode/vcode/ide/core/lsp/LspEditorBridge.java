@@ -3,6 +3,9 @@ package com.cocode.vcode.ide.core.lsp;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
@@ -157,6 +160,36 @@ public final class LspEditorBridge {
         mainHandler.removeCallbacks(signatureHelpRunnable);
         mainHandler.postDelayed(signatureHelpRunnable, COMPLETION_DEBOUNCE_MS);
     };
+
+    private final DocumentStore.DocumentListener documentStoreListener = new DocumentStore.DocumentListener() {
+        @Override
+        public void onDocumentRenamed(@NonNull String oldUri, @NonNull TextSnapshot newSnapshot) {
+            handleDocumentRenamed(oldUri, newSnapshot);
+        }
+    };
+
+    private void handleDocumentRenamed(@NonNull String oldUri, @NonNull TextSnapshot newSnapshot) {
+        if (currentFile == null) return;
+        String normCurrent = UriNormalizer.normalize(currentFile.getAbsolutePath());
+        if (normCurrent != null && normCurrent.equals(oldUri)) {
+            String newUri = newSnapshot.getUri();
+            String cleanPath = newUri.startsWith("file://") ? newUri.substring(7) : newUri;
+            File newFile = new File(cleanPath);
+            currentFile = newFile;
+            invalidateSnapshotCache();
+            if (editor != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    editor.setCurrentFile(newFile);
+                } else {
+                    mainHandler.post(() -> {
+                        if (editor != null && currentFile != null && currentFile.equals(newFile)) {
+                            editor.setCurrentFile(newFile);
+                        }
+                    });
+                }
+            }
+        }
+    }
 
     /**
      * Maps an LSP completion kind integer to the editor's {@link CompletionItem.Type} enum.
@@ -840,6 +873,7 @@ public final class LspEditorBridge {
         }
         codeEditor.addCursorChangeListener(cursorChangeListener);
         codeEditor.addTextLoadListener(textLoadListener);
+        DocumentStore.getInstance().addListener(documentStoreListener);
         // Pass the application context so language services can load JSON assets (keywords, etc.)
         LanguageServiceFacade.getInstance().setApplicationContext(codeEditor.getContext());
     }
@@ -1463,6 +1497,7 @@ public final class LspEditorBridge {
             editor = null;
         }
         this.pathEngine = null;
+        DocumentStore.getInstance().removeListener(documentStoreListener);
         invalidateSnapshotCache();
         // DO NOT clear currentFile here — it is needed by setFile() to detect the previous file
     }

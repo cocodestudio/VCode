@@ -42,6 +42,7 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.IVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
@@ -178,6 +179,10 @@ public class WorkspaceIndexService {
 
     public String getProjectRoot() {
         return projectRoot;
+    }
+
+    public void setProjectRoot(@Nullable String root) {
+        this.projectRoot = root;
     }
 
     public SegmentedSymbolStore getSegmentedStore() {
@@ -2256,6 +2261,394 @@ public class WorkspaceIndexService {
         }
         } finally {
             indexLock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Migrates symbol index, parsed documents, and member caches when a file or directory
+     * is renamed in the workspace, ensuring open buffer mappings and completion symbols
+     * remain valid under their new paths.
+     *
+     * @param oldPathOrUri previous canonical path or URI
+     * @param newPathOrUri new canonical path or URI
+     */
+    public void onPathRenamed(@Nullable String oldPathOrUri, @Nullable String newPathOrUri) {
+        if (oldPathOrUri == null || newPathOrUri == null || oldPathOrUri.isEmpty() || newPathOrUri.isEmpty()) {
+            return;
+        }
+
+        String oldCanon = canonicalize(oldPathOrUri);
+        String newCanon = canonicalize(newPathOrUri);
+        if (oldCanon == null || newCanon == null || oldCanon.equals(newCanon)) {
+            return;
+        }
+
+        if (indexLock.getReadHoldCount() > 0) {
+            return; // Regression guard: never acquire writeLock while current thread holds readLock
+        }
+        indexLock.writeLock().lock();
+        try {
+            File oldFile = new File(oldCanon);
+            File newFile = new File(newCanon);
+            String oldAbs = oldFile.getAbsolutePath();
+            String newAbs = newFile.getAbsolutePath();
+
+            // Cancel any pending live debounce tasks for old path or children
+            List<String> pendingToCancel = new ArrayList<>();
+            for (String key : pendingLiveBufferTasks.keySet()) {
+                if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
+                    pendingToCancel.add(key);
+                }
+            }
+            for (String k : pendingToCancel) {
+                ScheduledFuture<?> task = pendingLiveBufferTasks.remove(k);
+                if (task != null) {
+                    task.cancel(false);
+                }
+            }
+
+            // 1. Remap documents (using snapshot from DocumentStore if available)
+            List<String> matchedDocKeys = new ArrayList<>();
+            for (String key : documents.keySet()) {
+                if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
+                    matchedDocKeys.add(key);
+                }
+            }
+            Map<String, LspDocument> migratedDocs = new LinkedHashMap<>();
+            for (String oldKey : matchedDocKeys) {
+                LspDocument oldDoc = documents.remove(oldKey);
+                if (oldDoc != null) {
+                    String newKey = remapKey(oldKey, oldAbs, newAbs, oldCanon, newCanon);
+                    if (newKey != null) {
+                        TextSnapshot snapshot = DocumentStore.getInstance().getSnapshot(newKey);
+                        LspDocument newDoc;
+                        if (snapshot != null) {
+                            newDoc = new LspDocument(snapshot);
+                        } else {
+                            newDoc = new LspDocument(newKey, oldDoc.getText(), oldDoc.languageId, oldDoc.version, oldDoc.getOffsetIndexCache());
+                        }
+                        migratedDocs.put(newKey, newDoc);
+                    }
+                }
+            }
+            for (Map.Entry<String, LspDocument> entry : migratedDocs.entrySet()) {
+                documents.put(entry.getKey(), entry.getValue());
+            }
+
+            // 2. Remap fileSymbols and invertedIndex
+            List<String> matchedSymbolKeys = new ArrayList<>();
+            for (String key : fileSymbols.keySet()) {
+                if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
+                    matchedSymbolKeys.add(key);
+                }
+            }
+            Map<String, List<SymbolEntry>> migratedSymbols = new LinkedHashMap<>();
+            for (String oldKey : matchedSymbolKeys) {
+                List<SymbolEntry> symbols = fileSymbols.remove(oldKey);
+                invertedIndex.removeFile(oldKey);
+                if (symbols != null) {
+                    String newKey = remapKey(oldKey, oldAbs, newAbs, oldCanon, newCanon);
+                    if (newKey != null) {
+                        List<SymbolEntry> remapped = new ArrayList<>(symbols.size());
+                        for (SymbolEntry se : symbols) {
+                            remapped.add(new SymbolEntry(se.name, newKey, se.range, se.kind, se.detail));
+                        }
+                        migratedSymbols.put(newKey, remapped);
+                    }
+                }
+            }
+            for (Map.Entry<String, List<SymbolEntry>> entry : migratedSymbols.entrySet()) {
+                fileSymbols.put(entry.getKey(), entry.getValue());
+                invertedIndex.indexFile(entry.getKey(), entry.getValue());
+            }
+
+            // If a directory was renamed, purge any residual directory paths from inverted index
+            invertedIndex.removeDirectory(oldAbs);
+            if (!oldCanon.equals(oldAbs)) {
+                invertedIndex.removeDirectory(oldCanon);
+            }
+
+            // 3. Remap remaining index maps
+            remapEntries(persistentRecords, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(parseResults, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(exportTables, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileClassMembers, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileCssClasses, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileCssIds, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileHtmlClasses, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileHtmlIds, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileCssVariables, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(fileJsSymbols, oldAbs, newAbs, oldCanon, newCanon);
+            remapEntries(docExtractedHashes, oldAbs, newAbs, oldCanon, newCanon);
+
+            // Remap fileJsGlobals with updated symbol key references
+            List<String> matchedGlobalKeys = new ArrayList<>();
+            for (String key : fileJsGlobals.keySet()) {
+                if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
+                    matchedGlobalKeys.add(key);
+                }
+            }
+            Map<String, List<IndexSymbolEntry>> migratedGlobals = new LinkedHashMap<>();
+            for (String oldKey : matchedGlobalKeys) {
+                List<IndexSymbolEntry> globals = fileJsGlobals.remove(oldKey);
+                if (globals != null) {
+                    String newKey = remapKey(oldKey, oldAbs, newAbs, oldCanon, newCanon);
+                    if (newKey != null) {
+                        File oldF = new File(oldKey.startsWith("file://") ? oldKey.substring(7) : oldKey);
+                        File newF = new File(newKey.startsWith("file://") ? newKey.substring(7) : newKey);
+                        String oldRel = (projectRoot != null && !projectRoot.isEmpty())
+                                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), oldF).replace('\\', '/')
+                                : oldF.getName();
+                        String newRel = (projectRoot != null && !projectRoot.isEmpty())
+                                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), newF).replace('\\', '/')
+                                : newF.getName();
+
+                        List<IndexSymbolEntry> remapped = new ArrayList<>(globals.size());
+                        for (IndexSymbolEntry entry : globals) {
+                            String rewrittenKey = rewriteIndexSymbolKey(entry.getKey(), oldRel, newRel);
+                            remapped.add(new IndexSymbolEntry(
+                                    rewrittenKey, entry.getName(), entry.getKind(), entry.getFlags(),
+                                    entry.getFileId(), entry.getLine(), entry.getDetail(), entry.getDocSummary()
+                            ));
+                        }
+                        migratedGlobals.put(newKey, Collections.unmodifiableList(remapped));
+                    }
+                }
+            }
+            for (Map.Entry<String, List<IndexSymbolEntry>> entry : migratedGlobals.entrySet()) {
+                fileJsGlobals.put(entry.getKey(), entry.getValue());
+            }
+
+            // Remap jsFileExports with updated auto-import paths
+            List<String> matchedExportKeys = new ArrayList<>();
+            for (String key : jsFileExports.keySet()) {
+                if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
+                    matchedExportKeys.add(key);
+                }
+            }
+            Map<String, List<CompletionItem>> migratedExports = new LinkedHashMap<>();
+            for (String oldKey : matchedExportKeys) {
+                List<CompletionItem> exports = jsFileExports.remove(oldKey);
+                if (exports != null) {
+                    String newKey = remapKey(oldKey, oldAbs, newAbs, oldCanon, newCanon);
+                    if (newKey != null) {
+                        File oldF = new File(oldKey.startsWith("file://") ? oldKey.substring(7) : oldKey);
+                        File newF = new File(newKey.startsWith("file://") ? newKey.substring(7) : newKey);
+                        String oldRel = (projectRoot != null && !projectRoot.isEmpty())
+                                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), oldF).replace('\\', '/')
+                                : oldF.getName();
+                        String newRel = (projectRoot != null && !projectRoot.isEmpty())
+                                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), newF).replace('\\', '/')
+                                : newF.getName();
+
+                        for (CompletionItem item : exports) {
+                            if (item.getAutoImportPath() != null) {
+                                String autoImport = item.getAutoImportPath().replace('\\', '/');
+                                if (autoImport.equals(oldRel)) {
+                                    item.setAutoImportPath(newRel);
+                                } else if (autoImport.startsWith(oldRel + "/")) {
+                                    item.setAutoImportPath(newRel + autoImport.substring(oldRel.length()));
+                                }
+                            }
+                            if (item.getDetail() != null && item.getDetail().contains(oldRel)) {
+                                item.setDetail(item.getDetail().replace(oldRel, newRel));
+                            }
+                        }
+                        migratedExports.put(newKey, exports);
+                    }
+                }
+            }
+            for (Map.Entry<String, List<CompletionItem>> entry : migratedExports.entrySet()) {
+                jsFileExports.put(entry.getKey(), entry.getValue());
+            }
+
+            for (Map<String, List<CompletionItem>> map : scopedSymbols.values()) {
+                remapEntries(map, oldAbs, newAbs, oldCanon, newCanon);
+            }
+
+            // Rebuild derived class members and CSS/HTML selector caches
+            classMembers.clear();
+            for (Map<String, List<CompletionItem>> fc : fileClassMembers.values()) {
+                if (fc != null) {
+                    classMembers.putAll(fc);
+                }
+            }
+
+            rebuildInMemorySelectorLists();
+
+            // Segmented store invalidation and re-indexing if active
+            if (segmentedStore != null && projectRoot != null) {
+                File prFile = new File(projectRoot);
+                String relOld = SegmentedSymbolStore.getRelativePath(prFile, oldFile);
+                if (relOld != null && !relOld.isEmpty()) {
+                    if (oldFile.isDirectory()) {
+                        segmentedStore.invalidateDirectory(relOld);
+                    } else {
+                        segmentedStore.invalidateFile(relOld);
+                    }
+                }
+
+                List<File> filesToIndex = new ArrayList<>();
+                if (newFile.exists()) {
+                    if (newFile.isDirectory()) {
+                        collectSupportedFilesForSegment(newFile, filesToIndex);
+                    } else if (isSupportedSegmentFile(newFile)) {
+                        filesToIndex.add(newFile);
+                    }
+                }
+                if (!filesToIndex.isEmpty()) {
+                    Set<String> classNames = new HashSet<>();
+                    Set<String> cssIds = new HashSet<>();
+                    Set<String> htmlIds = new HashSet<>();
+                    segmentedStore.indexDirtyFiles(prFile, filesToIndex, null, (file, relPath, fileId) -> {
+                        List<IndexSymbolEntry> entries = new ArrayList<>();
+                        indexFile(file);
+                        String name = file.getName().toLowerCase(Locale.US);
+                        if (name.endsWith(".css") || name.endsWith(".scss")) {
+                            indexCssFile(file, classNames, cssIds, entries, fileId);
+                        } else if (name.endsWith(".html") || name.endsWith(".htm")) {
+                            indexHtmlFile(file, classNames, htmlIds, entries, fileId);
+                        } else if (name.endsWith(".js") || name.endsWith(".ts") || name.endsWith(".jsx") || name.endsWith(".tsx") || name.endsWith(".mjs")) {
+                            indexJsFile(file, relPath, entries, fileId);
+                        }
+                        return entries;
+                    });
+                }
+            }
+        } finally {
+            indexLock.writeLock().unlock();
+        }
+    }
+
+    private static String computeMappedPath(String key, String oldBase, String newBase) {
+        if (key == null || oldBase == null || newBase == null) return null;
+        String normKey = key.replace('\\', '/');
+        String normOld = oldBase.replace('\\', '/');
+        String normNew = newBase.replace('\\', '/');
+
+        if (normOld.endsWith("/")) {
+            normOld = normOld.substring(0, normOld.length() - 1);
+        }
+        if (normNew.endsWith("/")) {
+            normNew = normNew.substring(0, normNew.length() - 1);
+        }
+
+        if (normKey.equals(normOld)) {
+            return normNew;
+        }
+
+        String oldDirPrefix = normOld + "/";
+        if (normKey.startsWith(oldDirPrefix)) {
+            String suffix = normKey.substring(oldDirPrefix.length());
+            return normNew + "/" + suffix;
+        }
+
+        return null;
+    }
+
+    private static String remapKey(String key, String oldAbs, String newAbs, String oldCanon, String newCanon) {
+        if (key == null) return null;
+        boolean isFileUri = key.startsWith("file://");
+        String testKey = isFileUri ? key.substring(7) : key;
+
+        String mapped = null;
+        if (oldCanon != null && newCanon != null) {
+            mapped = computeMappedPath(testKey, oldCanon, newCanon);
+        }
+        if (mapped == null && oldAbs != null && newAbs != null) {
+            mapped = computeMappedPath(testKey, oldAbs, newAbs);
+        }
+        if (mapped == null && oldAbs != null && newAbs != null) {
+            mapped = computeMappedPath(key, oldAbs, newAbs);
+        }
+
+        if (mapped != null) {
+            if (isFileUri) {
+                return "file://" + mapped;
+            }
+            if (!mapped.startsWith("content://")) {
+                try {
+                    return new File(mapped).getAbsolutePath();
+                } catch (Exception ignored) {
+                }
+            }
+            return mapped;
+        }
+        return null;
+    }
+
+    private <V> void remapEntries(Map<String, V> map, String oldAbs, String newAbs, String oldCanon, String newCanon) {
+        if (map == null || map.isEmpty()) return;
+        List<String> matchedKeys = new ArrayList<>();
+        for (String key : map.keySet()) {
+            if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
+                matchedKeys.add(key);
+            }
+        }
+        Map<String, V> migrated = new LinkedHashMap<>();
+        for (String oldKey : matchedKeys) {
+            V val = map.remove(oldKey);
+            if (val != null) {
+                String newKey = remapKey(oldKey, oldAbs, newAbs, oldCanon, newCanon);
+                if (newKey != null) {
+                    migrated.put(newKey, val);
+                }
+            }
+        }
+        for (Map.Entry<String, V> entry : migrated.entrySet()) {
+            map.put(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private static String rewriteIndexSymbolKey(String key, String oldRel, String newRel) {
+        if (key == null || oldRel == null || newRel == null || key.isEmpty()) return key;
+        String cleanOld = oldRel.replace('\\', '/');
+        String cleanNew = newRel.replace('\\', '/');
+
+        int hashIdx = key.indexOf('#');
+        if (hashIdx >= 0) {
+            String pathPart = key.substring(hashIdx + 1);
+            if (pathPart.equals(cleanOld)) {
+                return key.substring(0, hashIdx + 1) + cleanNew;
+            } else if (pathPart.startsWith(cleanOld + "/")) {
+                return key.substring(0, hashIdx + 1) + cleanNew + pathPart.substring(cleanOld.length());
+            }
+        }
+
+        String oldRelWithHash = cleanOld + "#";
+        int oldRelIdx = key.indexOf(oldRelWithHash);
+        if (oldRelIdx >= 0) {
+            return key.substring(0, oldRelIdx) + cleanNew + "#" + key.substring(oldRelIdx + oldRelWithHash.length());
+        }
+
+        String oldRelWithSlash = cleanOld + "/";
+        int oldSlashIdx = key.indexOf(oldRelWithSlash);
+        if (oldSlashIdx >= 0) {
+            return key.substring(0, oldSlashIdx) + cleanNew + "/" + key.substring(oldSlashIdx + oldRelWithSlash.length());
+        }
+
+        return key;
+    }
+
+    private static boolean isSupportedSegmentFile(@NonNull File file) {
+        String name = file.getName().toLowerCase(Locale.US);
+        return name.endsWith(".js") || name.endsWith(".ts") || name.endsWith(".jsx")
+                || name.endsWith(".tsx") || name.endsWith(".mjs") || name.endsWith(".css")
+                || name.endsWith(".scss") || name.endsWith(".html") || name.endsWith(".htm");
+    }
+
+    private static void collectSupportedFilesForSegment(@NonNull File dir, @NonNull List<File> out) {
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                String name = child.getName();
+                if (!name.equals(".git") && !name.equals("node_modules") && !name.equals(".vcode")) {
+                    collectSupportedFilesForSegment(child, out);
+                }
+            } else if (isSupportedSegmentFile(child)) {
+                out.add(child);
+            }
         }
     }
 

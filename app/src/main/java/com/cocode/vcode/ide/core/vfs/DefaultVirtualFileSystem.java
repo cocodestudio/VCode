@@ -12,7 +12,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -601,6 +603,8 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         if (key == null || key.isEmpty()) return false;
 
         String parentPath = resolveParentKey(key, file);
+        File target = resolveLocalFile(file, key);
+        boolean wasDirectory = file.isDirectory() || (target != null && target.isDirectory());
         boolean deleted = false;
 
         if (isContentTarget(file, key)) {
@@ -620,7 +624,6 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
                 }
             }
         } else {
-            File target = resolveLocalFile(file, key);
             if (target != null) {
                 deleted = FileUtils.deleteRecursive(target);
             }
@@ -629,6 +632,13 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         if (deleted) {
             invalidateDirectoryKey(parentPath);
             invalidateSubtreeKeys(key);
+            DocumentStore.getInstance().closeOpenDocumentsUnderPath(key);
+            DiagnosticEngine.clearLaneCache(key);
+            File deletedFile = target != null ? target : new File(key);
+            if (wasDirectory) {
+                WorkspaceIndexService.getInstance().onDirectoryDeleted(deletedFile);
+            }
+            WorkspaceIndexService.getInstance().removeFileFromIndex(deletedFile);
         }
         return deleted;
     }
@@ -822,6 +832,11 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
                     Uri renamedUri = DocumentsContract.renameDocument(
                             ctx.getContentResolver(), uri, newNameOrPath);
                     if (renamedUri != null) {
+                        String renamedPath = UriNormalizer.normalize(renamedUri.toString());
+                        if (renamedPath != null) {
+                            DocumentStore.getInstance().renameOpenDocuments(srcPath, renamedPath);
+                            WorkspaceIndexService.getInstance().onPathRenamed(srcPath, renamedPath);
+                        }
                         return findFileByUri(renamedUri);
                     }
                 } catch (Throwable ignored) {
@@ -880,7 +895,21 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             invalidateSubtreeKeys(dstPath);
         }
 
+        if (dstPath != null) {
+            DocumentStore.getInstance().renameOpenDocuments(srcPath, dstPath);
+            WorkspaceIndexService.getInstance().onPathRenamed(srcPath, dstPath);
+        }
+
         return VirtualFile.fromFile(dst);
+    }
+
+    @Nullable
+    @Override
+    public VirtualFile rename(@Nullable VirtualFile src, @Nullable VirtualFile dst) {
+        if (src == null || dst == null) {
+            return null;
+        }
+        return rename(src, dst.getPath());
     }
 
     @Nullable

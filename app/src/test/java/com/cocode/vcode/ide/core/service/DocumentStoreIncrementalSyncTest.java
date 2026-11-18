@@ -1,16 +1,24 @@
 package com.cocode.vcode.ide.core.service;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
+import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.model.Problem;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.Collections;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -266,5 +274,124 @@ public class DocumentStoreIncrementalSyncTest {
                     results[0], results[i]);
             assertEquals(expectedText, results[i]);
         }
+    }
+
+    @Test
+    public void testRenameOpenDocumentsSingleFile() {
+        String oldUri = "file:///workspace/src/app.js";
+        String newUri = "file:///workspace/src/main.js";
+        String text = "const initial = 123;";
+
+        documentStore.openDocument(oldUri, "javascript", 4, text);
+        assertTrue(documentStore.isDocumentOpen(oldUri));
+
+        documentStore.renameOpenDocuments(oldUri, newUri);
+
+        assertFalse("Old URI should be removed", documentStore.isDocumentOpen(oldUri));
+        assertTrue("New URI should be active", documentStore.isDocumentOpen(newUri));
+
+        TextSnapshot snapshot = documentStore.getSnapshot(newUri);
+        assertNotNull(snapshot);
+        assertEquals(4, snapshot.getVersion());
+        assertEquals("javascript", snapshot.getLanguageId());
+        assertEquals(text, snapshot.getText());
+    }
+
+    @Test
+    public void testRenameOpenDocumentsDirectoryRecursive() {
+        String file1 = "file:///workspace/src/index.js";
+        String file2 = "file:///workspace/src/components/Button.js";
+        String unaffected = "file:///workspace/src2/other.js";
+
+        documentStore.openDocument(file1, "javascript", 1, "index content");
+        documentStore.openDocument(file2, "javascript", 2, "button content");
+        documentStore.openDocument(unaffected, "javascript", 3, "unaffected content");
+
+        // Rename /workspace/src -> /workspace/lib
+        documentStore.renameOpenDocuments("file:///workspace/src", "file:///workspace/lib");
+
+        assertFalse(documentStore.isDocumentOpen(file1));
+        assertFalse(documentStore.isDocumentOpen(file2));
+
+        String newFile1 = "file:///workspace/lib/index.js";
+        String newFile2 = "file:///workspace/lib/components/Button.js";
+
+        assertTrue(documentStore.isDocumentOpen(newFile1));
+        assertTrue(documentStore.isDocumentOpen(newFile2));
+        assertTrue(documentStore.isDocumentOpen(unaffected));
+
+        assertEquals("index content", documentStore.getSnapshot(newFile1).getText());
+        assertEquals("button content", documentStore.getSnapshot(newFile2).getText());
+        assertEquals("unaffected content", documentStore.getSnapshot(unaffected).getText());
+    }
+
+    @Test
+    public void testRenameOpenDocumentsWithContentSnapshot() {
+        Content content = new Content();
+        content.insert(0, 0, "export default function App() {}");
+        Content.ContentSnapshot contentSnapshot = content.snapshot();
+
+        String oldUri = "file:///workspace/src/App.js";
+        String newUri = "file:///workspace/src/AppRenamed.js";
+
+        documentStore.openDocument(oldUri, "javascript", 10, contentSnapshot);
+        assertTrue(documentStore.isDocumentOpen(oldUri));
+
+        documentStore.renameOpenDocuments(oldUri, newUri);
+
+        assertFalse(documentStore.isDocumentOpen(oldUri));
+        assertTrue(documentStore.isDocumentOpen(newUri));
+
+        TextSnapshot snapshot = documentStore.getSnapshot(newUri);
+        assertNotNull(snapshot);
+        assertEquals(10, snapshot.getVersion());
+        assertEquals("export default function App() {}", snapshot.getText());
+    }
+
+    @Test
+    public void testCloseOpenDocumentsUnderPathSingleFile() {
+        String fileUri = "file:///workspace/src/app.js";
+        documentStore.openDocument(fileUri, "javascript", 1, "const a = 1;");
+        assertTrue(documentStore.isDocumentOpen(fileUri));
+
+        java.util.List<String> closed = documentStore.closeOpenDocumentsUnderPath(fileUri);
+        assertEquals(1, closed.size());
+        assertFalse(documentStore.isDocumentOpen(fileUri));
+        assertNull(documentStore.getSnapshot(fileUri));
+    }
+
+    @Test
+    public void testCloseOpenDocumentsUnderPathRecursiveDirectory() {
+        String file1 = "file:///workspace/src/app.js";
+        String file2 = "file:///workspace/src/components/Button.js";
+        String sibling = "file:///workspace/src_sibling/other.js";
+
+        documentStore.openDocument(file1, "javascript", 1, "app");
+        documentStore.openDocument(file2, "javascript", 2, "btn");
+        documentStore.openDocument(sibling, "javascript", 3, "other");
+
+        java.util.List<String> closed = documentStore.closeOpenDocumentsUnderPath("file:///workspace/src");
+        assertEquals(2, closed.size());
+        assertFalse(documentStore.isDocumentOpen(file1));
+        assertFalse(documentStore.isDocumentOpen(file2));
+        assertTrue("Sibling directory with matching prefix must not be closed", documentStore.isDocumentOpen(sibling));
+    }
+
+    @Test
+    public void testRenameOpenDocumentsClearsDiagnosticCache() {
+        String oldUri = "file:///workspace/src/stale.js";
+        String newUri = "file:///workspace/src/fresh.js";
+
+        documentStore.openDocument(oldUri, "javascript", 1, "const x = 1;");
+        Diagnostic diag = new Diagnostic(new LspRange(new LspPosition(0, 0), new LspPosition(0, 5)),
+                DiagnosticSeverity.WARNING, "Syntax warning");
+        DiagnosticEngine.updateFastLaneDiagnostics(oldUri, new java.io.File(oldUri), Collections.singletonList(diag));
+        assertFalse(DiagnosticEngine.getMergedProblems(oldUri).isEmpty());
+
+        documentStore.renameOpenDocuments(oldUri, newUri);
+
+        assertTrue("Diagnostic cache for oldUri must be cleared on rename",
+                DiagnosticEngine.getMergedProblems(oldUri).isEmpty());
+        assertTrue(documentStore.isDocumentOpen(newUri));
     }
 }

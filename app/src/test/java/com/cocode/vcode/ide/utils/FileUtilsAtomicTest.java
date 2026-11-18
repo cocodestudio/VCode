@@ -135,6 +135,20 @@ public class FileUtilsAtomicTest {
     }
 
     @Test
+    public void testWriteFileAtomicMove_throwsExplicitIOExceptionOnFailure() throws IOException {
+        // Target is an existing directory, so Files.move(tempFile, dir, REPLACE_EXISTING) will fail with IOException
+        File dirTarget = tempFolder.newFolder("target_dir");
+        try {
+            FileUtils.writeFile(dirTarget, "Attempting to write over a directory");
+            fail("Expected IOException when atomic write cannot commit");
+        } catch (IOException e) {
+            assertNotNull(e.getMessage());
+            assertTrue("Exception message should indicate failed atomic write commit: " + e.getMessage(),
+                    e.getMessage().startsWith("Failed to commit atomic write for "));
+        }
+    }
+
+    @Test
     public void testAtomicWriteContentUri_throwsWhenStreamUnavailableOrDenied() throws IOException {
         Context context = RuntimeEnvironment.getApplication();
         Uri contentUri = Uri.parse("content://" + TestAtomicSafProvider.AUTHORITY + "/document/primary%3Areadonly.txt");

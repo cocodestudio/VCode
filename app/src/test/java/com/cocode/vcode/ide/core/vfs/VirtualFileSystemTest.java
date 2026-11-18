@@ -11,7 +11,16 @@ import android.provider.OpenableColumns;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
+import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.junit.After;
 import org.junit.Before;
@@ -30,11 +39,13 @@ import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -74,6 +85,8 @@ public class VirtualFileSystemTest {
         if (docStore != null) {
             docStore.clear();
         }
+        WorkspaceIndexService.getInstance().reset();
+        DiagnosticEngine.clearAllLaneCaches();
         TestSafContentProvider.backingFile = null;
         TestSafContentProvider.lastOpenMode = null;
     }
@@ -275,6 +288,175 @@ public class VirtualFileSystemTest {
 
         assertTrue(vfs.delete(vf));
         assertFalse(vfs.exists(vf));
+    }
+
+    @Test
+    public void testRenameSingleFileMigratesDocumentStoreAndWorkspaceIndex() throws IOException {
+        File file = new File(projectRoot, "module.js");
+        FileUtils.writeFile(file, "console.log('original disk');");
+
+        VirtualFile vf = vfs.findFile(file.getAbsolutePath());
+        assertNotNull(vf);
+
+        String unsavedEdits = "console.log('unsaved edits in memory ✨');";
+        docStore.openDocument(file.getAbsolutePath(), "javascript", 3, unsavedEdits);
+        assertTrue(docStore.isDocumentOpen(file.getAbsolutePath()));
+
+        // Also add document to WorkspaceIndexService
+        WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+        indexService.indexFile(file);
+
+        // Rename via VFS
+        VirtualFile renamedVf = vfs.rename(vf, "module_renamed.js");
+        assertNotNull(renamedVf);
+
+        File renamedFile = new File(projectRoot, "module_renamed.js");
+        assertTrue(renamedFile.exists());
+        assertFalse(file.exists());
+
+        // Old key should no longer be open in DocumentStore
+        assertFalse(docStore.isDocumentOpen(file.getAbsolutePath()));
+        // New key should be open in DocumentStore with unsaved edits preserved
+        assertTrue(docStore.isDocumentOpen(renamedFile.getAbsolutePath()));
+        assertEquals(unsavedEdits, docStore.getSnapshot(renamedFile.getAbsolutePath()).getText());
+
+        // VFS reading renamed file should yield the unsaved memory buffer
+        assertEquals(unsavedEdits, vfs.readText(renamedVf).toString());
+    }
+
+    @Test
+    public void testRenameDirectoryMigratesNestedDocumentStoreBuffers() throws IOException {
+        File dir = new File(projectRoot, "components");
+        assertTrue(dir.mkdirs());
+        File child1 = new File(dir, "Button.js");
+        File child2 = new File(dir, "Icon.js");
+        FileUtils.writeFile(child1, "export const Button = 1;");
+        FileUtils.writeFile(child2, "export const Icon = 2;");
+
+        String child1Unsaved = "export const Button = 'unsaved-button';";
+        String child2Unsaved = "export const Icon = 'unsaved-icon';";
+        docStore.openDocument(child1.getAbsolutePath(), "javascript", 5, child1Unsaved);
+        docStore.openDocument(child2.getAbsolutePath(), "javascript", 7, child2Unsaved);
+
+        VirtualFile dirVf = vfs.findFile(dir.getAbsolutePath());
+        assertNotNull(dirVf);
+
+        File targetDir = new File(projectRoot, "ui_components");
+        VirtualFile renamedDirVf = vfs.rename(dirVf, VirtualFile.fromFile(targetDir));
+        assertNotNull(renamedDirVf);
+        assertTrue(targetDir.exists());
+        assertFalse(dir.exists());
+
+        File newChild1 = new File(targetDir, "Button.js");
+        File newChild2 = new File(targetDir, "Icon.js");
+
+        assertFalse(docStore.isDocumentOpen(child1.getAbsolutePath()));
+        assertFalse(docStore.isDocumentOpen(child2.getAbsolutePath()));
+
+        assertTrue(docStore.isDocumentOpen(newChild1.getAbsolutePath()));
+        assertTrue(docStore.isDocumentOpen(newChild2.getAbsolutePath()));
+
+        assertEquals(child1Unsaved, docStore.getSnapshot(newChild1.getAbsolutePath()).getText());
+        assertEquals(child2Unsaved, docStore.getSnapshot(newChild2.getAbsolutePath()).getText());
+
+        VirtualFile newVf1 = vfs.findFile(newChild1.getAbsolutePath());
+        VirtualFile newVf2 = vfs.findFile(newChild2.getAbsolutePath());
+        assertNotNull(newVf1);
+        assertNotNull(newVf2);
+        assertEquals(child1Unsaved, vfs.readText(newVf1).toString());
+        assertEquals(child2Unsaved, vfs.readText(newVf2).toString());
+    }
+
+    @Test
+    public void testDeleteFilePurgesDocumentStoreBufferAndDiagnostics() throws IOException {
+        File file = new File(projectRoot, "delete_me.js");
+        FileUtils.writeFile(file, "console.log('on disk');");
+        VirtualFile vf = vfs.findFile(file.getAbsolutePath());
+        assertNotNull(vf);
+
+        String unsavedEdits = "console.log('unsaved in memory');";
+        docStore.openDocument(file.getAbsolutePath(), "javascript", 1, unsavedEdits);
+        assertTrue(docStore.isDocumentOpen(file.getAbsolutePath()));
+
+        Diagnostic diag = new Diagnostic(new LspRange(new LspPosition(0, 0), new LspPosition(0, 5)),
+                DiagnosticSeverity.WARNING, "Unused var");
+        DiagnosticEngine.updateFastLaneDiagnostics(file.getAbsolutePath(), file, Collections.singletonList(diag));
+        assertFalse(DiagnosticEngine.getMergedProblems(file.getAbsolutePath()).isEmpty());
+
+        // Verify VFS returns in-memory buffer before deletion
+        assertTrue(vfs.exists(vf));
+        assertEquals(unsavedEdits, vfs.readText(vf).toString());
+
+        // Delete via VFS
+        boolean deleted = vfs.delete(vf);
+        assertTrue(deleted);
+        assertFalse(file.exists());
+
+        // After deletion, DocumentStore must not have the buffer
+        assertFalse(docStore.isDocumentOpen(file.getAbsolutePath()));
+        assertNull(docStore.getSnapshot(file.getAbsolutePath()));
+
+        // vfs.exists and vfs.readText must return false / empty, not returning the deleted buffer
+        assertFalse(vfs.exists(file.getAbsolutePath()));
+        assertFalse(vfs.exists(vf));
+        assertEquals("", vfs.readText(vf).toString());
+        assertFalse(vfs.readText(vf).toString().contains(unsavedEdits));
+
+        // Diagnostics must also be cleared
+        assertTrue(DiagnosticEngine.getMergedProblems(file.getAbsolutePath()).isEmpty());
+    }
+
+    @Test
+    public void testRenameFileAndFolderUpdatesWorkspaceIndexQueryPrefixRelativePath() throws IOException {
+        WorkspaceIndexService indexService = WorkspaceIndexService.getInstance();
+        indexService.setProjectRoot(projectRoot.getAbsolutePath());
+
+        File srcDir = new File(projectRoot, "src");
+        assertTrue(srcDir.mkdirs());
+        File mathFile = new File(srcDir, "math.js");
+        String jsContent = "function calculateTotal(price, tax) { return price + tax; }\n";
+        FileUtils.writeFile(mathFile, jsContent);
+
+        // Open in DocumentStore and index file
+        docStore.openDocument(mathFile.getAbsolutePath(), "javascript", 1, jsContent);
+        indexService.indexFileSyncForTest(mathFile);
+
+        // Check queryPrefix returns old relative path "src/math.js"
+        List<IndexSymbolEntry> initialSymbols = indexService.queryPrefix("js:sym:calculatetotal");
+        assertFalse("Initial query must find calculateTotal", initialSymbols.isEmpty());
+        String initialPath = SymbolKey.extractPath(initialSymbols.get(0).getKey());
+        assertEquals("src/math.js", initialPath.replace('\\', '/'));
+
+        // 1. Rename single file: src/math.js -> src/calculator.js
+        VirtualFile mathVf = vfs.findFile(mathFile.getAbsolutePath());
+        assertNotNull(mathVf);
+        VirtualFile renamedFileVf = vfs.rename(mathVf, "calculator.js");
+        assertNotNull(renamedFileVf);
+
+        File calculatorFile = new File(srcDir, "calculator.js");
+        assertTrue(calculatorFile.exists());
+        assertFalse(mathFile.exists());
+
+        // Query prefix after file rename
+        List<IndexSymbolEntry> fileRenamedSymbols = indexService.queryPrefix("js:sym:calculatetotal");
+        assertFalse("Query after file rename must find calculateTotal", fileRenamedSymbols.isEmpty());
+        String renamedFilePath = SymbolKey.extractPath(fileRenamedSymbols.get(0).getKey());
+        assertEquals("src/calculator.js", renamedFilePath.replace('\\', '/'));
+
+        // 2. Rename parent folder: src -> core_lib
+        VirtualFile srcDirVf = vfs.findFile(srcDir.getAbsolutePath());
+        assertNotNull(srcDirVf);
+        File coreLibDir = new File(projectRoot, "core_lib");
+        VirtualFile renamedDirVf = vfs.rename(srcDirVf, VirtualFile.fromFile(coreLibDir));
+        assertNotNull(renamedDirVf);
+        assertTrue(coreLibDir.exists());
+        assertFalse(srcDir.exists());
+
+        // Query prefix after folder rename
+        List<IndexSymbolEntry> folderRenamedSymbols = indexService.queryPrefix("js:sym:calculatetotal");
+        assertFalse("Query after folder rename must find calculateTotal", folderRenamedSymbols.isEmpty());
+        String renamedFolderPath = SymbolKey.extractPath(folderRenamedSymbols.get(0).getKey());
+        assertEquals("core_lib/calculator.js", renamedFolderPath.replace('\\', '/'));
     }
 
     public static class TestSafContentProvider extends ContentProvider {

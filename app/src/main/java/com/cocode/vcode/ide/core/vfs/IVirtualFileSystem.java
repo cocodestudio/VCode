@@ -122,6 +122,14 @@ public interface IVirtualFileSystem {
     }
 
     @Nullable
+    default VirtualFile rename(@Nullable VirtualFile src, @Nullable VirtualFile dst) {
+        if (src == null || dst == null) {
+            return null;
+        }
+        return rename(src, dst.getPath());
+    }
+
+    @Nullable
     default VirtualFile rename(@Nullable String pathOrUri, @NonNull String newNameOrPath) {
         VirtualFile vf = findFile(pathOrUri);
         return vf != null ? rename(vf, newNameOrPath) : null;

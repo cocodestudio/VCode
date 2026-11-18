@@ -26,6 +26,9 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -80,9 +83,9 @@ public class FileUtils {
      * Writes text content to a file with UTF-8 encoding.
      * Writes to a temporary sibling file first, fsyncs, and atomically renames to destination.
      */
-    public static void writeFile(File file, String content) throws IOException {
-        if (file == null) throw new IOException("File is null");
-        File absFile = file.getAbsoluteFile();
+    public static void writeFile(File targetFile, String content) throws IOException {
+        if (targetFile == null) throw new IOException("File is null");
+        File absFile = targetFile.getAbsoluteFile();
         File parent = absFile.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.exists()) {
             throw new IOException("Failed to create parent directory: " + parent);
@@ -98,13 +101,17 @@ public class FileUtils {
                 fos.getFD().sync();
             }
 
-            if (!tempFile.renameTo(absFile)) {
-                if (absFile.exists() && !absFile.delete()) {
-                    throw new IOException("Failed to replace destination file: " + absFile);
+            try {
+                try {
+                    Files.move(tempFile.toPath(), absFile.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tempFile.toPath(), absFile.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
                 }
-                if (!tempFile.renameTo(absFile)) {
-                    throw new IOException("Failed to rename temporary file " + tempFile + " to destination " + absFile);
-                }
+            } catch (IOException e) {
+                throw new IOException("Failed to commit atomic write for " + absFile, e);
             }
         } finally {
             if (tempFile.exists()) {

@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.service;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
@@ -271,6 +272,121 @@ public final class DocumentStore {
         documents.clear();
     }
 
+    /**
+     * Closes and removes any open document matching the given path or residing inside it
+     * (for directory deletions), notifying listeners of closure.
+     *
+     * @param normalizedDeletedPath canonical path or URI that was deleted
+     * @return list of canonical URIs that were closed
+     */
+    @NonNull
+    public List<String> closeOpenDocumentsUnderPath(@Nullable String normalizedDeletedPath) {
+        String canonical = UriNormalizer.normalize(normalizedDeletedPath);
+        if (canonical == null) {
+            return Collections.emptyList();
+        }
+
+        List<String> matchedUris = new ArrayList<>();
+        for (String uri : documents.keySet()) {
+            if (isSameOrChildPath(uri, canonical)) {
+                matchedUris.add(uri);
+            }
+        }
+
+        if (matchedUris.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> closed = new ArrayList<>();
+        for (String uri : matchedUris) {
+            DocumentEntry removed = documents.remove(uri);
+            if (removed != null) {
+                notifyDocumentClosed(uri);
+                closed.add(uri);
+            }
+        }
+        return closed;
+    }
+
+    /**
+     * Migrates open document buffers from an old path or URI to a new one.
+     * <p>
+     * Supports both individual file renames and recursive directory renames, seamlessly
+     * preserving all in-memory buffers, lazy snapshots, versions, and unsaved edits.
+     *
+     * @param oldPathOrUri previous canonical path or URI
+     * @param newPathOrUri new canonical path or URI
+     */
+    public void renameOpenDocuments(@Nullable String oldPathOrUri, @Nullable String newPathOrUri) {
+        String canonicalOld = UriNormalizer.normalize(oldPathOrUri);
+        String canonicalNew = UriNormalizer.normalize(newPathOrUri);
+        if (canonicalOld == null || canonicalNew == null || canonicalOld.equals(canonicalNew)) {
+            return;
+        }
+
+        List<String> matchedUris = new ArrayList<>();
+        for (String uri : documents.keySet()) {
+            if (isSameOrChildPath(uri, canonicalOld)) {
+                matchedUris.add(uri);
+            }
+        }
+
+        if (matchedUris.isEmpty()) {
+            return;
+        }
+
+        for (String oldUri : matchedUris) {
+            DocumentEntry oldEntry = documents.remove(oldUri);
+            if (oldEntry != null) {
+                String newUri = computeRenamedUri(oldUri, canonicalOld, canonicalNew);
+                DocumentEntry newEntry = oldEntry.copyWithNewUri(newUri);
+                documents.put(newUri, newEntry);
+                DiagnosticEngine.clearLaneCache(oldUri);
+                notifyDocumentRenamed(oldUri, newEntry.getSnapshot());
+            }
+        }
+    }
+
+    public static boolean isSameOrChildPath(@NonNull String path, @NonNull String parent) {
+        if (path.equals(parent)) {
+            return true;
+        }
+        int parentLen = parent.length();
+        if (parentLen == 0) return false;
+        char lastChar = parent.charAt(parentLen - 1);
+        if (lastChar == '/' || lastChar == '\\') {
+            return path.startsWith(parent);
+        }
+        if (path.startsWith(parent) && path.length() > parentLen) {
+            char nextChar = path.charAt(parentLen);
+            return nextChar == '/' || nextChar == '\\';
+        }
+        return false;
+    }
+
+    private static String computeRenamedUri(@NonNull String uri,
+                                            @NonNull String oldParent,
+                                            @NonNull String newParent) {
+        if (uri.equals(oldParent)) {
+            return newParent;
+        }
+        int oldLen = oldParent.length();
+        char lastChar = oldParent.charAt(oldLen - 1);
+        String suffix = (lastChar == '/' || lastChar == '\\')
+                ? uri.substring(oldLen)
+                : uri.substring(oldLen + 1);
+        char newLastChar = newParent.charAt(newParent.length() - 1);
+        String combined;
+        if (newLastChar == '/' || newLastChar == '\\') {
+            combined = newParent + suffix;
+        } else {
+            char sep = (uri.indexOf('\\') >= 0 && uri.indexOf('/') < 0) ? '\\' : '/';
+            combined = newParent + sep + suffix;
+        }
+        String normalized = UriNormalizer.normalize(combined);
+        return normalized != null ? normalized : combined;
+    }
+
     public void addListener(@NonNull DocumentListener listener) {
         listeners.add(listener);
     }
@@ -301,6 +417,15 @@ public final class DocumentStore {
         for (DocumentListener l : listeners) {
             try {
                 l.onDocumentClosed(uri);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void notifyDocumentRenamed(@NonNull String oldUri, @NonNull TextSnapshot newSnapshot) {
+        for (DocumentListener l : listeners) {
+            try {
+                l.onDocumentRenamed(oldUri, newSnapshot);
             } catch (Throwable ignored) {
             }
         }
@@ -363,6 +488,20 @@ public final class DocumentStore {
 
         synchronized String getLanguageId() {
             return languageId;
+        }
+
+        @NonNull
+        synchronized DocumentEntry copyWithNewUri(@NonNull String newUri) {
+            DocumentEntry entry;
+            if (pendingSnapshot != null) {
+                entry = new DocumentEntry(newUri, languageId, version, pendingSnapshot);
+            } else {
+                entry = new DocumentEntry(newUri, languageId, version, buffer);
+            }
+            if (this.offsetIndexCache != null) {
+                entry.offsetIndexCache = this.offsetIndexCache;
+            }
+            return entry;
         }
 
         @NonNull
@@ -525,5 +664,6 @@ public final class DocumentStore {
         default void onDocumentOpened(@NonNull TextSnapshot snapshot) {}
         default void onDocumentChanged(@NonNull TextSnapshot snapshot, @NonNull EditDiff diff) {}
         default void onDocumentClosed(@NonNull String uri) {}
+        default void onDocumentRenamed(@NonNull String oldUri, @NonNull TextSnapshot newSnapshot) {}
     }
 }

@@ -10,6 +10,7 @@ import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -187,6 +188,8 @@ public final class DiagnosticCollector {
         synchronized (laneLock) {
             fastLaneCache.remove(key);
             slowLaneCache.remove(key);
+            fastLaneCache.keySet().removeIf(k -> DocumentStore.isSameOrChildPath(k, key));
+            slowLaneCache.keySet().removeIf(k -> DocumentStore.isSameOrChildPath(k, key));
         }
     }
 
