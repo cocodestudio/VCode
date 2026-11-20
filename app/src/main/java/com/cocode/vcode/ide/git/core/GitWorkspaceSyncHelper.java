@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.git.core;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
@@ -18,6 +19,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,13 +85,41 @@ public final class GitWorkspaceSyncHelper {
 
         if (repository != null) {
             ObjectId oldHead = preSnapshot != null ? preSnapshot.headId : null;
-            Set<String> preDirty = preSnapshot != null ? preSnapshot.dirtyRelativePaths : Collections.emptySet();
-            GitRepository.FileDelta delta = repository.collectChangedFilesSince(oldHead, preDirty, explicitRelPaths);
-            for (File dirty : delta.getDirtyFiles()) {
-                putUniqueFile(dirtyFilesByKey, dirty);
-            }
-            for (File deleted : delta.getDeletedFiles()) {
-                putUniqueFile(deletedFilesByKey, deleted);
+            ObjectId newHead = repository.getHeadObjectId();
+            boolean headChanged = (oldHead != null || newHead != null) && (oldHead == null || !oldHead.equals(newHead));
+
+            if (!headChanged && explicitRelPaths != null && !explicitRelPaths.isEmpty()) {
+                File workTree = repoRoot != null ? repoRoot : repository.getRepoDir();
+                for (String rel : explicitRelPaths) {
+                    if (rel == null || rel.isEmpty()) continue;
+                    File target = new File(workTree, rel);
+                    if (target.exists() && target.isFile()) {
+                        putUniqueFile(dirtyFilesByKey, target);
+                    } else if (!target.exists()) {
+                        putUniqueFile(deletedFilesByKey, target);
+                        DiagnosticEngine.clearLaneCache(target.getAbsolutePath());
+                        String norm = UriNormalizer.normalize(target.getAbsolutePath());
+                        if (norm != null) {
+                            DiagnosticEngine.clearLaneCache(norm);
+                        }
+                    }
+                }
+            } else {
+                Set<String> preDirty = preSnapshot != null ? preSnapshot.dirtyRelativePaths : Collections.emptySet();
+                GitRepository.FileDelta delta = repository.collectChangedFilesSince(oldHead, preDirty, explicitRelPaths);
+                for (File dirty : delta.getDirtyFiles()) {
+                    putUniqueFile(dirtyFilesByKey, dirty);
+                }
+                for (File deleted : delta.getDeletedFiles()) {
+                    putUniqueFile(deletedFilesByKey, deleted);
+                    if (deleted != null) {
+                        DiagnosticEngine.clearLaneCache(deleted.getAbsolutePath());
+                        String norm = UriNormalizer.normalize(deleted.getAbsolutePath());
+                        if (norm != null) {
+                            DiagnosticEngine.clearLaneCache(norm);
+                        }
+                    }
+                }
             }
         } else if (repoRoot != null && explicitRelPaths != null) {
             for (String rel : explicitRelPaths) {
@@ -99,11 +129,32 @@ public final class GitWorkspaceSyncHelper {
                     putUniqueFile(dirtyFilesByKey, target);
                 } else if (!target.exists()) {
                     putUniqueFile(deletedFilesByKey, target);
+                    DiagnosticEngine.clearLaneCache(target.getAbsolutePath());
+                    String norm = UriNormalizer.normalize(target.getAbsolutePath());
+                    if (norm != null) {
+                        DiagnosticEngine.clearLaneCache(norm);
+                    }
                 }
             }
         }
 
-        List<String> syncedOpenPaths = reloadOpenDocuments(repoRoot, dirtyFilesByKey, deletedFilesByKey);
+        Set<String> mutatedPaths = new HashSet<>();
+        for (File dirty : dirtyFilesByKey.values()) {
+            addFileToPathSet(mutatedPaths, dirty);
+        }
+        for (File deleted : deletedFilesByKey.values()) {
+            addFileToPathSet(mutatedPaths, deleted);
+        }
+        if (repoRoot != null && explicitRelPaths != null) {
+            for (String rel : explicitRelPaths) {
+                if (rel == null || rel.isEmpty()) continue;
+                File target = new File(repoRoot, rel);
+                addFileToPathSet(mutatedPaths, target);
+            }
+        }
+
+        List<String> syncedOpenPaths = reloadOpenDocuments(
+                repoRoot, dirtyFilesByKey, deletedFilesByKey, forceOverwriteDirtyTabs, mutatedPaths);
 
         List<File> dirtyList = new ArrayList<>(dirtyFilesByKey.values());
         List<File> deletedList = new ArrayList<>(deletedFilesByKey.values());
@@ -168,7 +219,12 @@ public final class GitWorkspaceSyncHelper {
                 } else {
                     putUniqueFile(deletedFilesByKey, target);
                     closeMatchingOpenDocument(documentStore, openPaths, target);
-                    CodeEditText.refreshActiveEditorsForFile(absPath, "");
+                    DiagnosticEngine.clearLaneCache(absPath);
+                    String norm = UriNormalizer.normalize(absPath);
+                    if (norm != null) {
+                        DiagnosticEngine.clearLaneCache(norm);
+                    }
+                    CodeEditText.notifyActiveEditorsFileDeleted(absPath);
                 }
             }
         }
@@ -187,7 +243,9 @@ public final class GitWorkspaceSyncHelper {
     @NonNull
     private static List<String> reloadOpenDocuments(@Nullable File repoRoot,
                                                     @NonNull Map<String, File> dirtyFilesByKey,
-                                                    @NonNull Map<String, File> deletedFilesByKey) {
+                                                    @NonNull Map<String, File> deletedFilesByKey,
+                                                    boolean forceOverwriteDirtyTabs,
+                                                    @NonNull Set<String> mutatedPaths) {
         DocumentStore documentStore = DocumentStore.getInstance();
         DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
         Collection<String> openPaths = documentStore.getOpenDocumentPaths();
@@ -200,11 +258,21 @@ public final class GitWorkspaceSyncHelper {
 
             boolean isContentUri = UriNormalizer.isContentUri(openPath);
             File openFile = !isContentUri ? new File(openPath) : null;
+            boolean isMutated = isPathInSet(openPath, mutatedPaths);
 
             if (vfs.existsOnDisk(openPath)) {
+                if (!forceOverwriteDirtyTabs && !isMutated) {
+                    continue;
+                }
+                if (!mutatedPaths.isEmpty() && !isMutated) {
+                    continue;
+                }
+
                 TextSnapshot previous = documentStore.getSnapshot(openPath);
                 String reloadedText = vfs.readTextFromDisk(openPath).toString();
-                boolean changedFromSnapshot = previous == null || !reloadedText.contentEquals(previous.getText());
+                if (previous != null && reloadedText.equals(previous.getText().toString())) {
+                    continue;
+                }
 
                 int nextVersion = Math.max(1, documentStore.getDocumentVersion(openPath) + 1);
                 documentStore.applyChange(openPath, nextVersion, null, 0, reloadedText);
@@ -213,7 +281,7 @@ public final class GitWorkspaceSyncHelper {
                     String langId = resolveLanguageId(documentStore, openPath, openFile.getName());
                     WorkspaceIndexService.getInstance().updateDocumentSnapshot(
                             openFile.getAbsolutePath(), reloadedText, langId);
-                    if (changedFromSnapshot && openFile.isFile()) {
+                    if (openFile.isFile()) {
                         putUniqueFile(dirtyFilesByKey, openFile);
                     }
                 }
@@ -221,15 +289,44 @@ public final class GitWorkspaceSyncHelper {
                 CodeEditText.refreshActiveEditorsForFile(openPath, reloadedText);
                 syncedPaths.add(openPath);
             } else {
+                if (!mutatedPaths.isEmpty() && !isMutated) {
+                    continue;
+                }
                 documentStore.closeDocument(openPath);
-                CodeEditText.refreshActiveEditorsForFile(openPath, "");
+                DiagnosticEngine.clearLaneCache(openPath);
+                String norm = UriNormalizer.normalize(openPath);
+                if (norm != null) {
+                    DiagnosticEngine.clearLaneCache(norm);
+                }
+                CodeEditText.notifyActiveEditorsFileDeleted(openPath);
                 if (openFile != null) {
+                    DiagnosticEngine.clearLaneCache(openFile.getAbsolutePath());
                     WorkspaceIndexService.getInstance().closeDocument(openFile.getAbsolutePath());
                     putUniqueFile(deletedFilesByKey, openFile);
                 }
             }
         }
         return syncedPaths;
+    }
+
+    private static void addFileToPathSet(@NonNull Set<String> set, @Nullable File file) {
+        if (file == null) return;
+        set.add(file.getAbsolutePath());
+        String norm = UriNormalizer.normalize(file.getAbsolutePath());
+        if (norm != null) set.add(norm);
+        set.add(canonicalPathOrAbsolute(file));
+    }
+
+    private static boolean isPathInSet(@NonNull String pathOrUri, @NonNull Set<String> pathSet) {
+        if (pathSet.isEmpty()) return false;
+        if (pathSet.contains(pathOrUri)) return true;
+        String norm = UriNormalizer.normalize(pathOrUri);
+        if (norm != null && pathSet.contains(norm)) return true;
+        if (!UriNormalizer.isContentUri(pathOrUri)) {
+            String canon = canonicalPathOrAbsolute(new File(pathOrUri));
+            if (pathSet.contains(canon)) return true;
+        }
+        return false;
     }
 
     private static void updateMatchingOpenDocument(@NonNull DocumentStore documentStore,

@@ -42,6 +42,8 @@ import org.eclipse.jgit.util.io.DisabledOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -55,6 +57,113 @@ import java.util.Set;
  * diff generation, remote push/pull/fetch, stash, and conflict resolution.
  */
 public class GitRepository {
+    public static final int MAX_DIFF_BYTES = 1_048_576;
+    public static final String DIFF_TRUNCATED_MARKER = "\n@@ Diff truncated (exceeds 1 MB) @@\n";
+
+    static final class DiffTruncatedException extends IOException {
+        DiffTruncatedException() {
+            super("Diff output exceeded 1 MB limit");
+        }
+    }
+
+    /**
+     * Bounded output stream that caps formatted diff output at {@code maxBytes} to prevent
+     * out-of-memory errors on massive files or minified bundles.
+     */
+    static final class BoundedDiffOutputStream extends OutputStream {
+        private final ByteArrayOutputStream buffer;
+        private final int maxBytes;
+        private boolean truncated = false;
+
+        BoundedDiffOutputStream(int maxBytes) {
+            this.maxBytes = maxBytes;
+            this.buffer = new ByteArrayOutputStream(Math.min(maxBytes, 8192));
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            if (truncated) {
+                return;
+            }
+            if (buffer.size() < maxBytes) {
+                buffer.write(b);
+            } else {
+                truncated = true;
+                throw new DiffTruncatedException();
+            }
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            if (truncated) {
+                return;
+            }
+            if (b == null) {
+                throw new NullPointerException();
+            }
+            if (off < 0 || len < 0 || off + len > b.length) {
+                throw new IndexOutOfBoundsException();
+            }
+            int remaining = maxBytes - buffer.size();
+            if (remaining <= 0) {
+                truncated = true;
+                throw new DiffTruncatedException();
+            }
+            if (len <= remaining) {
+                buffer.write(b, off, len);
+            } else {
+                buffer.write(b, off, remaining);
+                truncated = true;
+                throw new DiffTruncatedException();
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+
+        boolean isTruncated() {
+            return truncated;
+        }
+
+        int getByteCount() {
+            return buffer.size();
+        }
+
+        String toDiffString() {
+            String text = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+            if (truncated) {
+                return text + DIFF_TRUNCATED_MARKER;
+            }
+            return text;
+        }
+    }
+
+    private static void formatDiffEntriesSafely(@NonNull DiffFormatter formatter,
+                                                @NonNull List<DiffEntry> diffs,
+                                                @NonNull String path,
+                                                @NonNull BoundedDiffOutputStream out) throws IOException {
+        for (DiffEntry entry : diffs) {
+            if (path.equals(entry.getNewPath()) || path.equals(entry.getOldPath())) {
+                try {
+                    formatter.format(entry);
+                } catch (IOException e) {
+                    if (out.isTruncated()) {
+                        break;
+                    }
+                    throw e;
+                }
+                if (out.isTruncated()) {
+                    break;
+                }
+            }
+        }
+    }
+
     // Default exclusion patterns written to .gitignore on fresh repository initialization
     private static final String DEFAULT_GITIGNORE =
             "node_modules/\n.DS_Store\n*.log\ndist/\nbuild/\n.env\n.env.local\n*.class\n*.jar\n.vcode/";
@@ -62,6 +171,19 @@ public class GitRepository {
     private String configuredDefaultBranch = "main";
     private File repoDir;
     private final List<GitEventListener> eventListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.concurrent.locks.ReentrantReadWriteLock repoLock =
+            new java.util.concurrent.locks.ReentrantReadWriteLock();
+    private volatile boolean closed = false;
+
+    private void checkClosed() {
+        if (closed || git == null || git.getRepository() == null) {
+            throw new IllegalStateException("Git repository is closed");
+        }
+    }
+
+    public boolean isClosed() {
+        return closed;
+    }
 
     public void addEventListener(@NonNull GitEventListener listener) {
         if (!eventListeners.contains(listener)) {
@@ -231,23 +353,29 @@ public class GitRepository {
     }
 
     public void openRepository(File projectDir) throws Exception {
-        this.repoDir = projectDir;
-        File gitDir = new File(projectDir, ".git");
-        if (gitDir.exists()) {
-            git = Git.open(projectDir);
-        } else {
-            git = Git.init()
-                    .setDirectory(projectDir)
-                    .setInitialBranch(configuredDefaultBranch)
-                    .call();
-            File gitignore = new File(projectDir, ".gitignore");
-            if (!gitignore.exists()) {
-                try (java.io.FileWriter fw = new java.io.FileWriter(gitignore)) {
-                    fw.write(DEFAULT_GITIGNORE);
+        repoLock.writeLock().lock();
+        try {
+            this.repoDir = projectDir;
+            File gitDir = new File(projectDir, ".git");
+            if (gitDir.exists()) {
+                git = Git.open(projectDir);
+            } else {
+                git = Git.init()
+                        .setDirectory(projectDir)
+                        .setInitialBranch(configuredDefaultBranch)
+                        .call();
+                File gitignore = new File(projectDir, ".gitignore");
+                if (!gitignore.exists()) {
+                    try (java.io.FileWriter fw = new java.io.FileWriter(gitignore)) {
+                        fw.write(DEFAULT_GITIGNORE);
+                    }
                 }
             }
+            ensureInternalFilesIgnored(gitDir);
+            closed = false;
+        } finally {
+            repoLock.writeLock().unlock();
         }
-        ensureInternalFilesIgnored(gitDir);
     }
 
     public File getRepoDir() {
@@ -307,24 +435,50 @@ public class GitRepository {
      * Inspects index cache trees to gather all components successfully added to the staged index.
      */
     public List<GitFileItem> getStagedFiles() throws Exception {
-        Status status = git.status().call();
-        List<GitFileItem> items = new ArrayList<>();
-        addFiles(items, status.getAdded(), "A", true);
-        addFiles(items, status.getChanged(), "M", true);
-        addFiles(items, status.getRemoved(), "D", true);
-        return items;
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null) return new ArrayList<>();
+            Status status = git.status().call();
+            List<GitFileItem> items = new ArrayList<>();
+            addFiles(items, status.getAdded(), "A", true);
+            addFiles(items, status.getChanged(), "M", true);
+            addFiles(items, status.getRemoved(), "D", true);
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
+        }
     }
 
     /**
      * Scans the working area to locate un-indexed alterations, modifications, untracked components, or deletions.
      */
     public List<GitFileItem> getUnstagedFiles() throws Exception {
-        Status status = git.status().call();
-        List<GitFileItem> items = new ArrayList<>();
-        addFiles(items, status.getModified(), "M", false);
-        addFiles(items, status.getUntracked(), "?", false);
-        addFiles(items, status.getMissing(), "D", false);
-        return items;
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null) return new ArrayList<>();
+            Status status = git.status().call();
+            List<GitFileItem> items = new ArrayList<>();
+            addFiles(items, status.getModified(), "M", false);
+            addFiles(items, status.getUntracked(), "?", false);
+            addFiles(items, status.getMissing(), "D", false);
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
+        }
+    }
+
+    /**
+     * Returns the raw JGit {@link Status} for the repository, or null if repository is closed or uninitialized.
+     */
+    @Nullable
+    public Status getStatus() throws Exception {
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null) return null;
+            return git.status().call();
+        } finally {
+            repoLock.readLock().unlock();
+        }
     }
 
     /**
@@ -346,11 +500,19 @@ public class GitRepository {
      * dispatches removal tracking directives instead.
      */
     public void stageFile(String path) throws Exception {
-        File file = new File(git.getRepository().getWorkTree(), path);
-        if (!file.exists()) {
-            git.rm().addFilepattern(path).call();
-        } else {
-            git.add().addFilepattern(path).call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            File workTree = git.getRepository().getWorkTree();
+            String relPath = toRelativePath(workTree, path);
+            File file = new File(workTree, relPath);
+            if (!file.exists()) {
+                git.rm().addFilepattern(relPath).call();
+            } else {
+                git.add().addFilepattern(relPath).call();
+            }
+        } finally {
+            repoLock.writeLock().unlock();
         }
     }
 
@@ -358,7 +520,15 @@ public class GitRepository {
      * Removes an individual target file from the staged index area without altering its contents on disk.
      */
     public void unstageFile(String path) throws Exception {
-        git.reset().addPath(path).call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            File workTree = git.getRepository().getWorkTree();
+            String relPath = toRelativePath(workTree, path);
+            git.reset().addPath(relPath).call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     /**
@@ -366,15 +536,34 @@ public class GitRepository {
      * directly into the staged index layer.
      */
     public void stageAll() throws Exception {
-        git.add().addFilepattern(".").call();
-        git.add().setUpdate(true).addFilepattern(".").call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.add().addFilepattern(".").call();
+            git.add().setUpdate(true).addFilepattern(".").call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     /**
      * Wipes structural staging properties globally across the workspace, resetting the index tier entirely.
      */
     public void unstageAll() throws Exception {
-        git.reset().call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.reset().call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Generates a line-by-line unified syntax patch text representation for a target file.
+     */
+    public String getFileDiff(String path) throws Exception {
+        return getFileDiff(path, false);
     }
 
     /**
@@ -382,48 +571,96 @@ public class GitRepository {
      * Evaluates boundaries depending on whether the asset lives inside staging or working sectors.
      */
     public String getFileDiff(String path, boolean staged) throws Exception {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (DiffFormatter formatter = new DiffFormatter(out)) {
-            formatter.setRepository(git.getRepository());
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null || git.getRepository() == null) return "";
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            try (DiffFormatter formatter = new DiffFormatter(out)) {
+                formatter.setRepository(git.getRepository());
 
-            AbstractTreeIterator oldTree;
-            AbstractTreeIterator newTree;
+                AbstractTreeIterator oldTree;
+                AbstractTreeIterator newTree;
 
-            if (staged) {
-                oldTree = getHeadTree();
-                newTree = new DirCacheIterator(git.getRepository().readDirCache());
-            } else {
-                oldTree = new DirCacheIterator(git.getRepository().readDirCache());
-                newTree = new FileTreeIterator(git.getRepository());
-            }
-
-            List<DiffEntry> entries = formatter.scan(oldTree, newTree);
-            for (DiffEntry entry : entries) {
-                if (entry.getNewPath().equals(path) || entry.getOldPath().equals(path)) {
-                    formatter.format(entry);
+                if (staged) {
+                    oldTree = getHeadTree();
+                    newTree = new DirCacheIterator(git.getRepository().readDirCache());
+                } else {
+                    oldTree = new DirCacheIterator(git.getRepository().readDirCache());
+                    newTree = new FileTreeIterator(git.getRepository());
                 }
+
+                List<DiffEntry> entries = formatter.scan(oldTree, newTree);
+                formatDiffEntriesSafely(formatter, entries, path, out);
             }
+            return out.toDiffString();
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return out.toString();
     }
 
     /**
      * Walks the tree nodes linked against a specific commit identifier hash to reconstruct its file delta status list.
      */
     public List<GitFileItem> getFilesInCommit(String commitSha) throws Exception {
-        List<GitFileItem> items = new ArrayList<>();
-        Repository repository = git.getRepository();
-        ObjectId commitId = repository.resolve(commitSha);
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null || git.getRepository() == null) return new ArrayList<>();
+            List<GitFileItem> items = new ArrayList<>();
+            Repository repository = git.getRepository();
+            ObjectId commitId = repository.resolve(commitSha);
 
-        try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repository)) {
-            RevCommit commit = walk.parseCommit(commitId);
-            RevCommit parent = commit.getParentCount() > 0 ? walk.parseCommit(commit.getParent(0).getId()) : null;
+            try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repository)) {
+                RevCommit commit = walk.parseCommit(commitId);
+                RevCommit parent = commit.getParentCount() > 0 ? walk.parseCommit(commit.getParent(0).getId()) : null;
 
-            try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                 DiffFormatter df = new DiffFormatter(baos)) {
+                try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                     DiffFormatter df = new DiffFormatter(baos)) {
+                    df.setRepository(repository);
+                    List<DiffEntry> diffs;
+
+                    if (parent != null) {
+                        diffs = df.scan(parent.getTree(), commit.getTree());
+                    } else {
+                        EmptyTreeIterator emptyTree = new EmptyTreeIterator();
+                        diffs = df.scan(emptyTree, new CanonicalTreeParser(null, walk.getObjectReader(), commit.getTree()));
+                    }
+
+                    for (DiffEntry diff : diffs) {
+                        String path = diff.getChangeType() == DiffEntry.ChangeType.DELETE ? diff.getOldPath() : diff.getNewPath();
+                        String name = new File(path).getName();
+
+                        String status = "M";
+                        if (diff.getChangeType() == DiffEntry.ChangeType.ADD) status = "A";
+                        else if (diff.getChangeType() == DiffEntry.ChangeType.DELETE) status = "D";
+
+                        items.add(new GitFileItem(path, name, status, false));
+                    }
+                }
+            }
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
+        }
+    }
+
+    /**
+     * Extracts unified string patches representing modifications applied across a single file asset within an archived commit.
+     */
+    public String getCommitFileDiff(String commitSha, String path) throws Exception {
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null || git.getRepository() == null) return "";
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            Repository repository = git.getRepository();
+            ObjectId commitId = repository.resolve(commitSha);
+
+            try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repository);
+                 DiffFormatter df = new DiffFormatter(out)) {
                 df.setRepository(repository);
-                List<DiffEntry> diffs;
+                RevCommit commit = walk.parseCommit(commitId);
+                RevCommit parent = commit.getParentCount() > 0 ? walk.parseCommit(commit.getParent(0).getId()) : null;
 
+                List<DiffEntry> diffs;
                 if (parent != null) {
                     diffs = df.scan(parent.getTree(), commit.getTree());
                 } else {
@@ -431,59 +668,19 @@ public class GitRepository {
                     diffs = df.scan(emptyTree, new CanonicalTreeParser(null, walk.getObjectReader(), commit.getTree()));
                 }
 
-                for (DiffEntry diff : diffs) {
-                    String path = diff.getChangeType() == DiffEntry.ChangeType.DELETE ? diff.getOldPath() : diff.getNewPath();
-                    String name = new File(path).getName();
-
-                    String status = "M";
-                    if (diff.getChangeType() == DiffEntry.ChangeType.ADD) status = "A";
-                    else if (diff.getChangeType() == DiffEntry.ChangeType.DELETE) status = "D";
-
-                    items.add(new GitFileItem(path, name, status, false));
-                }
+                formatDiffEntriesSafely(df, diffs, path, out);
             }
+            return out.toDiffString();
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return items;
-    }
-
-    /**
-     * Extracts unified string patches representing modifications applied across a single file asset within an archived commit.
-     */
-    public String getCommitFileDiff(String commitSha, String path) throws Exception {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Repository repository = git.getRepository();
-        ObjectId commitId = repository.resolve(commitSha);
-
-        try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repository);
-             DiffFormatter df = new DiffFormatter(out)) {
-            df.setRepository(repository);
-            RevCommit commit = walk.parseCommit(commitId);
-            RevCommit parent = commit.getParentCount() > 0 ? walk.parseCommit(commit.getParent(0).getId()) : null;
-
-            List<DiffEntry> diffs;
-            if (parent != null) {
-                diffs = df.scan(parent.getTree(), commit.getTree());
-            } else {
-                EmptyTreeIterator emptyTree = new EmptyTreeIterator();
-                diffs = df.scan(emptyTree, new CanonicalTreeParser(null, walk.getObjectReader(), commit.getTree()));
-            }
-
-            for (DiffEntry entry : diffs) {
-                if (entry.getNewPath().equals(path) || entry.getOldPath().equals(path)) {
-                    df.format(entry);
-                }
-            }
-        }
-        return out.toString();
     }
 
     /**
      * Binds a standard text message row to create a commit transaction using global profile markers.
      */
     public void commit(String message) throws Exception {
-        notifyPreCommit(message);
-        RevCommit rev = git.commit().setMessage(message).call();
-        notifyPostCommit(rev != null ? rev.getName() : "", message);
+        commit(message, null, null);
     }
 
     /**
@@ -491,11 +688,19 @@ public class GitRepository {
      */
     public void commit(String message, String authorName, String authorEmail) throws Exception {
         notifyPreCommit(message);
-        RevCommit rev = git.commit()
-                .setMessage(message)
-                .setAuthor(authorName, authorEmail)
-                .setCommitter(authorName, authorEmail)
-                .call();
+        RevCommit rev;
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            org.eclipse.jgit.api.CommitCommand cmd = git.commit().setMessage(message);
+            if (authorName != null && !authorName.isEmpty() && authorEmail != null && !authorEmail.isEmpty()) {
+                cmd.setAuthor(authorName, authorEmail);
+                cmd.setCommitter(authorName, authorEmail);
+            }
+            rev = cmd.call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
         notifyPostCommit(rev != null ? rev.getName() : "", message);
     }
 
@@ -503,8 +708,27 @@ public class GitRepository {
      * Combines currently staged updates directly into the previous commit tip block, modifying its message field.
      */
     public void amendCommit(String message) throws Exception {
+        amendCommit(message, null, null);
+    }
+
+    /**
+     * Overloaded amend commit processor updating author details and message.
+     */
+    public void amendCommit(String message, String authorName, String authorEmail) throws Exception {
         notifyPreCommit(message);
-        RevCommit rev = git.commit().setAmend(true).setMessage(message).call();
+        RevCommit rev;
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            org.eclipse.jgit.api.CommitCommand cmd = git.commit().setAmend(true).setMessage(message);
+            if (authorName != null && !authorName.isEmpty() && authorEmail != null && !authorEmail.isEmpty()) {
+                cmd.setAuthor(authorName, authorEmail);
+                cmd.setCommitter(authorName, authorEmail);
+            }
+            rev = cmd.call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
         notifyPostCommit(rev != null ? rev.getName() : "", message);
     }
 
@@ -513,33 +737,53 @@ public class GitRepository {
      * Gracefully exits with blank results vectors if the repository is completely fresh and uncommitted.
      */
     public List<CommitItem> getCommitHistory() throws Exception {
-        List<CommitItem> items = new ArrayList<>();
+        return getCommitHistory(0);
+    }
+
+    /**
+     * Traverses head references with an optional limit.
+     */
+    public List<CommitItem> getCommitHistory(int limit) throws Exception {
+        repoLock.readLock().lock();
         try {
-            Iterable<RevCommit> commits = git.log().call();
-            for (RevCommit commit : commits) {
-                items.add(new CommitItem(
-                        commit.getName(),
-                        commit.abbreviate(7).name(),
-                        commit.getFullMessage(),
-                        commit.getAuthorIdent().getName(),
-                        DateUtils.formatDate(commit.getAuthorIdent().getWhen())
-                ));
+            if (closed || git == null) return new ArrayList<>();
+            List<CommitItem> items = new ArrayList<>();
+            try {
+                org.eclipse.jgit.api.LogCommand logCmd = git.log();
+                if (limit > 0) {
+                    logCmd.setMaxCount(limit);
+                }
+                Iterable<RevCommit> commits = logCmd.call();
+                for (RevCommit commit : commits) {
+                    items.add(new CommitItem(
+                            commit.getName(),
+                            commit.abbreviate(7).name(),
+                            commit.getFullMessage(),
+                            commit.getAuthorIdent().getName(),
+                            DateUtils.formatDate(commit.getAuthorIdent().getWhen())
+                    ));
+                }
+            } catch (org.eclipse.jgit.api.errors.NoHeadException e) {
+                // Freshly initialized repositories have 0 commits.
             }
-        } catch (org.eclipse.jgit.api.errors.NoHeadException e) {
-            // Freshly initialized repositories have 0 commits.
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return items;
     }
 
     /**
      * Resolves the string identifier name describing the currently checked out branch head context.
      */
     public String getCurrentBranchName() {
+        repoLock.readLock().lock();
         try {
-            if (git != null && git.getRepository() != null) {
+            if (!closed && git != null && git.getRepository() != null) {
                 return git.getRepository().getBranch();
             }
         } catch (Exception ignored) {
+        } finally {
+            repoLock.readLock().unlock();
         }
         return configuredDefaultBranch;
     }
@@ -548,11 +792,14 @@ public class GitRepository {
      * Pulls the string remote access web location parameter linked behind default 'origin' profiles trackers.
      */
     public String getRemoteUrl() {
+        repoLock.readLock().lock();
         try {
-            if (git != null && git.getRepository() != null) {
+            if (!closed && git != null && git.getRepository() != null) {
                 return git.getRepository().getConfig().getString("remote", "origin", "url");
             }
         } catch (Exception ignored) {
+        } finally {
+            repoLock.readLock().unlock();
         }
         return "";
     }
@@ -562,7 +809,9 @@ public class GitRepository {
      * Wipes remote references cleanly if passed a null or blank string input payload.
      */
     public void setRemoteUrl(String url) throws Exception {
-        if (git != null && git.getRepository() != null) {
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
             StoredConfig config = git.getRepository().getConfig();
             if (url == null || url.trim().isEmpty()) {
                 config.unset("remote", "origin", "url");
@@ -572,6 +821,8 @@ public class GitRepository {
                 config.setString("remote", "origin", "fetch", "+refs/heads/*:refs/remotes/origin/*");
             }
             config.save();
+        } finally {
+            repoLock.writeLock().unlock();
         }
     }
 
@@ -580,23 +831,35 @@ public class GitRepository {
      * This prevents JGit from defaulting to system 'root' and 'root@localhost' during merges, commits, or pulls.
      */
     public void ensureUserConfig(String name, String email) throws Exception {
-        if (git != null && git.getRepository() != null && name != null && !name.trim().isEmpty() && email != null && !email.trim().isEmpty()) {
-            StoredConfig config = git.getRepository().getConfig();
-            boolean changed = false;
-            String currentName = config.getString("user", null, "name");
-            if (!name.trim().equals(currentName)) {
-                config.setString("user", null, "name", name.trim());
-                changed = true;
+        repoLock.writeLock().lock();
+        try {
+            if (!closed && git != null && git.getRepository() != null && name != null && !name.trim().isEmpty() && email != null && !email.trim().isEmpty()) {
+                StoredConfig config = git.getRepository().getConfig();
+                boolean changed = false;
+                String currentName = config.getString("user", null, "name");
+                if (!name.trim().equals(currentName)) {
+                    config.setString("user", null, "name", name.trim());
+                    changed = true;
+                }
+                String currentEmail = config.getString("user", null, "email");
+                if (!email.trim().equals(currentEmail)) {
+                    config.setString("user", null, "email", email.trim());
+                    changed = true;
+                }
+                if (changed) {
+                    config.save();
+                }
             }
-            String currentEmail = config.getString("user", null, "email");
-            if (!email.trim().equals(currentEmail)) {
-                config.setString("user", null, "email", email.trim());
-                changed = true;
-            }
-            if (changed) {
-                config.save();
-            }
+        } finally {
+            repoLock.writeLock().unlock();
         }
+    }
+
+    /**
+     * Evaluates references maps definitions parameters to fetch lists cataloging working branches nodes.
+     */
+    public List<BranchItem> getBranches() throws Exception {
+        return getBranches(false);
     }
 
     /**
@@ -605,44 +868,57 @@ public class GitRepository {
      * @param remote True if the command layout loop should scan external remote tracking streams exclusively.
      */
     public List<BranchItem> getBranches(boolean remote) throws Exception {
-        ListBranchCommand command = git.branchList();
-        if (remote) {
-            command.setListMode(ListBranchCommand.ListMode.REMOTE);
-        }
-
-        List<Ref> refs = command.call();
-        List<BranchItem> items = new ArrayList<>();
-        String currentBranch = git.getRepository().getFullBranch();
-
-        for (Ref ref : refs) {
-            String shortName = Repository.shortenRefName(ref.getName());
-            if (remote && (shortName.endsWith("/HEAD") || ref.getName().endsWith("/HEAD"))) {
-                continue;
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null || git.getRepository() == null) return new ArrayList<>();
+            ListBranchCommand command = git.branchList();
+            if (remote) {
+                command.setListMode(ListBranchCommand.ListMode.REMOTE);
             }
-            boolean active = ref.getName().equals(currentBranch);
-            items.add(new BranchItem(
-                    shortName,
-                    active,
-                    ref.getName().startsWith("refs/remotes/"),
-                    ref.getObjectId() != null ? ref.getObjectId().abbreviate(7).name() : ""
-            ));
+
+            List<Ref> refs = command.call();
+            List<BranchItem> items = new ArrayList<>();
+            String currentBranch = git.getRepository().getFullBranch();
+
+            for (Ref ref : refs) {
+                String shortName = Repository.shortenRefName(ref.getName());
+                if (remote && (shortName.endsWith("/HEAD") || ref.getName().endsWith("/HEAD"))) {
+                    continue;
+                }
+                boolean active = ref.getName().equals(currentBranch);
+                items.add(new BranchItem(
+                        shortName,
+                        active,
+                        ref.getName().startsWith("refs/remotes/"),
+                        ref.getObjectId() != null ? ref.getObjectId().abbreviate(7).name() : ""
+                ));
+            }
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return items;
     }
 
     /**
      * Shifts active branch context scopes maps to match chosen local destination names markers.
      */
     public void checkoutBranch(String name) throws Exception {
-        com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            git.checkout().setName(name).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                git.checkout().setName(name).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
             notifyPostCheckout(name);
         } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
             List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
             throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
         } finally {
-            com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -655,25 +931,32 @@ public class GitRepository {
                 ? remoteName.substring(remoteName.indexOf('/') + 1)
                 : remoteName;
 
-        com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            Ref existingLocal = git.getRepository().findRef("refs/heads/" + localName);
-            if (existingLocal != null) {
-                git.checkout().setName(localName).call();
-            } else {
-                git.checkout()
-                        .setCreateBranch(true)
-                        .setName(localName)
-                        .setStartPoint(remoteName)
-                        .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
-                        .call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                Ref existingLocal = git.getRepository().findRef("refs/heads/" + localName);
+                if (existingLocal != null) {
+                    git.checkout().setName(localName).call();
+                } else {
+                    git.checkout()
+                            .setCreateBranch(true)
+                            .setName(localName)
+                            .setStartPoint(remoteName)
+                            .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
+                            .call();
+                }
+            } finally {
+                repoLock.writeLock().unlock();
             }
             notifyPostCheckout(localName);
         } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
             List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
             throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
         } finally {
-            com.cocode.vcode.ide.data.watcher.ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -681,29 +964,48 @@ public class GitRepository {
      * Forks a brand new branch pointer pointing from an explicit historical start reference location.
      */
     public void createBranch(String name, String from) throws Exception {
-        git.branchCreate().setName(name).setStartPoint(from).call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.branchCreate().setName(name).setStartPoint(from).call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     /**
      * Forces the permanent destruction of chosen branch entries pointers out of local references sets arrays.
      */
     public void deleteBranch(String name) throws Exception {
-        git.branchDelete().setBranchNames(name).setForce(true).call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.branchDelete().setBranchNames(name).setForce(true).call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     /**
      * Generates a structural rollback inversion commit designed to cleanly undo previous commit modifications changes vectors.
      */
     public void revertCommit(String commitSha, String authorName, String authorEmail) throws Exception {
-        ObjectId commitId = git.getRepository().resolve(commitSha);
-        if (commitId == null) throw new IllegalArgumentException("Commit SHA not found");
-
-        ensureUserConfig(authorName, authorEmail);
-
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            org.eclipse.jgit.api.RevertCommand revert = git.revert().include(commitId);
-            RevCommit result = revert.call();
+            RevCommit result;
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                ObjectId commitId = git.getRepository().resolve(commitSha);
+                if (commitId == null) throw new IllegalArgumentException("Commit SHA not found");
+
+                ensureUserConfig(authorName, authorEmail);
+                org.eclipse.jgit.api.RevertCommand revert = git.revert().include(commitId);
+                result = revert.call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
             if (result == null) {
                 java.util.List<String> conflicts = new java.util.ArrayList<>(git.status().call().getConflicting());
                 if (!conflicts.isEmpty()) {
@@ -712,7 +1014,7 @@ public class GitRepository {
                 throw new Exception("Revert failed. The commit may already have been reverted.");
             }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -728,19 +1030,24 @@ public class GitRepository {
      * Synchronizes author details to ensure the merge commit uses proper attribution instead of 'root'.
      */
     public void mergeBranch(String branchName, String authorName, String authorEmail) throws Exception {
-        if (authorName != null && !authorName.isEmpty() && authorEmail != null && !authorEmail.isEmpty()) {
-            ensureUserConfig(authorName, authorEmail);
-        }
-        ObjectId branchId = git.getRepository().resolve(branchName);
-        if (branchId == null) throw new IllegalArgumentException("Branch reference not found");
-        org.eclipse.jgit.api.MergeResult result;
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
+            org.eclipse.jgit.api.MergeResult result;
+            repoLock.writeLock().lock();
             try {
+                checkClosed();
+                if (authorName != null && !authorName.isEmpty() && authorEmail != null && !authorEmail.isEmpty()) {
+                    ensureUserConfig(authorName, authorEmail);
+                }
+                ObjectId branchId = git.getRepository().resolve(branchName);
+                if (branchId == null) throw new IllegalArgumentException("Branch reference not found");
                 result = git.merge().include(branchId).call();
             } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
                 List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
                 throw new GitCheckoutConflictException("Checkout conflict with files: " + (conflicts.isEmpty() ? e.getMessage() : String.join(", ", conflicts)), conflicts);
+            } finally {
+                repoLock.writeLock().unlock();
             }
             if (result != null) {
                 if (result.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.CONFLICTING) {
@@ -754,7 +1061,7 @@ public class GitRepository {
                 }
             }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -762,67 +1069,79 @@ public class GitRepository {
      * Modifies name references records tags assigned across existing local branches targets.
      */
     public void renameBranch(String oldName, String newName) throws Exception {
-        git.branchRename().setOldName(oldName).setNewName(newName).call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.branchRename().setOldName(oldName).setNewName(newName).call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     /**
      * Dispatches localized branch modification revisions forward to external hosting platforms channels repositories.
      */
     public String push(String remoteUrl, String pat, String branch) throws Exception {
-        org.eclipse.jgit.api.PushCommand pushCommand = git.push()
-                .setRemote("origin")
-                .add(branch);
+        repoLock.readLock().lock();
+        try {
+            checkClosed();
+            org.eclipse.jgit.api.PushCommand pushCommand = git.push()
+                    .setRemote("origin")
+                    .add(branch);
 
-        if (remoteUrl != null && remoteUrl.startsWith("http")) {
-            pushCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
-        } else {
-            pushCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(VCodeApplication.getInstance()));
-        }
+            if (remoteUrl != null && remoteUrl.startsWith("http")) {
+                pushCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
+            } else {
+                pushCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(VCodeApplication.getInstance()));
+            }
 
-        Iterable<org.eclipse.jgit.transport.PushResult> results = pushCommand.call();
+            Iterable<org.eclipse.jgit.transport.PushResult> results = pushCommand.call();
 
-        // JGit returns results without throwing even on rejection — inspect each ref update
-        for (org.eclipse.jgit.transport.PushResult result : results) {
-            for (org.eclipse.jgit.transport.RemoteRefUpdate update : result.getRemoteUpdates()) {
-                org.eclipse.jgit.transport.RemoteRefUpdate.Status status = update.getStatus();
-                if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.OK
-                        || status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.UP_TO_DATE) {
-                    // success — continue
-                } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD) {
-                    throw new Exception(
-                            "Push rejected: remote has changes your local branch doesn't have.\n" +
-                                    "Pull first to integrate remote changes, then push again.\n" +
-                                    "(Hint: Go to the Remote tab → Pull → then try Push again)");
-                } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED) {
-                    throw new Exception(
-                            "Push rejected: the remote ref changed while preparing the push.\n" +
-                                    "Pull first, then try again.");
-                } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_OTHER_REASON) {
-                    String reason = update.getMessage() != null ? update.getMessage() : "unknown reason";
-                    throw new Exception("Push rejected by remote: " + reason);
-                } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.NON_EXISTING) {
-                    throw new Exception("Push failed: branch '" + branch + "' does not exist on remote.\n" +
-                            "Use 'Push' on an existing branch or create it on GitHub first.");
-                } else if (status != null && status.name().startsWith("REJECTED")) {
-                    throw new Exception("Push rejected (" + status.name().toLowerCase().replace('_', ' ') + "): "
-                            + (update.getMessage() != null ? update.getMessage() : "see remote logs"));
+            // JGit returns results without throwing even on rejection — inspect each ref update
+            for (org.eclipse.jgit.transport.PushResult result : results) {
+                for (org.eclipse.jgit.transport.RemoteRefUpdate update : result.getRemoteUpdates()) {
+                    org.eclipse.jgit.transport.RemoteRefUpdate.Status status = update.getStatus();
+                    if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.OK
+                            || status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.UP_TO_DATE) {
+                        // success — continue
+                    } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD) {
+                        throw new Exception(
+                                "Push rejected: remote has changes your local branch doesn't have.\n" +
+                                        "Pull first to integrate remote changes, then push again.\n" +
+                                        "(Hint: Go to the Remote tab → Pull → then try Push again)");
+                    } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED) {
+                        throw new Exception(
+                                "Push rejected: the remote ref changed while preparing the push.\n" +
+                                        "Pull first, then try again.");
+                    } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_OTHER_REASON) {
+                        String reason = update.getMessage() != null ? update.getMessage() : "unknown reason";
+                        throw new Exception("Push rejected by remote: " + reason);
+                    } else if (status == org.eclipse.jgit.transport.RemoteRefUpdate.Status.NON_EXISTING) {
+                        throw new Exception("Push failed: branch '" + branch + "' does not exist on remote.\n" +
+                                "Use 'Push' on an existing branch or create it on GitHub first.");
+                    } else if (status != null && status.name().startsWith("REJECTED")) {
+                        throw new Exception("Push rejected (" + status.name().toLowerCase().replace('_', ' ') + "): "
+                                + (update.getMessage() != null ? update.getMessage() : "see remote logs"));
+                    }
                 }
             }
-        }
 
-        // Set upstream tracking config if not already set
-        try {
-            StoredConfig config = git.getRepository().getConfig();
-            String trackingRemote = config.getString("branch", branch, "remote");
-            if (trackingRemote == null || trackingRemote.isEmpty()) {
-                config.setString("branch", branch, "remote", "origin");
-                config.setString("branch", branch, "merge", "refs/heads/" + branch);
-                config.save();
+            // Set upstream tracking config if not already set
+            try {
+                StoredConfig config = git.getRepository().getConfig();
+                String trackingRemote = config.getString("branch", branch, "remote");
+                if (trackingRemote == null || trackingRemote.isEmpty()) {
+                    config.setString("branch", branch, "remote", "origin");
+                    config.setString("branch", branch, "merge", "refs/heads/" + branch);
+                    config.save();
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
-        }
 
-        return "Push completed successfully.";
+            return "Push completed successfully.";
+        } finally {
+            repoLock.readLock().unlock();
+        }
     }
 
     /**
@@ -851,12 +1170,19 @@ public class GitRepository {
             pullCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(VCodeApplication.getInstance()));
         }
 
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
         org.eclipse.jgit.api.PullResult result;
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
             try {
                 notifyPrePull();
-                result = pullCommand.call();
+                repoLock.writeLock().lock();
+                try {
+                    checkClosed();
+                    result = pullCommand.call();
+                } finally {
+                    repoLock.writeLock().unlock();
+                }
             } catch (org.eclipse.jgit.api.errors.CheckoutConflictException e) {
                 notifyPostPull(false, java.util.Collections.emptyList());
                 List<String> conflicts = e.getConflictingPaths() != null ? e.getConflictingPaths() : new ArrayList<>();
@@ -907,7 +1233,7 @@ public class GitRepository {
             }
             return "Already up to date.";
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -924,11 +1250,17 @@ public class GitRepository {
      * Checkout a specific version of a conflicting file (ours=true → keep local, ours=false → use theirs).
      */
     public void checkoutConflictFile(String path, boolean ours) throws Exception {
-        git.checkout()
-                .setStage(ours ? org.eclipse.jgit.api.CheckoutCommand.Stage.OURS
-                        : org.eclipse.jgit.api.CheckoutCommand.Stage.THEIRS)
-                .addPath(path)
-                .call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.checkout()
+                    .setStage(ours ? org.eclipse.jgit.api.CheckoutCommand.Stage.OURS
+                            : org.eclipse.jgit.api.CheckoutCommand.Stage.THEIRS)
+                    .addPath(path)
+                    .call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     /**
@@ -945,71 +1277,82 @@ public class GitRepository {
         File workTree = repoDir != null ? repoDir : repository.getWorkTree();
         File target = new File(workTree, normalizedPath);
 
-        DirCacheEntry oursEntry = null;
-        DirCacheEntry theirsEntry = null;
-        boolean hasUnmergedStages = false;
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
+        try {
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                DirCacheEntry oursEntry = null;
+                DirCacheEntry theirsEntry = null;
+                boolean hasUnmergedStages = false;
 
-        DirCache dirCache = repository.readDirCache();
-        for (int i = 0; i < dirCache.getEntryCount(); i++) {
-            DirCacheEntry entry = dirCache.getEntry(i);
-            if (!normalizedPath.equals(entry.getPathString())) continue;
-            int stage = entry.getStage();
-            if (stage > 0) {
-                hasUnmergedStages = true;
-                if (stage == DirCacheEntry.STAGE_2) {
-                    oursEntry = entry;
-                } else if (stage == DirCacheEntry.STAGE_3) {
-                    theirsEntry = entry;
+                DirCache dirCache = repository.readDirCache();
+                for (int i = 0; i < dirCache.getEntryCount(); i++) {
+                    DirCacheEntry entry = dirCache.getEntry(i);
+                    if (!normalizedPath.equals(entry.getPathString())) continue;
+                    int stage = entry.getStage();
+                    if (stage > 0) {
+                        hasUnmergedStages = true;
+                        if (stage == DirCacheEntry.STAGE_2) {
+                            oursEntry = entry;
+                        } else if (stage == DirCacheEntry.STAGE_3) {
+                            theirsEntry = entry;
+                        }
+                    }
                 }
-            }
-        }
 
-        if (strategy == ConflictStrategy.BOTH) {
-            String resolved;
-            if (target.exists() && target.isFile()) {
-                String rawDisk = readRawUtf8(target);
-                if (containsConflictMarkers(rawDisk)) {
-                    resolved = resolveConflictMarkers(rawDisk, ConflictStrategy.BOTH);
-                } else if (hasUnmergedStages) {
-                    resolved = combineStageBlobs(repository, oursEntry, theirsEntry);
-                } else {
-                    resolved = rawDisk;
+                if (strategy == ConflictStrategy.BOTH) {
+                    String resolved;
+                    if (target.exists() && target.isFile()) {
+                        String rawDisk = readRawUtf8(target);
+                        if (containsConflictMarkers(rawDisk)) {
+                            resolved = resolveConflictMarkers(rawDisk, ConflictStrategy.BOTH);
+                        } else if (hasUnmergedStages) {
+                            resolved = combineStageBlobs(repository, oursEntry, theirsEntry);
+                        } else {
+                            resolved = rawDisk;
+                        }
+                    } else if (hasUnmergedStages) {
+                        resolved = combineStageBlobs(repository, oursEntry, theirsEntry);
+                    } else {
+                        resolved = "";
+                    }
+                    FileUtils.writeFile(target, resolved);
+                    stageFile(normalizedPath);
+                    return target.exists() ? FileUtils.readFile(target) : "";
                 }
-            } else if (hasUnmergedStages) {
-                resolved = combineStageBlobs(repository, oursEntry, theirsEntry);
-            } else {
-                resolved = "";
-            }
-            FileUtils.writeFile(target, resolved);
-            stageFile(normalizedPath);
-            return target.exists() ? FileUtils.readFile(target) : "";
-        }
 
-        if (hasUnmergedStages) {
-            DirCacheEntry chosen = strategy == ConflictStrategy.OURS ? oursEntry : theirsEntry;
-            if (chosen != null) {
-                checkoutConflictFile(normalizedPath, strategy == ConflictStrategy.OURS);
+                if (hasUnmergedStages) {
+                    DirCacheEntry chosen = strategy == ConflictStrategy.OURS ? oursEntry : theirsEntry;
+                    if (chosen != null) {
+                        checkoutConflictFile(normalizedPath, strategy == ConflictStrategy.OURS);
+                        stageFile(normalizedPath);
+                        return target.exists() ? FileUtils.readFile(target) : "";
+                    }
+                    // Chosen side deleted the file in a modify/delete conflict.
+                    if (target.exists() && !target.delete()) {
+                        throw new IllegalStateException("Failed to remove deleted conflict file: " + normalizedPath);
+                    }
+                    git.rm().addFilepattern(normalizedPath).call();
+                    return "";
+                }
+
+                if (target.exists() && target.isFile()) {
+                    String rawDisk = readRawUtf8(target);
+                    String resolved = resolveConflictMarkers(rawDisk, strategy);
+                    FileUtils.writeFile(target, resolved);
+                    stageFile(normalizedPath);
+                    return FileUtils.readFile(target);
+                }
+
                 stageFile(normalizedPath);
-                return target.exists() ? FileUtils.readFile(target) : "";
+                return "";
+            } finally {
+                repoLock.writeLock().unlock();
             }
-            // Chosen side deleted the file in a modify/delete conflict.
-            if (target.exists() && !target.delete()) {
-                throw new IllegalStateException("Failed to remove deleted conflict file: " + normalizedPath);
-            }
-            git.rm().addFilepattern(normalizedPath).call();
-            return "";
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
-
-        if (target.exists() && target.isFile()) {
-            String rawDisk = readRawUtf8(target);
-            String resolved = resolveConflictMarkers(rawDisk, strategy);
-            FileUtils.writeFile(target, resolved);
-            stageFile(normalizedPath);
-            return FileUtils.readFile(target);
-        }
-
-        stageFile(normalizedPath);
-        return "";
     }
 
     /**
@@ -1251,47 +1594,52 @@ public class GitRepository {
      * Compares local branch against remote tracking branch to determine ahead/behind commit counts.
      */
     public BranchComparison getBranchComparison(String localBranch, String remoteBranch) {
-        if (git == null || git.getRepository() == null) {
-            return new BranchComparison(0, 0, localBranch, remoteBranch, false);
-        }
-        Repository repo = git.getRepository();
+        repoLock.readLock().lock();
         try {
-            String resolvedLocal = localBranch != null && !localBranch.isEmpty() ? localBranch : getCurrentBranchName();
-            String resolvedRemote = remoteBranch != null && !remoteBranch.isEmpty() ? remoteBranch : "origin/" + resolvedLocal;
-
-            // Check upstream tracking status first
-            org.eclipse.jgit.lib.BranchTrackingStatus status = org.eclipse.jgit.lib.BranchTrackingStatus.of(repo, resolvedLocal);
-            if (status != null) {
-                return new BranchComparison(
-                        status.getAheadCount(),
-                        status.getBehindCount(),
-                        resolvedLocal,
-                        status.getRemoteTrackingBranch(),
-                        true
-                );
+            if (closed || git == null || git.getRepository() == null) {
+                return new BranchComparison(0, 0, localBranch, remoteBranch, false);
             }
+            Repository repo = git.getRepository();
+            try {
+                String resolvedLocal = localBranch != null && !localBranch.isEmpty() ? localBranch : getCurrentBranchName();
+                String resolvedRemote = remoteBranch != null && !remoteBranch.isEmpty() ? remoteBranch : "origin/" + resolvedLocal;
 
-            // Fallback to RevWalk comparison
-            ObjectId localId = repo.resolve("refs/heads/" + resolvedLocal);
-            ObjectId remoteId = repo.resolve(resolvedRemote.startsWith("refs/") ? resolvedRemote : "refs/remotes/" + resolvedRemote);
-            if (remoteId == null) {
-                remoteId = repo.resolve(resolvedRemote);
-            }
+                // Check upstream tracking status first
+                org.eclipse.jgit.lib.BranchTrackingStatus status = org.eclipse.jgit.lib.BranchTrackingStatus.of(repo, resolvedLocal);
+                if (status != null) {
+                    return new BranchComparison(
+                            status.getAheadCount(),
+                            status.getBehindCount(),
+                            resolvedLocal,
+                            status.getRemoteTrackingBranch(),
+                            true
+                    );
+                }
 
-            if (remoteId == null) {
-                return new BranchComparison(0, 0, resolvedLocal, resolvedRemote, false);
-            }
-            if (localId == null) {
-                int behind = countCommits(repo, remoteId, null);
-                return new BranchComparison(0, behind, resolvedLocal, resolvedRemote, true);
-            }
+                // Fallback to RevWalk comparison
+                ObjectId localId = repo.resolve("refs/heads/" + resolvedLocal);
+                ObjectId remoteId = repo.resolve(resolvedRemote.startsWith("refs/") ? resolvedRemote : "refs/remotes/" + resolvedRemote);
+                if (remoteId == null) {
+                    remoteId = repo.resolve(resolvedRemote);
+                }
 
-            int behind = countCommits(repo, remoteId, localId);
-            int ahead = countCommits(repo, localId, remoteId);
-            return new BranchComparison(ahead, behind, resolvedLocal, resolvedRemote, true);
-        } catch (Exception e) {
-            android.util.Log.e("VCode", "Error comparing branches: " + localBranch + " vs " + remoteBranch, e);
-            return new BranchComparison(0, 0, localBranch, remoteBranch, false);
+                if (remoteId == null) {
+                    return new BranchComparison(0, 0, resolvedLocal, resolvedRemote, false);
+                }
+                if (localId == null) {
+                    int behind = countCommits(repo, remoteId, null);
+                    return new BranchComparison(0, behind, resolvedLocal, resolvedRemote, true);
+                }
+
+                int behind = countCommits(repo, remoteId, localId);
+                int ahead = countCommits(repo, localId, remoteId);
+                return new BranchComparison(ahead, behind, resolvedLocal, resolvedRemote, true);
+            } catch (Exception e) {
+                android.util.Log.e("VCode", "Error comparing branches: " + localBranch + " vs " + remoteBranch, e);
+                return new BranchComparison(0, 0, localBranch, remoteBranch, false);
+            }
+        } finally {
+            repoLock.readLock().unlock();
         }
     }
 
@@ -1314,152 +1662,187 @@ public class GitRepository {
      * Returns the list of incoming commits on remoteBranch that are not present in localBranch.
      */
     public List<CommitItem> getIncomingCommits(String localBranch, String remoteBranch) throws Exception {
-        List<CommitItem> items = new ArrayList<>();
-        if (git == null || git.getRepository() == null) return items;
-        Repository repo = git.getRepository();
+        repoLock.readLock().lock();
+        try {
+            List<CommitItem> items = new ArrayList<>();
+            if (closed || git == null || git.getRepository() == null) return items;
+            Repository repo = git.getRepository();
 
-        String resolvedLocal = localBranch != null && !localBranch.isEmpty() ? localBranch : getCurrentBranchName();
-        String resolvedRemote = remoteBranch != null && !remoteBranch.isEmpty() ? remoteBranch : "origin/" + resolvedLocal;
+            String resolvedLocal = localBranch != null && !localBranch.isEmpty() ? localBranch : getCurrentBranchName();
+            String resolvedRemote = remoteBranch != null && !remoteBranch.isEmpty() ? remoteBranch : "origin/" + resolvedLocal;
 
-        ObjectId localId = repo.resolve("refs/heads/" + resolvedLocal);
-        ObjectId remoteId = repo.resolve(resolvedRemote.startsWith("refs/") ? resolvedRemote : "refs/remotes/" + resolvedRemote);
-        if (remoteId == null) {
-            remoteId = repo.resolve(resolvedRemote);
-        }
-        if (remoteId == null) return items;
-
-        try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
-            walk.markStart(walk.parseCommit(remoteId));
-            if (localId != null) {
-                walk.markUninteresting(walk.parseCommit(localId));
+            ObjectId localId = repo.resolve("refs/heads/" + resolvedLocal);
+            ObjectId remoteId = repo.resolve(resolvedRemote.startsWith("refs/") ? resolvedRemote : "refs/remotes/" + resolvedRemote);
+            if (remoteId == null) {
+                remoteId = repo.resolve(resolvedRemote);
             }
-            for (RevCommit commit : walk) {
-                items.add(new CommitItem(
-                        commit.getName(),
-                        commit.abbreviate(7).name(),
-                        commit.getFullMessage(),
-                        commit.getAuthorIdent().getName(),
-                        DateUtils.formatDate(commit.getAuthorIdent().getWhen())
-                ));
+            if (remoteId == null) return items;
+
+            try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+                walk.markStart(walk.parseCommit(remoteId));
+                if (localId != null) {
+                    walk.markUninteresting(walk.parseCommit(localId));
+                }
+                for (RevCommit commit : walk) {
+                    items.add(new CommitItem(
+                            commit.getName(),
+                            commit.abbreviate(7).name(),
+                            commit.getFullMessage(),
+                            commit.getAuthorIdent().getName(),
+                            DateUtils.formatDate(commit.getAuthorIdent().getWhen())
+                    ));
+                }
             }
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return items;
     }
 
     /**
      * Retrieves commit history for an arbitrary branch or ref (e.g. remote-tracking branch).
      */
     public List<CommitItem> getBranchCommits(String refName, int limit) throws Exception {
-        List<CommitItem> items = new ArrayList<>();
-        if (git == null || git.getRepository() == null) return items;
-        Repository repo = git.getRepository();
+        repoLock.readLock().lock();
+        try {
+            List<CommitItem> items = new ArrayList<>();
+            if (closed || git == null || git.getRepository() == null) return items;
+            Repository repo = git.getRepository();
 
-        ObjectId refId = repo.resolve(refName.startsWith("refs/") ? refName : "refs/remotes/" + refName);
-        if (refId == null) {
-            refId = repo.resolve(refName);
-        }
-        if (refId == null) return items;
-
-        try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
-            walk.markStart(walk.parseCommit(refId));
-            int count = 0;
-            for (RevCommit commit : walk) {
-                items.add(new CommitItem(
-                        commit.getName(),
-                        commit.abbreviate(7).name(),
-                        commit.getFullMessage(),
-                        commit.getAuthorIdent().getName(),
-                        DateUtils.formatDate(commit.getAuthorIdent().getWhen())
-                ));
-                count++;
-                if (limit > 0 && count >= limit) break;
+            ObjectId refId = repo.resolve(refName.startsWith("refs/") ? refName : "refs/remotes/" + refName);
+            if (refId == null) {
+                refId = repo.resolve(refName);
             }
+            if (refId == null) return items;
+
+            try (org.eclipse.jgit.revwalk.RevWalk walk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+                walk.markStart(walk.parseCommit(refId));
+                int count = 0;
+                for (RevCommit commit : walk) {
+                    items.add(new CommitItem(
+                            commit.getName(),
+                            commit.abbreviate(7).name(),
+                            commit.getFullMessage(),
+                            commit.getAuthorIdent().getName(),
+                            DateUtils.formatDate(commit.getAuthorIdent().getWhen())
+                    ));
+                    count++;
+                    if (limit > 0 && count >= limit) break;
+                }
+            }
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return items;
     }
 
     /**
      * Resolves the list of changed files between two references (e.g. HEAD vs refs/remotes/origin/main).
      */
     public List<GitFileItem> getChangedFilesBetweenRefs(String oldRef, String newRef) throws Exception {
-        List<GitFileItem> items = new ArrayList<>();
-        if (git == null || git.getRepository() == null) return items;
-        Repository repo = git.getRepository();
+        repoLock.readLock().lock();
+        try {
+            List<GitFileItem> items = new ArrayList<>();
+            if (closed || git == null || git.getRepository() == null) return items;
+            Repository repo = git.getRepository();
 
-        ObjectId oldId = repo.resolve(oldRef + "^{tree}");
-        ObjectId newId = repo.resolve(newRef + "^{tree}");
-        if (oldId == null || newId == null) return items;
+            ObjectId oldId = repo.resolve(oldRef + "^{tree}");
+            ObjectId newId = repo.resolve(newRef + "^{tree}");
+            if (oldId == null || newId == null) return items;
 
-        try (ObjectReader reader = repo.newObjectReader();
-             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-             DiffFormatter df = new DiffFormatter(baos)) {
-            df.setRepository(repo);
-            CanonicalTreeParser oldTree = new CanonicalTreeParser();
-            oldTree.reset(reader, oldId);
-            CanonicalTreeParser newTree = new CanonicalTreeParser();
-            newTree.reset(reader, newId);
+            try (ObjectReader reader = repo.newObjectReader();
+                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                 DiffFormatter df = new DiffFormatter(baos)) {
+                df.setRepository(repo);
+                CanonicalTreeParser oldTree = new CanonicalTreeParser();
+                oldTree.reset(reader, oldId);
+                CanonicalTreeParser newTree = new CanonicalTreeParser();
+                newTree.reset(reader, newId);
 
-            List<DiffEntry> diffs = df.scan(oldTree, newTree);
-            for (DiffEntry diff : diffs) {
-                String path = diff.getChangeType() == DiffEntry.ChangeType.DELETE ? diff.getOldPath() : diff.getNewPath();
-                String name = new File(path).getName();
-                String status = "M";
-                if (diff.getChangeType() == DiffEntry.ChangeType.ADD) status = "A";
-                else if (diff.getChangeType() == DiffEntry.ChangeType.DELETE) status = "D";
-                items.add(new GitFileItem(path, name, status, false));
+                List<DiffEntry> diffs = df.scan(oldTree, newTree);
+                for (DiffEntry diff : diffs) {
+                    String path = diff.getChangeType() == DiffEntry.ChangeType.DELETE ? diff.getOldPath() : diff.getNewPath();
+                    String name = new File(path).getName();
+                    String status = "M";
+                    if (diff.getChangeType() == DiffEntry.ChangeType.ADD) status = "A";
+                    else if (diff.getChangeType() == DiffEntry.ChangeType.DELETE) status = "D";
+                    items.add(new GitFileItem(path, name, status, false));
+                }
             }
+            return items;
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return items;
     }
 
     /**
      * Formats unified diff syntax between two references for a single file.
      */
     public String getDiffBetweenRefsForFile(String oldRef, String newRef, String path) throws Exception {
-        if (git == null || git.getRepository() == null) return "";
-        Repository repo = git.getRepository();
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null || git.getRepository() == null) return "";
+            Repository repo = git.getRepository();
 
-        ObjectId oldId = repo.resolve(oldRef + "^{tree}");
-        ObjectId newId = repo.resolve(newRef + "^{tree}");
-        if (oldId == null || newId == null) return "";
+            ObjectId oldId = repo.resolve(oldRef + "^{tree}");
+            ObjectId newId = repo.resolve(newRef + "^{tree}");
+            if (oldId == null || newId == null) return "";
 
-        try (ObjectReader reader = repo.newObjectReader();
-             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-             DiffFormatter df = new DiffFormatter(baos)) {
-            df.setRepository(repo);
-            CanonicalTreeParser oldTree = new CanonicalTreeParser();
-            oldTree.reset(reader, oldId);
-            CanonicalTreeParser newTree = new CanonicalTreeParser();
-            newTree.reset(reader, newId);
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            try (ObjectReader reader = repo.newObjectReader();
+                 DiffFormatter df = new DiffFormatter(out)) {
+                df.setRepository(repo);
+                CanonicalTreeParser oldTree = new CanonicalTreeParser();
+                oldTree.reset(reader, oldId);
+                CanonicalTreeParser newTree = new CanonicalTreeParser();
+                newTree.reset(reader, newId);
 
-            List<DiffEntry> diffs = df.scan(oldTree, newTree);
-            for (DiffEntry diff : diffs) {
-                if (diff.getNewPath().equals(path) || diff.getOldPath().equals(path)) {
-                    df.format(diff);
-                }
+                List<DiffEntry> diffs = df.scan(oldTree, newTree);
+                formatDiffEntriesSafely(df, diffs, path, out);
             }
-            return baos.toString();
+            return out.toDiffString();
+        } finally {
+            repoLock.readLock().unlock();
         }
     }
 
     public void stashCreate() throws Exception {
-        git.stashCreate().call();
+        stashCreate(null);
     }
 
     public void stashCreate(String message) throws Exception {
-        org.eclipse.jgit.api.StashCreateCommand cmd = git.stashCreate();
-        if (message != null && !message.trim().isEmpty()) {
-            cmd.setWorkingDirectoryMessage(message.trim());
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
+        try {
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                org.eclipse.jgit.api.StashCreateCommand cmd = git.stashCreate();
+                if (message != null && !message.trim().isEmpty()) {
+                    cmd.setWorkingDirectoryMessage(message.trim());
+                }
+                cmd.call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
+        } finally {
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
-        cmd.call();
     }
 
     public void stashApply(int stashId) throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            applyStashOrThrowConflict(stashId, "Stash apply conflicts detected");
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                applyStashOrThrowConflict(stashId, "Stash apply conflicts detected");
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1467,12 +1850,19 @@ public class GitRepository {
      * Applies the requested stash entry and drops it only if no conflicts remain.
      */
     public void stashPop(int stashId) throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            applyStashOrThrowConflict(stashId, "Stash pop conflicts detected");
-            git.stashDrop().setStashRef(stashId).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                applyStashOrThrowConflict(stashId, "Stash pop conflicts detected");
+                git.stashDrop().setStashRef(stashId).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1495,22 +1885,41 @@ public class GitRepository {
     }
 
     public void stashDrop(int stashId) throws Exception {
-        git.stashDrop().setStashRef(stashId).call();
+        repoLock.writeLock().lock();
+        try {
+            checkClosed();
+            git.stashDrop().setStashRef(stashId).call();
+        } finally {
+            repoLock.writeLock().unlock();
+        }
     }
 
     public java.util.Collection<org.eclipse.jgit.revwalk.RevCommit> stashList() throws Exception {
-        return git.stashList().call();
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null) return Collections.emptyList();
+            return git.stashList().call();
+        } finally {
+            repoLock.readLock().unlock();
+        }
     }
 
     /**
      * Executes soft rollback reset sequences, moving reference tips while keeping staging indexes completely unharmed.
      */
     public void softReset(String commitRef) throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            git.reset().setMode(ResetCommand.ResetType.SOFT).setRef(commitRef).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                git.reset().setMode(ResetCommand.ResetType.SOFT).setRef(commitRef).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1518,11 +1927,18 @@ public class GitRepository {
      * Executes mixed rollback reset sequences, moving reference tips, clearing index items, while preserving local disk text fields lines.
      */
     public void mixedReset(String commitRef) throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            git.reset().setMode(ResetCommand.ResetType.MIXED).setRef(commitRef).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                git.reset().setMode(ResetCommand.ResetType.MIXED).setRef(commitRef).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1530,11 +1946,18 @@ public class GitRepository {
      * Executes hard destructive reset sequences, rolling branch states back while fully wiping all unstaged local file amendments completely.
      */
     public void hardReset(String commitRef) throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            git.reset().setMode(ResetCommand.ResetType.HARD).setRef(commitRef).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(commitRef).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1543,25 +1966,29 @@ public class GitRepository {
      * restores the working tree to its pre-operation commit.
      */
     public void abortConflictState() throws Exception {
-        if (git == null || git.getRepository() == null) {
-            throw new IllegalStateException("Git repository is not open");
-        }
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            org.eclipse.jgit.lib.RepositoryState state = git.getRepository().getRepositoryState();
-            if (state.isRebasing()) {
-                git.rebase().setOperation(org.eclipse.jgit.api.RebaseCommand.Operation.ABORT).call();
-                return;
-            }
-            // Merge, revert, cherry-pick, and conflicted stash apply/pop leave HEAD at the
-            // pre-operation commit while staging conflict entries. Resetting to HEAD (rather than
-            // ORIG_HEAD, which may lag behind from an earlier reset or stash) restores the
-            // working tree and index without discarding commits made since ORIG_HEAD was written.
-            if (git.getRepository().resolve(Constants.HEAD) != null) {
-                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                org.eclipse.jgit.lib.RepositoryState state = git.getRepository().getRepositoryState();
+                if (state.isRebasing()) {
+                    git.rebase().setOperation(org.eclipse.jgit.api.RebaseCommand.Operation.ABORT).call();
+                    return;
+                }
+                // Merge, revert, cherry-pick, and conflicted stash apply/pop leave HEAD at the
+                // pre-operation commit while staging conflict entries. Resetting to HEAD (rather than
+                // ORIG_HEAD, which may lag behind from an earlier reset or stash) restores the
+                // working tree and index without discarding commits made since ORIG_HEAD was written.
+                if (git.getRepository().resolve(Constants.HEAD) != null) {
+                    git.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call();
+                }
+            } finally {
+                repoLock.writeLock().unlock();
             }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1582,23 +2009,59 @@ public class GitRepository {
      * Restores a single working-tree file to its index/HEAD state, discarding local edits.
      */
     public void discardFile(String path) throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            git.checkout().addPath(path).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                String relPath = toRelativePath(workTree, path);
+                git.checkout().addPath(relPath).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
+    }
+
+    @NonNull
+    private static String toRelativePath(@Nullable File root, @NonNull String path) {
+        if (root == null || path.isEmpty()) return path.replace('\\', '/');
+        File f = new File(path);
+        if (f.isAbsolute()) {
+            try {
+                String rootPath = root.getCanonicalPath();
+                String filePath = f.getCanonicalPath();
+                if (filePath.startsWith(rootPath)) {
+                    String rel = filePath.substring(rootPath.length());
+                    if (rel.startsWith(File.separator) || rel.startsWith("/")) {
+                        rel = rel.substring(1);
+                    }
+                    return rel.replace('\\', '/');
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return path.replace('\\', '/');
     }
 
     /**
      * Discards ALL unstaged changes in the working tree, restoring all files to index state.
      */
     public void discardAll() throws Exception {
-        ProjectFileWatcher.pauseWatchingForRoot(repoDir);
+        File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
+        ProjectFileWatcher.pauseWatchingForRoot(workTree);
         try {
-            git.checkout().setAllPaths(true).call();
+            repoLock.writeLock().lock();
+            try {
+                checkClosed();
+                git.checkout().setAllPaths(true).call();
+            } finally {
+                repoLock.writeLock().unlock();
+            }
         } finally {
-            ProjectFileWatcher.resumeWatchingForRoot(repoDir);
+            ProjectFileWatcher.resumeWatchingForRoot(workTree, true);
         }
     }
 
@@ -1607,11 +2070,14 @@ public class GitRepository {
      */
     @Nullable
     public ObjectId getHeadObjectId() {
-        if (git == null || git.getRepository() == null) return null;
+        repoLock.readLock().lock();
         try {
+            if (closed || git == null || git.getRepository() == null) return null;
             return git.getRepository().resolve(Constants.HEAD);
         } catch (Exception ignored) {
             return null;
+        } finally {
+            repoLock.readLock().unlock();
         }
     }
 
@@ -1620,9 +2086,10 @@ public class GitRepository {
      */
     @NonNull
     public Set<String> getWorkingTreeChangedPaths() {
-        Set<String> paths = new LinkedHashSet<>();
-        if (git == null) return paths;
+        repoLock.readLock().lock();
         try {
+            Set<String> paths = new LinkedHashSet<>();
+            if (closed || git == null) return paths;
             Status status = git.status().call();
             addTrackedRelativePaths(paths, status.getModified());
             addTrackedRelativePaths(paths, status.getAdded());
@@ -1631,9 +2098,12 @@ public class GitRepository {
             addTrackedRelativePaths(paths, status.getMissing());
             addTrackedRelativePaths(paths, status.getConflicting());
             addTrackedRelativePaths(paths, status.getUntracked());
+            return paths;
         } catch (Exception ignored) {
+            return new LinkedHashSet<>();
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return paths;
     }
 
     /**
@@ -1644,58 +2114,63 @@ public class GitRepository {
     public FileDelta collectChangedFilesSince(@Nullable ObjectId oldHeadId,
                                               @Nullable Collection<String> preDirtyPaths,
                                               @Nullable Collection<String> explicitRelPaths) {
-        if (git == null || git.getRepository() == null) {
-            return new FileDelta(Collections.emptyList(), Collections.emptyList());
-        }
-        Repository repository = git.getRepository();
-        File workTree = repoDir != null ? repoDir : repository.getWorkTree();
-        if (workTree == null) {
-            return new FileDelta(Collections.emptyList(), Collections.emptyList());
-        }
+        repoLock.readLock().lock();
+        try {
+            if (closed || git == null || git.getRepository() == null) {
+                return new FileDelta(Collections.emptyList(), Collections.emptyList());
+            }
+            Repository repository = git.getRepository();
+            File workTree = repoDir != null ? repoDir : repository.getWorkTree();
+            if (workTree == null) {
+                return new FileDelta(Collections.emptyList(), Collections.emptyList());
+            }
 
-        Set<String> affectedRelPaths = new LinkedHashSet<>();
-        addTrackedRelativePaths(affectedRelPaths, preDirtyPaths);
-        addTrackedRelativePaths(affectedRelPaths, explicitRelPaths);
-        affectedRelPaths.addAll(getWorkingTreeChangedPaths());
+            Set<String> affectedRelPaths = new LinkedHashSet<>();
+            addTrackedRelativePaths(affectedRelPaths, preDirtyPaths);
+            addTrackedRelativePaths(affectedRelPaths, explicitRelPaths);
+            affectedRelPaths.addAll(getWorkingTreeChangedPaths());
 
-        ObjectId newHeadId = getHeadObjectId();
-        if ((oldHeadId != null || newHeadId != null) && (oldHeadId == null || !oldHeadId.equals(newHeadId))) {
-            try (ObjectReader reader = repository.newObjectReader();
-                 DiffFormatter df = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
-                df.setRepository(repository);
-                AbstractTreeIterator oldTree = buildCommitTreeIterator(repository, reader, oldHeadId);
-                AbstractTreeIterator newTree = buildCommitTreeIterator(repository, reader, newHeadId);
-                List<DiffEntry> diffs = df.scan(oldTree, newTree);
-                for (DiffEntry entry : diffs) {
-                    String oldPath = entry.getOldPath();
-                    String newPath = entry.getNewPath();
-                    if (oldPath != null && !DiffEntry.DEV_NULL.equals(oldPath)) {
-                        addSingleRelativePath(affectedRelPaths, oldPath);
+            ObjectId newHeadId = getHeadObjectId();
+            if ((oldHeadId != null || newHeadId != null) && (oldHeadId == null || !oldHeadId.equals(newHeadId))) {
+                try (ObjectReader reader = repository.newObjectReader();
+                     DiffFormatter df = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
+                    df.setRepository(repository);
+                    AbstractTreeIterator oldTree = buildCommitTreeIterator(repository, reader, oldHeadId);
+                    AbstractTreeIterator newTree = buildCommitTreeIterator(repository, reader, newHeadId);
+                    List<DiffEntry> diffs = df.scan(oldTree, newTree);
+                    for (DiffEntry entry : diffs) {
+                        String oldPath = entry.getOldPath();
+                        String newPath = entry.getNewPath();
+                        if (oldPath != null && !DiffEntry.DEV_NULL.equals(oldPath)) {
+                            addSingleRelativePath(affectedRelPaths, oldPath);
+                        }
+                        if (newPath != null && !DiffEntry.DEV_NULL.equals(newPath)) {
+                            addSingleRelativePath(affectedRelPaths, newPath);
+                        }
                     }
-                    if (newPath != null && !DiffEntry.DEV_NULL.equals(newPath)) {
-                        addSingleRelativePath(affectedRelPaths, newPath);
-                    }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
             }
-        }
 
-        List<File> dirtyFiles = new ArrayList<>();
-        List<File> deletedFiles = new ArrayList<>();
-        Set<String> seenKeys = new LinkedHashSet<>();
+            List<File> dirtyFiles = new ArrayList<>();
+            List<File> deletedFiles = new ArrayList<>();
+            Set<String> seenKeys = new LinkedHashSet<>();
 
-        for (String relPath : affectedRelPaths) {
-            File target = new File(workTree, relPath);
-            String dedupeKey = canonicalPathOrAbsolute(target);
-            if (!seenKeys.add(dedupeKey)) continue;
+            for (String relPath : affectedRelPaths) {
+                File target = new File(workTree, relPath);
+                String dedupeKey = canonicalPathOrAbsolute(target);
+                if (!seenKeys.add(dedupeKey)) continue;
 
-            if (target.exists() && target.isFile()) {
-                dirtyFiles.add(target);
-            } else if (!target.exists()) {
-                deletedFiles.add(target);
+                if (target.exists() && target.isFile()) {
+                    dirtyFiles.add(target);
+                } else if (!target.exists()) {
+                    deletedFiles.add(target);
+                }
             }
+            return new FileDelta(dirtyFiles, deletedFiles);
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return new FileDelta(dirtyFiles, deletedFiles);
     }
 
     private static AbstractTreeIterator buildCommitTreeIterator(@NonNull Repository repository,
@@ -1769,6 +2244,7 @@ public class GitRepository {
     }
 
     public GitOperationResult init(String defaultBranch) {
+        repoLock.writeLock().lock();
         try {
             org.eclipse.jgit.api.InitCommand initCommand = Git.init().setDirectory(repoDir);
             if (defaultBranch != null && !defaultBranch.trim().isEmpty()) {
@@ -1781,60 +2257,81 @@ public class GitRepository {
                     fw.write(DEFAULT_GITIGNORE);
                 }
             }
+            closed = false;
             return GitOperationResult.success("Repository initialized");
         } catch (Exception e) {
             return GitOperationResult.error("Init failed: " + e.getMessage());
+        } finally {
+            repoLock.writeLock().unlock();
         }
     }
 
     public GitOperationResult open() {
+        repoLock.writeLock().lock();
         try {
             git = Git.open(repoDir);
+            closed = false;
             return GitOperationResult.success("Repository opened");
         } catch (java.io.IOException e) {
             return GitOperationResult.error("Not a git repository: " + e.getMessage());
+        } finally {
+            repoLock.writeLock().unlock();
         }
     }
 
     public void close() {
-        if (git != null) {
-            git.close();
-            git = null;
+        repoLock.writeLock().lock();
+        try {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            if (git != null) {
+                git.close();
+                git = null;
+            }
+        } finally {
+            repoLock.writeLock().unlock();
         }
     }
 
     public List<CommitInfo> getCommitLog(int maxCount, int skip) {
-        if (git == null) return new ArrayList<>();
-        List<CommitInfo> logs = new ArrayList<>();
+        repoLock.readLock().lock();
         try {
-            Iterable<RevCommit> commits = git.log().setMaxCount(maxCount).setSkip(skip).call();
+            if (closed || git == null) return new ArrayList<>();
+            List<CommitInfo> logs = new ArrayList<>();
+            try {
+                Iterable<RevCommit> commits = git.log().setMaxCount(maxCount).setSkip(skip).call();
 
-            try (org.eclipse.jgit.revwalk.RevWalk rw = new org.eclipse.jgit.revwalk.RevWalk(git.getRepository())) {
-                for (RevCommit commit : commits) {
-                    String[] parents = new String[commit.getParentCount()];
-                    for (int i = 0; i < commit.getParentCount(); i++) {
-                        parents[i] = commit.getParent(i).getName();
+                try (org.eclipse.jgit.revwalk.RevWalk rw = new org.eclipse.jgit.revwalk.RevWalk(git.getRepository())) {
+                    for (RevCommit commit : commits) {
+                        String[] parents = new String[commit.getParentCount()];
+                        for (int i = 0; i < commit.getParentCount(); i++) {
+                            parents[i] = commit.getParent(i).getName();
+                        }
+
+                        CommitInfo info = new CommitInfo(
+                                commit.getName(),
+                                commit.getName().substring(0, 7),
+                                commit.getFullMessage(),
+                                commit.getShortMessage(),
+                                commit.getAuthorIdent().getName(),
+                                commit.getAuthorIdent().getEmailAddress(),
+                                commit.getAuthorIdent().getWhen(),
+                                parents
+                        );
+
+                        info.setChangedFiles(getChangedFilesInCommit(commit, rw));
+                        logs.add(info);
                     }
-
-                    CommitInfo info = new CommitInfo(
-                            commit.getName(),
-                            commit.getName().substring(0, 7),
-                            commit.getFullMessage(),
-                            commit.getShortMessage(),
-                            commit.getAuthorIdent().getName(),
-                            commit.getAuthorIdent().getEmailAddress(),
-                            commit.getAuthorIdent().getWhen(),
-                            parents
-                    );
-
-                    info.setChangedFiles(getChangedFilesInCommit(commit, rw));
-                    logs.add(info);
                 }
+            } catch (Exception e) {
+                android.util.Log.e("VCode", "Error getting commit log", e);
             }
-        } catch (Exception e) {
-            android.util.Log.e("VCode", "Error getting commit log", e);
+            return logs;
+        } finally {
+            repoLock.readLock().unlock();
         }
-        return logs;
     }
 
     private List<FileStatus> getChangedFilesInCommit(RevCommit commit, org.eclipse.jgit.revwalk.RevWalk rw) {

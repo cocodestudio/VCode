@@ -1952,4 +1952,97 @@ public class CodeEditTextTest {
         assertEquals(new ContentPosition(0, 8),
                 editor.touchToPosition(drawnXs.get(idxZ) + spaceW * 0.25f, editor.getPaddingTop() + editor.getEditorLineHeight() + 1f));
     }
+
+    @Test
+    public void testReloadExternalContentClearsUndoStack() {
+        editor.getContent().loadText("line 1\nline 2\n");
+        editor.getUndoStack().recordInsert(0, 6, " appended", null, null);
+        editor.getUndoStack().commitPending();
+        assertTrue("Undo stack should have recorded edits", editor.getUndoStack().canUndo());
+
+        editor.reloadExternalContent("line A\nline B\nline C\n");
+        assertEquals("line A\nline B\nline C\n", editor.getTextAsString());
+        assertFalse("Undo stack must be cleared after external reload", editor.getUndoStack().canUndo());
+        assertFalse("Redo stack must be cleared after external reload", editor.getUndoStack().canRedo());
+
+        // Performing undo must be a safe no-op that leaves the buffer intact
+        editor.undo();
+        assertEquals("line A\nline B\nline C\n", editor.getTextAsString());
+    }
+
+    @Test
+    public void testReloadExternalContentClampsCursorAndSelectionAnchor() {
+        editor.getContent().loadText("0123456789\n0123456789\n0123456789\n0123456789\n");
+        editor.setCursorPosition(2, 8, false);
+        editor.setCursorPosition(3, 9, true);
+
+        // Reload with much shorter 2-line content
+        editor.reloadExternalContent("hi\nbye");
+        assertEquals("hi\nbye", editor.getTextAsString());
+
+        // Line 3 -> clamped to line 1; column 9 -> clamped to line length 3 ("bye")
+        ContentPosition cur = editor.getCursorPositionForTest();
+        assertEquals(1, cur.line);
+        assertEquals(3, cur.column);
+
+        // Selection anchor was line 2, col 8 -> clamped to line 1, col 3 ("bye"),
+        // which equals cursor, so selection collapses to null (no selection)
+        assertEquals(null, editor.getSelectionAnchorForTest());
+
+        // Test with selection anchor clamped to a distinct position within bounds
+        editor.getContent().loadText("first line long\nsecond line long\nthird line long\n");
+        editor.setCursorPosition(0, 2, false);
+        editor.setCursorPosition(2, 10, true);
+
+        editor.reloadExternalContent("abc\ndef");
+        assertEquals(1, editor.getCursorPositionForTest().line);
+        assertEquals(3, editor.getCursorPositionForTest().column);
+        assertNotNull(editor.getSelectionAnchorForTest());
+        assertEquals(0, editor.getSelectionAnchorForTest().line);
+        assertEquals(2, editor.getSelectionAnchorForTest().column);
+    }
+
+    @Test
+    public void testReloadExternalContentCancelsSnippetSessionAndResetsIme() {
+        editor.getContent().loadText("foo\n");
+        SnippetSession.TabstopGroup g1 = new SnippetSession.TabstopGroup(
+                1, new SnippetSession.TextRange(0, 3, 1), "foo", null);
+        SnippetSession session = new SnippetSession(Collections.singletonList(g1), "foo\n", 0, 3);
+        editor.startSnippetSession(session);
+        ShadowLooper.idleMainLooper();
+        assertTrue("Snippet session should be active", editor.isSnippetSessionActive());
+
+        editor.composingStart = 0;
+        editor.composingEnd = 3;
+
+        editor.reloadExternalContent("bar\n");
+        ShadowLooper.idleMainLooper();
+
+        assertFalse("Snippet session must be cancelled on reload", editor.isSnippetSessionActive());
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+    }
+
+    @Test
+    public void testReloadExternalContentFileDeleted_clearsBufferAndResetsState() {
+        editor.getContent().loadText("existing content to be deleted\n");
+        editor.getUndoStack().recordInsert(0, 5, "edit", null, null);
+        editor.getUndoStack().commitPending();
+        assertTrue("Undo stack should have edits", editor.getUndoStack().canUndo());
+
+        editor.composingStart = 0;
+        editor.composingEnd = 4;
+
+        editor.reloadExternalContent("", true);
+        ShadowLooper.idleMainLooper();
+
+        assertEquals("", editor.getTextAsString());
+        assertFalse("Undo stack must be cleared when file is deleted", editor.getUndoStack().canUndo());
+        assertFalse("Redo stack must be cleared when file is deleted", editor.getUndoStack().canRedo());
+        assertEquals(-1, editor.composingStart);
+        assertEquals(-1, editor.composingEnd);
+        assertEquals(0, editor.getCursorPositionForTest().line);
+        assertEquals(0, editor.getCursorPositionForTest().column);
+        assertEquals(null, editor.getSelectionAnchorForTest());
+    }
 }

@@ -3123,6 +3123,18 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     @VisibleForTesting
+    @NonNull
+    public ContentPosition getCursorPositionForTest() {
+        return cursor;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public ContentPosition getSelectionAnchorForTest() {
+        return selectionAnchor;
+    }
+
+    @VisibleForTesting
     @Nullable
     public int[] getLineWrapBreaksForTest(int line) {
         if (lineWrapBreaks == null || line < 0 || line >= lineWrapBreaks.length) {
@@ -4158,7 +4170,25 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
      * pull, checkout, or external disk sync), preserving cursor and viewport scroll position,
      * resetting the undo baseline, and strictly suppressing dirty listener events.
      */
+    /**
+     * Hot-reloads content into the active editor buffer from an external mutation (e.g. git
+     * pull, checkout, or external disk sync), preserving cursor and viewport scroll position,
+     * resetting the undo baseline, and strictly suppressing dirty listener events.
+     */
     public void reloadExternalContent(String newContent) {
+        reloadExternalContent(newContent, false);
+    }
+
+    /**
+     * Hot-reloads content into the active editor buffer from an external mutation (e.g. git
+     * pull, checkout, or external disk sync), preserving cursor and viewport scroll position,
+     * resetting the undo baseline, and strictly suppressing dirty listener events.
+     *
+     * @param newContent  new content to load into the buffer
+     * @param fileDeleted true if the underlying file was deleted on disk and the editor buffer
+     *                    should be cleared and closed from language services without resurrecting
+     */
+    public void reloadExternalContent(String newContent, boolean fileDeleted) {
         if (newContent == null) return;
         // Cancel any in-flight async setText() load so stale text never overwrites a fresh reload.
         ++textLoadToken;
@@ -4170,8 +4200,61 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 }
             }
         }
+
+        if (fileDeleted) {
+            dismissAutoCompletePopup();
+            cancelSnippetSession();
+            resetComposingTracking();
+            Context ctx = getContext();
+            InputMethodManager imm = ctx != null
+                    ? (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    : null;
+            if (imm != null) {
+                composingRestartInputCountForTest++;
+                imm.restartInput(this);
+            }
+            mainHandler.removeCallbacks(autoCompleteRunnable);
+            isProgrammaticChange = true;
+            isReloadingExternalContent = true;
+            try {
+                int lineCount = content.lineCount();
+                int lastLine = lineCount > 0 ? lineCount - 1 : 0;
+                int lastCol = lineCount > 0 ? content.lineLength(lastLine) : 0;
+
+                content.replace(0, 0, lastLine, lastCol, "");
+
+                cursor = new ContentPosition(0, 0);
+                selectionAnchor = null;
+                resetComposingTracking();
+                longestLineLength = 0;
+                longestLineDirty = false;
+                resetHighlightState();
+                undoStack.clear();
+
+                rebuildVisualLayout();
+                cursorVisible = true;
+                requestLayout();
+                invalidate();
+                notifySelectionChanged();
+                scrollTo(0, 0);
+            } finally {
+                isReloadingExternalContent = false;
+                isProgrammaticChange = false;
+            }
+            if (externalReloadListener != null) {
+                externalReloadListener.onExternalContentReloaded("");
+            }
+            if (lspBridge != null) {
+                lspBridge.onExternalFileDeleted();
+            }
+            return;
+        }
+
         String currentText = content.getText();
         if (currentText.equals(newContent)) {
+            cancelSnippetSession();
+            resetComposingTracking();
+            undoStack.clear();
             if (externalReloadListener != null) {
                 externalReloadListener.onExternalContentReloaded(newContent);
             }
@@ -4182,11 +4265,21 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
 
         ContentPosition oldCursor = cursor;
-        int oldFlatOffset = getSelectionStart();
+        ContentPosition oldSelectionAnchor = selectionAnchor;
         int oldScrollX = getScrollX();
         int oldScrollY = getScrollY();
 
         dismissAutoCompletePopup();
+        cancelSnippetSession();
+        resetComposingTracking();
+        Context ctx = getContext();
+        InputMethodManager imm = ctx != null
+                ? (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE)
+                : null;
+        if (imm != null) {
+            composingRestartInputCountForTest++;
+            imm.restartInput(this);
+        }
         mainHandler.removeCallbacks(autoCompleteRunnable);
         isProgrammaticChange = true;
         isReloadingExternalContent = true;
@@ -4197,18 +4290,18 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
             content.replace(0, 0, lastLine, lastCol, newContent);
 
-            if (oldCursor != null && oldCursor.line < content.lineCount()) {
-                int lineLen = content.lineLength(oldCursor.line);
-                cursor = new ContentPosition(oldCursor.line, Math.min(oldCursor.column, lineLen));
+            cursor = clampPosition(oldCursor);
+            if (oldSelectionAnchor != null) {
+                ContentPosition clampedAnchor = clampPosition(oldSelectionAnchor);
+                selectionAnchor = clampedAnchor.isSameAs(cursor) ? null : clampedAnchor;
             } else {
-                cursor = content.positionAt(Math.min(oldFlatOffset, content.totalLength()));
+                selectionAnchor = null;
             }
             resetComposingTracking();
-            selectionAnchor = null;
             longestLineLength = content.longestLineLength();
             longestLineDirty = false;
             resetHighlightState();
-            undoStack.reset();
+            undoStack.clear();
 
             rebuildVisualLayout();
             cursorVisible = true;
@@ -6650,13 +6743,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
     }
 
-    /**
-     * Refreshes all live {@link CodeEditText} buffers currently viewing {@code pathOrUri},
-     * dispatching onto the Android main thread when invoked from a worker thread.
-     *
-     * @return number of active editor views matched and scheduled/refreshed
-     */
-    public static int refreshActiveEditorsForFile(@Nullable String pathOrUri, @NonNull String newContent) {
+    @FunctionalInterface
+    private interface ActiveEditorAction {
+        void apply(@NonNull CodeEditText editor);
+    }
+
+    private static int dispatchToActiveEditors(@Nullable String pathOrUri, @NonNull ActiveEditorAction action) {
         if (pathOrUri == null || pathOrUri.isEmpty()) return 0;
         String canonicalTarget = UriNormalizer.normalize(pathOrUri);
         if (canonicalTarget == null || canonicalTarget.isEmpty()) return 0;
@@ -6681,13 +6773,13 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             return 0;
         }
 
-        Runnable refreshTask = () -> {
+        Runnable task = () -> {
             for (CodeEditText editor : matches) {
                 File current = editor.getCurrentFile();
                 if (current == null) continue;
                 String currentNorm = UriNormalizer.normalize(current.getAbsolutePath());
                 if (canonicalTarget.equals(currentNorm) || (targetFile != null && FileUtils.isSameFile(current, targetFile))) {
-                    editor.reloadExternalContent(newContent);
+                    action.apply(editor);
                 }
             }
         };
@@ -6698,11 +6790,32 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         } catch (Throwable ignored) {
         }
         if (mainLooper == null || Looper.myLooper() == mainLooper) {
-            refreshTask.run();
+            task.run();
         } else {
-            ExecutorProvider.getInstance().runOnMain(refreshTask);
+            ExecutorProvider.getInstance().runOnMain(task);
         }
         return matches.size();
+    }
+
+    /**
+     * Refreshes all live {@link CodeEditText} buffers currently viewing {@code pathOrUri},
+     * dispatching onto the Android main thread when invoked from a worker thread.
+     *
+     * @return number of active editor views matched and scheduled/refreshed
+     */
+    public static int refreshActiveEditorsForFile(@Nullable String pathOrUri, @NonNull String newContent) {
+        return dispatchToActiveEditors(pathOrUri, editor -> editor.reloadExternalContent(newContent, false));
+    }
+
+    /**
+     * Notifies all live {@link CodeEditText} buffers viewing {@code pathOrUri} that the underlying
+     * file was deleted on disk (e.g. branch checkout or reset), clearing buffer contents, undo stack,
+     * snippets, and IME state, and notifying language services without resurrecting the document.
+     *
+     * @return number of active editor views matched and scheduled/notified
+     */
+    public static int notifyActiveEditorsFileDeleted(@Nullable String pathOrUri) {
+        return dispatchToActiveEditors(pathOrUri, editor -> editor.reloadExternalContent("", true));
     }
 
     public void applyWorkspaceEdit(WorkspaceEdit edit) {

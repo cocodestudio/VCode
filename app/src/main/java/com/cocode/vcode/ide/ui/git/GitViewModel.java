@@ -22,6 +22,8 @@ import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -429,7 +431,8 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void discardFile(String path) {
-        runAction(() -> repository.discardFile(path), SyncMode.OVERWRITE_DIRTY);
+        runAction(() -> repository.discardFile(path), SyncMode.OVERWRITE_DIRTY,
+                path != null ? Collections.singletonList(path) : null);
     }
 
     public void discardAll() {
@@ -447,10 +450,14 @@ public class GitViewModel extends AndroidViewModel {
      * Automatically triggers a full refresh upon successful execution.
      */
     private void runAction(GitAction action) {
-        runAction(action, SyncMode.NONE);
+        runAction(action, SyncMode.NONE, null);
     }
 
     private void runAction(GitAction action, SyncMode syncMode) {
+        runAction(action, syncMode, null);
+    }
+
+    private void runAction(GitAction action, SyncMode syncMode, @Nullable Collection<String> explicitRelPaths) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             isLoading.setValue(true);
         } else {
@@ -467,7 +474,7 @@ public class GitViewModel extends AndroidViewModel {
                             repository,
                             resolveProjectDir(),
                             pre,
-                            null,
+                            explicitRelPaths,
                             syncMode == SyncMode.OVERWRITE_DIRTY
                     );
                 } else if (resolveProjectDir() != null) {

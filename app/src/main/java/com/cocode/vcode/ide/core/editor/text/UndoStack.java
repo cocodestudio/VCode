@@ -283,13 +283,26 @@ public final class UndoStack {
         return !redoStack.isEmpty();
     }
 
+    /**
+     * Clears all undo and redo history, pending edits, and active atomic groups.
+     */
     public void reset() {
         undoStack.clear();
         redoStack.clear();
         pendingGroup.clear();
         pendingType = null;
         lastAfter = null;
+        lastCharWasWordChar = false;
+        lastWasBackspace = false;
         lastEditTimeMs = 0L;
+        atomicDepth = 0;
+    }
+
+    /**
+     * Clears all undo and redo history, pending edits, and active atomic groups.
+     */
+    public void clear() {
+        reset();
     }
 
     private void pushUndo(UndoUnit unit) {

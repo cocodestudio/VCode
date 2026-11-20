@@ -9,10 +9,16 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.FileWriter;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.cocode.vcode.ide.git.model.GitFileItem;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class GitRepositoryTest {
@@ -255,5 +261,233 @@ public class GitRepositoryTest {
         assertEquals("dev@example.com", latestCommit.getAuthorIdent().getEmailAddress());
         assertEquals("Dev User", latestCommit.getCommitterIdent().getName());
         assertEquals("dev@example.com", latestCommit.getCommitterIdent().getEmailAddress());
+    }
+
+    @Test
+    public void testBoundedDiffOutputStreamNormal() throws Exception {
+        GitRepository.BoundedDiffOutputStream out = new GitRepository.BoundedDiffOutputStream(100);
+        byte[] data = "Hello, world! Normal diff line\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        out.write(data);
+        assertFalse(out.isTruncated());
+        assertEquals(data.length, out.getByteCount());
+        assertEquals("Hello, world! Normal diff line\n", out.toDiffString());
+    }
+
+    @Test
+    public void testBoundedDiffOutputStreamTruncation() throws Exception {
+        GitRepository.BoundedDiffOutputStream out = new GitRepository.BoundedDiffOutputStream(50);
+        byte[] chunk1 = new byte[30];
+        byte[] chunk2 = new byte[30];
+        java.util.Arrays.fill(chunk1, (byte) 'a');
+        java.util.Arrays.fill(chunk2, (byte) 'b');
+
+        out.write(chunk1);
+        assertFalse(out.isTruncated());
+
+        boolean caughtTruncated = false;
+        try {
+            out.write(chunk2);
+        } catch (GitRepository.DiffTruncatedException e) {
+            caughtTruncated = true;
+        }
+        assertTrue("Should throw DiffTruncatedException when exceeding capacity", caughtTruncated);
+        assertTrue(out.isTruncated());
+        assertEquals(50, out.getByteCount());
+
+        // Subsequent writes after truncation must be silently dropped without exception or growth
+        out.write((byte) 'c');
+        out.write(chunk1);
+        assertEquals(50, out.getByteCount());
+
+        String result = out.toDiffString();
+        assertTrue(result.endsWith(GitRepository.DIFF_TRUNCATED_MARKER));
+        assertEquals(50 + GitRepository.DIFF_TRUNCATED_MARKER.length(), result.length());
+    }
+
+    @Test
+    public void testGetFileDiffUnderLimit() throws Exception {
+        File repoDir = tempFolder.newFolder("test-repo-diff-small");
+        gitRepository.setConfiguredDefaultBranch("master");
+        gitRepository.openRepository(repoDir);
+
+        File f1 = new File(repoDir, "small.txt");
+        try (FileWriter fw = new FileWriter(f1)) {
+            fw.write("line 1\nline 2\n");
+        }
+        gitRepository.stageFile("small.txt");
+        org.eclipse.jgit.api.Git git = org.eclipse.jgit.api.Git.open(repoDir);
+        git.commit().setMessage("Initial commit").call();
+
+        try (FileWriter fw = new FileWriter(f1, true)) {
+            fw.write("line 3 modified\n");
+        }
+
+        String diff = gitRepository.getFileDiff("small.txt", false);
+        assertFalse("Small diff must not contain truncation marker", diff.contains(GitRepository.DIFF_TRUNCATED_MARKER));
+        assertTrue("Diff must contain added line", diff.contains("+line 3 modified"));
+    }
+
+    @Test
+    public void testGetFileDiffOverLimitTruncated() throws Exception {
+        File repoDir = tempFolder.newFolder("test-repo-diff-large");
+        gitRepository.setConfiguredDefaultBranch("master");
+        gitRepository.openRepository(repoDir);
+
+        File f1 = new File(repoDir, "large.txt");
+        try (FileWriter fw = new FileWriter(f1)) {
+            fw.write("initial\n");
+        }
+        gitRepository.stageFile("large.txt");
+        org.eclipse.jgit.api.Git git = org.eclipse.jgit.api.Git.open(repoDir);
+        git.commit().setMessage("Initial commit").call();
+
+        // Write > 1.2 MB of text changes to exceed the 1 MB diff cap
+        try (FileWriter fw = new FileWriter(f1, true)) {
+            char[] lineChars = new char[100];
+            java.util.Arrays.fill(lineChars, 'x');
+            String line = new String(lineChars) + "\n";
+            for (int i = 0; i < 13_000; i++) {
+                fw.write(line);
+            }
+        }
+
+        String diff = gitRepository.getFileDiff("large.txt", false);
+        assertTrue("Large diff must contain truncation marker", diff.contains(GitRepository.DIFF_TRUNCATED_MARKER));
+        assertTrue("Diff string must end with truncation marker", diff.endsWith(GitRepository.DIFF_TRUNCATED_MARKER));
+        assertTrue("Formatted diff must not exceed 1 MB + marker length",
+                diff.length() <= GitRepository.MAX_DIFF_BYTES + GitRepository.DIFF_TRUNCATED_MARKER.length());
+    }
+
+    @Test
+    public void testGetCommitFileDiffOverLimitTruncated() throws Exception {
+        File repoDir = tempFolder.newFolder("test-repo-commit-diff-large");
+        gitRepository.setConfiguredDefaultBranch("master");
+        gitRepository.openRepository(repoDir);
+
+        File f1 = new File(repoDir, "large.txt");
+        try (FileWriter fw = new FileWriter(f1)) {
+            fw.write("initial\n");
+        }
+        gitRepository.stageFile("large.txt");
+        org.eclipse.jgit.api.Git git = org.eclipse.jgit.api.Git.open(repoDir);
+        git.commit().setMessage("Initial commit").call();
+
+        try (FileWriter fw = new FileWriter(f1, true)) {
+            char[] lineChars = new char[100];
+            java.util.Arrays.fill(lineChars, 'y');
+            String line = new String(lineChars) + "\n";
+            for (int i = 0; i < 13_000; i++) {
+                fw.write(line);
+            }
+        }
+        gitRepository.stageFile("large.txt");
+        org.eclipse.jgit.revwalk.RevCommit largeCommit = git.commit().setMessage("Large commit").call();
+
+        String diff = gitRepository.getCommitFileDiff(largeCommit.getName(), "large.txt");
+        assertTrue("Commit diff must contain truncation marker", diff.contains(GitRepository.DIFF_TRUNCATED_MARKER));
+        assertTrue("Formatted diff must not exceed 1 MB + marker length",
+                diff.length() <= GitRepository.MAX_DIFF_BYTES + GitRepository.DIFF_TRUNCATED_MARKER.length());
+    }
+
+    @Test
+    public void testGetDiffBetweenRefsForFileOverLimitTruncated() throws Exception {
+        File repoDir = tempFolder.newFolder("test-repo-refs-diff-large");
+        gitRepository.setConfiguredDefaultBranch("master");
+        gitRepository.openRepository(repoDir);
+
+        File f1 = new File(repoDir, "large.txt");
+        try (FileWriter fw = new FileWriter(f1)) {
+            fw.write("initial\n");
+        }
+        gitRepository.stageFile("large.txt");
+        org.eclipse.jgit.api.Git git = org.eclipse.jgit.api.Git.open(repoDir);
+        git.commit().setMessage("Initial commit").call();
+
+        gitRepository.createBranch("large-branch", "master");
+        gitRepository.checkoutBranch("large-branch");
+
+        try (FileWriter fw = new FileWriter(f1, true)) {
+            char[] lineChars = new char[100];
+            java.util.Arrays.fill(lineChars, 'z');
+            String line = new String(lineChars) + "\n";
+            for (int i = 0; i < 13_000; i++) {
+                fw.write(line);
+            }
+        }
+        gitRepository.stageFile("large.txt");
+        git.commit().setMessage("Large branch commit").call();
+
+        String diff = gitRepository.getDiffBetweenRefsForFile("master", "large-branch", "large.txt");
+        assertTrue("Refs diff must contain truncation marker", diff.contains(GitRepository.DIFF_TRUNCATED_MARKER));
+        assertTrue("Formatted diff must not exceed 1 MB + marker length",
+                diff.length() <= GitRepository.MAX_DIFF_BYTES + GitRepository.DIFF_TRUNCATED_MARKER.length());
+    }
+
+    @Test
+    public void testConcurrentReadsAndWritesWithSafeClose() throws Exception {
+        File repoDir = tempFolder.newFolder("test-concurrent-repo");
+        gitRepository.setConfiguredDefaultBranch("master");
+        gitRepository.openRepository(repoDir);
+
+        File f1 = new File(repoDir, "file.txt");
+        try (FileWriter fw = new FileWriter(f1)) {
+            fw.write("line 1\n");
+        }
+        gitRepository.stageFile("file.txt");
+        gitRepository.commit("Initial commit");
+
+        int threadCount = 4;
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        AtomicBoolean running = new AtomicBoolean(true);
+        AtomicInteger failures = new AtomicInteger(0);
+
+        executor.submit(() -> {
+            while (running.get()) {
+                try {
+                    gitRepository.getStagedFiles();
+                } catch (IllegalStateException expectedOnClose) {
+                } catch (Exception e) {
+                    failures.incrementAndGet();
+                }
+            }
+        });
+
+        executor.submit(() -> {
+            while (running.get()) {
+                try {
+                    gitRepository.getFileDiff("file.txt");
+                } catch (IllegalStateException expectedOnClose) {
+                } catch (Exception e) {
+                    failures.incrementAndGet();
+                }
+            }
+        });
+
+        executor.submit(() -> {
+            int i = 0;
+            while (running.get()) {
+                try {
+                    if (i % 2 == 0) {
+                        gitRepository.stageFile("file.txt");
+                    } else {
+                        gitRepository.unstageFile("file.txt");
+                    }
+                    i++;
+                } catch (IllegalStateException expectedOnClose) {
+                } catch (Exception e) {
+                    failures.incrementAndGet();
+                }
+            }
+        });
+
+        Thread.sleep(150);
+
+        gitRepository.close();
+        running.set(false);
+
+        executor.shutdown();
+        assertTrue("Executor threads should terminate cleanly", executor.awaitTermination(3, TimeUnit.SECONDS));
+        assertEquals("There should be zero lock or concurrency failures", 0, failures.get());
+        assertTrue("Repository must report closed", gitRepository.isClosed());
     }
 }

@@ -195,6 +195,15 @@ public class ProjectFileWatcher {
      * for all files modified, created, or deleted while paused.
      */
     public synchronized void resumeWatching() {
+        resumeWatching(false);
+    }
+
+    /**
+     * Resumes file system watching after a bulk operation and triggers delta synchronization,
+     * optionally suppressing the bulk index sweep when an authoritative sync helper (e.g. Git)
+     * already handles targeted delta indexing.
+     */
+    public synchronized void resumeWatching(boolean suppressDeltaFlush) {
         if (!isPaused && pauseDepth <= 0) return;
         if (pauseDepth > 0) {
             pauseDepth--;
@@ -209,7 +218,7 @@ public class ProjectFileWatcher {
                     } else {
                         COORDINATOR_PAUSE_COUNTS.put(watcher, count - 1);
                     }
-                    watcher.resumeWatching();
+                    watcher.resumeWatching(suppressDeltaFlush);
                 }
             }
             if (pauseDepth == 0) {
@@ -223,6 +232,23 @@ public class ProjectFileWatcher {
         long sinceMs = pausedAtTimestampMs;
         isPaused = false;
         pausedAtTimestampMs = 0L;
+
+        if (suppressDeltaFlush) {
+            pausedDirtyFiles.clear();
+            pausedDeletedFiles.clear();
+            List<File> newDirs = new ArrayList<>(pausedNewDirs);
+            pausedNewDirs.clear();
+            if (isWatching && !newDirs.isEmpty()) {
+                ExecutorProvider.getInstance().runOnIo(() -> {
+                    for (File dir : newDirs) {
+                        if (isWatching && dir.exists() && dir.isDirectory() && !containsIgnoredDirectory(dir, projectRoot)) {
+                            registerObserversRecursive(dir, 0);
+                        }
+                    }
+                });
+            }
+            return;
+        }
 
         Map<String, File> dirtyByPath = new LinkedHashMap<>();
         Map<String, File> deletedByPath = new LinkedHashMap<>();
@@ -301,19 +327,28 @@ public class ProjectFileWatcher {
      * a single deterministic {@code indexFilesDelta}.
      */
     public static void resumeWatchingForRoot(@Nullable File root) {
+        resumeWatchingForRoot(root, false);
+    }
+
+    /**
+     * Resumes all active {@link ProjectFileWatcher} instances watching {@code root},
+     * optionally suppressing the post-sync delta sweep when an authoritative sync engine
+     * (e.g. GitWorkspaceSyncHelper) handles delta indexing directly.
+     */
+    public static void resumeWatchingForRoot(@Nullable File root, boolean suppressDeltaFlush) {
         if (root == null) return;
         String targetCanon = canonicalPath(root);
         boolean matched = false;
         for (ProjectFileWatcher watcher : ACTIVE_WATCHERS) {
             if (sameRoot(watcher.projectRoot, targetCanon)) {
-                watcher.resumeWatching();
+                watcher.resumeWatching(suppressDeltaFlush);
                 matched = true;
             }
         }
         Integer remaining = HEADLESS_PAUSE_COUNTS.computeIfPresent(targetCanon, (k, v) -> v > 1 ? v - 1 : null);
         if (!matched && remaining == null) {
             Long headlessSince = HEADLESS_PAUSE_TIMESTAMPS.remove(targetCanon);
-            if (headlessSince != null) {
+            if (headlessSince != null && !suppressDeltaFlush) {
                 Map<String, File> dirtyByPath = new LinkedHashMap<>();
                 Map<String, File> deletedByPath = new LinkedHashMap<>();
                 collectBulkDeltaChanges(root, headlessSince, dirtyByPath, deletedByPath);

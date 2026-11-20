@@ -2,11 +2,13 @@ package com.cocode.vcode.ide.ui.git;
 
 import android.content.Context;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -28,11 +30,13 @@ import org.robolectric.shadows.ShadowLooper;
 
 import java.io.File;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -290,6 +294,111 @@ public class GitViewModelWorkspaceSyncTest {
         assertEquals(commitOneText, activeEditor.getTextAsString());
         assertTrue("Target commit symbol must be delta-indexed after reset", hasProjectSymbol("resetTargetV1"));
         assertFalse("Removed commit symbol must be evicted after reset", hasProjectSymbol("abandonedV2Symbol"));
+    }
+
+    @Test
+    public void checkoutBranch_deletedOpenFile_clearsDiagnosticEngineAndLeavesDocumentClosed() throws Exception {
+        File repoDir = tempFolder.newFolder("deleted-file-sync-repo");
+        File keepJs = new File(repoDir, "keep.js");
+        File deletedOnBranchJs = new File(repoDir, "to_delete.js");
+
+        String keepContent = "function keepMe() { return true; }";
+        String deleteContent = "function willBeDeleted() { return false; }";
+
+        FileUtils.writeFile(keepJs, keepContent);
+        FileUtils.writeFile(deletedOnBranchJs, deleteContent);
+
+        try (Git git = Git.init().setDirectory(repoDir).setInitialBranch("main").call()) {
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("Initial commit on main").setAuthor("Dev", "dev@example.com").call();
+
+            git.checkout().setCreateBranch(true).setName("feature-branch").call();
+            git.rm().addFilepattern("to_delete.js").call();
+            git.commit().setMessage("Delete file on feature branch").setAuthor("Dev", "dev@example.com").call();
+
+            git.checkout().setName("main").call();
+        }
+
+        // Open to_delete.js in DocumentStore and populate DiagnosticEngine
+        LspDocumentManager.getInstance().openDocument(deletedOnBranchJs.getAbsolutePath(), deleteContent, "javascript", 1);
+        String normUri = UriNormalizer.normalize(deletedOnBranchJs.getAbsolutePath());
+        Problem problem = new Problem(deletedOnBranchJs, 1, 1, 5, "Sample error", Problem.Severity.ERROR);
+        DiagnosticEngine.updateFastLane(normUri, Collections.singletonList(problem));
+        assertFalse("DiagnosticEngine must have cached problem initially",
+                DiagnosticEngine.getMergedProblems(normUri).isEmpty());
+        assertTrue("Document must initially be open in DocumentStore",
+                DocumentStore.getInstance().isDocumentOpen(deletedOnBranchJs.getAbsolutePath()));
+
+        gitViewModel.initRepo(repoDir, "main");
+        pumpGitAndIndexTasks();
+
+        // Switch to branch where file was deleted
+        gitViewModel.checkoutBranch("feature-branch");
+        pumpGitAndIndexTasks();
+
+        assertFalse("File must no longer exist on disk",
+                deletedOnBranchJs.exists());
+        assertFalse("File deleted on branch must be closed in DocumentStore without ghost resurrection",
+                DocumentStore.getInstance().isDocumentOpen(deletedOnBranchJs.getAbsolutePath()));
+        assertNull("Snapshot for deleted file must be null",
+                DocumentStore.getInstance().getSnapshot(deletedOnBranchJs.getAbsolutePath()));
+        assertTrue("DiagnosticEngine lane cache must be cleared for deleted file",
+                DiagnosticEngine.getMergedProblems(normUri).isEmpty());
+    }
+
+    @Test
+    public void discardFile_onlyReloadsTargetFileAndPreservesUnrelatedDirtyFileAndUndo() throws Exception {
+        File repoDir = tempFolder.newFolder("discard-scoped-repo");
+        File fileA = new File(repoDir, "fileA.js");
+        File fileB = new File(repoDir, "fileB.js");
+
+        String initialA = "const a = 1;";
+        String initialB = "const b = 2;";
+        String modifiedA = "const a = 999;";
+        String unsavedEditsB = "const b = 2;\nconst addedUnsaved = true;";
+
+        FileUtils.writeFile(fileA, initialA);
+        FileUtils.writeFile(fileB, initialB);
+
+        try (Git git = Git.init().setDirectory(repoDir).setInitialBranch("main").call()) {
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("Initial commit").setAuthor("Dev", "dev@example.com").call();
+        }
+
+        // Modify fileA on disk (unstaged in git)
+        FileUtils.writeFile(fileA, modifiedA);
+
+        // Open fileB in activeEditor and apply unsaved user edits into editor buffer
+        openBufferAndAttachEditor(fileB, initialB);
+        activeEditor.setCursorPosition(0, initialB.length(), false);
+        activeEditor.insertText("\nconst addedUnsaved = true;");
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertTrue("activeEditor must have undo history after text edit", activeEditor.canUndo());
+        assertEquals(unsavedEditsB, activeEditor.getTextAsString());
+
+        // Also update DocumentStore for fileB to simulate unsaved dirty document
+        DocumentStore.getInstance().applyChange(fileB.getAbsolutePath(), 2, null, 0, unsavedEditsB);
+
+        gitViewModel.initRepo(repoDir, "main");
+        pumpGitAndIndexTasks();
+
+        // Discard fileA only
+        gitViewModel.discardFile(fileA.getAbsolutePath());
+        pumpGitAndIndexTasks();
+
+        // Verify fileA was discarded on disk
+        String diskA = DefaultVirtualFileSystem.getInstance().readTextFromDisk(fileA.getAbsolutePath()).toString();
+        assertEquals("fileA must be reverted to committed baseline", initialA, diskA);
+
+        // Verify fileB was untouched: active editor text, undo stack, and DocumentStore snapshot preserved
+        assertEquals("Unrelated open editor for fileB must retain unsaved text",
+                unsavedEditsB, activeEditor.getTextAsString());
+        assertTrue("Unrelated open editor undo stack must remain intact", activeEditor.canUndo());
+
+        TextSnapshot snapshotB = DocumentStore.getInstance().getSnapshot(fileB.getAbsolutePath());
+        assertNotNull("fileB snapshot must exist", snapshotB);
+        assertEquals("fileB DocumentStore text must retain unsaved dirty edits",
+                unsavedEditsB, snapshotB.getText().toString());
     }
 
     private void openBufferAndAttachEditor(File file, String initialText) {

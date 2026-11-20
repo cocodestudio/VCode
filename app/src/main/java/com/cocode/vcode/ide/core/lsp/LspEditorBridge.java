@@ -1021,6 +1021,28 @@ public final class LspEditorBridge {
     }
 
     /**
+     * Cleans up language service state, diagnostic caches, and pending workers when an open file
+     * is deleted externally (e.g. branch checkout or reset), without resurrecting the closed
+     * document in {@link DocumentStore}.
+     */
+    public void onExternalFileDeleted() {
+        if (!attached || currentFile == null) return;
+        contentSyncPending = false;
+        cancelPendingCompletion();
+        cancelPendingDiagnostics();
+        mainHandler.removeCallbacks(changeSyncRunnable);
+        mainHandler.removeCallbacks(updateProjectIndexRunnable);
+
+        String path = currentFile.getAbsolutePath();
+        String normalizedUri = UriNormalizer.normalize(path);
+        String targetUri = normalizedUri != null ? normalizedUri : path;
+        invalidateSnapshotCache();
+        DiagnosticEngine.clearLaneCache(targetUri);
+        DiagnosticEngine.clearLaneCache(path);
+        LanguageServiceFacade.getInstance().didClose(targetUri);
+    }
+
+    /**
      * Cancels any pending 75ms debounced change sync and immediately commits the current
      * {@link CodeEditText} buffer state and incremented document version into {@link DocumentStore}
      * so language servers always inspect the exact keystroke state that triggered a request.
