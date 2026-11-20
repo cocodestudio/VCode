@@ -230,6 +230,23 @@ public interface PreviewRequestHandler {
             if (importMap.containsKey(moduleName)) {
                 return importMap.get(moduleName);
             }
+            // Check trailing-slash prefix mappings (e.g. "lodash/": "/node_modules/lodash/")
+            // Longer prefix matches take precedence per WHATWG Import Maps spec
+            String bestPrefix = null;
+            String bestTarget = null;
+            for (Map.Entry<String, String> entry : importMap.entrySet()) {
+                String prefix = entry.getKey();
+                if (prefix.endsWith("/") && moduleName.startsWith(prefix)) {
+                    if (bestPrefix == null || prefix.length() > bestPrefix.length()) {
+                        bestPrefix = prefix;
+                        bestTarget = entry.getValue();
+                    }
+                }
+            }
+            if (bestPrefix != null && bestTarget != null) {
+                return bestTarget + moduleName.substring(bestPrefix.length());
+            }
+
             if (projectRoot != null) {
                 File nodeModules = new File(projectRoot, "node_modules");
                 File resolved = resolveModuleSubpathFile(nodeModules, moduleName);
@@ -266,7 +283,7 @@ public interface PreviewRequestHandler {
                                 byte[] bytes = readVfsOrStoreBytes(entryFile);
                                 if (bytes != null) {
                                     return withCacheBustingHeaders(
-                                            serveScriptBytes(bytes, entryFile.getName(), projectRoot));
+                                            serveScriptBytes(bytes, entryFile, entryFile.getName(), projectRoot));
                                 }
                             }
                         }
@@ -280,7 +297,7 @@ public interface PreviewRequestHandler {
                             String mime = LocalWebServer.getMimeType(directFile.getName());
                             if ("application/javascript".equals(mime)) {
                                 return withCacheBustingHeaders(
-                                        serveScriptBytes(bytes, directFile.getName(), projectRoot));
+                                        serveScriptBytes(bytes, directFile, directFile.getName(), projectRoot));
                             }
                             return withCacheBustingHeaders(buildResponse(
                                     mime,
@@ -315,7 +332,7 @@ public interface PreviewRequestHandler {
             }
             String mimeType = LocalWebServer.getMimeType(target.getName());
             if ("application/javascript".equals(mimeType)) {
-                return serveScriptBytes(bytes, target.getName(), projectRoot);
+                return serveScriptBytes(bytes, target, target.getName(), projectRoot);
             }
             return buildResponse(
                     mimeType,
@@ -378,7 +395,9 @@ public interface PreviewRequestHandler {
             }
 
             if (isScriptDocument(fileName, pathHint, languageId, mimeType)) {
-                return serveScriptBytes(rawBytes, fileName != null ? fileName : pathHint, projectRoot);
+                File targetFile = vf != null && vf.toJavaFile() != null ? vf.toJavaFile()
+                        : (projectRoot != null ? new File(projectRoot, pathHint) : null);
+                return serveScriptBytes(rawBytes, targetFile, fileName != null ? fileName : pathHint, projectRoot);
             }
 
             return buildResponse(
@@ -388,10 +407,18 @@ public interface PreviewRequestHandler {
         }
 
         @NonNull
-        private WebResourceResponse serveScriptBytes(@NonNull byte[] rawBytes,
-                                                       @Nullable String fileName,
-                                                       @Nullable File projectRoot) {
+        public WebResourceResponse serveScriptBytes(@NonNull byte[] rawBytes,
+                                                    @Nullable File file,
+                                                    @Nullable String pathHint,
+                                                    @Nullable File projectRoot) {
             String code = new String(rawBytes, StandardCharsets.UTF_8);
+            boolean inNodeModules = (file != null && LocalWebServer.isNodeModulesJsPath(file.getAbsolutePath()))
+                    || LocalWebServer.isNodeModulesJsPath(pathHint);
+
+            if (inNodeModules && LocalWebServer.isCommonJsModule(code, file, projectRoot)) {
+                code = LocalWebServer.wrapCommonJsToEsm(code);
+            }
+
             String rewritten = projectRoot != null
                     ? rewriteBareImports(code, projectRoot)
                     : rewriteBareImports(code);
@@ -399,6 +426,14 @@ public interface PreviewRequestHandler {
                     "application/javascript",
                     "UTF-8",
                     rewritten.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @NonNull
+        public WebResourceResponse serveScriptBytes(@NonNull byte[] rawBytes,
+                                                    @Nullable String fileName,
+                                                    @Nullable File projectRoot) {
+            File f = projectRoot != null && fileName != null ? new File(projectRoot, fileName) : null;
+            return serveScriptBytes(rawBytes, f, fileName, projectRoot);
         }
 
         @NonNull

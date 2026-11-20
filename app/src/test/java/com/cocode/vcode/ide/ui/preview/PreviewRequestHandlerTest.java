@@ -14,6 +14,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.console.VCodeConsoleBridge;
+import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.preview.PreviewServer;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -66,6 +67,8 @@ public class PreviewRequestHandlerTest {
         vfs.setApplicationContext(RuntimeEnvironment.getApplication());
         docStore = DocumentStore.getInstance();
         docStore.clear();
+        LocalWebServer.clearImportMapCache();
+        PackageManifestCache.getInstance().clear();
         PreviewSafProvider.backingFile = null;
         PreviewSafProvider.displayName = "saf_preview.html";
     }
@@ -79,6 +82,8 @@ public class PreviewRequestHandlerTest {
             vfs.clearCache();
             vfs.setApplicationContext(null);
         }
+        LocalWebServer.clearImportMapCache();
+        PackageManifestCache.getInstance().clear();
         PreviewSafProvider.backingFile = null;
     }
 
@@ -337,6 +342,102 @@ public class PreviewRequestHandlerTest {
         } finally {
             PreviewRequestHandler.unregisterHandler(custom);
         }
+    }
+
+    @Test
+    public void testSubpathBareImportRewritingWithTrailingSlashMapping() throws Exception {
+        File projectRoot = tempFolder.newFolder("subpath_rewrite_project");
+        File pkgDir = new File(projectRoot, "node_modules/lodash");
+        pkgDir.mkdirs();
+        try (FileWriter w = new FileWriter(new File(pkgDir, "package.json"))) {
+            w.write("{\"name\":\"lodash\",\"module\":\"lodash.es.js\",\"main\":\"lodash.js\",\"exports\":{\".\":\"./lodash.es.js\",\"./*\":\"./*\"}}");
+        }
+        try (FileWriter w = new FileWriter(new File(pkgDir, "lodash.es.js"))) {
+            w.write("export default {};");
+        }
+        try (FileWriter w = new FileWriter(new File(pkgDir, "debounce.js"))) {
+            w.write("export function debounce() {}");
+        }
+
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        String code = "import debounce from 'lodash/debounce.js';\nimport root from 'lodash';\n";
+        String rewritten = handler.rewriteBareImports(code, projectRoot);
+
+        assertTrue(rewritten.contains("import debounce from '/node_modules/lodash/debounce.js';"));
+        assertTrue(rewritten.contains("import root from '/node_modules/lodash/lodash.es.js';"));
+    }
+
+    @Test
+    public void testCommonJsModuleWrappingInPreviewRequestHandler() throws Exception {
+        File projectRoot = tempFolder.newFolder("cjs_preview_project");
+        File pkgDir = new File(projectRoot, "node_modules/math-cjs");
+        pkgDir.mkdirs();
+        try (FileWriter w = new FileWriter(new File(pkgDir, "package.json"))) {
+            w.write("{\"name\":\"math-cjs\",\"main\":\"index.js\"}");
+        }
+        String cjsSource = "function add(a, b) { return a + b; }\n"
+                + "exports.add = add;\n"
+                + "exports.PI = 3.14;\n"
+                + "module.exports.multiply = function(a, b) { return a * b; };\n";
+        File indexJs = new File(pkgDir, "index.js");
+        try (FileWriter w = new FileWriter(indexJs)) {
+            w.write(cjsSource);
+        }
+
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        // 1. Resolve via resolveModulePackage
+        WebResourceResponse resp = handler.resolveModulePackage("math-cjs", projectRoot);
+        assertNotNull(resp);
+        assertEquals("application/javascript", resp.getMimeType());
+        assertHasCacheBustingHeaders(resp);
+
+        String body = readResponseUtf8(resp);
+        assertTrue(body.contains("const __vcode_module = { exports: {} };"));
+        assertTrue(body.contains("const __vcode_exports = __vcode_module.exports;"));
+        assertTrue(body.contains("function __vcode_require(id) { return undefined; }"));
+        assertTrue(body.contains("(function(module, exports, require, process) {"));
+        assertTrue(body.contains("exports.add = add;"));
+        assertTrue(body.contains("})(__vcode_module, __vcode_exports, __vcode_require, { env: { NODE_ENV: 'development' } });"));
+        assertTrue(body.contains("export default __vcode_module.exports;"));
+        assertTrue(body.contains("export const add = (__vcode_module.exports != null ? __vcode_module.exports.add : undefined);"));
+        assertTrue(body.contains("export const PI = (__vcode_module.exports != null ? __vcode_module.exports.PI : undefined);"));
+        assertTrue(body.contains("export const multiply = (__vcode_module.exports != null ? __vcode_module.exports.multiply : undefined);"));
+
+        // 2. Direct request via file:// URL
+        WebResourceResponse directResp = handler.handleRequest(mockRequest(Uri.fromFile(indexJs)), projectRoot);
+        assertNotNull(directResp);
+        assertEquals("application/javascript", directResp.getMimeType());
+        String directBody = readResponseUtf8(directResp);
+        assertTrue(directBody.contains("export const add = (__vcode_module.exports != null ? __vcode_module.exports.add : undefined);"));
+    }
+
+    @Test
+    public void testLongestPrefixMappingSubpathRewrite() throws Exception {
+        File projectRoot = tempFolder.newFolder("longest_prefix_project");
+        File pkgDir = new File(projectRoot, "node_modules/multi-prefix");
+        pkgDir.mkdirs();
+        try (FileWriter w = new FileWriter(new File(pkgDir, "package.json"))) {
+            w.write("{\"name\":\"multi-prefix\",\"main\":\"index.js\",\"exports\":{\".\":\"./index.js\",\"./*\":\"./fallback/*\",\"./special/*\":\"./special-dist/*\"}}");
+        }
+        File subFile = new File(pkgDir, "special-dist/tool.js");
+        subFile.getParentFile().mkdirs();
+        try (FileWriter w = new FileWriter(subFile)) {
+            w.write("export const tool = 1;");
+        }
+
+        PreviewRequestHandler.NodeModulesRequestHandler handler =
+                new PreviewRequestHandler.NodeModulesRequestHandler();
+
+        String code = "import tool from 'multi-prefix/special/tool.js';\nimport generic from 'multi-prefix/other.js';\n";
+        String rewritten = handler.rewriteBareImports(code, projectRoot);
+
+        // Longest prefix 'multi-prefix/special/' matches instead of 'multi-prefix/'
+        assertTrue(rewritten.contains("import tool from '/node_modules/multi-prefix/special-dist/tool.js';"));
+        assertTrue(rewritten.contains("import generic from '/node_modules/multi-prefix/fallback/other.js';"));
     }
 
     private static WebResourceRequest mockRequest(Uri uri) {

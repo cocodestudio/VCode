@@ -5,6 +5,7 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.data.npm.sync.PackageJsonSync;
 import com.cocode.vcode.ide.utils.FileUtils;
+import com.cocode.vcode.ide.utils.LocalWebServer;
 
 import org.json.JSONObject;
 
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * High-performance, LRU-backed cache for installed npm package manifests and lockfile data.
@@ -43,6 +45,9 @@ public final class PackageManifestCache {
 
     // Project root -> Set of top-level package names
     private final ConcurrentHashMap<String, Set<String>> projectTopLevelPackages = new ConcurrentHashMap<>();
+
+    // Incremented on every cache invalidation so dependents like LocalWebServer know when to purge in-memory caches
+    private final AtomicLong generation = new AtomicLong(1);
 
     private PackageManifestCache() {
     }
@@ -251,6 +256,13 @@ public final class PackageManifestCache {
     }
 
     /**
+     * Returns the monotonically increasing cache generation counter.
+     */
+    public long getGeneration() {
+        return generation.get();
+    }
+
+    /**
      * Clears all cached package manifests and lockfile indexes.
      * Invoked automatically on package install, update, or workspace reset events.
      */
@@ -258,6 +270,8 @@ public final class PackageManifestCache {
         manifestLru.clear();
         projectPackageVersions.clear();
         projectTopLevelPackages.clear();
+        generation.incrementAndGet();
+        LocalWebServer.invalidateImportMapCache(null);
     }
 
     public synchronized void clear() {
@@ -279,6 +293,8 @@ public final class PackageManifestCache {
         String key = getCanonicalPath(projectRoot);
         projectPackageVersions.remove(key);
         projectTopLevelPackages.remove(key);
+        generation.incrementAndGet();
+        LocalWebServer.invalidateImportMapCache(projectRoot);
     }
 
     @NonNull

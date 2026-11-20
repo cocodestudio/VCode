@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.console.VCodeConsoleBridge;
+import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 
@@ -38,9 +39,12 @@ import java.net.HttpURLConnection;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
@@ -61,6 +65,8 @@ public class LocalWebServerTest {
         vfs.setApplicationContext(RuntimeEnvironment.getApplication());
         docStore = DocumentStore.getInstance();
         docStore.clear();
+        LocalWebServer.clearImportMapCache();
+        PackageManifestCache.getInstance().clear();
         ServerSafProvider.backingFile = null;
         ServerSafProvider.displayName = "saf_index.html";
         projectRoot = tempFolder.newFolder("web_project");
@@ -78,6 +84,8 @@ public class LocalWebServerTest {
             vfs.clearCache();
             vfs.setApplicationContext(null);
         }
+        LocalWebServer.clearImportMapCache();
+        PackageManifestCache.getInstance().clear();
         ServerSafProvider.backingFile = null;
     }
 
@@ -243,6 +251,217 @@ public class LocalWebServerTest {
         assertFalse(safLiveResp.body.contains("From SAF Provider"));
     }
 
+    @Test
+    public void testImportMapCachingAndInvalidationOnPackageChanges() throws Exception {
+        createPackage(projectRoot, "pkg-one", "{\"name\":\"pkg-one\",\"main\":\"index.js\"}", "index.js");
+
+        File pkgJson = new File(projectRoot, "package.json");
+        try (FileWriter w = new FileWriter(pkgJson)) {
+            w.write("{\"dependencies\":{\"pkg-one\":\"1.0.0\"}}");
+        }
+
+        String initialJson = LocalWebServer.buildImportMapJson(projectRoot);
+        assertTrue(initialJson.contains("\"pkg-one\": \"/node_modules/pkg-one/index.js\""));
+
+        // Adding a package without touching package.json or package-lock.json must reuse cached JSON
+        createPackage(projectRoot, "pkg-two", "{\"name\":\"pkg-two\",\"main\":\"index.js\"}", "index.js");
+
+        String cachedJson = LocalWebServer.buildImportMapJson(projectRoot);
+        assertEquals(initialJson, cachedJson);
+        assertFalse(cachedJson.contains("pkg-two"));
+
+        // Updating package.json must invalidate the cache and include newly installed packages
+        try (FileWriter w = new FileWriter(pkgJson)) {
+            w.write("{\"dependencies\":{\"pkg-one\":\"1.0.0\",\"pkg-two\":\"1.0.0\"}}");
+        }
+        pkgJson.setLastModified(System.currentTimeMillis() + 10000L);
+
+        String refreshedJson = LocalWebServer.buildImportMapJson(projectRoot);
+        assertTrue(refreshedJson.contains("\"pkg-one\": \"/node_modules/pkg-one/index.js\""));
+        assertTrue(refreshedJson.contains("\"pkg-two\": \"/node_modules/pkg-two/index.js\""));
+
+        // Invalidation via PackageManifestCache must also refresh the import map
+        createPackage(projectRoot, "pkg-three", "{\"name\":\"pkg-three\",\"main\":\"index.js\"}", "index.js");
+        PackageManifestCache.getInstance().invalidateProject(projectRoot);
+
+        String postInvalidateJson = LocalWebServer.buildImportMapJson(projectRoot);
+        assertTrue(postInvalidateJson.contains("\"pkg-three\": \"/node_modules/pkg-three/index.js\""));
+    }
+
+    @Test
+    public void testTrailingSlashAndSubpathExportsMappingsInImportMap() throws Exception {
+        createPackage(projectRoot, "lodash",
+                "{\"name\":\"lodash\",\"module\":\"lodash.es.js\",\"exports\":{\".\":\"./lodash.es.js\",\"./*\":\"./*\"}}",
+                "lodash.es.js");
+        createPackage(projectRoot, "multi-lib",
+                "{\"name\":\"multi-lib\",\"main\":\"index.js\",\"exports\":{\".\":\"./index.js\",\"./*\":\"./dist/*\",\"./feature\":\"./dist/feature.js\"}}",
+                "index.js");
+
+        Map<String, String> imports = LocalWebServer.scanNodeModulesImportMap(projectRoot);
+
+        // Root and trailing-slash prefix mappings (spec compliant without literal wildcard '*')
+        assertEquals("/node_modules/lodash/lodash.es.js", imports.get("lodash"));
+        assertEquals("/node_modules/lodash/", imports.get("lodash/"));
+        assertNull(imports.get("lodash/*"));
+
+        assertEquals("/node_modules/multi-lib/index.js", imports.get("multi-lib"));
+        assertEquals("/node_modules/multi-lib/dist/", imports.get("multi-lib/"));
+        assertNull(imports.get("multi-lib/*"));
+        assertEquals("/node_modules/multi-lib/dist/feature.js", imports.get("multi-lib/feature"));
+    }
+
+    @Test
+    public void testLargeBinaryAssetStreamingUsingChunkedTransfer() throws Exception {
+        File largeWasm = new File(projectRoot, "large_model.wasm");
+        int targetSize = 1024 * 1024 + 16384; // ~1.016 MB exceeding 1 MB threshold
+        byte[] payload = new byte[targetSize];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) (i % 251);
+        }
+        try (FileOutputStream fos = new FileOutputStream(largeWasm)) {
+            fos.write(payload);
+        }
+
+        server = new LocalWebServer(projectRoot);
+        server.start();
+
+        HttpResponse resp = httpGet(server.getUrl("large_model.wasm"));
+        assertEquals(200, resp.statusCode);
+        assertEquals("application/wasm", resp.contentType);
+        assertEquals(targetSize, resp.contentLength);
+        assertEquals("bytes", resp.acceptRanges);
+        assertEquals("no-store, no-cache, must-revalidate, max-age=0", resp.cacheControl);
+        assertEquals("no-cache", resp.pragma);
+    }
+
+    @Test
+    public void testHttpRangeSupportOnBinaryAssets() throws Exception {
+        File largeVideo = new File(projectRoot, "video.mp4");
+        int targetSize = 1024 * 1024 + 32768; // ~1.03 MB
+        byte[] payload = new byte[targetSize];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) (i % 127);
+        }
+        try (FileOutputStream fos = new FileOutputStream(largeVideo)) {
+            fos.write(payload);
+        }
+
+        server = new LocalWebServer(projectRoot);
+        server.start();
+
+        // 1. Valid range bytes=0-1023 -> 206 Partial Content, exact 1024 bytes
+        HttpResponse rangeResp = httpGet(server.getUrl("video.mp4"), "bytes=0-1023");
+        assertEquals(206, rangeResp.statusCode);
+        assertEquals("video/mp4", rangeResp.contentType);
+        assertEquals(1024, rangeResp.contentLength);
+        assertEquals("bytes 0-1023/" + targetSize, rangeResp.contentRange);
+        assertEquals("bytes", rangeResp.acceptRanges);
+        assertEquals(1024, rangeResp.body.getBytes(StandardCharsets.ISO_8859_1).length);
+
+        // 2. Valid range bytes=1000-1999 -> 206 Partial Content, exact 1000 bytes
+        HttpResponse rangeResp2 = httpGet(server.getUrl("video.mp4"), "bytes=1000-1999");
+        assertEquals(206, rangeResp2.statusCode);
+        assertEquals(1000, rangeResp2.contentLength);
+        assertEquals("bytes 1000-1999/" + targetSize, rangeResp2.contentRange);
+
+        // 3. Invalid range -> 416 Range Not Satisfiable
+        HttpResponse invalidRangeResp = httpGet(server.getUrl("video.mp4"), "bytes=5000000-6000000");
+        assertEquals(416, invalidRangeResp.statusCode);
+        assertEquals("bytes */" + targetSize, invalidRangeResp.contentRange);
+        assertEquals(0, invalidRangeResp.contentLength);
+    }
+
+    @Test
+    public void testCommonJsModuleWrappingAndNamedExports() throws Exception {
+        String cjsSource = "const internal = 100;\n"
+                + "exports.foo = 42;\n"
+                + "exports.bar = function(x) { return x + internal; };\n"
+                + "module.exports.baz = 'hello';\n";
+        createPackage(projectRoot, "my-cjs",
+                "{\"name\":\"my-cjs\",\"main\":\"index.js\"}",
+                "index.js");
+        File cjsFile = new File(projectRoot, "node_modules/my-cjs/index.js");
+        try (FileWriter w = new FileWriter(cjsFile)) {
+            w.write(cjsSource);
+        }
+
+        // Explicit ESM package to verify it is served untouched
+        String esmSource = "export const answer = 42;\nexport default answer;\n";
+        createPackage(projectRoot, "my-esm",
+                "{\"name\":\"my-esm\",\"type\":\"module\",\"main\":\"index.js\"}",
+                "index.js");
+        File esmFile = new File(projectRoot, "node_modules/my-esm/index.js");
+        try (FileWriter w = new FileWriter(esmFile)) {
+            w.write(esmSource);
+        }
+
+        server = new LocalWebServer(projectRoot);
+        server.start();
+
+        // 1. CJS file is wrapped with ESM shim, require fallback, and null-safe static named exports
+        HttpResponse cjsResp = httpGet(server.getUrl("node_modules/my-cjs/index.js"));
+        assertEquals(200, cjsResp.statusCode);
+        assertTrue(cjsResp.contentType.startsWith("application/javascript"));
+        assertTrue(cjsResp.body.contains("const __vcode_module = { exports: {} };"));
+        assertTrue(cjsResp.body.contains("const __vcode_exports = __vcode_module.exports;"));
+        assertTrue(cjsResp.body.contains("function __vcode_require(id) { return undefined; }"));
+        assertTrue(cjsResp.body.contains("(function(module, exports, require, process) {"));
+        assertTrue(cjsResp.body.contains("exports.foo = 42;"));
+        assertTrue(cjsResp.body.contains("})(__vcode_module, __vcode_exports, __vcode_require, { env: { NODE_ENV: 'development' } });"));
+        assertTrue(cjsResp.body.contains("export default __vcode_module.exports;"));
+        assertTrue(cjsResp.body.contains("export const foo = (__vcode_module.exports != null ? __vcode_module.exports.foo : undefined);"));
+        assertTrue(cjsResp.body.contains("export const bar = (__vcode_module.exports != null ? __vcode_module.exports.bar : undefined);"));
+        assertTrue(cjsResp.body.contains("export const baz = (__vcode_module.exports != null ? __vcode_module.exports.baz : undefined);"));
+
+        // 2. ESM file remains untouched
+        HttpResponse esmResp = httpGet(server.getUrl("node_modules/my-esm/index.js"));
+        assertEquals(200, esmResp.statusCode);
+        assertEquals(esmSource, esmResp.body);
+        assertFalse(esmResp.body.contains("__vcode_module"));
+
+        // 3. Trailing comment without newline must not swallow closing IIFE
+        String wrappedWithComment = LocalWebServer.wrapCommonJsToEsm("exports.val = 1;\n// trailing comment");
+        assertTrue(wrappedWithComment.contains("// trailing comment\n})(__vcode_module"));
+
+        // 4. Object literal exports extracting keys
+        String objExportsSource = "module.exports = { alpha, beta: 2, 'gamma': 3 };";
+        Set<String> extracted = LocalWebServer.findStaticNamedExports(objExportsSource);
+        assertTrue(extracted.contains("alpha"));
+        assertTrue(extracted.contains("beta"));
+        assertTrue(extracted.contains("gamma"));
+
+        // 5. Minified ESM must not be detected as CommonJS
+        assertFalse(LocalWebServer.isCommonJsModule("export{foo};", null, null));
+        assertFalse(LocalWebServer.isCommonJsModule("export*from'./other.js';", null, null));
+        assertFalse(LocalWebServer.isCommonJsModule("import{bar}from'./pkg.js';\nmodule.exports = 1;", null, null));
+        assertFalse(LocalWebServer.isCommonJsModule("import'./side-effect.js';", null, null));
+    }
+
+    @Test
+    public void testHtmlInjectionCaseInsensitiveHeadlessAndDuplicateGuard() throws Exception {
+        // 1. Case-insensitive <HEAD lang="en">
+        String headHtml = "<!DOCTYPE html><html><HEAD lang=\"en\"><script type=\"module\">console.log('hi');</script></HEAD><body></body></html>";
+        String injectedHead = LocalWebServer.injectPreviewScripts(headHtml, projectRoot);
+        int headTagEnd = injectedHead.indexOf("<HEAD lang=\"en\">") + "<HEAD lang=\"en\">".length();
+        int mapPos = injectedHead.indexOf("<script type=\"importmap\">");
+        assertTrue(mapPos >= headTagEnd);
+
+        // 2. Headless HTML starting with <!DOCTYPE html>
+        String headlessHtml = "<!DOCTYPE html>\n<html><body><script type=\"module\">console.log('first');</script></body></html>";
+        String injectedHeadless = LocalWebServer.injectPreviewScripts(headlessHtml, projectRoot);
+        int doctypePos = injectedHeadless.indexOf("<!DOCTYPE html>");
+        int headlessMapPos = injectedHeadless.indexOf("<script type=\"importmap\">");
+        assertTrue(doctypePos == 0);
+        assertTrue(headlessMapPos > doctypePos);
+
+        // 3. Existing importmap must NOT receive a duplicate importmap
+        String withExistingMap = "<!DOCTYPE html><html><head><script type=\"importmap\">{\"imports\":{}}</script></head><body></body></html>";
+        String result = LocalWebServer.injectPreviewScripts(withExistingMap, projectRoot);
+        int firstIdx = result.indexOf("type=\"importmap\"");
+        int secondIdx = result.indexOf("type=\"importmap\"", firstIdx + 1);
+        assertEquals(-1, secondIdx);
+    }
+
     private static void createPackage(File projectRoot, String name, String pkgJson, String entryRelPath) throws IOException {
         File pkgDir = new File(projectRoot, "node_modules/" + name);
         pkgDir.mkdirs();
@@ -259,10 +478,17 @@ public class LocalWebServerTest {
     }
 
     private static HttpResponse httpGet(String urlStr) throws IOException {
+        return httpGet(urlStr, null);
+    }
+
+    private static HttpResponse httpGet(String urlStr, @Nullable String rangeHeader) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(3000);
         conn.setReadTimeout(3000);
         conn.setRequestMethod("GET");
+        if (rangeHeader != null) {
+            conn.setRequestProperty("Range", rangeHeader);
+        }
         int code = conn.getResponseCode();
         InputStream stream = code < 400 ? conn.getInputStream() : conn.getErrorStream();
         String body = stream != null ? readUtf8(stream) : "";
@@ -272,6 +498,8 @@ public class LocalWebServerTest {
                 conn.getHeaderField(LocalWebServer.HEADER_CACHE_CONTROL),
                 conn.getHeaderField(LocalWebServer.HEADER_PRAGMA),
                 conn.getContentLength(),
+                conn.getHeaderField("Content-Range"),
+                conn.getHeaderField("Accept-Ranges"),
                 body);
     }
 
@@ -303,6 +531,8 @@ public class LocalWebServerTest {
         final String cacheControl;
         final String pragma;
         final int contentLength;
+        final String contentRange;
+        final String acceptRanges;
         final String body;
 
         HttpResponse(int statusCode,
@@ -310,12 +540,16 @@ public class LocalWebServerTest {
                      String cacheControl,
                      String pragma,
                      int contentLength,
+                     String contentRange,
+                     String acceptRanges,
                      String body) {
             this.statusCode = statusCode;
             this.contentType = contentType;
             this.cacheControl = cacheControl;
             this.pragma = pragma;
             this.contentLength = contentLength;
+            this.contentRange = contentRange;
+            this.acceptRanges = acceptRanges;
             this.body = body;
         }
     }

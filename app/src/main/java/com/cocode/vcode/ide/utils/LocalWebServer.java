@@ -10,6 +10,7 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.VCodeApplication;
 import com.cocode.vcode.ide.core.console.VCodeConsoleBridge;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -20,21 +21,33 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Lightweight embedded HTTP server running on the device loopback interface.
@@ -48,6 +61,31 @@ public class LocalWebServer {
     public static final String CACHE_CONTROL_NO_CACHE = "no-store, no-cache, must-revalidate, max-age=0";
     public static final String HEADER_PRAGMA = "Pragma";
     public static final String PRAGMA_NO_CACHE = "no-cache";
+
+    public static final long LARGE_FILE_STREAM_THRESHOLD = 1024 * 1024; // 1 MB streaming threshold
+
+    public static final ByteRange INVALID_RANGE = new ByteRange(-1, -1, -1);
+
+    public static final class ByteRange {
+        public final long start;
+        public final long end;
+        public final long totalLength;
+
+        public ByteRange(long start, long end, long totalLength) {
+            this.start = start;
+            this.end = end;
+            this.totalLength = totalLength;
+        }
+
+        public long getLength() {
+            return (start >= 0 && end >= start) ? (end - start + 1) : 0;
+        }
+
+        @NonNull
+        public String toContentRangeHeader() {
+            return "bytes " + start + "-" + end + "/" + totalLength;
+        }
+    }
 
     private static final int SOCKET_TIMEOUT_MS = 5000;
 
@@ -76,8 +114,8 @@ public class LocalWebServer {
         if (isRunning) return;
 
         try {
-            // Port 0 asks the OS for an ephemeral free port so concurrent sessions never collide.
-            serverSocket = new ServerSocket(0);
+            // Port 0 asks the OS for an ephemeral free port strictly on the loopback interface (127.0.0.1)
+            serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
             port = serverSocket.getLocalPort();
             isRunning = true;
 
@@ -85,10 +123,12 @@ public class LocalWebServer {
                 try {
                     while (isRunning) {
                         Socket socket = serverSocket.accept();
-                        ExecutorProvider.getInstance().runOnCpu(() -> handleRequest(socket));
+                        ExecutorProvider.getInstance().runOnIo(() -> handleRequest(socket));
                     }
                 } catch (Exception e) {
-                    isRunning = false;
+                    if (isRunning) {
+                        isRunning = false;
+                    }
                 }
             });
             serverThread.start();
@@ -103,7 +143,12 @@ public class LocalWebServer {
     public void stop() {
         isRunning = false;
         try {
-            if (serverSocket != null) serverSocket.close();
+            if (serverSocket != null) {
+                serverSocket.close();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
             if (serverThread != null) {
                 serverThread.interrupt();
                 serverThread = null;
@@ -142,19 +187,26 @@ public class LocalWebServer {
                     return;
                 }
 
-                // Drain any already-buffered request headers without blocking minimal socket clients
-                // that send only the request line without a trailing blank line.
-                while (in.ready()) {
-                    String headerLine = in.readLine();
-                    if (headerLine == null || headerLine.isEmpty()) {
-                        break;
-                    }
-                }
-
                 String[] parts = request.trim().split("\\s+");
                 if (parts.length < 2) {
                     writeResponse(out, "400 Bad Request", "text/plain", new byte[0], true);
                     return;
+                }
+
+                Map<String, String> requestHeaders = new HashMap<>();
+                if (parts.length >= 3) {
+                    String headerLine;
+                    while ((headerLine = in.readLine()) != null) {
+                        if (headerLine.isEmpty()) {
+                            break;
+                        }
+                        int colon = headerLine.indexOf(':');
+                        if (colon > 0) {
+                            String name = headerLine.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+                            String value = headerLine.substring(colon + 1).trim();
+                            requestHeaders.put(name, value);
+                        }
+                    }
                 }
 
                 String method = parts[0].toUpperCase(Locale.ROOT);
@@ -164,13 +216,15 @@ public class LocalWebServer {
                     return;
                 }
 
+                String rangeHeader = requestHeaders.get("range");
+
                 ParsedTarget target = parseRequestTarget(parts[1]);
                 if (target.contentUri != null) {
-                    serveContentUri(out, target.contentUri, sendBody);
+                    serveContentUri(out, target.contentUri, rangeHeader, sendBody);
                     return;
                 }
 
-                servePathTarget(out, target.path, sendBody);
+                servePathTarget(out, target.path, rangeHeader, sendBody);
             }
         } catch (Exception ignored) {
         }
@@ -178,6 +232,7 @@ public class LocalWebServer {
 
     private void servePathTarget(@NonNull OutputStream out,
                                  @NonNull String rawRelativePath,
+                                 @Nullable String rangeHeader,
                                  boolean sendBody) throws IOException {
         String relPath = normalizeRelativePath(rawRelativePath);
         if (relPath == null) {
@@ -214,8 +269,18 @@ public class LocalWebServer {
 
             VirtualFile vf = canonicalKey != null ? vfs.findFile(canonicalKey) : null;
             if (vf != null && !vf.isDirectory() && vfs.exists(vf)) {
+                String mimeType = getMimeType(vf.getName());
+                long fileLength = candidate.isFile() ? candidate.length() : vf.length();
+                boolean isBinary = !isHtmlDocument(vf.getName(), relPath, null) && isBinaryAsset(mimeType, vf.getName());
+
+                if (isBinary && (rangeHeader != null || fileLength > LARGE_FILE_STREAM_THRESHOLD)) {
+                    if (candidate.isFile()) {
+                        streamLocalFile(out, candidate, mimeType, fileLength, rangeHeader, sendBody);
+                        return;
+                    }
+                }
                 byte[] bytes = vfs.readBytes(vf);
-                serveBytes(out, bytes, vf.getName(), relPath, null, sendBody);
+                serveBytes(out, bytes, vf.getName(), relPath, null, rangeHeader, sendBody);
                 return;
             }
         }
@@ -243,6 +308,7 @@ public class LocalWebServer {
 
     private void serveContentUri(@NonNull OutputStream out,
                                  @NonNull String contentUri,
+                                 @Nullable String rangeHeader,
                                  boolean sendBody) throws IOException {
         DocumentStore docStore = DocumentStore.getInstance();
         DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
@@ -257,9 +323,28 @@ public class LocalWebServer {
         }
 
         if (vf != null && !vf.isDirectory() && vfs.exists(vf)) {
-            byte[] bytes = vfs.readBytes(vf);
             String resolvedMime = resolveContentMimeType(nameHint, contentUri, null);
-            serveBytes(out, bytes, nameHint, contentUri, resolvedMime, sendBody);
+            long fileLength = vf.length();
+            boolean isBinary = !isHtmlDocument(nameHint, contentUri, null) && isBinaryAsset(resolvedMime, nameHint);
+
+            if (isBinary && (rangeHeader != null || fileLength > LARGE_FILE_STREAM_THRESHOLD)) {
+                Context ctx = VCodeApplication.getInstance();
+                if (ctx != null && vf.getUri() != null) {
+                    try (InputStream in = ctx.getContentResolver().openInputStream(vf.getUri())) {
+                        if (in != null) {
+                            streamInputStream(out, in, resolvedMime, fileLength, rangeHeader, sendBody);
+                            return;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (vf.toJavaFile() != null && vf.toJavaFile().isFile()) {
+                    streamLocalFile(out, vf.toJavaFile(), resolvedMime, fileLength, rangeHeader, sendBody);
+                    return;
+                }
+            }
+            byte[] bytes = vfs.readBytes(vf);
+            serveBytes(out, bytes, nameHint, contentUri, resolvedMime, rangeHeader, sendBody);
             return;
         }
 
@@ -281,6 +366,16 @@ public class LocalWebServer {
         }
 
         String mimeType = resolveSnapshotMimeType(fileName, pathHint, lang);
+        if ("application/javascript".equals(mimeType) || (fileName != null && fileName.endsWith(".js"))) {
+            if (isNodeModulesJsPath(pathHint) || (documentRoot != null && pathHint.contains("node_modules"))) {
+                File targetFile = documentRoot != null ? resolveFileWithinRoot(documentRoot, pathHint) : null;
+                if (isCommonJsModule(text, targetFile, documentRoot)) {
+                    String wrapped = wrapCommonJsToEsm(text);
+                    writeResponse(out, "200 OK", "application/javascript", wrapped.getBytes(StandardCharsets.UTF_8), sendBody);
+                    return;
+                }
+            }
+        }
         writeResponse(out, "200 OK", mimeType, text.getBytes(StandardCharsets.UTF_8), sendBody);
     }
 
@@ -289,6 +384,7 @@ public class LocalWebServer {
                             @Nullable String fileName,
                             @NonNull String pathHint,
                             @Nullable String explicitMimeType,
+                            @Nullable String rangeHeader,
                             boolean sendBody) throws IOException {
         String mimeType = explicitMimeType != null && !explicitMimeType.isEmpty()
                 ? explicitMimeType
@@ -297,22 +393,171 @@ public class LocalWebServer {
         if ("text/html".equalsIgnoreCase(mimeType) || isHtmlDocument(fileName, pathHint, null)) {
             String html = new String(rawBytes, StandardCharsets.UTF_8);
             String injected = injectPreviewScripts(html, documentRoot);
-            writeResponse(out, "200 OK", "text/html", injected.getBytes(StandardCharsets.UTF_8), sendBody);
+            writeResponse(out, "200 OK", "text/html", injected.getBytes(StandardCharsets.UTF_8), null, sendBody);
             return;
         }
 
-        writeResponse(out, "200 OK", mimeType, rawBytes, sendBody);
+        if ("application/javascript".equals(mimeType) || (fileName != null && fileName.endsWith(".js"))) {
+            if (isNodeModulesJsPath(pathHint) || (documentRoot != null && pathHint.contains("node_modules"))) {
+                String code = new String(rawBytes, StandardCharsets.UTF_8);
+                File targetFile = documentRoot != null ? resolveFileWithinRoot(documentRoot, pathHint) : null;
+                if (isCommonJsModule(code, targetFile, documentRoot)) {
+                    String wrapped = wrapCommonJsToEsm(code);
+                    writeResponse(out, "200 OK", "application/javascript", wrapped.getBytes(StandardCharsets.UTF_8), null, sendBody);
+                    return;
+                }
+            }
+        }
+
+        boolean isBinary = isBinaryAsset(mimeType, fileName != null ? fileName : pathHint);
+        if (isBinary && rangeHeader != null) {
+            ByteRange range = parseByteRange(rangeHeader, rawBytes.length);
+            if (range == INVALID_RANGE) {
+                writeRangeNotSatisfiable(out, rawBytes.length);
+                return;
+            }
+            writeRangeByteResponse(out, "206 Partial Content", mimeType, rawBytes, range, sendBody);
+            return;
+        }
+
+        writeResponse(out, "200 OK", mimeType, rawBytes, isBinary ? "bytes" : null, sendBody);
     }
 
-    private static void writeResponse(@NonNull OutputStream out,
-                                      @NonNull String statusLine,
-                                      @NonNull String mimeType,
-                                      @NonNull byte[] body,
-                                      boolean sendBody) throws IOException {
+    private void streamLocalFile(@NonNull OutputStream out,
+                                 @NonNull File file,
+                                 @NonNull String mimeType,
+                                 long fileLength,
+                                 @Nullable String rangeHeader,
+                                 boolean sendBody) throws IOException {
+        ByteRange range = null;
+        if (rangeHeader != null) {
+            range = parseByteRange(rangeHeader, fileLength);
+            if (range == INVALID_RANGE) {
+                writeRangeNotSatisfiable(out, fileLength);
+                return;
+            }
+        }
+
+        try (FileInputStream in = new FileInputStream(file)) {
+            if (range != null) {
+                if (range.start > 0) {
+                    in.getChannel().position(range.start);
+                }
+                writeStreamingRangeResponse(out, in, mimeType, range, sendBody);
+            } else {
+                writeStreamingFullResponse(out, in, mimeType, fileLength, sendBody);
+            }
+        }
+    }
+
+    private static void streamInputStream(@NonNull OutputStream out,
+                                          @NonNull InputStream in,
+                                          @NonNull String mimeType,
+                                          long fileLength,
+                                          @Nullable String rangeHeader,
+                                          boolean sendBody) throws IOException {
+        ByteRange range = null;
+        if (rangeHeader != null) {
+            range = parseByteRange(rangeHeader, fileLength);
+            if (range == INVALID_RANGE) {
+                writeRangeNotSatisfiable(out, fileLength);
+                return;
+            }
+        }
+
+        if (range != null) {
+            long toSkip = range.start;
+            while (toSkip > 0) {
+                long skipped = in.skip(toSkip);
+                if (skipped <= 0) {
+                    if (in.read() == -1) break;
+                    toSkip--;
+                } else {
+                    toSkip -= skipped;
+                }
+            }
+            writeStreamingRangeResponse(out, in, mimeType, range, sendBody);
+        } else {
+            writeStreamingFullResponse(out, in, mimeType, fileLength, sendBody);
+        }
+    }
+
+    @Nullable
+    public static ByteRange parseByteRange(@Nullable String rangeHeader, long totalLength) {
+        if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) {
+            return null;
+        }
+        if (totalLength <= 0) {
+            return INVALID_RANGE;
+        }
+        String spec = rangeHeader.substring(6).trim();
+        int comma = spec.indexOf(',');
+        if (comma >= 0) {
+            spec = spec.substring(0, comma).trim();
+        }
+        int dash = spec.indexOf('-');
+        if (dash < 0) {
+            return null;
+        }
+        try {
+            long start;
+            long end;
+            if (dash == 0) {
+                long suffix = Long.parseLong(spec.substring(1).trim());
+                if (suffix <= 0) {
+                    return INVALID_RANGE;
+                }
+                if (suffix >= totalLength) {
+                    start = 0;
+                } else {
+                    start = totalLength - suffix;
+                }
+                end = totalLength - 1;
+            } else if (dash == spec.length() - 1) {
+                start = Long.parseLong(spec.substring(0, dash).trim());
+                end = totalLength - 1;
+            } else {
+                start = Long.parseLong(spec.substring(0, dash).trim());
+                end = Long.parseLong(spec.substring(dash + 1).trim());
+            }
+
+            if (start < 0 || start > end || start >= totalLength) {
+                return INVALID_RANGE;
+            }
+            if (end >= totalLength) {
+                end = totalLength - 1;
+            }
+            return new ByteRange(start, end, totalLength);
+        } catch (NumberFormatException e) {
+            return INVALID_RANGE;
+        }
+    }
+
+    private static void writeRangeNotSatisfiable(@NonNull OutputStream out, long totalLength) throws IOException {
+        String headers = "HTTP/1.1 416 Range Not Satisfiable\r\n"
+                + "Content-Type: text/plain\r\n"
+                + "Content-Range: bytes */" + totalLength + "\r\n"
+                + "Content-Length: 0\r\n"
+                + "Accept-Ranges: bytes\r\n"
+                + HEADER_CACHE_CONTROL + ": " + CACHE_CONTROL_NO_CACHE + "\r\n"
+                + HEADER_PRAGMA + ": " + PRAGMA_NO_CACHE + "\r\n"
+                + "Access-Control-Allow-Origin: *\r\n"
+                + "Connection: close\r\n"
+                + "\r\n";
+        out.write(headers.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    private static void writeStreamingFullResponse(@NonNull OutputStream out,
+                                                   @NonNull InputStream in,
+                                                   @NonNull String mimeType,
+                                                   long contentLength,
+                                                   boolean sendBody) throws IOException {
         String contentTypeHeader = isUtf8TextMime(mimeType) ? (mimeType + "; charset=utf-8") : mimeType;
-        String headers = "HTTP/1.1 " + statusLine + "\r\n"
+        String headers = "HTTP/1.1 200 OK\r\n"
                 + "Content-Type: " + contentTypeHeader + "\r\n"
-                + "Content-Length: " + body.length + "\r\n"
+                + "Content-Length: " + contentLength + "\r\n"
+                + "Accept-Ranges: bytes\r\n"
                 + HEADER_CACHE_CONTROL + ": " + CACHE_CONTROL_NO_CACHE + "\r\n"
                 + HEADER_PRAGMA + ": " + PRAGMA_NO_CACHE + "\r\n"
                 + "Access-Control-Allow-Origin: *\r\n"
@@ -320,6 +565,104 @@ public class LocalWebServer {
                 + "\r\n";
 
         out.write(headers.getBytes(StandardCharsets.UTF_8));
+        if (sendBody) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+        out.flush();
+    }
+
+    private static void writeStreamingRangeResponse(@NonNull OutputStream out,
+                                                    @NonNull InputStream in,
+                                                    @NonNull String mimeType,
+                                                    @NonNull ByteRange range,
+                                                    boolean sendBody) throws IOException {
+        String contentTypeHeader = isUtf8TextMime(mimeType) ? (mimeType + "; charset=utf-8") : mimeType;
+        long contentLength = range.getLength();
+        String headers = "HTTP/1.1 206 Partial Content\r\n"
+                + "Content-Type: " + contentTypeHeader + "\r\n"
+                + "Content-Length: " + contentLength + "\r\n"
+                + "Content-Range: " + range.toContentRangeHeader() + "\r\n"
+                + "Accept-Ranges: bytes\r\n"
+                + HEADER_CACHE_CONTROL + ": " + CACHE_CONTROL_NO_CACHE + "\r\n"
+                + HEADER_PRAGMA + ": " + PRAGMA_NO_CACHE + "\r\n"
+                + "Access-Control-Allow-Origin: *\r\n"
+                + "Connection: close\r\n"
+                + "\r\n";
+
+        out.write(headers.getBytes(StandardCharsets.UTF_8));
+        if (sendBody && contentLength > 0) {
+            byte[] buf = new byte[8192];
+            long remaining = contentLength;
+            while (remaining > 0) {
+                int readLimit = (int) Math.min(buf.length, remaining);
+                int n = in.read(buf, 0, readLimit);
+                if (n == -1) break;
+                out.write(buf, 0, n);
+                remaining -= n;
+            }
+        }
+        out.flush();
+    }
+
+    private static void writeRangeByteResponse(@NonNull OutputStream out,
+                                               @NonNull String statusLine,
+                                               @NonNull String mimeType,
+                                               @NonNull byte[] fullBody,
+                                               @NonNull ByteRange range,
+                                               boolean sendBody) throws IOException {
+        String contentTypeHeader = isUtf8TextMime(mimeType) ? (mimeType + "; charset=utf-8") : mimeType;
+        long contentLength = range.getLength();
+        String headers = "HTTP/1.1 " + statusLine + "\r\n"
+                + "Content-Type: " + contentTypeHeader + "\r\n"
+                + "Content-Length: " + contentLength + "\r\n"
+                + "Content-Range: " + range.toContentRangeHeader() + "\r\n"
+                + "Accept-Ranges: bytes\r\n"
+                + HEADER_CACHE_CONTROL + ": " + CACHE_CONTROL_NO_CACHE + "\r\n"
+                + HEADER_PRAGMA + ": " + PRAGMA_NO_CACHE + "\r\n"
+                + "Access-Control-Allow-Origin: *\r\n"
+                + "Connection: close\r\n"
+                + "\r\n";
+
+        out.write(headers.getBytes(StandardCharsets.UTF_8));
+        if (sendBody && contentLength > 0) {
+            out.write(fullBody, (int) range.start, (int) contentLength);
+        }
+        out.flush();
+    }
+
+    private static void writeResponse(@NonNull OutputStream out,
+                                      @NonNull String statusLine,
+                                      @NonNull String mimeType,
+                                      @NonNull byte[] body,
+                                      boolean sendBody) throws IOException {
+        writeResponse(out, statusLine, mimeType, body, null, sendBody);
+    }
+
+    private static void writeResponse(@NonNull OutputStream out,
+                                      @NonNull String statusLine,
+                                      @NonNull String mimeType,
+                                      @NonNull byte[] body,
+                                      @Nullable String acceptRanges,
+                                      boolean sendBody) throws IOException {
+        String contentTypeHeader = isUtf8TextMime(mimeType) ? (mimeType + "; charset=utf-8") : mimeType;
+        StringBuilder headers = new StringBuilder();
+        headers.append("HTTP/1.1 ").append(statusLine).append("\r\n")
+                .append("Content-Type: ").append(contentTypeHeader).append("\r\n")
+                .append("Content-Length: ").append(body.length).append("\r\n");
+        if (acceptRanges != null) {
+            headers.append("Accept-Ranges: ").append(acceptRanges).append("\r\n");
+        }
+        headers.append(HEADER_CACHE_CONTROL).append(": ").append(CACHE_CONTROL_NO_CACHE).append("\r\n")
+                .append(HEADER_PRAGMA).append(": ").append(PRAGMA_NO_CACHE).append("\r\n")
+                .append("Access-Control-Allow-Origin: *\r\n")
+                .append("Connection: close\r\n")
+                .append("\r\n");
+
+        out.write(headers.toString().getBytes(StandardCharsets.UTF_8));
         if (sendBody && body.length > 0) {
             out.write(body);
         }
@@ -330,6 +673,9 @@ public class LocalWebServer {
     // Preview Script & Import Map Injection Helpers (Shared with PreviewRequestHandler)
     // -------------------------------------------------------------------------
 
+    private static final Pattern HEAD_TAG_PATTERN = Pattern.compile("<head(?:\\s[^>]*)?>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DOCTYPE_PATTERN = Pattern.compile("<!DOCTYPE\\s+html[^>]*>", Pattern.CASE_INSENSITIVE);
+
     /**
      * Injects an auto-generated {@code <script type="importmap">} and the {@link VCodeConsoleBridge}
      * interception script into HTML responses immediately after the opening {@code <head>} tag
@@ -339,7 +685,9 @@ public class LocalWebServer {
     public static String injectPreviewScripts(@Nullable String html, @Nullable File projectRoot) {
         String source = html != null ? html : "";
         boolean hasConsoleBridge = source.contains("window.__vcode_console_injected__");
-        boolean hasImportMap = containsImportMapTag(source);
+        boolean hasImportMap = source.contains("type=\"importmap\"")
+                || source.contains("type='importmap'")
+                || containsImportMapTag(source);
 
         if (hasConsoleBridge && hasImportMap) {
             return source;
@@ -360,7 +708,18 @@ public class LocalWebServer {
 
         int insertIndex = findOpeningHeadTagEnd(source);
         if (insertIndex < 0) {
-            insertIndex = 0;
+            Matcher doctypeMatcher = DOCTYPE_PATTERN.matcher(source);
+            if (doctypeMatcher.find()) {
+                insertIndex = doctypeMatcher.end();
+                if (insertIndex < source.length() && source.charAt(insertIndex) == '\r') {
+                    insertIndex++;
+                }
+                if (insertIndex < source.length() && source.charAt(insertIndex) == '\n') {
+                    insertIndex++;
+                }
+            } else {
+                insertIndex = 0;
+            }
         }
 
         return source.substring(0, insertIndex)
@@ -368,14 +727,135 @@ public class LocalWebServer {
                 + source.substring(insertIndex);
     }
 
+    // -------------------------------------------------------------------------
+    // Import Map Cache & State Management
+    // -------------------------------------------------------------------------
+
+    private static final Map<String, CachedImportMap> sImportMapCache = new ConcurrentHashMap<>();
+
+    private static final class CachedImportMap {
+        final long manifestCacheGeneration;
+        final long packageJsonTimestamp;
+        final long packageJsonLength;
+        final int packageJsonDocVersion;
+        final long lockFileTimestamp;
+        final long lockFileLength;
+        final int lockFileDocVersion;
+        final Map<String, String> mappings;
+        final String json;
+
+        CachedImportMap(long manifestCacheGeneration,
+                        long packageJsonTimestamp,
+                        long packageJsonLength,
+                        int packageJsonDocVersion,
+                        long lockFileTimestamp,
+                        long lockFileLength,
+                        int lockFileDocVersion,
+                        @NonNull Map<String, String> mappings,
+                        @NonNull String json) {
+            this.manifestCacheGeneration = manifestCacheGeneration;
+            this.packageJsonTimestamp = packageJsonTimestamp;
+            this.packageJsonLength = packageJsonLength;
+            this.packageJsonDocVersion = packageJsonDocVersion;
+            this.lockFileTimestamp = lockFileTimestamp;
+            this.lockFileLength = lockFileLength;
+            this.lockFileDocVersion = lockFileDocVersion;
+            this.mappings = mappings;
+            this.json = json;
+        }
+
+        boolean isValid(@NonNull File projectRoot) {
+            long currentGen = PackageManifestCache.getInstance().getGeneration();
+            if (this.manifestCacheGeneration != currentGen) {
+                return false;
+            }
+
+            File pkgJson = new File(projectRoot, "package.json");
+            long pkgMod = pkgJson.exists() ? pkgJson.lastModified() : -1L;
+            long pkgLen = pkgJson.exists() ? pkgJson.length() : -1L;
+            int pkgVer = getDocumentStoreVersion(pkgJson);
+            if (this.packageJsonTimestamp != pkgMod
+                    || this.packageJsonLength != pkgLen
+                    || this.packageJsonDocVersion != pkgVer) {
+                return false;
+            }
+
+            File lockFile = new File(projectRoot, "package-lock.json");
+            long lockMod = lockFile.exists() ? lockFile.lastModified() : -1L;
+            long lockLen = lockFile.exists() ? lockFile.length() : -1L;
+            int lockVer = getDocumentStoreVersion(lockFile);
+            return this.lockFileTimestamp == lockMod
+                    && this.lockFileLength == lockLen
+                    && this.lockFileDocVersion == lockVer;
+        }
+    }
+
+    private static int getDocumentStoreVersion(@NonNull File file) {
+        String key = UriNormalizer.normalize(file.getAbsolutePath());
+        if (key != null && DocumentStore.getInstance().isDocumentOpen(key)) {
+            TextSnapshot snap = DocumentStore.getInstance().getSnapshot(key);
+            if (snap != null) {
+                return snap.getVersion();
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Clears cached import maps for the specified project root, or across all workspaces if null.
+     */
+    public static void invalidateImportMapCache(@Nullable File projectRoot) {
+        if (projectRoot == null) {
+            sImportMapCache.clear();
+        } else {
+            sImportMapCache.remove(getCanonicalPath(projectRoot));
+        }
+    }
+
+    /**
+     * Clears all cached import maps in memory.
+     */
+    public static void clearImportMapCache() {
+        sImportMapCache.clear();
+    }
+
     /**
      * Builds the JSON payload for {@code <script type="importmap">} by scanning
-     * {@code projectRoot/node_modules/}. Leaves forward slashes unescaped while escaping {@code <}
-     * to prevent premature {@code </script>} termination.
+     * {@code projectRoot/node_modules/}. Uses the in-memory cache when package manifests
+     * and lockfiles are unchanged.
      */
     @NonNull
     public static String buildImportMapJson(@Nullable File projectRoot) {
-        Map<String, String> imports = scanNodeModulesImportMap(projectRoot);
+        if (projectRoot == null) {
+            return "{\"imports\":{}}";
+        }
+        String key = getCanonicalPath(projectRoot);
+        CachedImportMap cached = sImportMapCache.get(key);
+        if (cached != null && cached.isValid(projectRoot)) {
+            return cached.json;
+        }
+
+        Map<String, String> imports = doScanNodeModulesImportMap(projectRoot);
+        String json = formatImportMapJson(imports);
+
+        long gen = PackageManifestCache.getInstance().getGeneration();
+        File pkgJson = new File(projectRoot, "package.json");
+        long pkgMod = pkgJson.exists() ? pkgJson.lastModified() : -1L;
+        long pkgLen = pkgJson.exists() ? pkgJson.length() : -1L;
+        int pkgVer = getDocumentStoreVersion(pkgJson);
+
+        File lockFile = new File(projectRoot, "package-lock.json");
+        long lockMod = lockFile.exists() ? lockFile.lastModified() : -1L;
+        long lockLen = lockFile.exists() ? lockFile.length() : -1L;
+        int lockVer = getDocumentStoreVersion(lockFile);
+
+        sImportMapCache.put(key, new CachedImportMap(
+                gen, pkgMod, pkgLen, pkgVer, lockMod, lockLen, lockVer, imports, json));
+        return json;
+    }
+
+    @NonNull
+    private static String formatImportMapJson(@NonNull Map<String, String> imports) {
         if (imports.isEmpty()) {
             return "{\"imports\":{}}";
         }
@@ -398,14 +878,27 @@ public class LocalWebServer {
 
     /**
      * Scans {@code projectRoot/node_modules/} for installed scoped and unscoped packages
-     * and resolves each package's browser entry path (prioritizing {@code "module"},
-     * ESM {@code "exports"}, {@code "browser"}, and {@code "main"}).
+     * and resolves each package's browser entry path, trailing-slash subpath prefix,
+     * and explicit exports subpath mappings. Caches the result in memory per projectRoot.
      */
     @NonNull
     public static Map<String, String> scanNodeModulesImportMap(@Nullable File projectRoot) {
         if (projectRoot == null) {
             return Collections.emptyMap();
         }
+        String key = getCanonicalPath(projectRoot);
+        CachedImportMap cached = sImportMapCache.get(key);
+        if (cached != null && cached.isValid(projectRoot)) {
+            return cached.mappings;
+        }
+
+        buildImportMapJson(projectRoot);
+        CachedImportMap updated = sImportMapCache.get(key);
+        return updated != null ? updated.mappings : Collections.emptyMap();
+    }
+
+    @NonNull
+    private static Map<String, String> doScanNodeModulesImportMap(@NonNull File projectRoot) {
         File nodeModulesDir = new File(projectRoot, "node_modules");
         if (!nodeModulesDir.isDirectory()) {
             return Collections.emptyMap();
@@ -452,7 +945,69 @@ public class LocalWebServer {
                                           @NonNull File packageDir) {
         String entryRelPath = resolvePackageEntryRelativePath(packageDir);
         if (entryRelPath != null && !entryRelPath.isEmpty()) {
+            // Root package mapping
             importMap.put(packageName, "/node_modules/" + packageName + "/" + entryRelPath);
+        }
+
+        // Emit any explicit subpath mappings declared in the package's "exports" field
+        addSubpathExportsMappings(importMap, packageName, packageDir);
+
+        // Fallback trailing-slash prefix mapping if "exports" did not define a custom "pkg/" prefix mapping
+        if (!importMap.containsKey(packageName + "/")) {
+            importMap.put(packageName + "/", "/node_modules/" + packageName + "/");
+        }
+    }
+
+    private static void addSubpathExportsMappings(@NonNull Map<String, String> importMap,
+                                                 @NonNull String packageName,
+                                                 @NonNull File packageDir) {
+        File pkgJsonFile = new File(packageDir, "package.json");
+        String pkgJsonText = readPackageJsonText(pkgJsonFile);
+        if (pkgJsonText == null || pkgJsonText.trim().isEmpty()) {
+            return;
+        }
+
+        try {
+            JSONObject json = new JSONObject(pkgJsonText);
+            if (!json.has("exports") || json.isNull("exports")) {
+                return;
+            }
+            Object exportsObj = json.get("exports");
+            if (!(exportsObj instanceof JSONObject)) {
+                return;
+            }
+            JSONObject expMap = (JSONObject) exportsObj;
+            Iterator<String> keys = expMap.keys();
+            while (keys.hasNext()) {
+                String subKey = keys.next();
+                if (subKey == null || ".".equals(subKey) || !subKey.startsWith("./")) {
+                    continue;
+                }
+                String subpathName = subKey.substring(2);
+                String targetCandidate = extractExportEntry(expMap.opt(subKey));
+                if (targetCandidate == null || isDeclarationFile(targetCandidate)) {
+                    continue;
+                }
+                String normalizedTarget = normalizeRelativeWithinPackage(targetCandidate);
+                if (normalizedTarget == null || normalizedTarget.isEmpty()) {
+                    continue;
+                }
+
+                if (subKey.endsWith("/*") && normalizedTarget.endsWith("/*")) {
+                    // Wildcard subpath mapping: strip trailing '*' from both so both end in '/' per WHATWG spec
+                    String keySub = subpathName.substring(0, subpathName.length() - 1);
+                    String keyPrefix = packageName + "/" + keySub;
+                    String targetDir = normalizedTarget.substring(0, normalizedTarget.length() - 1);
+                    if (!targetDir.endsWith("/")) {
+                        targetDir += "/";
+                    }
+                    importMap.put(keyPrefix, "/node_modules/" + packageName + "/" + targetDir);
+                } else if (!subKey.contains("*") && !normalizedTarget.contains("*")) {
+                    // Exact subpath mapping (e.g. "./feature": "./dist/feature.js")
+                    importMap.put(packageName + "/" + subpathName, "/node_modules/" + packageName + "/" + normalizedTarget);
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -795,6 +1350,13 @@ public class LocalWebServer {
         if (lower.endsWith(".woff")) return "font/woff";
         if (lower.endsWith(".woff2")) return "font/woff2";
         if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".otf")) return "font/otf";
+        if (lower.endsWith(".mp4")) return "video/mp4";
+        if (lower.endsWith(".webm")) return "video/webm";
+        if (lower.endsWith(".ogg")) return "audio/ogg";
+        if (lower.endsWith(".mp3")) return "audio/mpeg";
+        if (lower.endsWith(".wav")) return "audio/wav";
+        if (lower.endsWith(".flac")) return "audio/flac";
         return "text/plain";
     }
 
@@ -995,6 +1557,204 @@ public class LocalWebServer {
         }
         int slash = uriString.lastIndexOf('/');
         return (slash >= 0 && slash < uriString.length() - 1) ? uriString.substring(slash + 1) : uriString;
+    }
+
+    // -------------------------------------------------------------------------
+    // CommonJS-to-ESM Transpilation & Binary Streaming Helpers
+    // -------------------------------------------------------------------------
+
+    private static final Pattern ESM_EXPORT_PATTERN = Pattern.compile("(?m)^\\s*export(?:\\s+|\\{|\\*)");
+    private static final Pattern ESM_IMPORT_PATTERN = Pattern.compile("(?m)^\\s*import(?:\\s+|\\{|\\*|['\"])");
+    private static final Pattern CJS_EXPORTS_INDICATOR_PATTERN = Pattern.compile("\\b(?:module\\.exports|exports\\.)");
+    private static final Pattern STATIC_NAMED_EXPORT_PATTERN =
+            Pattern.compile("(?:^|[^\\w$.])(?:module\\.)?exports\\.([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*=(?!=)");
+    private static final Pattern OBJECT_LITERAL_EXPORTS_PATTERN =
+            Pattern.compile("(?:^|[^\\w$.])(?:module\\.)?exports\\s*=\\s*\\{([^}]+)\\}");
+    private static final Pattern OBJECT_KEY_PATTERN =
+            Pattern.compile("(?:^|[,{\\s])(?:([a-zA-Z_$][a-zA-Z0-9_$]*)|['\"]([a-zA-Z_$][a-zA-Z0-9_$]*)['\"])\\s*(?::|(?=[,}])|\\()");
+
+    private static final Set<String> RESERVED_JS_WORDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+            "delete", "do", "else", "export", "extends", "finally", "for", "function",
+            "if", "import", "in", "instanceof", "new", "return", "super", "switch",
+            "this", "throw", "try", "typeof", "var", "void", "while", "with", "yield",
+            "enum", "implements", "interface", "let", "package", "private", "protected",
+            "public", "static", "await", "abstract", "boolean", "byte", "char", "double",
+            "final", "float", "goto", "int", "long", "native", "short", "synchronized",
+            "throws", "transient", "volatile", "null", "true", "false", "NaN", "undefined"
+    )));
+
+    /**
+     * Determines whether the given JavaScript source from node_modules is a CommonJS module
+     * that should be wrapped in an ESM compatibility shim.
+     */
+    public static boolean isCommonJsModule(@NonNull String code,
+                                           @Nullable File jsFile,
+                                           @Nullable File projectRoot) {
+        if (jsFile != null) {
+            String fileName = jsFile.getName().toLowerCase(Locale.ROOT);
+            if (fileName.endsWith(".mjs")) {
+                return false;
+            }
+            File pkgJson = findEnclosingPackageJson(jsFile, projectRoot);
+            if (pkgJson != null && pkgJson.isFile()) {
+                String pkgText = readPackageJsonText(pkgJson);
+                if (pkgText != null && !pkgText.trim().isEmpty()) {
+                    try {
+                        JSONObject json = new JSONObject(pkgText);
+                        if ("module".equalsIgnoreCase(json.optString("type", null))) {
+                            return false;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+
+        if (ESM_EXPORT_PATTERN.matcher(code).find() || ESM_IMPORT_PATTERN.matcher(code).find()) {
+            return false;
+        }
+
+        return CJS_EXPORTS_INDICATOR_PATTERN.matcher(code).find();
+    }
+
+    /**
+     * Finds the nearest enclosing package.json by walking up the directory tree
+     * until reaching node_modules root or the project root.
+     */
+    @Nullable
+    public static File findEnclosingPackageJson(@NonNull File target, @Nullable File projectRoot) {
+        File dir = target.isDirectory() ? target : target.getParentFile();
+        while (dir != null) {
+            File candidate = new File(dir, "package.json");
+            if (candidate.isFile()) {
+                return candidate;
+            }
+            if ("node_modules".equals(dir.getName())) {
+                break;
+            }
+            if (projectRoot != null && dir.equals(projectRoot)) {
+                break;
+            }
+            dir = dir.getParentFile();
+        }
+        return null;
+    }
+
+    /**
+     * Wraps a CommonJS source string into a browser-executable ES module compatibility shim.
+     */
+    @NonNull
+    public static String wrapCommonJsToEsm(@NonNull String cjsCode) {
+        Set<String> namedExports = findStaticNamedExports(cjsCode);
+
+        StringBuilder sb = new StringBuilder(cjsCode.length() + 512);
+        sb.append("const __vcode_module = { exports: {} };\n");
+        sb.append("const __vcode_exports = __vcode_module.exports;\n");
+        sb.append("function __vcode_require(id) { return undefined; }\n");
+        sb.append("(function(module, exports, require, process) {\n");
+        sb.append(cjsCode);
+        if (!cjsCode.endsWith("\n")) {
+            sb.append('\n');
+        }
+        sb.append("})(__vcode_module, __vcode_exports, __vcode_require, { env: { NODE_ENV: 'development' } });\n");
+        sb.append("export default __vcode_module.exports;\n");
+
+        for (String named : namedExports) {
+            sb.append("export const ")
+                    .append(named)
+                    .append(" = (__vcode_module.exports != null ? __vcode_module.exports.")
+                    .append(named)
+                    .append(" : undefined);\n");
+        }
+
+        return sb.toString();
+    }
+
+    /**
+     * Scans CommonJS code for static property assignments like exports.foo = ... or module.exports.foo = ...,
+     * as well as simple object-literal keys from module.exports = { key1, key2: val, ... }.
+     */
+    @NonNull
+    public static Set<String> findStaticNamedExports(@NonNull String code) {
+        Set<String> names = new LinkedHashSet<>();
+
+        // 1. Direct assignments: exports.foo = ... or module.exports.foo = ...
+        Matcher directMatcher = STATIC_NAMED_EXPORT_PATTERN.matcher(code);
+        while (directMatcher.find()) {
+            String name = directMatcher.group(1);
+            if (name != null && !name.isEmpty() && !RESERVED_JS_WORDS.contains(name)) {
+                names.add(name);
+            }
+        }
+
+        // 2. Object literal assignments: module.exports = { key1, key2: val, ... }
+        Matcher objMatcher = OBJECT_LITERAL_EXPORTS_PATTERN.matcher(code);
+        while (objMatcher.find()) {
+            String body = objMatcher.group(1);
+            if (body != null) {
+                Matcher keyMatcher = OBJECT_KEY_PATTERN.matcher(body);
+                while (keyMatcher.find()) {
+                    String name = keyMatcher.group(1);
+                    if (name == null || name.isEmpty()) {
+                        name = keyMatcher.group(2);
+                    }
+                    if (name != null && !name.isEmpty() && !RESERVED_JS_WORDS.contains(name)) {
+                        names.add(name);
+                    }
+                }
+            }
+        }
+
+        return names;
+    }
+
+    public static boolean isNodeModulesJsPath(@Nullable String path) {
+        if (path == null) return false;
+        String lower = path.replace('\\', '/').toLowerCase(Locale.ROOT);
+        return (lower.contains("/node_modules/") || lower.startsWith("node_modules/"))
+                && (lower.endsWith(".js") || lower.endsWith(".cjs"));
+    }
+
+    public static boolean isBinaryAsset(@Nullable String mimeType, @Nullable String fileName) {
+        if (mimeType != null) {
+            String lower = mimeType.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("video/")
+                    || lower.startsWith("audio/")
+                    || lower.startsWith("font/")
+                    || "application/wasm".equals(lower)
+                    || "application/octet-stream".equals(lower)) {
+                return true;
+            }
+            if (lower.startsWith("image/") && !"image/svg+xml".equals(lower)) {
+                return true;
+            }
+        }
+        if (fileName != null) {
+            String lower = fileName.toLowerCase(Locale.ROOT);
+            return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                    || lower.endsWith(".gif") || lower.endsWith(".webp") || lower.endsWith(".ico")
+                    || lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".ogg")
+                    || lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".flac")
+                    || lower.endsWith(".wasm")
+                    || lower.endsWith(".woff") || lower.endsWith(".woff2") || lower.endsWith(".ttf") || lower.endsWith(".otf");
+        }
+        return false;
+    }
+
+    @Nullable
+    private static File resolveFileWithinRoot(@NonNull File root, @NonNull String pathHint) {
+        String rel = normalizeRelativePath(pathHint);
+        return rel != null ? new File(root, rel) : null;
+    }
+
+    @NonNull
+    public static String getCanonicalPath(@NonNull File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception e) {
+            return file.getAbsolutePath();
+        }
     }
 
     private static final class ParsedTarget {
