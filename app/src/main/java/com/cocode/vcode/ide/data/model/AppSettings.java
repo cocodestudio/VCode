@@ -3,6 +3,15 @@ package com.cocode.vcode.ide.data.model;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * Data model for global and project-level settings (editor preferences, Git defaults, appearance, preview, and auto-save).
  */
@@ -27,11 +36,20 @@ public class AppSettings {
     public boolean deleteMatchingPairs = true;
     public boolean forceLargeFileHighlighting = false;
     public boolean showQuickSymbolBar = true;
-    public java.util.List<String> quickSymbols = null;
+    public List<String> quickSymbols = null;
 
-    public static final java.util.List<String> DEFAULT_QUICK_SYMBOLS = java.util.Collections.unmodifiableList(
-            java.util.Arrays.asList("Tab", "{", "}", "(", ")", "[", "]", ";", ":", "\"", "'", "=", ">", "<", "!", "/", "->", "=>")
+    public static final List<String> DEFAULT_QUICK_SYMBOLS = Collections.unmodifiableList(
+            Arrays.asList("Tab", "{", "}", "(", ")", "[", "]", ";", ":", "\"", "'", "=", ">", "<", "!", "/", "->", "=>")
     );
+
+    /**
+     * Set of configuration keys that have been overridden by project-local configuration.
+     * This metadata allows global settings persistence to preserve global defaults
+     * rather than saving project-specific overrides into global user preferences.
+     */
+    @NonNull
+    private final Set<String> projectOverrideKeys = new HashSet<>();
+    private final Map<String, Object> projectOverrideValues = new HashMap<>();
 
     // JSON Validation & Formatting
     public int jsonIndentSize = 2;
@@ -119,6 +137,53 @@ public class AppSettings {
 
         this.confirmOnTabClose = other.confirmOnTabClose;
         this.confirmOnProjectDelete = other.confirmOnProjectDelete;
+
+        if (other.projectOverrideKeys != null) {
+            this.projectOverrideKeys.addAll(other.projectOverrideKeys);
+        }
+        if (other.projectOverrideValues != null) {
+            this.projectOverrideValues.putAll(other.projectOverrideValues);
+        }
+    }
+
+    public boolean hasProjectOverride(@NonNull String key) {
+        return projectOverrideKeys.contains(key);
+    }
+
+    public void markProjectOverride(@NonNull String key, @Nullable Object value) {
+        projectOverrideKeys.add(key);
+        if (value != null) {
+            projectOverrideValues.put(key, value);
+        }
+    }
+
+    public void markProjectOverride(@NonNull String key) {
+        markProjectOverride(key, null);
+    }
+
+    @Nullable
+    public Object getProjectOverrideValue(@NonNull String key) {
+        return projectOverrideValues.get(key);
+    }
+
+    @NonNull
+    public Map<String, Object> getProjectOverrideValues() {
+        return Collections.unmodifiableMap(projectOverrideValues);
+    }
+
+    public void removeProjectOverride(@NonNull String key) {
+        projectOverrideKeys.remove(key);
+        projectOverrideValues.remove(key);
+    }
+
+    public void clearProjectOverrides() {
+        projectOverrideKeys.clear();
+        projectOverrideValues.clear();
+    }
+
+    @NonNull
+    public Set<String> getProjectOverrideKeys() {
+        return Collections.unmodifiableSet(projectOverrideKeys);
     }
 
     public boolean isDesktopTerminalEnabled() {
@@ -161,19 +226,19 @@ public class AppSettings {
         this.showQuickSymbolBar = show;
     }
 
-    public java.util.List<String> getQuickSymbols() {
+    public List<String> getQuickSymbols() {
         return quickSymbols;
     }
 
-    public void setQuickSymbols(java.util.List<String> symbols) {
-        this.quickSymbols = symbols != null ? new java.util.ArrayList<>(symbols) : null;
+    public void setQuickSymbols(List<String> symbols) {
+        this.quickSymbols = symbols != null ? new ArrayList<>(symbols) : null;
     }
 
-    public java.util.List<String> getQuickSymbolsList() {
+    public List<String> getQuickSymbolsList() {
         if (quickSymbols == null || quickSymbols.isEmpty()) {
-            return new java.util.ArrayList<>(DEFAULT_QUICK_SYMBOLS);
+            return new ArrayList<>(DEFAULT_QUICK_SYMBOLS);
         }
-        return new java.util.ArrayList<>(quickSymbols);
+        return new ArrayList<>(quickSymbols);
     }
 
     /**

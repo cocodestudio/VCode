@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * EditorViewModel serves as the centralized state manager for the EditorActivity.
@@ -94,18 +95,9 @@ public class EditorViewModel extends ViewModel {
     private boolean skipDefaultFileOpen = false;
     private boolean isFromIntent = false;
 
-    private final SettingsRepository.OnSettingsChangedListener settingsChangedListener = updated -> {
-        // Push the updated global snapshot immediately on the main thread for snappy slider/toggle
-        // updates, then reconcile any project-level overrides asynchronously when a project is open.
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            settingsLiveData.setValue(updated);
-        } else {
-            settingsLiveData.postValue(updated);
-        }
-        if (projectRoot != null) {
-            reloadSettings();
-        }
-    };
+    private final AtomicLong settingsSequence = new AtomicLong(0);
+
+    private final SettingsRepository.OnSettingsChangedListener settingsChangedListener;
 
     private final com.cocode.vcode.ide.core.event.WorkspaceEventManager.WorkspaceSyncListener workspaceSyncListener =
             (changedRoot, forceReloadPaths, alreadyDeltaIndexed) -> {
@@ -123,6 +115,17 @@ public class EditorViewModel extends ViewModel {
         this.stateRepo = stateRepo;
         this.settingsRepo = settingsRepo;
         this.projectRepo = projectRepo;
+        this.settingsChangedListener = updated -> {
+            final long seq = settingsSequence.incrementAndGet();
+            // When a project is open, re-layer the project's local overrides on top of the updated
+            // global settings snapshot so rapid slider drags do not erase project-specific tabSize or wordWrap.
+            AppSettings effective = (projectRoot != null) ? this.settingsRepo.loadMergedSettings(projectRoot) : updated;
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                settingsLiveData.setValue(effective);
+            } else {
+                settingsLiveData.postValue(effective);
+            }
+        };
         this.settingsRepo.addListener(settingsChangedListener);
         reloadSettings();
         com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().addSyncListener(workspaceSyncListener);
@@ -351,9 +354,14 @@ public class EditorViewModel extends ViewModel {
      * Loads the latest application settings from the repository and updates the LiveData.
      */
     public void reloadSettings() {
+        final long seq = settingsSequence.incrementAndGet();
         ExecutorProvider.getInstance().runOnIo(() -> {
             AppSettings freshSettings = projectRoot != null ? settingsRepo.loadMergedSettings(projectRoot) : settingsRepo.loadSettings();
-            ExecutorProvider.getInstance().runOnMain(() -> settingsLiveData.setValue(freshSettings));
+            ExecutorProvider.getInstance().runOnMain(() -> {
+                if (settingsSequence.get() == seq) {
+                    settingsLiveData.setValue(freshSettings);
+                }
+            });
         });
     }
 

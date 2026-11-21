@@ -18,6 +18,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
 import android.view.KeyEvent;
@@ -39,6 +40,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
@@ -175,6 +177,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     private int totalVisualRows;
     private boolean visualLayoutPending = false;
     private boolean isSettingSelectionFromIme = false;
+    private boolean isAdjustingScrollForConfiguration = false;
     // Rendering and paint state
     private float charWidth;
     private float spaceWidth;
@@ -715,6 +718,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         int h = Math.max(resolveSize(contentHeight, heightMeasureSpec),
                 MeasureSpec.getSize(heightMeasureSpec));
         setMeasuredDimension(w, h);
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        repositionVisiblePopups();
     }
 
     @Override
@@ -1407,7 +1416,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     @Override
     protected void onScrollChanged(int horiz, int vert, int oldHoriz, int oldVert) {
         super.onScrollChanged(horiz, vert, oldHoriz, oldVert);
-        if (documentationPopup != null && documentationPopup.isHoverMode()) {
+        if (!isAdjustingScrollForConfiguration && documentationPopup != null && documentationPopup.isHoverMode()) {
             documentationPopup.dismiss();
         }
         if (scrollChangeListener != null) scrollChangeListener.onScrollChanged(horiz, vert);
@@ -1549,7 +1558,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                         return true;
                     }
                     // Fall through to accept suggestion
-                case KeyEvent.KEYCODE_ENTER: {
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER: {
                     CompletionItem selected = autoCompletePopup.getSelectedItem();
                     if (selected != null) {
                         insertCompletion(selected);
@@ -1562,6 +1572,12 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     dismissAutoCompletePopup();
                     return true;
             }
+        }
+
+        // Modal precedence 1b: active floating popups (signature hint, hover doc, documentation) consume Escape
+        if (!hasCommandModifier && keyCode == KeyEvent.KEYCODE_ESCAPE && isAnyFloatingPopupShowing()) {
+            dismissAllFloatingPopups();
+            return true;
         }
 
         // Modal precedence 2: active snippet session owns Tab/Shift+Tab tabstop jumps and Escape cancel
@@ -1607,6 +1623,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
 
         if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            if (isAnyFloatingPopupShowing()) {
+                dismissAllFloatingPopups();
+                return true;
+            }
             if (autoCompletePopup != null && autoCompletePopup.isShowing()) {
                 autoCompletePopup.dismiss();
                 return true;
@@ -2963,6 +2983,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return (signatureHintPopup != null && signatureHintPopup.isShowing()) || pendingSignatureHelp != null;
     }
 
+    public boolean isSignatureHintShowing() {
+        return signatureHintPopup != null && signatureHintPopup.isShowing();
+    }
+
     public void showHoverDoc(com.cocode.vcode.ide.core.lsp.HoverInfo info) {
         if (info == null || hoverDocPopup == null) {
             dismissHoverDoc();
@@ -2980,6 +3004,26 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     public boolean isHoverDocVisible() {
         return hoverDocPopup != null && hoverDocPopup.isShowing();
+    }
+
+    public boolean isHoverDocShowing() {
+        return hoverDocPopup != null && hoverDocPopup.isShowing();
+    }
+
+    public boolean isDocumentationPopupShowing() {
+        return documentationPopup != null && documentationPopup.isShowing();
+    }
+
+    public boolean isAnyFloatingPopupShowing() {
+        return isSignatureHintShowing() || isHoverDocShowing() || isDocumentationPopupShowing();
+    }
+
+    public void dismissAllFloatingPopups() {
+        dismissSignatureHint();
+        dismissHoverDoc();
+        if (documentationPopup != null && documentationPopup.isShowing()) {
+            documentationPopup.dismiss();
+        }
     }
 
     public DocumentationPopup getDocumentationPopup() {
@@ -3751,19 +3795,20 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             return;
         }
         boolean wordWrapChanged = (this.wordWrap != settings.wordWrap);
-        int topLogicalLine = 0;
-        int subRowOffset = 0;
-        if (wordWrapChanged) {
-            int scrollY = getScrollY();
-            int topVisualRow = lineHeightPx > 0 ? scrollY / lineHeightPx : 0;
-            topLogicalLine = visualRowToLogicalLine(topVisualRow);
-            subRowOffset = lineHeightPx > 0 ? scrollY % lineHeightPx : 0;
-        }
+        boolean fontSizeChanged = Math.abs(this.fontSizeSp - settings.getFontSize()) > 0.01f;
+        int scrollY = getScrollY();
+        int oldLineHeight = this.lineHeightPx;
+        int topVisualRow = oldLineHeight > 0 ? scrollY / oldLineHeight : 0;
+        int topLogicalLine = visualRowToLogicalLine(topVisualRow);
+        int subRowOffset = oldLineHeight > 0 ? scrollY % oldLineHeight : 0;
 
         Typeface codeFont = textPaint.getTypeface();
         if (codeFont == null) {
             codeFont = FontManager.getInstance().getCodeFont(getContext());
         }
+        float oldCharWidth = this.charWidth;
+        int oldTabSize = this.tabSize;
+
         applyFontMetrics(settings.getFontSize(), codeFont);
         applyTabSizeInternal(settings.tabSize);
         this.insertSpaces = settings.insertSpaces;
@@ -3779,18 +3824,45 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         setForceLargeFileHighlighting(settings.forceLargeFileHighlighting);
 
         syncLineMetricsToGutter();
-        invalidateAndRebuildVisualLayout();
+
+        int lineCount = content != null ? content.lineCount() : 0;
+        boolean charWidthOrTabChanged = Math.abs(this.charWidth - oldCharWidth) > 0.001f || this.tabSize != oldTabSize;
+        boolean shouldThrottleWrap = this.wordWrap && charWidthOrTabChanged && lineCount > 500;
+
+        if (shouldThrottleWrap) {
+            int viewH = getHeight();
+            if (viewH <= 0 && getResources() != null && getResources().getDisplayMetrics() != null) {
+                viewH = getResources().getDisplayMetrics().heightPixels;
+            }
+            int visibleRowCount = Math.max(1, viewH / Math.max(1, lineHeightPx));
+            int firstVisibleLine = Math.max(0, Math.min(lineCount - 1, topLogicalLine));
+            int lastVisibleLine = Math.min(lineCount - 1, firstVisibleLine + visibleRowCount);
+            int windowStart = Math.max(0, firstVisibleLine - 10);
+            int windowEnd = Math.min(lineCount - 1, lastVisibleLine + 50);
+
+            rebuildVisualLayoutViewportWindow(windowStart, windowEnd);
+        } else {
+            invalidateAndRebuildVisualLayout();
+        }
+
         requestLayout();
         invalidate();
 
-        if (wordWrapChanged) {
+        if (wordWrapChanged || fontSizeChanged) {
             int newTopVisualRow = visualRowOf(topLogicalLine);
             int targetScrollY = Math.max(0, newTopVisualRow * lineHeightPx + subRowOffset);
             boolean targetWordWrap = this.wordWrap;
-            post(() -> scrollTo(targetWordWrap ? 0 : getScrollX(), targetScrollY));
+            post(() -> {
+                isAdjustingScrollForConfiguration = true;
+                try {
+                    scrollTo(targetWordWrap ? 0 : getScrollX(), targetScrollY);
+                } finally {
+                    isAdjustingScrollForConfiguration = false;
+                }
+            });
         }
 
-        repositionVisiblePopups();
+        postOnAnimation(this::repositionVisiblePopups);
     }
 
     public void setTextSize(float sizeSp) {
@@ -3799,7 +3871,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         invalidateAndRebuildVisualLayout();
         requestLayout();
         invalidate();
-        repositionVisiblePopups();
+        postOnAnimation(this::repositionVisiblePopups);
     }
 
     private void applyFontMetrics(float sizeSp, @Nullable Typeface typeface) {
@@ -3984,6 +4056,10 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     public int getEditorLineHeight() {
+        return lineHeightPx;
+    }
+
+    public int getLineHeightPx() {
         return lineHeightPx;
     }
 
@@ -4677,28 +4753,44 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
     }
 
-    private void rebuildVisualLayout() {
-        int n = content.lineCount();
-        if (lineCollapsedMask == null || lineCollapsedMask.length < n) {
-            lineCollapsedMask = new boolean[n + 64];
+    private void updateLineCollapsedMask(int lineCount) {
+        if (lineCollapsedMask == null || lineCollapsedMask.length < lineCount) {
+            lineCollapsedMask = new boolean[lineCount + 64];
         } else {
-            java.util.Arrays.fill(lineCollapsedMask, false);
+            Arrays.fill(lineCollapsedMask, false);
         }
 
         if (!collapsedStartLines.isEmpty() && !foldingRanges.isEmpty()) {
             for (int i = 0; i < foldingRanges.size(); i++) {
-                com.cocode.vcode.ide.core.lsp.model.FoldingRange fr = foldingRanges.get(i);
+                FoldingRange fr = foldingRanges.get(i);
                 if (collapsedStartLines.contains(fr.startLine)) {
                     int start = Math.max(0, fr.startLine + 1);
-                    int end = Math.min(n - 1, fr.endLine);
+                    int end = Math.min(lineCount - 1, fr.endLine);
                     for (int l = start; l <= end; l++) {
                         lineCollapsedMask[l] = true;
                     }
                 }
             }
         }
+    }
 
-        if (!wordWrap || getWidth() <= 0) {
+    private void rebuildVisualLayout() {
+        rebuildVisualLayout(false);
+    }
+
+    private void rebuildVisualLayout(boolean reuseExistingBreaks) {
+        if (content == null) {
+            return;
+        }
+        int n = content.lineCount();
+        updateLineCollapsedMask(n);
+
+        int availableWidth = getWidth() - getPaddingLeft() - getPaddingRight();
+        if (availableWidth <= 0 && getResources() != null && getResources().getDisplayMetrics() != null) {
+            availableWidth = getResources().getDisplayMetrics().widthPixels - getPaddingLeft() - getPaddingRight();
+        }
+
+        if (!wordWrap || availableWidth <= 0) {
             if (visualRowStarts == null || visualRowStarts.length < n + 1)
                 visualRowStarts = new int[n + 65];
             int row = 0;
@@ -4720,7 +4812,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (lineWrapBreaks == null || lineWrapBreaks.length < n)
             lineWrapBreaks = new int[n + 64][];
 
-        int charsPerRow = Math.max(1, (int) ((getWidth() - getPaddingLeft() - getPaddingRight()) / charWidth));
+        int charsPerRow = Math.max(1, (int) (availableWidth / charWidth));
+        boolean widthMatches = (cachedWrapCharsPerRow == charsPerRow);
         cachedWrapCharsPerRow = charsPerRow;
 
         int row = 0;
@@ -4730,13 +4823,156 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 lineWrapBreaks[i] = null;
                 continue;
             }
-            int lineLen = content.lineLength(i);
-            int[] breaks = WordWrapHelper.computeLineWrapBreaks(content.getLine(i), lineLen, charsPerRow, tabSize);
-            lineWrapBreaks[i] = breaks;
+            int[] breaks;
+            if (reuseExistingBreaks && lineWrapBreaks != null && i < lineWrapBreaks.length) {
+                breaks = lineWrapBreaks[i];
+            } else if (widthMatches && lineWrapBreaks != null && i < lineWrapBreaks.length) {
+                breaks = lineWrapBreaks[i];
+            } else {
+                int lineLen = content.lineLength(i);
+                breaks = WordWrapHelper.computeLineWrapBreaks(content.getLine(i), lineLen, charsPerRow, tabSize);
+                lineWrapBreaks[i] = breaks;
+            }
             row += (breaks != null ? breaks.length : 1);
         }
         visualRowStarts[n] = row;
         totalVisualRows = row;
+    }
+
+    /**
+     * Recomputes word-wrap break offsets synchronously only for the visible viewport window,
+     * maintaining high frame rates (60-120 FPS) during slider adjustments on large files,
+     * and schedules off-screen line wrapping asynchronously on a background worker thread.
+     */
+    private void rebuildVisualLayoutViewportWindow(int windowStart, int windowEnd) {
+        if (content == null) {
+            return;
+        }
+        int n = content.lineCount();
+        updateLineCollapsedMask(n);
+
+        int availableWidth = getWidth() - getPaddingLeft() - getPaddingRight();
+        if (availableWidth <= 0 && getResources() != null && getResources().getDisplayMetrics() != null) {
+            availableWidth = getResources().getDisplayMetrics().widthPixels - getPaddingLeft() - getPaddingRight();
+        }
+        float availableWrapWidth = Math.max(1f, (float) availableWidth);
+        int charsPerRow = Math.max(1, (int) (availableWrapWidth / charWidth));
+        cachedWrapCharsPerRow = charsPerRow;
+
+        if (visualRowStarts == null || visualRowStarts.length < n + 1) {
+            visualRowStarts = new int[n + 65];
+        }
+        if (lineWrapBreaks == null || lineWrapBreaks.length < n) {
+            lineWrapBreaks = new int[n + 64][];
+        }
+
+        int row = 0;
+        for (int i = 0; i < n; i++) {
+            visualRowStarts[i] = row;
+            if (lineCollapsedMask[i]) {
+                lineWrapBreaks[i] = null;
+                continue;
+            }
+            if (i >= windowStart && i <= windowEnd) {
+                int lineLen = content.lineLength(i);
+                lineWrapBreaks[i] = WordWrapHelper.computeLineWrapBreaks(content.getLine(i), lineLen, charsPerRow, tabSize);
+            } else {
+                lineWrapBreaks[i] = null;
+            }
+            int[] breaks = lineWrapBreaks[i];
+            row += (breaks != null ? breaks.length : 1);
+        }
+        visualRowStarts[n] = row;
+        totalVisualRows = row;
+
+        scheduleOffscreenWordWrapRecompute(windowStart, windowEnd, availableWrapWidth);
+    }
+
+    private final AtomicInteger wrapRecomputeSeq = new AtomicInteger(0);
+
+    private void scheduleOffscreenWordWrapRecompute(int windowStart, int windowEnd, float availableWrapWidth) {
+        if (content == null) {
+            return;
+        }
+        wrapRecomputeSeq.incrementAndGet();
+        final int seq = wrapRecomputeSeq.get();
+        final TextPaint workerPaint = new TextPaint(this.textPaint);
+        final Content.ContentSnapshot snapshot = this.content.snapshot();
+        final int targetTabSize = this.tabSize;
+        final float targetWrapWidth = availableWrapWidth;
+        final float targetCharWidth = this.charWidth;
+        final int lineCount = snapshot.lineCount();
+
+        Scheduler.getInstance().runOnCpu(() -> {
+            if (wrapRecomputeSeq.get() != seq) {
+                return;
+            }
+            float charW = workerPaint.measureText("m");
+            float effectiveCharWidth = (charW > 2.01f) ? charW : targetCharWidth;
+            int workerCharsPerRow = Math.max(1, (int) (targetWrapWidth / Math.max(1f, effectiveCharWidth)));
+
+            int[][] offscreenBreaks = new int[lineCount][];
+            for (int i = 0; i < lineCount; i++) {
+                if (wrapRecomputeSeq.get() != seq) {
+                    return;
+                }
+                if (i >= windowStart && i <= windowEnd) {
+                    continue;
+                }
+                if (lineCollapsedMask != null && i < lineCollapsedMask.length && lineCollapsedMask[i]) {
+                    offscreenBreaks[i] = null;
+                    continue;
+                }
+                int lineLen = snapshot.lineLength(i);
+                String lineText = snapshot.getLine(i);
+                offscreenBreaks[i] = WordWrapHelper.computeLineWrapBreaks(
+                        lineText, lineLen, workerCharsPerRow, targetTabSize);
+            }
+
+            if (wrapRecomputeSeq.get() != seq) {
+                return;
+            }
+
+            post(() -> {
+                if (wrapRecomputeSeq.get() != seq || !wordWrap || content == null || content.lineCount() != lineCount) {
+                    return;
+                }
+                // 1. Record the current visual anchor (topLogicalLine and topSubRowOffset) BEFORE merging
+                // the off-screen breaks and calling rebuildVisualLayout().
+                int currentScrollY = getScrollY();
+                int topVisualRow = lineHeightPx > 0 ? currentScrollY / lineHeightPx : 0;
+                int topLogicalLine = visualRowToLogicalLine(topVisualRow);
+                int topSubRowOffset = lineHeightPx > 0 ? currentScrollY % lineHeightPx : 0;
+
+                if (lineWrapBreaks == null || lineWrapBreaks.length < lineCount) {
+                    lineWrapBreaks = new int[lineCount + 64][];
+                }
+                for (int i = 0; i < lineCount; i++) {
+                    if (i < windowStart || i > windowEnd) {
+                        lineWrapBreaks[i] = offscreenBreaks[i];
+                    }
+                }
+
+                rebuildVisualLayout(true);
+
+                // 2. Restore scrollY to anchor topLogicalLine + topSubRowOffset after rebuildVisualLayout()
+                // (preserving viewport stability as lines above the viewport expand/contract).
+                int newTopVisualRow = visualRowOf(topLogicalLine);
+                int restoredScrollY = Math.max(0, newTopVisualRow * lineHeightPx + topSubRowOffset);
+                isAdjustingScrollForConfiguration = true;
+                try {
+                    scrollTo(getScrollX(), restoredScrollY);
+                } finally {
+                    isAdjustingScrollForConfiguration = false;
+                }
+
+                // 3. Call syncLineMetricsToGutter(), invalidate(), and postOnAnimation(this::repositionVisiblePopups).
+                syncLineMetricsToGutter();
+                requestLayout();
+                invalidate();
+                postOnAnimation(this::repositionVisiblePopups);
+            });
+        });
     }
 
     private int getSubRowCount(int line) {
@@ -4756,7 +4992,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return WordWrapHelper.getSubRowEnd(lineWrapBreaks[line], sr, lineLen);
     }
 
-    private int visualRowOf(int logicalLine) {
+    public int visualRowOf(int logicalLine) {
         if (visualRowStarts == null || logicalLine >= visualRowStarts.length) return logicalLine;
         return visualRowStarts[logicalLine];
     }
@@ -4780,10 +5016,11 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return visualRowOf(logicalLine) + visualSubRow(logicalLine, col);
     }
 
-    int visualRowToLogicalLine(int visualRow) {
-        if (visualRowStarts == null || content.lineCount() == 0) return Math.max(0, visualRow);
+    public int visualRowToLogicalLine(int visualRow) {
+        if (visualRowStarts == null || content == null || content.lineCount() == 0) return Math.max(0, visualRow);
         if (visualRow <= 0) return 0;
-        int n = content.lineCount();
+        int n = Math.min(content.lineCount(), visualRowStarts.length - 1);
+        if (n <= 0) return 0;
         int lo = 0, hi = n - 1;
         while (lo < hi) {
             int mid = (lo + hi + 1) / 2;

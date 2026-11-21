@@ -19,9 +19,16 @@ import com.cocode.vcode.ide.utils.ExecutorProvider;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -46,6 +53,7 @@ public class SettingsRepository {
 
     private static final class SharedSettingsChannel {
         final Object lock = new Object();
+        final Object diskWriteLock = new Object();
         final List<OnSettingsChangedListener> listeners = new CopyOnWriteArrayList<>();
         final Context appContext;
         final SharedPreferences prefs;
@@ -86,18 +94,22 @@ public class SettingsRepository {
         }
 
         void persistAndFinalizeRevision(@NonNull AppSettings snapshot, long revision) {
-            try {
-                writeSettingsSync(appContext, prefs, snapshot);
-            } finally {
-                synchronized (lock) {
-                    if (revision > persistedRevision) {
-                        persistedRevision = revision;
+            synchronized (diskWriteLock) {
+                if (revision <= persistedRevision) {
+                    return;
+                }
+                try {
+                    writeSettingsSync(appContext, prefs, snapshot);
+                    persistedRevision = revision;
+                    synchronized (lock) {
+                        // Clear the transient in-memory override once disk catches up so subsequent
+                        // external edits to settings.json are still observable on reload.
+                        if (latestRevision == persistedRevision && pendingDiskSnapshot == null) {
+                            inMemorySnapshot = null;
+                        }
                     }
-                    // Clear the transient in-memory override once disk catches up so subsequent
-                    // external edits to settings.json are still observable on reload.
-                    if (latestRevision == persistedRevision && pendingDiskSnapshot == null) {
-                        inMemorySnapshot = null;
-                    }
+                } catch (Throwable t) {
+                    // Retain inMemorySnapshot and keep persistedRevision untouched on disk failure
                 }
             }
         }
@@ -245,32 +257,27 @@ public class SettingsRepository {
 
     /**
      * Loads settings merged with project-specific settings if present.
+     *
+     * <p>Applies project-level JSON overrides as a read-only overlay without mutating
+     * global user settings or polluting {@code channel.inMemorySnapshot}.
      */
-    public AppSettings loadMergedSettings(java.io.File projectDir) {
+    public AppSettings loadMergedSettings(@Nullable File projectDir) {
         AppSettings global = loadSettings();
         if (projectDir == null) return global;
 
-        java.io.File metaFile = new java.io.File(new java.io.File(new java.io.File(projectDir, ProjectRepository.VCODE_DIR), ProjectRepository.META_DIR), ProjectRepository.PROJECT_FILE);
-        if (!metaFile.exists()) return global;
+        File settingsFile = new File(projectDir, "project_settings.json");
+        File metaFile = new File(new File(new File(projectDir, ProjectRepository.VCODE_DIR), ProjectRepository.META_DIR), ProjectRepository.PROJECT_FILE);
+        if (!settingsFile.exists() && !metaFile.exists()) return global;
 
         try {
-            java.io.File settingsFile = new java.io.File(projectDir, "project_settings.json");
-            java.io.File targetFile = settingsFile.exists() ? settingsFile : metaFile;
-
+            File targetFile = settingsFile.exists() ? settingsFile : metaFile;
             if (targetFile.exists()) {
                 JSONObject sObj = getJsonObject(targetFile, metaFile, settingsFile);
 
                 if (sObj != null) {
-                    if (sObj.has("tabSize")) global.tabSize = sObj.getInt("tabSize");
-                    if (sObj.has("insertSpaces")) global.insertSpaces = sObj.getBoolean("insertSpaces");
-                    if (sObj.has("autoIndent")) global.autoIndent = sObj.getBoolean("autoIndent");
-
-                    if (sObj.has("jsonFormatOnSave"))
-                        global.jsonFormatOnSave = sObj.getBoolean("jsonFormatOnSave");
-                    if (sObj.has("autoCloseBrackets"))
-                        global.autoCloseBrackets = sObj.getBoolean("autoCloseBrackets");
-                    if (sObj.has("autoCloseHtmlTags"))
-                        global.autoCloseHtmlTags = sObj.getBoolean("autoCloseHtmlTags");
+                    AppSettings merged = new AppSettings(global);
+                    applyProjectJsonOverrides(merged, sObj);
+                    return merged;
                 }
             }
         } catch (Exception ignored) {
@@ -278,10 +285,45 @@ public class SettingsRepository {
         return global;
     }
 
+    private static void applyProjectJsonOverrides(@NonNull AppSettings target, @NonNull JSONObject sObj) {
+        if (sObj.has("tabSize")) {
+            target.tabSize = sObj.optInt("tabSize", target.tabSize);
+            target.markProjectOverride("tabSize", target.tabSize);
+        }
+        if (sObj.has("insertSpaces")) {
+            target.insertSpaces = sObj.optBoolean("insertSpaces", target.insertSpaces);
+            target.markProjectOverride("insertSpaces", target.insertSpaces);
+        }
+        if (sObj.has("autoIndent")) {
+            target.autoIndent = sObj.optBoolean("autoIndent", target.autoIndent);
+            target.markProjectOverride("autoIndent", target.autoIndent);
+        }
+        if (sObj.has("jsonFormatOnSave")) {
+            target.jsonFormatOnSave = sObj.optBoolean("jsonFormatOnSave", target.jsonFormatOnSave);
+            target.markProjectOverride("jsonFormatOnSave", target.jsonFormatOnSave);
+        }
+        if (sObj.has("autoCloseBrackets")) {
+            target.autoCloseBrackets = sObj.optBoolean("autoCloseBrackets", target.autoCloseBrackets);
+            target.markProjectOverride("autoCloseBrackets", target.autoCloseBrackets);
+        }
+        if (sObj.has("autoCloseHtmlTags")) {
+            target.autoCloseHtmlTags = sObj.optBoolean("autoCloseHtmlTags", target.autoCloseHtmlTags);
+            target.markProjectOverride("autoCloseHtmlTags", target.autoCloseHtmlTags);
+        }
+        if (sObj.has("fontSize")) {
+            target.fontSize = sObj.optInt("fontSize", target.fontSize);
+            target.markProjectOverride("fontSize", target.fontSize);
+        }
+        if (sObj.has("wordWrap")) {
+            target.wordWrap = sObj.optBoolean("wordWrap", target.wordWrap);
+            target.markProjectOverride("wordWrap", target.wordWrap);
+        }
+    }
+
     @Nullable
     private JSONObject getJsonObject(File targetFile, File metaFile, File settingsFile) throws IOException, JSONException {
         StringBuilder sb = new StringBuilder();
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(targetFile), StandardCharsets.UTF_8))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(targetFile), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 sb.append(line);
@@ -302,6 +344,10 @@ public class SettingsRepository {
      * Propagates updated settings immediately to UI listeners on the main thread while
      * debouncing SharedPreferences, Git author store, and {@code settings.json} persistence
      * by {@value #DISK_WRITE_DEBOUNCE_MS} ms on the I/O executor.
+     *
+     * <p>Reverts any project-level JSON overrides present on the incoming settings instance
+     * back to the existing global configuration so project-local overrides never pollute
+     * global preferences or {@link #loadSettings()}.
      */
     public void saveSettings(AppSettings s) {
         if (s == null) return;
@@ -309,6 +355,21 @@ public class SettingsRepository {
             s.showSquigglyLines = false;
         }
         AppSettings snapshot = new AppSettings(s);
+
+        if (!snapshot.getProjectOverrideKeys().isEmpty()) {
+            AppSettings globalBaseline = loadSettings();
+            for (String key : new java.util.HashSet<>(snapshot.getProjectOverrideKeys())) {
+                Object origVal = snapshot.getProjectOverrideValue(key);
+                Object currentVal = getFieldValue(snapshot, key);
+                if (origVal != null && currentVal != null && !origVal.equals(currentVal)) {
+                    // User explicitly updated this field to a new value; preserve it as a global preference.
+                    snapshot.removeProjectOverride(key);
+                } else {
+                    revertFieldToGlobal(snapshot, globalBaseline, key);
+                }
+            }
+            snapshot.clearProjectOverrides();
+        }
 
         synchronized (channel.lock) {
             channel.latestRevision++;
@@ -327,6 +388,61 @@ public class SettingsRepository {
             notifyTask.run();
         } else {
             ExecutorProvider.getInstance().runOnMain(notifyTask);
+        }
+    }
+
+    @Nullable
+    private static Object getFieldValue(@NonNull AppSettings s, @NonNull String key) {
+        switch (key) {
+            case "tabSize":
+                return s.tabSize;
+            case "insertSpaces":
+                return s.insertSpaces;
+            case "autoIndent":
+                return s.autoIndent;
+            case "jsonFormatOnSave":
+                return s.jsonFormatOnSave;
+            case "autoCloseBrackets":
+                return s.autoCloseBrackets;
+            case "autoCloseHtmlTags":
+                return s.autoCloseHtmlTags;
+            case "fontSize":
+                return s.fontSize;
+            case "wordWrap":
+                return s.wordWrap;
+            default:
+                return null;
+        }
+    }
+
+    private static void revertFieldToGlobal(@NonNull AppSettings target, @NonNull AppSettings global, @NonNull String key) {
+        switch (key) {
+            case "tabSize":
+                target.tabSize = global.tabSize;
+                break;
+            case "insertSpaces":
+                target.insertSpaces = global.insertSpaces;
+                break;
+            case "autoIndent":
+                target.autoIndent = global.autoIndent;
+                break;
+            case "jsonFormatOnSave":
+                target.jsonFormatOnSave = global.jsonFormatOnSave;
+                break;
+            case "autoCloseBrackets":
+                target.autoCloseBrackets = global.autoCloseBrackets;
+                break;
+            case "autoCloseHtmlTags":
+                target.autoCloseHtmlTags = global.autoCloseHtmlTags;
+                break;
+            case "fontSize":
+                target.fontSize = global.fontSize;
+                break;
+            case "wordWrap":
+                target.wordWrap = global.wordWrap;
+                break;
+            default:
+                break;
         }
     }
 
@@ -384,7 +500,7 @@ public class SettingsRepository {
 
     private static void writeSettingsSync(@NonNull Context appContext,
                                           @NonNull SharedPreferences prefs,
-                                          @NonNull AppSettings s) {
+                                          @NonNull AppSettings s) throws IOException, JSONException {
         SharedPreferences.Editor ed = prefs.edit();
 
         ed.putInt(PreferenceKeys.FONT_SIZE, s.fontSize);
@@ -451,11 +567,8 @@ public class SettingsRepository {
         );
 
         // Sync external settings.json file
-        try {
-            File extFile = SettingsJsonSerializer.getExternalSettingsFile(appContext);
-            SettingsJsonSerializer.writeSettingsToFile(extFile, s);
-        } catch (Exception ignored) {
-        }
+        File extFile = SettingsJsonSerializer.getExternalSettingsFile(appContext);
+        SettingsJsonSerializer.writeSettingsToFile(extFile, s);
     }
 
     /**
@@ -487,37 +600,96 @@ public class SettingsRepository {
     }
 
     /**
-     * Saves per-project settings overrides into the project's metadata configuration file.
+     * Saves per-project settings overrides from a JSON object into the project configuration file.
+     *
+     * @param projectDir the root directory of the project
+     * @param overrides  JSON object containing key-value settings overrides
      */
-    public void saveProjectSettings(java.io.File projectDir, AppSettings s) {
-        if (projectDir == null || s == null) return;
-        java.io.File metaFile = new java.io.File(new java.io.File(new java.io.File(projectDir, ProjectRepository.VCODE_DIR), ProjectRepository.META_DIR), ProjectRepository.PROJECT_FILE);
-        if (!metaFile.exists()) return;
+    public void saveProjectSettings(@NonNull File projectDir, @NonNull JSONObject overrides) {
+        File settingsFile = new File(projectDir, "project_settings.json");
+        File metaFile = new File(new File(new File(projectDir, ProjectRepository.VCODE_DIR), ProjectRepository.META_DIR), ProjectRepository.PROJECT_FILE);
 
+        File targetFile = settingsFile.exists() ? settingsFile : (metaFile.exists() ? metaFile : settingsFile);
         try {
-            StringBuilder sb = new StringBuilder();
-            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(metaFile), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line);
+            JSONObject rootObj = new JSONObject();
+            if (targetFile.exists()) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(targetFile), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                }
+                String content = sb.toString().trim();
+                if (!content.isEmpty()) {
+                    rootObj = new JSONObject(content);
                 }
             }
-            org.json.JSONObject obj = new org.json.JSONObject(sb.toString());
-            org.json.JSONObject sObj = new org.json.JSONObject();
-            sObj.put("tabSize", s.tabSize);
-            sObj.put("insertSpaces", s.insertSpaces);
-            sObj.put("autoIndent", s.autoIndent);
-            sObj.put("jsonFormatOnSave", s.jsonFormatOnSave);
-            sObj.put("autoCloseBrackets", s.autoCloseBrackets);
-            sObj.put("autoCloseHtmlTags", s.autoCloseHtmlTags);
 
-            obj.put("settings", sObj);
+            if (targetFile.equals(metaFile)) {
+                JSONObject sObj = rootObj.optJSONObject("settings");
+                if (sObj == null) {
+                    sObj = new JSONObject();
+                    rootObj.put("settings", sObj);
+                }
+                Iterator<String> keys = overrides.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    sObj.put(k, overrides.get(k));
+                }
+            } else {
+                Iterator<String> keys = overrides.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    rootObj.put(k, overrides.get(k));
+                }
+            }
 
-            try (java.io.BufferedWriter writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(metaFile), StandardCharsets.UTF_8))) {
-                writer.write(obj.toString(2));
+            File parent = targetFile.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+
+            try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(targetFile), StandardCharsets.UTF_8))) {
+                writer.write(rootObj.toString(2));
             }
         } catch (Exception ignored) {
         }
+    }
+
+    /**
+     * Saves per-project settings overrides from a key-value map into the project configuration file.
+     *
+     * @param projectDir the root directory of the project
+     * @param overrides  map containing key-value settings overrides
+     */
+    public void saveProjectSettings(@NonNull File projectDir, @NonNull Map<String, ?> overrides) {
+        JSONObject obj = new JSONObject();
+        try {
+            for (Map.Entry<String, ?> entry : overrides.entrySet()) {
+                obj.put(entry.getKey(), entry.getValue());
+            }
+        } catch (JSONException ignored) {
+        }
+        saveProjectSettings(projectDir, obj);
+    }
+
+    /**
+     * Saves per-project settings overrides into the project configuration file.
+     */
+    public void saveProjectSettings(File projectDir, AppSettings s) {
+        if (projectDir == null || s == null) return;
+        JSONObject overrides = new JSONObject();
+        try {
+            overrides.put("tabSize", s.tabSize);
+            overrides.put("insertSpaces", s.insertSpaces);
+            overrides.put("autoIndent", s.autoIndent);
+            overrides.put("jsonFormatOnSave", s.jsonFormatOnSave);
+            overrides.put("autoCloseBrackets", s.autoCloseBrackets);
+            overrides.put("autoCloseHtmlTags", s.autoCloseHtmlTags);
+        } catch (JSONException ignored) {
+        }
+        saveProjectSettings(projectDir, overrides);
     }
 
     /**

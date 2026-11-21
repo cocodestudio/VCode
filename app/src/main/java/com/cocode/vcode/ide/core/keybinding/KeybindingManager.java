@@ -5,11 +5,13 @@ import android.view.KeyEvent;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
@@ -59,10 +61,15 @@ public class KeybindingManager {
         return sInstance;
     }
 
+    @androidx.annotation.VisibleForTesting
+    public static void resetInstanceForTest() {
+        sInstance = null;
+    }
+
     /**
      * Initializes all commands with their hardcoded default KeyStrokes.
      */
-    private void loadDefaults() {
+    public void loadDefaults() {
         for (KeyCommand cmd : KeyCommand.values()) {
             activeBindings.put(cmd, KeyStroke.fromString(cmd.getDefaultKeySpec()));
         }
@@ -86,8 +93,10 @@ public class KeybindingManager {
             }
 
             parseJsonAndApply(sb.toString());
+        } catch (IOException e) {
+            // Retain defaults if the keybindings file is corrupt or unreadable
         } catch (Exception ignored) {
-            // If the custom file is corrupt, retain defaults
+            // Retain defaults on any other unexpected parse/read failure
         }
     }
 
@@ -205,6 +214,7 @@ public class KeybindingManager {
             switch (keyCode) {
                 case KeyEvent.KEYCODE_TAB:
                 case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
                 case KeyEvent.KEYCODE_DPAD_UP:
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_ESCAPE:
@@ -221,6 +231,9 @@ public class KeybindingManager {
                 default:
                     break;
             }
+        }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && focusedEditor.isAnyFloatingPopupShowing()) {
+            return true;
         }
         return false;
     }
@@ -417,10 +430,8 @@ public class KeybindingManager {
      * Persists the active keybindings to keybindings.json.
      */
     public synchronized boolean saveToFile() {
-        try (FileOutputStream fos = new FileOutputStream(keybindingsFile);
-             OutputStreamWriter writer = new OutputStreamWriter(fos, StandardCharsets.UTF_8)) {
-            writer.write(getSerializedJson());
-            writer.flush();
+        try {
+            FileUtils.writeFile(keybindingsFile, getSerializedJson());
             return true;
         } catch (Exception e) {
             return false;

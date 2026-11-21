@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.KeyEvent;
 import java.io.File;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -26,9 +27,15 @@ public class KeybindingManagerTest {
 
     @Before
     public void setUp() {
+        KeybindingManager.resetInstanceForTest();
         context = RuntimeEnvironment.getApplication();
         manager = KeybindingManager.getInstance(context);
         manager.resetToDefaults();
+    }
+
+    @After
+    public void tearDown() {
+        KeybindingManager.resetInstanceForTest();
     }
 
     @Test
@@ -192,5 +199,39 @@ public class KeybindingManagerTest {
         assertNull(manager.getKeyStroke(KeyCommand.SAVE_ALL));
 
         manager.resetToDefaults();
+    }
+
+    @Test
+    public void testLoadFromFile_handlesCorruptJsonWithoutCrashing() throws Exception {
+        File kbFile = new File(context.getFilesDir(), "keybindings.json");
+        java.nio.file.Files.write(kbFile.toPath(), "{ this is invalid json content }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // Must not throw or crash
+        manager.loadFromFile();
+
+        // Defaults must remain intact
+        assertNotNull(manager.getKeyStroke(KeyCommand.SAVE_ALL));
+        assertEquals(KeyEvent.KEYCODE_S, manager.getKeyStroke(KeyCommand.SAVE_ALL).keyCode);
+
+        kbFile.delete();
+    }
+
+    @Test
+    public void testSaveToFile_atomicWriteAndPersistence() {
+        KeyStroke customStroke = KeyStroke.fromString("Ctrl+Shift+F");
+        manager.setKeybinding(KeyCommand.FIND, customStroke);
+        assertTrue(manager.saveToFile());
+
+        File kbFile = manager.getKeybindingsJsonFile();
+        assertTrue(kbFile.exists());
+        assertTrue(kbFile.length() > 0);
+
+        manager.loadDefaults();
+        manager.loadFromFile();
+        assertEquals(customStroke, manager.getKeyStroke(KeyCommand.FIND));
+
+        manager.resetToDefaults();
+        manager.saveToFile();
+        kbFile.delete();
     }
 }
