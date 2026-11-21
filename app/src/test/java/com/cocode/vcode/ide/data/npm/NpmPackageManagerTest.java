@@ -67,18 +67,18 @@ public class NpmPackageManagerTest {
 
         Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
         assertEquals(1, deps.size());
-        assertEquals("4.17.21", deps.get("lodash"));
+        assertEquals("^4.17.21", deps.get("lodash"));
 
         // 2. Add devDependency
         PackageJsonSync.addDependency(projectRoot, "@types/node", "20.10.0", true);
         Map<String, String> devDeps = PackageJsonSync.getDevDependencies(projectRoot);
         assertEquals(1, devDeps.size());
-        assertEquals("20.10.0", devDeps.get("@types/node"));
+        assertEquals("^20.10.0", devDeps.get("@types/node"));
 
         // 3. Update existing dependency
         PackageJsonSync.addDependency(projectRoot, "lodash", "4.18.0", false);
         deps = PackageJsonSync.getDependencies(projectRoot);
-        assertEquals("4.18.0", deps.get("lodash"));
+        assertEquals("^4.18.0", deps.get("lodash"));
 
         // 4. Remove dependency
         PackageJsonSync.removeDependency(projectRoot, "lodash");

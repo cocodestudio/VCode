@@ -11,6 +11,8 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -25,6 +27,10 @@ public final class NpmTarballExtractor {
         void onProgress(long bytesRead, long totalBytes);
     }
 
+    public static final String COMPLETION_MARKER = ".vcode_complete";
+    public static final String STAGING_PREFIX = ".vcode_staging_";
+    public static final String BACKUP_PREFIX = ".vcode_backup_";
+
     private static final int BLOCK_SIZE = 512;
     private static final int BUFFER_SIZE = 8192;
 
@@ -32,7 +38,78 @@ public final class NpmTarballExtractor {
     }
 
     /**
-     * Downloads and unpacks a .tgz archive directly to the destination directory.
+     * Resolves an isolated, sanitized staging directory under node_modules (or parent) to prevent
+     * partial extractions from corrupting the installed package tree. Scoped package names
+     * are sanitized so slashes never create nested staging subdirectories.
+     */
+    @NonNull
+    public static File getStagingDirectory(@NonNull File destinationDir) {
+        File current = destinationDir;
+        File nodeModulesDir = null;
+        while (current != null) {
+            if ("node_modules".equals(current.getName())) {
+                nodeModulesDir = current;
+                break;
+            }
+            current = current.getParentFile();
+        }
+
+        File baseDir = (nodeModulesDir != null) ? nodeModulesDir : destinationDir.getParentFile();
+        if (baseDir == null) {
+            baseDir = destinationDir;
+        }
+
+        String sanitizedName = sanitizePackageNameForStaging(destinationDir, nodeModulesDir);
+        return new File(baseDir, STAGING_PREFIX + sanitizedName + "_" + System.nanoTime());
+    }
+
+    /**
+     * Resolves a unique sibling backup directory for safe swap operations during upgrades.
+     */
+    @NonNull
+    public static File getBackupDirectory(@NonNull File destinationDir) {
+        File current = destinationDir;
+        File nodeModulesDir = null;
+        while (current != null) {
+            if ("node_modules".equals(current.getName())) {
+                nodeModulesDir = current;
+                break;
+            }
+            current = current.getParentFile();
+        }
+
+        File baseDir = (nodeModulesDir != null) ? nodeModulesDir : destinationDir.getParentFile();
+        if (baseDir == null) {
+            baseDir = destinationDir;
+        }
+
+        String sanitizedName = sanitizePackageNameForStaging(destinationDir, nodeModulesDir);
+        return new File(baseDir, BACKUP_PREFIX + sanitizedName + "_" + System.nanoTime());
+    }
+
+    @NonNull
+    private static String sanitizePackageNameForStaging(@NonNull File destinationDir, @Nullable File nodeModulesDir) {
+        String name;
+        if (nodeModulesDir != null) {
+            try {
+                name = nodeModulesDir.toPath().relativize(destinationDir.toPath()).toString();
+            } catch (Exception e) {
+                name = destinationDir.getName();
+            }
+        } else {
+            name = destinationDir.getName();
+        }
+
+        return name.replace("@", "")
+                .replace("/", "_")
+                .replace("\\", "_")
+                .replaceAll("[^a-zA-Z0-9_.-]", "_");
+    }
+
+    /**
+     * Downloads and unpacks a .tgz archive cleanly using an isolated staging directory.
+     * Writes {@link #COMPLETION_MARKER} only after archive decompression succeeds,
+     * atomically moving files into the final destination directory.
      *
      * @param tarballUrl     the HTTP/HTTPS URL of the npm package tarball
      * @param destinationDir directory where files will be unpacked (e.g. node_modules/package_name/)
@@ -43,10 +120,6 @@ public final class NpmTarballExtractor {
     public static int extractFromUrl(@NonNull String tarballUrl,
                                      @NonNull File destinationDir,
                                      @Nullable ExtractionProgressListener listener) throws IOException {
-        if (!destinationDir.exists()) {
-            destinationDir.mkdirs();
-        }
-
         URL url = new URL(tarballUrl);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("GET");
@@ -70,15 +143,140 @@ public final class NpmTarballExtractor {
             throw new IOException("HTTP error fetching package tarball: " + responseCode);
         }
 
-        long totalBytes = conn.getContentLengthLong();
-        try (InputStream rawIn = conn.getInputStream();
-             ProgressInputStream progressIn = new ProgressInputStream(rawIn, totalBytes, listener);
-             BufferedInputStream bufferedIn = new BufferedInputStream(progressIn, BUFFER_SIZE);
-             GZIPInputStream gzipIn = new GZIPInputStream(bufferedIn)) {
-            return extractTarStream(gzipIn, destinationDir);
+        File stagingDir = getStagingDirectory(destinationDir);
+        if (stagingDir.exists()) {
+            deleteRecursively(stagingDir);
+        }
+        stagingDir.mkdirs();
+
+        File backupDir = null;
+        boolean extractionComplete = false;
+        try {
+            long totalBytes = conn.getContentLengthLong();
+            int extractedCount;
+            try (InputStream rawIn = conn.getInputStream();
+                 ProgressInputStream progressIn = new ProgressInputStream(rawIn, totalBytes, listener);
+                 BufferedInputStream bufferedIn = new BufferedInputStream(progressIn, BUFFER_SIZE);
+                 GZIPInputStream gzipIn = new GZIPInputStream(bufferedIn)) {
+                extractedCount = extractTarStream(gzipIn, stagingDir);
+            }
+
+            // Write completion marker only after TAR stream finishes cleanly
+            File markerFile = new File(stagingDir, COMPLETION_MARKER);
+            try (FileOutputStream fos = new FileOutputStream(markerFile)) {
+                fos.write("complete\n".getBytes(StandardCharsets.UTF_8));
+                fos.flush();
+            }
+
+            // Crash-safe swap over existing non-empty destinationDir:
+            // Back up destinationDir before moving stagingDir in place to allow safe rollback on failure.
+            if (destinationDir.exists()) {
+                backupDir = getBackupDirectory(destinationDir);
+                if (backupDir.exists()) {
+                    deleteRecursively(backupDir);
+                }
+                boolean backedUp = destinationDir.renameTo(backupDir);
+                if (!backedUp) {
+                    try {
+                        Files.move(destinationDir.toPath(), backupDir.toPath(),
+                                StandardCopyOption.ATOMIC_MOVE);
+                        backedUp = true;
+                    } catch (Exception atomicEx) {
+                        try {
+                            Files.move(destinationDir.toPath(), backupDir.toPath());
+                            backedUp = true;
+                        } catch (Exception moveEx) {
+                            backedUp = false;
+                        }
+                    }
+                }
+                if (!backedUp) {
+                    throw new IOException("Failed to create temporary backup of existing package directory: " + destinationDir);
+                }
+            }
+
+            // Ensure parent directory exists (e.g. scoped @scope/ directories)
+            File parentDir = destinationDir.getParentFile();
+            if (parentDir != null && !parentDir.exists()) {
+                parentDir.mkdirs();
+            }
+
+            boolean moved = stagingDir.renameTo(destinationDir);
+            if (!moved) {
+                try {
+                    Files.move(stagingDir.toPath(), destinationDir.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE);
+                    moved = true;
+                } catch (Exception atomicEx) {
+                    try {
+                        Files.move(stagingDir.toPath(), destinationDir.toPath());
+                        moved = true;
+                    } catch (Exception moveEx) {
+                        moved = false;
+                    }
+                }
+            }
+
+            if (!moved) {
+                // If moving stagingDir -> destinationDir fails, roll back by restoring backupDir -> destinationDir
+                if (backupDir != null && backupDir.exists()) {
+                    boolean restored = backupDir.renameTo(destinationDir);
+                    if (!restored) {
+                        try {
+                            Files.move(backupDir.toPath(), destinationDir.toPath(),
+                                    StandardCopyOption.ATOMIC_MOVE);
+                        } catch (Exception rAtomicEx) {
+                            try {
+                                Files.move(backupDir.toPath(), destinationDir.toPath());
+                            } catch (Exception rEx) {
+                                // Original exception takes precedence
+                            }
+                        }
+                    }
+                }
+                throw new IOException("Failed to rename staging directory " + stagingDir + " to " + destinationDir);
+            }
+
+            extractionComplete = true;
+            return extractedCount;
         } finally {
             conn.disconnect();
+            if (!extractionComplete && stagingDir.exists()) {
+                deleteRecursively(stagingDir);
+            }
+            if (extractionComplete && backupDir != null && backupDir.exists()) {
+                deleteRecursively(backupDir);
+            }
         }
+    }
+
+    /**
+     * Purges any leftover staging or backup directories under node_modules resulting from interrupted operations.
+     */
+    public static void cleanupStagingDirectories(@Nullable File nodeModulesDir) {
+        if (nodeModulesDir == null || !nodeModulesDir.exists() || !nodeModulesDir.isDirectory()) {
+            return;
+        }
+        File[] stagingDirs = nodeModulesDir.listFiles((dir, name) -> name != null
+                && (name.startsWith(STAGING_PREFIX) || name.startsWith(BACKUP_PREFIX)));
+        if (stagingDirs != null) {
+            for (File dir : stagingDirs) {
+                deleteRecursively(dir);
+            }
+        }
+    }
+
+    public static void deleteRecursively(@Nullable File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        file.delete();
     }
 
     /**
@@ -105,6 +303,9 @@ public final class NpmTarballExtractor {
      */
     public static int extractTarStream(@NonNull InputStream in, @NonNull File destinationDir) throws IOException {
         String canonicalDest = destinationDir.getCanonicalPath();
+        String stagingCanonical = canonicalDest.endsWith(File.separator)
+                ? canonicalDest
+                : (canonicalDest + File.separator);
         byte[] headerBlock = new byte[BLOCK_SIZE];
         String nextLongName = null;
         int extractedCount = 0;
@@ -148,8 +349,8 @@ public final class NpmTarballExtractor {
                 continue;
             }
 
-            // PAX extended header ('x' or 'g') - skip payload
-            if (typeFlag == 'x' || typeFlag == 'g') {
+            // PAX extended header ('x' or 'g') or GNU long link target ('K') - skip payload
+            if (typeFlag == 'x' || typeFlag == 'g' || typeFlag == 'K') {
                 skipEntryData(in, entrySize);
                 continue;
             }
@@ -163,14 +364,42 @@ public final class NpmTarballExtractor {
 
             File targetFile = new File(destinationDir, relPath);
             String canonicalTarget = targetFile.getCanonicalPath();
-            // Path traversal protection (Zip Slip)
-            if (!canonicalTarget.startsWith(canonicalDest + File.separator) && !canonicalTarget.equals(canonicalDest)) {
-                throw new IOException("Illegal directory traversal entry: " + entryName);
+            // Path traversal protection (Zip Slip defense)
+            if (!canonicalTarget.startsWith(stagingCanonical) && !canonicalTarget.equals(canonicalDest)) {
+                throw new SecurityException("Illegal directory traversal entry (Zip Slip): " + entryName);
             }
 
             // Directory entry ('5')
             if (typeFlag == '5' || entryName.endsWith("/")) {
                 targetFile.mkdirs();
+                skipEntryData(in, entrySize);
+                continue;
+            }
+
+            // Symlink ('2') and hardlink ('1') entries
+            if (typeFlag == '1' || typeFlag == '2') {
+                String linkTarget = parseTarString(headerBlock, 157, 100);
+                File resolvedLink = (linkTarget.startsWith("/") || linkTarget.startsWith("\\"))
+                        ? new File(destinationDir, linkTarget.replaceFirst("^[/\\\\]+", ""))
+                        : new File(targetFile.getParentFile(), linkTarget);
+                String canonicalLink = resolvedLink.getCanonicalPath();
+                if (!canonicalLink.startsWith(stagingCanonical) && !canonicalLink.equals(canonicalDest)) {
+                    // Link escapes the staging directory boundary: reject/skip dangerous link entry
+                    skipEntryData(in, entrySize);
+                    continue;
+                }
+                // In-bounds link: attempt symlink creation if supported, otherwise skip payload
+                try {
+                    File parentDir = targetFile.getParentFile();
+                    if (parentDir != null && !parentDir.exists()) {
+                        parentDir.mkdirs();
+                    }
+                    if (targetFile.exists()) {
+                        targetFile.delete();
+                    }
+                    Files.createSymbolicLink(targetFile.toPath(), java.nio.file.Paths.get(linkTarget));
+                } catch (Throwable ignored) {
+                }
                 skipEntryData(in, entrySize);
                 continue;
             }

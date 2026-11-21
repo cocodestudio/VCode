@@ -9,6 +9,9 @@ import com.cocode.vcode.ide.utils.FileUtils;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -19,6 +22,46 @@ public final class PackageLockJsonSync {
 
     public static final String PACKAGE_LOCK_JSON = "package-lock.json";
     public static final int LOCKFILE_VERSION = 3;
+
+    /**
+     * Immutable in-memory snapshot of an installed package ready to be batched into package-lock.json.
+     */
+    public static final class LockedPackageRecord {
+        @NonNull
+        public final String packageName;
+        @NonNull
+        public final String version;
+        @Nullable
+        public final String tarballUrl;
+        @Nullable
+        public final String integrity;
+        @Nullable
+        public final String license;
+        public final boolean isDev;
+        public final boolean isDirect;
+        @Nullable
+        public final Map<String, String> packageDependencies;
+
+        public LockedPackageRecord(@NonNull String packageName,
+                                   @NonNull String version,
+                                   @Nullable String tarballUrl,
+                                   @Nullable String integrity,
+                                   @Nullable String license,
+                                   boolean isDev,
+                                   boolean isDirect,
+                                   @Nullable Map<String, String> packageDependencies) {
+            this.packageName = packageName;
+            this.version = version;
+            this.tarballUrl = tarballUrl;
+            this.integrity = integrity;
+            this.license = license;
+            this.isDev = isDev;
+            this.isDirect = isDirect;
+            this.packageDependencies = packageDependencies != null
+                    ? Collections.unmodifiableMap(new LinkedHashMap<>(packageDependencies))
+                    : null;
+        }
+    }
 
     private PackageLockJsonSync() {
     }
@@ -115,6 +158,24 @@ public final class PackageLockJsonSync {
                                         boolean isDev,
                                         boolean isDirect,
                                         @Nullable Map<String, String> packageDependencies) {
+        return recordPackages(projectRoot, Collections.singletonList(
+                new LockedPackageRecord(packageName, version, tarballUrl, integrity, license, isDev, isDirect, packageDependencies)));
+    }
+
+    /**
+     * Records a batch of installed packages in {@code package-lock.json} in a single atomic disk write
+     * and buffer synchronization, preventing thrashing across BFS dependency resolution loops.
+     *
+     * @param projectRoot the project root directory
+     * @param records     collection of package records to register
+     * @return true if successfully persisted and synchronized
+     */
+    public static boolean recordPackages(@NonNull File projectRoot,
+                                         @NonNull Collection<LockedPackageRecord> records) {
+        if (records.isEmpty()) {
+            return true;
+        }
+
         JSONObject lockJson = readPackageLockJson(projectRoot);
         if (lockJson == null) {
             lockJson = ensurePackageLockJson(projectRoot);
@@ -127,64 +188,65 @@ public final class PackageLockJsonSync {
                 lockJson.put("packages", packages);
             }
 
-            if (isDirect) {
-                // Update root project descriptor inside packages[""] for direct installs only.
-                JSONObject rootPkg = packages.optJSONObject("");
-                if (rootPkg == null) {
-                    rootPkg = new JSONObject();
-                    rootPkg.put("name", lockJson.optString("name", "vcode-project"));
-                    rootPkg.put("version", lockJson.optString("version", "1.0.0"));
-                    packages.put("", rootPkg);
+            for (LockedPackageRecord record : records) {
+                if (record.isDirect) {
+                    JSONObject rootPkg = packages.optJSONObject("");
+                    if (rootPkg == null) {
+                        rootPkg = new JSONObject();
+                        rootPkg.put("name", lockJson.optString("name", "vcode-project"));
+                        rootPkg.put("version", lockJson.optString("version", "1.0.0"));
+                        packages.put("", rootPkg);
+                    }
+
+                    String semver = record.version;
+                    if (!semver.startsWith("^") && !semver.startsWith("~") && !semver.startsWith("=")
+                            && !semver.startsWith(">") && !semver.startsWith("*")) {
+                        semver = "^" + semver;
+                    }
+
+                    JSONObject rootDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
+                    if (rootDeps == null) {
+                        rootDeps = new JSONObject();
+                        rootPkg.put(PackageJsonSync.KEY_DEPENDENCIES, rootDeps);
+                    }
+
+                    JSONObject rootDevDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
+                    if (rootDevDeps == null) {
+                        rootDevDeps = new JSONObject();
+                        rootPkg.put(PackageJsonSync.KEY_DEV_DEPENDENCIES, rootDevDeps);
+                    }
+
+                    if (record.isDev) {
+                        rootDevDeps.put(record.packageName, semver);
+                        rootDeps.remove(record.packageName);
+                    } else {
+                        rootDeps.put(record.packageName, semver);
+                        rootDevDeps.remove(record.packageName);
+                    }
                 }
 
-                String semver = version;
-                if (!semver.startsWith("^") && !semver.startsWith("~") && !semver.startsWith("=") && !semver.startsWith(">") && !semver.startsWith("*")) {
-                    semver = "^" + semver;
+                String pkgKey = "node_modules/" + record.packageName;
+                JSONObject pkgEntry = new JSONObject();
+                pkgEntry.put("version", record.version);
+
+                if (record.tarballUrl != null && !record.tarballUrl.isEmpty()) {
+                    pkgEntry.put("resolved", record.tarballUrl);
+                }
+                if (record.integrity != null && !record.integrity.isEmpty()) {
+                    pkgEntry.put("integrity", record.integrity);
+                }
+                if (record.license != null && !record.license.isEmpty()) {
+                    pkgEntry.put("license", record.license);
+                }
+                if (record.isDev) {
+                    pkgEntry.put("dev", true);
+                }
+                if (record.packageDependencies != null && !record.packageDependencies.isEmpty()) {
+                    pkgEntry.put(PackageJsonSync.KEY_DEPENDENCIES, new JSONObject(record.packageDependencies));
                 }
 
-                JSONObject rootDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
-                if (rootDeps == null) {
-                    rootDeps = new JSONObject();
-                    rootPkg.put(PackageJsonSync.KEY_DEPENDENCIES, rootDeps);
-                }
-
-                JSONObject rootDevDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
-                if (rootDevDeps == null) {
-                    rootDevDeps = new JSONObject();
-                    rootPkg.put(PackageJsonSync.KEY_DEV_DEPENDENCIES, rootDevDeps);
-                }
-
-                if (isDev) {
-                    rootDevDeps.put(packageName, semver);
-                    rootDeps.remove(packageName);
-                } else {
-                    rootDeps.put(packageName, semver);
-                    rootDevDeps.remove(packageName);
-                }
+                packages.put(pkgKey, pkgEntry);
             }
-
-            // Update node_modules/<packageName> entry
-            String pkgKey = "node_modules/" + packageName;
-            JSONObject pkgEntry = new JSONObject();
-            pkgEntry.put("version", version);
-
-            if (tarballUrl != null && !tarballUrl.isEmpty()) {
-                pkgEntry.put("resolved", tarballUrl);
-            }
-            if (integrity != null && !integrity.isEmpty()) {
-                pkgEntry.put("integrity", integrity);
-            }
-            if (license != null && !license.isEmpty()) {
-                pkgEntry.put("license", license);
-            }
-            if (isDev) {
-                pkgEntry.put("dev", true);
-            }
-            if (packageDependencies != null && !packageDependencies.isEmpty()) {
-                pkgEntry.put(PackageJsonSync.KEY_DEPENDENCIES, new JSONObject(packageDependencies));
-            }
-
-            packages.put(pkgKey, pkgEntry);
 
             File file = new File(projectRoot, PACKAGE_LOCK_JSON);
             PackageJsonSync.writeManifestAndSync(projectRoot, file, lockJson.toString(2));
@@ -198,6 +260,21 @@ public final class PackageLockJsonSync {
      * Removes an uninstalled package from package-lock.json.
      */
     public static boolean removePackage(@NonNull File projectRoot, @NonNull String packageName) {
+        return removePackages(projectRoot, Collections.singletonList(packageName));
+    }
+
+    /**
+     * Removes a collection of packages from package-lock.json in a single atomic commit.
+     *
+     * @param projectRoot  the project root directory
+     * @param packageNames package names to remove
+     * @return true if successfully saved
+     */
+    public static boolean removePackages(@NonNull File projectRoot, @NonNull Collection<String> packageNames) {
+        if (packageNames.isEmpty()) {
+            return true;
+        }
+
         JSONObject lockJson = readPackageLockJson(projectRoot);
         if (lockJson == null) return false;
 
@@ -206,30 +283,35 @@ public final class PackageLockJsonSync {
             JSONObject packages = lockJson.optJSONObject("packages");
             if (packages != null) {
                 JSONObject rootPkg = packages.optJSONObject("");
-                if (rootPkg != null) {
-                    JSONObject rootDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
-                    if (rootDeps != null && rootDeps.has(packageName)) {
-                        rootDeps.remove(packageName);
-                        modified = true;
+                for (String packageName : packageNames) {
+                    if (packageName == null || packageName.trim().isEmpty()) {
+                        continue;
                     }
-                    JSONObject rootDevDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
-                    if (rootDevDeps != null && rootDevDeps.has(packageName)) {
-                        rootDevDeps.remove(packageName);
-                        modified = true;
+                    String cleanName = packageName.trim();
+                    if (rootPkg != null) {
+                        JSONObject rootDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
+                        if (rootDeps != null && rootDeps.has(cleanName)) {
+                            rootDeps.remove(cleanName);
+                            modified = true;
+                        }
+                        JSONObject rootDevDeps = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
+                        if (rootDevDeps != null && rootDevDeps.has(cleanName)) {
+                            rootDevDeps.remove(cleanName);
+                            modified = true;
+                        }
                     }
-                }
 
-                String pkgKey = "node_modules/" + packageName;
-                if (packages.has(pkgKey)) {
-                    packages.remove(pkgKey);
-                    modified = true;
+                    String pkgKey = "node_modules/" + cleanName;
+                    if (packages.has(pkgKey)) {
+                        packages.remove(pkgKey);
+                        modified = true;
+                    }
                 }
             }
 
             if (modified) {
                 File file = new File(projectRoot, PACKAGE_LOCK_JSON);
                 PackageJsonSync.writeManifestAndSync(projectRoot, file, lockJson.toString(2));
-                return true;
             }
             return true;
         } catch (Exception e) {

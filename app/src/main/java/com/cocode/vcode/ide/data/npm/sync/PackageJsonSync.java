@@ -126,6 +126,25 @@ public final class PackageJsonSync {
                                         @NonNull String packageName,
                                         @NonNull String version,
                                         boolean isDev) {
+        return addDependencies(projectRoot, Collections.singletonMap(packageName, version), isDev);
+    }
+
+    /**
+     * Adds or updates a batch of dependencies in package.json and writes changes atomically
+     * in a single disk and buffer synchronization operation.
+     *
+     * @param projectRoot  root directory
+     * @param dependencies map of package names to versions
+     * @param isDev        true if devDependencies, false if normal dependencies
+     * @return true if successfully saved
+     */
+    public static boolean addDependencies(@NonNull File projectRoot,
+                                          @NonNull Map<String, String> dependencies,
+                                          boolean isDev) {
+        if (dependencies.isEmpty()) {
+            return true;
+        }
+
         JSONObject json = readPackageJson(projectRoot);
         if (json == null) {
             json = ensurePackageJson(projectRoot);
@@ -141,25 +160,41 @@ public final class PackageJsonSync {
                 json.put(targetKey, targetObj);
             }
 
-            // Remove from other section if switching between normal and dev
             JSONObject otherObj = json.optJSONObject(otherKey);
-            if (otherObj != null && otherObj.has(packageName)) {
-                otherObj.remove(packageName);
-            }
 
-            String semver = version;
-            if (!semver.startsWith("^") && !semver.startsWith("~") && !semver.startsWith("=") && !semver.startsWith(">") && !semver.startsWith("*")) {
-                semver = "^" + semver;
-            }
+            for (Map.Entry<String, String> entry : dependencies.entrySet()) {
+                String packageName = entry.getKey();
+                String version = entry.getValue();
+                if (packageName == null || packageName.trim().isEmpty()) {
+                    continue;
+                }
+                String cleanName = packageName.trim();
 
-            targetObj.put(packageName, semver);
+                // Remove from other section if switching between normal and dev
+                if (otherObj != null && otherObj.has(cleanName)) {
+                    otherObj.remove(cleanName);
+                }
+
+                String semver = version != null ? version.trim() : "*";
+                if (!semver.startsWith("^") && !semver.startsWith("~") && !semver.startsWith("=")
+                        && !semver.startsWith(">") && !semver.startsWith("*")) {
+                    semver = "^" + semver;
+                }
+
+                targetObj.put(cleanName, semver);
+            }
 
             File file = new File(projectRoot, PACKAGE_JSON);
             writeManifestAndSync(projectRoot, file, json.toString(2));
-            com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
-                    new com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent(
-                            projectRoot, packageName,
-                            com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent.Action.ADDED));
+
+            for (String packageName : dependencies.keySet()) {
+                if (packageName != null && !packageName.trim().isEmpty()) {
+                    com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
+                            new com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent(
+                                    projectRoot, packageName.trim(),
+                                    com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent.Action.ADDED));
+                }
+            }
             return true;
         } catch (Exception e) {
             return false;

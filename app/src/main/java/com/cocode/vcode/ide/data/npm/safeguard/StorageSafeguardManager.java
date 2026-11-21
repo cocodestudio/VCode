@@ -34,10 +34,7 @@ public final class StorageSafeguardManager {
         }
 
         File nodeModulesDir = new File(projectRoot, NODE_MODULES);
-        if (nodeModulesDir.exists() && nodeModulesDir.isDirectory()) {
-            ensureNomediaShield(nodeModulesDir);
-        }
-
+        ensureNomediaShield(nodeModulesDir);
         ensureGitIgnoreRule(projectRoot);
     }
 

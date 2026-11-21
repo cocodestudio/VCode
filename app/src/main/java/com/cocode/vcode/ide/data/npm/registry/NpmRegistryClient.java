@@ -29,8 +29,8 @@ public final class NpmRegistryClient {
 
     private static final String REGISTRY_BASE_URL = "https://registry.npmjs.org/";
     private static final String SEARCH_ENDPOINT = "https://registry.npmjs.org/-/v1/search";
-    private static final int TIMEOUT_CONNECT_MS = 10000;
-    private static final int TIMEOUT_READ_MS = 15000;
+    private static final int TIMEOUT_CONNECT_MS = 15000;
+    private static final int TIMEOUT_READ_MS = 20000;
     @Nullable
     private static volatile String registryBaseUrlOverride;
 
@@ -137,7 +137,12 @@ public final class NpmRegistryClient {
 
         String baseUrl = getRegistryBaseUrl();
         String urlStr = baseUrl + encodedName;
-        String response = executeHttpGet(urlStr);
+        String response;
+        try {
+            response = executeHttpGet(urlStr, "application/vnd.npm.install-v1+json");
+        } catch (NotAcceptableHttpException e) {
+            response = executeHttpGet(urlStr, "application/json");
+        }
         JSONObject root = new JSONObject(response);
         return resolvePackageMetadata(root, cleanName, versionRange);
     }
@@ -634,6 +639,10 @@ public final class NpmRegistryClient {
     }
 
     private static String executeHttpGet(String urlString) throws Exception {
+        return executeHttpGet(urlString, "application/json");
+    }
+
+    private static String executeHttpGet(String urlString, String acceptHeader) throws Exception {
         URL url = new URL(urlString);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("GET");
@@ -641,9 +650,13 @@ public final class NpmRegistryClient {
         conn.setReadTimeout(TIMEOUT_READ_MS);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", "VCode-IDE-Mobile/1.0");
-        conn.setRequestProperty("Accept", "application/json");
+        conn.setRequestProperty("Accept", acceptHeader);
 
         int code = conn.getResponseCode();
+        if (code == HttpURLConnection.HTTP_NOT_ACCEPTABLE) {
+            conn.disconnect();
+            throw new NotAcceptableHttpException(code);
+        }
         if (code != HttpURLConnection.HTTP_OK) {
             conn.disconnect();
             throw new Exception("npm registry HTTP error: " + code);
@@ -661,5 +674,11 @@ public final class NpmRegistryClient {
             conn.disconnect();
         }
         return sb.toString();
+    }
+
+    private static final class NotAcceptableHttpException extends Exception {
+        NotAcceptableHttpException(int code) {
+            super("HTTP " + code + " Not Acceptable");
+        }
     }
 }

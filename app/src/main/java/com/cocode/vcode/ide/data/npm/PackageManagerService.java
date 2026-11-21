@@ -12,6 +12,7 @@ import com.cocode.vcode.ide.data.npm.registry.NpmRegistryClient;
 import com.cocode.vcode.ide.data.npm.safeguard.StorageSafeguardManager;
 import com.cocode.vcode.ide.data.npm.sync.PackageJsonSync;
 import com.cocode.vcode.ide.data.npm.sync.PackageLockJsonSync;
+import com.cocode.vcode.ide.data.npm.sync.PackageLockJsonSync.LockedPackageRecord;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -28,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * High-level orchestration service for the Zero-Node Package Manager.
@@ -81,6 +84,18 @@ public class PackageManagerService {
     }
 
     private static PackageManagerService instance;
+    private static final ConcurrentHashMap<String, ReentrantLock> PROJECT_LOCKS = new ConcurrentHashMap<>();
+
+    @NonNull
+    private static ReentrantLock getProjectLock(@NonNull File projectRoot) {
+        String key;
+        try {
+            key = projectRoot.getCanonicalPath();
+        } catch (Exception e) {
+            key = projectRoot.getAbsolutePath();
+        }
+        return PROJECT_LOCKS.computeIfAbsent(key, k -> new ReentrantLock());
+    }
 
     private PackageManagerService() {
     }
@@ -193,42 +208,49 @@ public class PackageManagerService {
                                      boolean isDev,
                                      @NonNull BatchOperationCallback callback) {
         ExecutorProvider.getInstance().runOnPackage(() -> {
-            ProjectFileWatcher.getInstance().pauseWatching();
-            int total = packagesToInstall.size();
-            int successCount = 0;
-            int failCount = 0;
-            List<String> errors = new ArrayList<>();
-
+            ReentrantLock lock = getProjectLock(projectRoot);
+            lock.lock();
             try {
-                for (int i = 0; i < total; i++) {
-                    NpmPackageInfo pkg = packagesToInstall.get(i);
-                    final int currentIdx = i + 1;
-                    final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
+                ProjectFileWatcher.getInstance().pauseWatching();
+                int total = packagesToInstall.size();
+                int successCount = 0;
+                int failCount = 0;
+                List<String> errors = new ArrayList<>();
 
-                    ExecutorProvider.getInstance().runOnMain(() ->
-                            callback.onProgress(currentIdx, total, pkg.getName(),
-                                    "Installing " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
+                try {
+                    for (int i = 0; i < total; i++) {
+                        NpmPackageInfo pkg = packagesToInstall.get(i);
+                        final int currentIdx = i + 1;
+                        final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
 
-                    try {
-                        installPackageSynchronously(projectRoot, pkg.getName(), pkg.getVersion(), isDev, (msg, pct) -> {
-                            int currentPackagePct = (int) (((currentIdx - 1) * 100.0 + pct) / total);
-                            ExecutorProvider.getInstance().runOnMain(() ->
-                                    callback.onProgress(currentIdx, total, pkg.getName(), msg, currentPackagePct));
-                        });
-                        successCount++;
-                    } catch (Exception e) {
-                        failCount++;
-                        errors.add(pkg.getName() + ": " + (e.getMessage() != null ? e.getMessage() : "Error"));
+                        ExecutorProvider.getInstance().runOnMain(() ->
+                                callback.onProgress(currentIdx, total, pkg.getName(),
+                                        "Installing " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
+
+                        try {
+                            installPackageSynchronously(projectRoot, pkg.getName(), pkg.getVersion(), isDev, (msg, pct) -> {
+                                int currentPackagePct = (int) (((currentIdx - 1) * 100.0 + pct) / total);
+                                ExecutorProvider.getInstance().runOnMain(() ->
+                                        callback.onProgress(currentIdx, total, pkg.getName(), msg, currentPackagePct));
+                            });
+                            successCount++;
+                        } catch (Exception e) {
+                            failCount++;
+                            errors.add(pkg.getName() + ": " + (e.getMessage() != null ? e.getMessage() : "Error"));
+                        }
                     }
+                    PackageManifestCache.getInstance().invalidateProject(projectRoot);
+                } finally {
+                    ProjectFileWatcher.getInstance().resumeWatching();
                 }
-            } finally {
-                ProjectFileWatcher.getInstance().resumeWatching();
-            }
 
-            final int finalSuccess = successCount;
-            final int finalFail = failCount;
-            ExecutorProvider.getInstance().runOnMain(() ->
-                    callback.onComplete(finalSuccess, finalFail, errors));
+                final int finalSuccess = successCount;
+                final int finalFail = failCount;
+                ExecutorProvider.getInstance().runOnMain(() ->
+                        callback.onComplete(finalSuccess, finalFail, errors));
+            } finally {
+                lock.unlock();
+            }
         });
     }
 
@@ -241,8 +263,11 @@ public class PackageManagerService {
                                               @Nullable String targetVersion,
                                               boolean isDev,
                                               @Nullable PackageProgressCallback progress) throws Exception {
-        ProjectFileWatcher.getInstance().pauseWatching();
+        ReentrantLock lock = getProjectLock(projectRoot);
+        lock.lock();
         try {
+            ProjectFileWatcher.getInstance().pauseWatching();
+            try {
             notifyProgress(progress, "Applying storage safeguards…", 10);
             StorageSafeguardManager.ensureSafeguards(projectRoot);
             File nodeModules = new File(projectRoot, StorageSafeguardManager.NODE_MODULES);
@@ -251,6 +276,8 @@ public class PackageManagerService {
             Set<String> installedPackages = new HashSet<>();
             Set<String> queuedPackages = new HashSet<>();
             List<String> installedThisSession = new ArrayList<>();
+            List<LockedPackageRecord> lockedRecordsToCommit = new ArrayList<>();
+            Map<String, String> directDepsToCommit = new LinkedHashMap<>();
 
             queue.add(new PackageRequest(packageName, targetVersion, isDev, true, 0));
             queuedPackages.add(packageName);
@@ -297,11 +324,6 @@ public class PackageManagerService {
                     notifyProgress(progress, "Installing dependency " + req.packageName + "@" + resolvedVersion + "…", resolvePct);
                 }
 
-                if (pkgDest.exists()) {
-                    deleteRecursively(pkgDest);
-                }
-                pkgDest.mkdirs();
-
                 NpmTarballExtractor.extractFromUrl(tarballUrl, pkgDest, req.isDirect ? (bytesRead, totalBytes) -> {
                     if (totalBytes > 0) {
                         int pct = 40 + (int) ((bytesRead * 35) / totalBytes);
@@ -311,17 +333,16 @@ public class PackageManagerService {
 
                 StorageSafeguardManager.ensureNomediaShield(nodeModules);
 
-                // Read the extracted package.json so transitive "dependencies" reflect the exact tarball.
+                // Read extracted package.json so transitive dependencies reflect the tarball contents
                 Map<String, String> subDeps = readDependenciesFromPackageJson(new File(pkgDest, "package.json"));
 
                 if (req.isDirect) {
                     rootResolvedVersion = resolvedVersion;
-                    notifyProgress(progress, "Updating package.json & lockfile…", 82);
-                    PackageJsonSync.addDependency(projectRoot, req.packageName, resolvedVersion, req.isDev);
+                    directDepsToCommit.put(req.packageName, resolvedVersion);
                 }
 
-                PackageLockJsonSync.recordPackage(
-                        projectRoot,
+                // Accumulate locked record in memory across BFS queue to avoid lockfile thrashing
+                lockedRecordsToCommit.add(new LockedPackageRecord(
                         req.packageName,
                         resolvedVersion,
                         tarballUrl,
@@ -330,7 +351,7 @@ public class PackageManagerService {
                         req.isDev,
                         req.isDirect,
                         subDeps
-                );
+                ));
 
                 installedPackages.add(req.packageName);
                 installedThisSession.add(req.packageName);
@@ -346,21 +367,16 @@ public class PackageManagerService {
             File dtsFile = TypeDefinitionIndexer.resolveTypeDefinitionFile(projectRoot, packageName);
             if (dtsFile == null && !packageName.startsWith("@types/")) {
                 try {
-                    notifyProgress(progress, "Checking TypeScript definitions…", 90);
+                    notifyProgress(progress, "Checking TypeScript definitions…", 88);
                     String typesPkgName = "@types/" + (packageName.startsWith("@") && packageName.contains("/") ?
                             packageName.substring(1).replace("/", "__") : packageName);
                     NpmPackageInfo typesInfo = NpmRegistryClient.fetchPackageMetadata(typesPkgName, null);
                     if (typesInfo != null && typesInfo.getTarballUrl() != null && !typesInfo.getTarballUrl().isEmpty()) {
-                        notifyProgress(progress, "Downloading types for " + packageName + "…", 92);
+                        notifyProgress(progress, "Downloading types for " + packageName + "…", 90);
                         File atTypesDir = new File(nodeModules, typesPkgName);
-                        if (atTypesDir.exists()) {
-                            deleteRecursively(atTypesDir);
-                        }
-                        atTypesDir.mkdirs();
                         NpmTarballExtractor.extractFromUrl(typesInfo.getTarballUrl(), atTypesDir, null);
                         Map<String, String> typesDeps = readDependenciesFromPackageJson(new File(atTypesDir, "package.json"));
-                        PackageLockJsonSync.recordPackage(
-                                projectRoot,
+                        lockedRecordsToCommit.add(new LockedPackageRecord(
                                 typesPkgName,
                                 typesInfo.getVersion(),
                                 typesInfo.getTarballUrl(),
@@ -369,11 +385,21 @@ public class PackageManagerService {
                                 true,
                                 false,
                                 typesDeps
-                        );
+                        ));
+                        installedThisSession.add(typesPkgName);
                     }
                 } catch (Exception ignored) {
                     // ATA is best-effort; failure falls back to JS package indexing
                 }
+            }
+
+            // Perform single package.json write and single package-lock.json batch commit
+            notifyProgress(progress, "Updating package.json & lockfile…", 92);
+            if (!directDepsToCommit.isEmpty()) {
+                PackageJsonSync.addDependencies(projectRoot, directDepsToCommit, isDev);
+            }
+            if (!lockedRecordsToCommit.isEmpty()) {
+                PackageLockJsonSync.recordPackages(projectRoot, lockedRecordsToCommit);
             }
 
             notifyProgress(progress, "Indexing type declarations…", 95);
@@ -388,7 +414,10 @@ public class PackageManagerService {
         } finally {
             ProjectFileWatcher.getInstance().resumeWatching();
         }
+    } finally {
+        lock.unlock();
     }
+}
 
     /**
      * Uninstalls a package by removing its folder from node_modules, updating package.json,
@@ -416,68 +445,315 @@ public class PackageManagerService {
                                        @NonNull List<NpmPackageInfo> packagesToUninstall,
                                        @NonNull BatchOperationCallback callback) {
         ExecutorProvider.getInstance().runOnPackage(() -> {
-            ProjectFileWatcher.getInstance().pauseWatching();
-            int total = packagesToUninstall.size();
-            int successCount = 0;
-            int failCount = 0;
-            List<String> errors = new ArrayList<>();
-
+            ReentrantLock lock = getProjectLock(projectRoot);
+            lock.lock();
             try {
-                for (int i = 0; i < total; i++) {
-                    NpmPackageInfo pkg = packagesToUninstall.get(i);
-                    final int currentIdx = i + 1;
-                    final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
+                ProjectFileWatcher.getInstance().pauseWatching();
+                int total = packagesToUninstall.size();
+                int successCount = 0;
+                int failCount = 0;
+                List<String> errors = new ArrayList<>();
 
-                    ExecutorProvider.getInstance().runOnMain(() ->
-                            callback.onProgress(currentIdx, total, pkg.getName(),
-                                    "Uninstalling " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
+                try {
+                    for (int i = 0; i < total; i++) {
+                        NpmPackageInfo pkg = packagesToUninstall.get(i);
+                        final int currentIdx = i + 1;
+                        final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
 
-                    try {
-                        uninstallPackageSynchronously(projectRoot, pkg.getName());
-                        successCount++;
-                    } catch (Exception e) {
-                        failCount++;
-                        errors.add(pkg.getName() + ": " + (e.getMessage() != null ? e.getMessage() : "Error"));
+                        ExecutorProvider.getInstance().runOnMain(() ->
+                                callback.onProgress(currentIdx, total, pkg.getName(),
+                                        "Uninstalling " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
+
+                        try {
+                            PackageJsonSync.removeDependency(projectRoot, pkg.getName());
+                            successCount++;
+                        } catch (Exception e) {
+                            failCount++;
+                            errors.add(pkg.getName() + ": " + (e.getMessage() != null ? e.getMessage() : "Error"));
+                        }
                     }
-                }
-            } finally {
-                ProjectFileWatcher.getInstance().resumeWatching();
-            }
 
-            final int finalSuccess = successCount;
-            final int finalFail = failCount;
-            ExecutorProvider.getInstance().runOnMain(() ->
-                    callback.onComplete(finalSuccess, finalFail, errors));
+                    // After removing all direct target packages, compute reachable dependency graph
+                    // and prune any orphaned transitive packages
+                    pruneOrphanedDependencies(projectRoot);
+                    PackageManifestCache.getInstance().invalidateProject(projectRoot);
+                    TypeDefinitionIndexer.clearIndexedPackages();
+                } finally {
+                    ProjectFileWatcher.getInstance().resumeWatching();
+                }
+
+                final int finalSuccess = successCount;
+                final int finalFail = failCount;
+                ExecutorProvider.getInstance().runOnMain(() ->
+                        callback.onComplete(finalSuccess, finalFail, errors));
+            } finally {
+                lock.unlock();
+            }
         });
     }
 
     public void uninstallPackageSynchronously(@NonNull File projectRoot, @NonNull String packageName) throws Exception {
-        ProjectFileWatcher.getInstance().pauseWatching();
+        ReentrantLock lock = getProjectLock(projectRoot);
+        lock.lock();
         try {
-            File pkgDir = new File(projectRoot, StorageSafeguardManager.NODE_MODULES + "/" + packageName);
-            if (pkgDir.exists()) {
-                deleteRecursively(pkgDir);
+            ProjectFileWatcher.getInstance().pauseWatching();
+            try {
+                PackageJsonSync.removeDependency(projectRoot, packageName);
+
+                // Compute reachable dependency graph starting from remaining direct dependencies and prune orphans
+                pruneOrphanedDependencies(projectRoot);
+
+                PackageManifestCache.getInstance().invalidateProject(projectRoot);
+                TypeDefinitionIndexer.clearIndexedPackages();
+            } finally {
+                ProjectFileWatcher.getInstance().resumeWatching();
             }
-            PackageJsonSync.removeDependency(projectRoot, packageName);
-            PackageLockJsonSync.removePackage(projectRoot, packageName);
-            ProjectSymbolIndex.getInstance().unregisterDependencySymbols(packageName);
-            PackageManifestCache.getInstance().invalidateProject(projectRoot);
-            TypeDefinitionIndexer.clearIndexedPackages();
         } finally {
-            ProjectFileWatcher.getInstance().resumeWatching();
+            lock.unlock();
         }
     }
 
-    private static boolean isPackageSatisfiedOnDisk(@NonNull File packageJsonFile, @Nullable String requiredRange) {
+    /**
+     * Traverses the project dependency graph starting from root direct dependencies in package.json
+     * and lockfile, pruning any orphaned transitive packages from node_modules/ and package-lock.json.
+     *
+     * @param projectRoot the project root directory
+     * @return the set of orphaned package names removed during pruning
+     */
+    @NonNull
+    public Set<String> pruneOrphanedDependencies(@NonNull File projectRoot) {
+        ReentrantLock lock = getProjectLock(projectRoot);
+        lock.lock();
+        try {
+            Set<String> prunedPackages = new HashSet<>();
+            JSONObject lockJson = PackageLockJsonSync.readPackageLockJson(projectRoot);
+            if (lockJson == null) {
+                PackageManifestCache.getInstance().invalidateProject(projectRoot);
+                return prunedPackages;
+            }
+
+            JSONObject packages = lockJson.optJSONObject("packages");
+            if (packages == null) {
+                PackageManifestCache.getInstance().invalidateProject(projectRoot);
+                return prunedPackages;
+            }
+
+            File nodeModulesDir = new File(projectRoot, StorageSafeguardManager.NODE_MODULES);
+
+            // Gather remaining direct dependencies and devDependencies from root package.json
+            Map<String, String> rootDeps = PackageJsonSync.getDependencies(projectRoot);
+            Map<String, String> rootDevDeps = PackageJsonSync.getDevDependencies(projectRoot);
+
+            Set<String> reachable = new HashSet<>();
+            Queue<String> queue = new ArrayDeque<>();
+
+            for (String dep : rootDeps.keySet()) {
+                if (dep != null && !dep.trim().isEmpty()) {
+                    String cleanDep = dep.trim();
+                    if (reachable.add(cleanDep)) {
+                        queue.add(cleanDep);
+                    }
+                }
+            }
+            for (String devDep : rootDevDeps.keySet()) {
+                if (devDep != null && !devDep.trim().isEmpty()) {
+                    String cleanDev = devDep.trim();
+                    if (reachable.add(cleanDev)) {
+                        queue.add(cleanDev);
+                    }
+                }
+            }
+
+            // BFS reachable dependency graph traversal
+            while (!queue.isEmpty()) {
+                String currentPkg = queue.poll();
+                if (currentPkg == null) continue;
+
+                Set<String> dependencies = getPackageDependenciesFromLockOrDisk(packages, nodeModulesDir, currentPkg);
+                for (String dep : dependencies) {
+                    if (dep != null && !dep.trim().isEmpty()) {
+                        String cleanDep = dep.trim();
+                        if (reachable.add(cleanDep)) {
+                            queue.add(cleanDep);
+                        }
+                    }
+                }
+            }
+
+            // Retain ATA @types declarations if corresponding parent package is reachable
+            for (String pkg : new ArrayList<>(reachable)) {
+                String typesPkg = "@types/" + (pkg.startsWith("@") && pkg.contains("/") ?
+                        pkg.substring(1).replace("/", "__") : pkg);
+                if (packages.has("node_modules/" + typesPkg) || new File(nodeModulesDir, typesPkg).exists()) {
+                    reachable.add(typesPkg);
+                }
+            }
+
+            // Identify all installed packages registered in package-lock.json and on disk
+            Set<String> allPackages = new HashSet<>();
+            Iterator<String> keys = packages.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (key != null && key.startsWith("node_modules/")) {
+                    String pkgName = key.substring("node_modules/".length());
+                    if (!pkgName.isEmpty() && !pkgName.startsWith(".") && !pkgName.contains("/.")) {
+                        allPackages.add(pkgName);
+                    }
+                }
+            }
+
+            if (nodeModulesDir.exists() && nodeModulesDir.isDirectory()) {
+                collectPackagesOnDisk(nodeModulesDir, "", allPackages);
+            }
+
+            // Determine orphans not reachable from any direct dependency
+            for (String pkg : allPackages) {
+                if (!pkg.startsWith(".") && !pkg.contains("/.") && !reachable.contains(pkg)) {
+                    prunedPackages.add(pkg);
+                }
+            }
+
+            boolean lockModified = false;
+
+            // Synchronize rootPkg direct dependencies/devDependencies in package-lock.json with root package.json
+            JSONObject rootPkg = packages.optJSONObject("");
+            if (rootPkg != null) {
+                JSONObject rootDepsObj = rootPkg.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
+                if (rootDepsObj != null) {
+                    Iterator<String> it = rootDepsObj.keys();
+                    while (it.hasNext()) {
+                        String d = it.next();
+                        if (!rootDeps.containsKey(d)) {
+                            it.remove();
+                            lockModified = true;
+                        }
+                    }
+                }
+                JSONObject rootDevDepsObj = rootPkg.optJSONObject(PackageJsonSync.KEY_DEV_DEPENDENCIES);
+                if (rootDevDepsObj != null) {
+                    Iterator<String> it = rootDevDepsObj.keys();
+                    while (it.hasNext()) {
+                        String d = it.next();
+                        if (!rootDevDeps.containsKey(d)) {
+                            it.remove();
+                            lockModified = true;
+                        }
+                    }
+                }
+            }
+
+            if (!prunedPackages.isEmpty()) {
+                for (String orphan : prunedPackages) {
+                    if (orphan.startsWith(".") || orphan.contains("/.")) {
+                        continue;
+                    }
+                    File orphanDir = new File(nodeModulesDir, orphan);
+                    if (orphanDir.exists()) {
+                        deleteRecursively(orphanDir);
+                        if (orphan.contains("/")) {
+                            File scopeDir = orphanDir.getParentFile();
+                            if (scopeDir != null && scopeDir.isDirectory()) {
+                                File[] remaining = scopeDir.listFiles();
+                                if (remaining == null || remaining.length == 0) {
+                                    scopeDir.delete();
+                                }
+                            }
+                        }
+                    }
+
+                    String pkgKey = "node_modules/" + orphan;
+                    if (packages.has(pkgKey)) {
+                        packages.remove(pkgKey);
+                        lockModified = true;
+                    }
+
+                    ProjectSymbolIndex.getInstance().unregisterDependencySymbols(orphan);
+                    TypeDefinitionIndexer.invalidatePackage(projectRoot, orphan);
+                }
+            }
+
+            if (lockModified) {
+                File lockFile = new File(projectRoot, PackageLockJsonSync.PACKAGE_LOCK_JSON);
+                try {
+                    PackageJsonSync.writeManifestAndSync(projectRoot, lockFile, lockJson.toString(2));
+                } catch (Exception ignored) {
+                }
+            }
+
+            PackageManifestCache.getInstance().invalidateProject(projectRoot);
+            return prunedPackages;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @NonNull
+    private static Set<String> getPackageDependenciesFromLockOrDisk(@NonNull JSONObject packages,
+                                                                   @NonNull File nodeModulesDir,
+                                                                   @NonNull String packageName) {
+        Set<String> deps = new HashSet<>();
+        String pkgKey = "node_modules/" + packageName;
+        JSONObject pkgEntry = packages.optJSONObject(pkgKey);
+        if (pkgEntry != null) {
+            JSONObject depsObj = pkgEntry.optJSONObject(PackageJsonSync.KEY_DEPENDENCIES);
+            if (depsObj != null) {
+                Iterator<String> it = depsObj.keys();
+                while (it.hasNext()) {
+                    String d = it.next();
+                    if (d != null && !d.trim().isEmpty()) {
+                        deps.add(d.trim());
+                    }
+                }
+            }
+        }
+
+        File pkgJsonFile = new File(nodeModulesDir, packageName + "/package.json");
+        if (pkgJsonFile.exists() && pkgJsonFile.isFile()) {
+            Map<String, String> diskDeps = readDependenciesFromPackageJson(pkgJsonFile);
+            deps.addAll(diskDeps.keySet());
+        }
+
+        return deps;
+    }
+
+    private static void collectPackagesOnDisk(@NonNull File dir, @NonNull String prefix, @NonNull Set<String> result) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String name = f.getName();
+            if (name == null || name.startsWith(".")) {
+                continue;
+            }
+            if (f.isDirectory()) {
+                if (name.startsWith("@")) {
+                    collectPackagesOnDisk(f, name + "/", result);
+                } else {
+                    String fullPkg = prefix + name;
+                    if (!fullPkg.contains("/.")) {
+                        result.add(fullPkg);
+                    }
+                }
+            }
+        }
+    }
+
+    public static boolean isPackageSatisfiedOnDisk(@NonNull File packageJsonFile, @Nullable String requiredRange) {
         if (!packageJsonFile.exists() || !packageJsonFile.isFile()) {
             return false;
         }
         try {
+            File pkgDir = packageJsonFile.getParentFile();
+            if (pkgDir == null || !pkgDir.isDirectory()) {
+                return false;
+            }
             String content = FileUtils.readFile(packageJsonFile);
             if (content == null || content.trim().isEmpty()) {
                 return false;
             }
             JSONObject manifest = new JSONObject(content);
+            if (!hasValidCompletionOrMain(pkgDir, manifest)) {
+                return false;
+            }
             String diskVersion = manifest.optString("version", "");
             if (diskVersion.isEmpty()) {
                 return false;
@@ -486,6 +762,35 @@ public class PackageManagerService {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    public static boolean hasValidCompletionOrMain(@NonNull File pkgDir, @NonNull JSONObject manifest) {
+        File completeMarker = new File(pkgDir, NpmTarballExtractor.COMPLETION_MARKER);
+        if (completeMarker.exists() && completeMarker.isFile()) {
+            return true;
+        }
+
+        String main = manifest.optString("main", null);
+        if (main != null && !main.trim().isEmpty()) {
+            String cleanMain = main.trim();
+            if (cleanMain.startsWith("./")) {
+                cleanMain = cleanMain.substring(2);
+            }
+            File mainFile = new File(pkgDir, cleanMain);
+            if (mainFile.exists() && mainFile.isFile()) {
+                return true;
+            }
+            if (new File(pkgDir, cleanMain + ".js").isFile()
+                    || new File(pkgDir, cleanMain + ".json").isFile()
+                    || new File(pkgDir, cleanMain + "/index.js").isFile()) {
+                return true;
+            }
+        }
+
+        return new File(pkgDir, "index.js").isFile()
+                || new File(pkgDir, "index.mjs").isFile()
+                || new File(pkgDir, "index.cjs").isFile()
+                || new File(pkgDir, "index.d.ts").isFile();
     }
 
     @NonNull
