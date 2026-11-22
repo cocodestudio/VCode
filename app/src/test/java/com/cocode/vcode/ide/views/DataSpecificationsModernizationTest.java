@@ -245,6 +245,8 @@ public class DataSpecificationsModernizationTest {
             assertFalse("HTML tag snippet must not contain legacy pipe for tag: " + name, snippet.contains("|"));
             if (isVoid) {
                 assertEquals("Void element must insert open tag only", "<" + name + ">", snippet);
+            } else if ("svg".equals(name)) {
+                assertEquals("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">$0\n</svg>", snippet);
             } else {
                 assertTrue("Non-void element must contain $0 tabstop: " + name, snippet.contains("$0"));
                 assertEquals("<" + name + ">$0</" + name + ">", snippet);
@@ -259,6 +261,10 @@ public class DataSpecificationsModernizationTest {
         InputConnection ic = editor.onCreateInputConnection(new EditorInfo());
 
         editor.setText("for");
+        while (editor.isSettingText()) {
+            ShadowLooper.idleMainLooper();
+        }
+        ShadowLooper.idleMainLooper();
         ic.setSelection(3, 3);
 
         CompletionItem forOfItem = new CompletionItem(
@@ -286,6 +292,10 @@ public class DataSpecificationsModernizationTest {
         InputConnection ic = editor.onCreateInputConnection(new EditorInfo());
 
         editor.setText("color: var");
+        while (editor.isSettingText()) {
+            ShadowLooper.idleMainLooper();
+        }
+        ShadowLooper.idleMainLooper();
         ic.setSelection(10, 10);
 
         CompletionItem varItem = new CompletionItem(

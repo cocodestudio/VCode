@@ -732,10 +732,67 @@ public class TerminalSession {
                 String line = currentInput.toString().trim();
                 currentInput.setLength(0);
                 inputCursorPos = 0;
+                lastExecutedCommand = null;
                 if (!UserlandBootstrapManager.getInstance().isInstalled(context)) {
                     if (line.startsWith("pkg ") || line.equals("pkg") || line.equals("pkg bootstrap") || isUserlandCommand(line)) {
                         showUserlandSettingsRedirection();
                         return;
+                    }
+                }
+                if (!line.isEmpty()) {
+                    TerminalSecurityPolicy.ValidationResult securityResult =
+                            TerminalSecurityPolicy.validateCommand(line, projectRoot, currentDir);
+                    if (!securityResult.isAllowed()) {
+                        emulator.appendOutput("\r\n" + securityResult.getErrorMessage() + "\r\n");
+                        notifyOutput();
+                        notifyCommandExecuted(line);
+                        return;
+                    }
+                    if (UserlandBootstrapManager.getInstance().isInstalled(context)) {
+                        if (line.equals("pkg help") || line.equals("pkg --help") || line.equals("pkg -h") || line.equals("pkg")) {
+                            emulator.appendOutput("\r\nVCode Desktop Package Manager (pkg)\r\n" +
+                                    "Usage: pkg [command] [options]\r\n\r\n" +
+                                    "Commands:\r\n" +
+                                    "  pkg install <package>    Install a package (e.g. python, git, nodejs)\r\n" +
+                                    "  pkg uninstall <package>  Uninstall a package\r\n" +
+                                    "  pkg list                 List installed packages\r\n" +
+                                    "  pkg search <query>       Search available packages\r\n" +
+                                    "  pkg update               Update package index\r\n" +
+                                    "  pkg upgrade              Upgrade installed packages\r\n" +
+                                    "  pkg bootstrap            Install full rootless Linux environment\r\n\r\n");
+                            notifyOutput();
+                            notifyCommandExecuted(line);
+                            return;
+                        } else if (line.startsWith("pkg install ")) {
+                            String pkgName = line.substring("pkg install ".length()).trim();
+                            com.cocode.vcode.ide.core.terminal.userland.UserlandPackageManager.getInstance().installPackage(
+                                    context, pkgName, new com.cocode.vcode.ide.core.terminal.userland.UserlandPackageManager.PackageOperationCallback() {
+                                        @Override
+                                        public void onSuccess(@NonNull String message) {
+                                            emulator.appendOutput("\r\nPackage '" + pkgName + "' installed successfully.\r\n");
+                                            notifyOutput();
+                                        }
+
+                                        @Override
+                                        public void onError(@NonNull String error) {
+                                            emulator.appendOutput("\r\n" + error + "\r\n");
+                                            notifyOutput();
+                                        }
+                                    });
+                            notifyCommandExecuted(line);
+                            return;
+                        } else if (line.equals("pkg list")) {
+                            List<String> pkgs =
+                                    com.cocode.vcode.ide.core.terminal.userland.UserlandPackageManager.getInstance().listInstalledPackages(context);
+                            StringBuilder sb = new StringBuilder("\r\nInstalled packages:\r\n");
+                            for (String p : pkgs) {
+                                sb.append("  ").append(p).append("\r\n");
+                            }
+                            emulator.appendOutput(sb.toString());
+                            notifyOutput();
+                            notifyCommandExecuted(line);
+                            return;
+                        }
                     }
                 }
             } else if (c == '\b' || c == 127) {
@@ -752,6 +809,11 @@ public class TerminalSession {
                 }
                 inputCursorPos++;
             }
+        }
+
+        if (ptyProcess == null && lastExecutedCommand != null) {
+            emulator.appendOutput(text);
+            notifyOutput();
         }
 
         writeToProcess(text);
@@ -793,6 +855,7 @@ public class TerminalSession {
                     String enterLine = currentInput.toString().trim();
                     currentInput.setLength(0);
                     inputCursorPos = 0;
+                    lastExecutedCommand = null;
                     if (!UserlandBootstrapManager.getInstance().isInstalled(context)) {
                         if (enterLine.startsWith("pkg ") || enterLine.equals("pkg") || enterLine.equals("pkg bootstrap") || isUserlandCommand(enterLine)) {
                             showUserlandSettingsRedirection();
@@ -868,6 +931,7 @@ public class TerminalSession {
                 case SPECIAL_KEY_CTRL_C:
                     currentInput.setLength(0);
                     inputCursorPos = 0;
+                    lastExecutedCommand = null;
                     if (ptyProcess != null) {
                         ptyProcess.sendSignal(2); // SIGINT
                     }
@@ -881,6 +945,7 @@ public class TerminalSession {
                 case SPECIAL_KEY_CTRL_Z:
                     currentInput.setLength(0);
                     inputCursorPos = 0;
+                    lastExecutedCommand = null;
                     if (ptyProcess != null) {
                         ptyProcess.sendSignal(20); // SIGTSTP
                     }

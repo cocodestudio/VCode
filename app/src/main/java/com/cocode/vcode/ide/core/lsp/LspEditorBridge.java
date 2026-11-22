@@ -64,7 +64,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * work via {@link Handler} and receives all LSP callbacks on the main thread via
  * {@link LspCallback}.
  */
-public final class LspEditorBridge {
+public class LspEditorBridge {
 
     private static final long COMPLETION_DEBOUNCE_MS = 100L;
     /**

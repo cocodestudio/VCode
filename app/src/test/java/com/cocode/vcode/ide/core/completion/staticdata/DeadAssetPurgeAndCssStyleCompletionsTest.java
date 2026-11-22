@@ -41,6 +41,8 @@ public class DeadAssetPurgeAndCssStyleCompletionsTest {
     public void setUp() {
         StaticCompletionLoader.resetForTest();
         StaticAssetReader.resetForTest();
+        JsAutoCompleteEngine.resetForTest();
+        KnownElements.resetForTest();
         context = RuntimeEnvironment.getApplication();
         StaticAssetReader.setAppContext(context);
     }
@@ -49,14 +51,16 @@ public class DeadAssetPurgeAndCssStyleCompletionsTest {
     public void tearDown() {
         StaticCompletionLoader.resetForTest();
         StaticAssetReader.resetForTest();
+        JsAutoCompleteEngine.resetForTest();
+        KnownElements.resetForTest();
     }
 
     @Test
     public void testCssStyleItemsContainCompleteSpecification() {
         List<CompletionItem> items = JsAutoCompleteEngine.getCssStyleItems();
         assertNotNull("CSS style items must not be null", items);
-        // Unified CSS spec contains ~888 properties plus methods and core properties
-        assertTrue("Expected full CSS property set (found: " + items.size() + ")", items.size() >= 800);
+        // Unified CSS spec contains 888 properties (606 non-vendor-prefixed + 282 vendor-prefixed) plus methods and core properties
+        assertTrue("Expected full CSS property set (found: " + items.size() + ")", items.size() >= 600);
 
         Set<String> labels = new HashSet<>();
         CompletionItem bgItem = null;

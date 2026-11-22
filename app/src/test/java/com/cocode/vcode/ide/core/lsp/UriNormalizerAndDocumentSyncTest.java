@@ -136,7 +136,7 @@ public class UriNormalizerAndDocumentSyncTest {
         assertEquals(1, docV1.version);
         assertEquals("javascript", docV1.languageId);
         assertSame("LspDocument view must share TextSnapshot's String without duplicating storage",
-                snapV1.getText(), docV1.text);
+                snapV1.getText(), docV1.getText());
         assertSame("Repeated getDocument calls for the same snapshot must return cached LspDocument",
                 docV1, LspDocumentManager.getInstance().getDocument(fileUri));
 
@@ -154,8 +154,8 @@ public class UriNormalizerAndDocumentSyncTest {
         assertNotNull(docV2);
         assertNotSame(docV1, docV2);
         assertEquals(2, docV2.version);
-        assertEquals("const x = 42;\n", docV2.text);
-        assertSame(snapV2.getText(), docV2.text);
+        assertEquals("const x = 42;\n", docV2.getText());
+        assertSame(snapV2.getText(), docV2.getText());
 
         // Closing in DocumentStore evicts LspDocumentManager view
         DocumentStore.getInstance().closeDocument(fileUri);

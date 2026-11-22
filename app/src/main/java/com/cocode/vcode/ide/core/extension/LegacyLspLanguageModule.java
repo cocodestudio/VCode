@@ -78,7 +78,7 @@ public abstract class LegacyLspLanguageModule implements LanguageModule {
                 LspDocumentManager.getInstance().openDocument(
                         snapshot.getUri(), snapshot.getText(), languageId, snapshot.getVersion());
             } else if (snapshot.getVersion() > existingDoc.version
-                    || (snapshot.getVersion() == existingDoc.version && !snapshot.getText().equals(existingDoc.text))) {
+                    || (snapshot.getVersion() == existingDoc.version && !snapshot.getText().equals(existingDoc.getText()))) {
                 LspDocumentManager.getInstance().updateDocument(
                         snapshot.getUri(), snapshot.getText(), snapshot.getVersion());
             }

@@ -19,7 +19,6 @@ import org.robolectric.annotation.Config;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -33,7 +32,7 @@ public class CustomPopupMenuTest {
     @Before
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
-        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         anchor = new View(context);
     }
 

@@ -2819,6 +2819,7 @@ public class WorkspaceIndexService {
 
     public void indexFileSyncForTest(File file) {
         if (file == null) return;
+        indexFile(file);
         String name = file.getName().toLowerCase(Locale.US);
         boolean isCss = name.endsWith(".css") || name.endsWith(".scss");
         boolean isHtml = name.endsWith(".html") || name.endsWith(".htm");

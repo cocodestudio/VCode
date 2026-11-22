@@ -1,19 +1,15 @@
 package com.cocode.vcode.ide.views;
 
 import android.content.Context;
-import android.widget.PopupWindow;
-import android.view.View;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import com.cocode.vcode.ide.core.lsp.HoverInfo;
 import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.LspLocation;
@@ -21,9 +17,9 @@ import com.cocode.vcode.ide.core.lsp.LspLocation;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.Assert.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -31,95 +27,171 @@ public class LspNavigationToolbarTest {
 
     private LspNavigationToolbar toolbar;
     private Context context;
+    private TestCodeEditText mockEditor;
+    private TestLspBridge bridge;
 
-    @Mock
-    private CodeEditText mockEditor;
-    @Mock
-    private LspEditorBridge mockBridge;
-    @Mock
-    private LspNavigationToolbar.NavigationListener mockListener;
+    private static class TestCodeEditText extends CodeEditText {
+        boolean typing;
+        boolean autoCompleteVisible;
+        boolean signatureHintVisible;
+        boolean hasSel;
+        int selStart = 50;
+        int selEnd = 50;
+        int textLength = 100;
+
+        public TestCodeEditText(Context context) {
+            super(context);
+        }
+
+        @Override
+        public int length() {
+            return textLength;
+        }
+
+        @Override
+        public int getSelectionStart() {
+            return selStart;
+        }
+
+        @Override
+        public int getSelectionEnd() {
+            return selEnd;
+        }
+
+        @Override
+        public int[] getCursorScreenCoords(int offset) {
+            return new int[]{100, 100, 120};
+        }
+
+        @Override
+        public boolean hasFocus() {
+            return true;
+        }
+
+        @Override
+        public boolean isTypingText() {
+            return typing;
+        }
+
+        @Override
+        public boolean isAutoCompleteVisible() {
+            return autoCompleteVisible;
+        }
+
+        @Override
+        public boolean isSignatureHintVisible() {
+            return signatureHintVisible;
+        }
+
+        @Override
+        public boolean hasSelection() {
+            return hasSel;
+        }
+    }
+
+    private static class TestLspBridge extends LspEditorBridge {
+        boolean active = true;
+        final List<LspCallback<LspLocation>> defCallbacks = new ArrayList<>();
+        final List<LspCallback<List<LspLocation>>> refCallbacks = new ArrayList<>();
+        final List<LspCallback<List<LspLocation>>> renameCallbacks = new ArrayList<>();
+        final List<LspCallback<HoverInfo>> hoverCallbacks = new ArrayList<>();
+
+        @Override
+        public boolean isLspActive() {
+            return active;
+        }
+
+        @Override
+        public void requestDefinition(LspCallback<LspLocation> callback) {
+            defCallbacks.add(callback);
+        }
+
+        @Override
+        public void requestReferences(LspCallback<List<LspLocation>> callback) {
+            refCallbacks.add(callback);
+        }
+
+        @Override
+        public void requestRename(LspCallback<List<LspLocation>> callback) {
+            renameCallbacks.add(callback);
+        }
+
+        @Override
+        public void requestHover(LspCallback<HoverInfo> callback) {
+            hoverCallbacks.add(callback);
+        }
+    }
 
     @Before
     public void setUp() {
-        MockitoAnnotations.openMocks(this);
         context = RuntimeEnvironment.getApplication();
-        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
 
+        mockEditor = new TestCodeEditText(context);
+        bridge = new TestLspBridge();
         toolbar = new LspNavigationToolbar(context);
         toolbar.bindEditor(mockEditor);
-        toolbar.bindBridge(mockBridge);
-        toolbar.setNavigationListener(mockListener);
-
-        when(mockEditor.length()).thenReturn(100);
-        when(mockEditor.getSelectionStart()).thenReturn(50);
-        when(mockEditor.getSelectionEnd()).thenReturn(50);
-        
-        // Mock getCursorScreenCoords returning some arbitrary coordinates to avoid NPE in updatePosition
-        when(mockEditor.getCursorScreenCoords(anyInt())).thenReturn(new int[]{100, 100, 120});
-        
-        // Mock hasFocus to true because toolbar now requires editor focus
-        when(mockEditor.hasFocus()).thenReturn(true);
+        toolbar.bindBridge(bridge);
+        toolbar.setNavigationListener(new LspNavigationToolbar.NavigationListener() {
+            @Override public void onNavigate(LspLocation loc) {}
+            @Override public void onShowReferences(List<LspLocation> refs) {}
+            @Override public void onRenameSymbol(String newName, List<LspLocation> locations) {}
+        });
     }
 
     @Test
     public void testOnCursorIdle_LspNotActive_HidesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(false);
+        bridge.active = false;
         toolbar.onCursorIdle(50);
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
     }
 
     @Test
     public void testOnCursorIdle_OutOfBounds_HidesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(true);
+        bridge.active = true;
         toolbar.onCursorIdle(-1);
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
         
         toolbar.onCursorIdle(150); // > 100
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
     }
 
     @Test
     public void testOnCursorIdle_NothingFound_HidesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(true);
-        
+        bridge.active = true;
         toolbar.onCursorIdle(50);
         
-        ArgumentCaptor<LspCallback> defCaptor = ArgumentCaptor.forClass(LspCallback.class);
-        ArgumentCaptor<LspCallback> refCaptor = ArgumentCaptor.forClass(LspCallback.class);
-        
-        verify(mockBridge).requestDefinition(defCaptor.capture());
-        verify(mockBridge).requestReferences(refCaptor.capture());
+        assertEquals(1, bridge.defCallbacks.size());
+        assertEquals(1, bridge.refCallbacks.size());
         
         // Simulate both returning null/empty
-        defCaptor.getValue().onResult(null);
-        refCaptor.getValue().onResult(new ArrayList<>());
+        bridge.defCallbacks.get(0).onResult(null);
+        bridge.refCallbacks.get(0).onResult(new ArrayList<>());
         
         assertFalse("Toolbar should be hidden if no defs or refs are found", toolbar.isVisible());
     }
 
     @Test
     public void testStaleCache_GenerationMismatch_IgnoresResult() {
-        when(mockBridge.isLspActive()).thenReturn(true);
+        bridge.active = true;
         
         // First probe
         toolbar.onCursorIdle(50);
-        ArgumentCaptor<LspCallback> defCaptor1 = ArgumentCaptor.forClass(LspCallback.class);
-        verify(mockBridge).requestDefinition(defCaptor1.capture());
+        assertEquals(1, bridge.defCallbacks.size());
         
         // User moves cursor -> hide increments generation
         toolbar.hide();
         
         // Second probe
         toolbar.onCursorIdle(60);
-        ArgumentCaptor<LspCallback> defCaptor2 = ArgumentCaptor.forClass(LspCallback.class);
-        verify(mockBridge, times(2)).requestDefinition(defCaptor2.capture());
+        assertEquals(2, bridge.defCallbacks.size());
         
         // First probe callback returns late
         LspLocation staleLocation = new LspLocation("file:///test", 0, 0, 0, 0);
-        defCaptor1.getValue().onResult(staleLocation);
+        bridge.defCallbacks.get(0).onResult(staleLocation);
         
         // Toolbar should NOT become visible from stale callback
         assertFalse(toolbar.isVisible());
@@ -127,63 +199,58 @@ public class LspNavigationToolbarTest {
 
     @Test
     public void testOnCursorIdle_TypingActive_SuppressesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(true);
-        when(mockEditor.isTypingText()).thenReturn(true);
+        bridge.active = true;
+        mockEditor.typing = true;
 
         toolbar.onCursorIdle(50);
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
     }
 
     @Test
     public void testOnCursorIdle_AutoCompleteActive_SuppressesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(true);
-        when(mockEditor.isAutoCompleteVisible()).thenReturn(true);
+        bridge.active = true;
+        mockEditor.autoCompleteVisible = true;
 
         toolbar.onCursorIdle(50);
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
     }
 
     @Test
     public void testOnCursorIdle_SignatureHintActive_SuppressesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(true);
-        when(mockEditor.isSignatureHintVisible()).thenReturn(true);
+        bridge.active = true;
+        mockEditor.signatureHintVisible = true;
 
         toolbar.onCursorIdle(50);
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
     }
 
     @Test
     public void testOnCursorIdle_TextSelected_SuppressesToolbar() {
-        when(mockBridge.isLspActive()).thenReturn(true);
-        when(mockEditor.hasSelection()).thenReturn(true);
+        bridge.active = true;
+        mockEditor.hasSel = true;
 
         toolbar.onCursorIdle(50);
         assertFalse(toolbar.isVisible());
-        verify(mockBridge, never()).requestDefinition(any());
+        assertTrue(bridge.defCallbacks.isEmpty());
     }
 
     @Test
     public void testOnCursorIdle_HoverAvailable_ShowsHoverDoc() {
-        when(mockBridge.isLspActive()).thenReturn(true);
+        bridge.active = true;
         toolbar.onCursorIdle(50);
 
-        ArgumentCaptor<LspCallback> defCaptor = ArgumentCaptor.forClass(LspCallback.class);
-        ArgumentCaptor<LspCallback> refCaptor = ArgumentCaptor.forClass(LspCallback.class);
-        ArgumentCaptor<LspCallback> renameCaptor = ArgumentCaptor.forClass(LspCallback.class);
-        ArgumentCaptor<LspCallback> hoverCaptor = ArgumentCaptor.forClass(LspCallback.class);
+        assertEquals(1, bridge.defCallbacks.size());
+        assertEquals(1, bridge.refCallbacks.size());
+        assertEquals(1, bridge.renameCallbacks.size());
+        assertEquals(1, bridge.hoverCallbacks.size());
 
-        verify(mockBridge).requestDefinition(defCaptor.capture());
-        verify(mockBridge).requestReferences(refCaptor.capture());
-        verify(mockBridge).requestRename(renameCaptor.capture());
-        verify(mockBridge).requestHover(hoverCaptor.capture());
-
-        defCaptor.getValue().onResult(null);
-        refCaptor.getValue().onResult(new ArrayList<>());
-        renameCaptor.getValue().onResult(null);
-        hoverCaptor.getValue().onResult(new com.cocode.vcode.ide.core.lsp.HoverInfo("### `test`\n\nDoc"));
+        bridge.defCallbacks.get(0).onResult(null);
+        bridge.refCallbacks.get(0).onResult(new ArrayList<>());
+        bridge.renameCallbacks.get(0).onResult(null);
+        bridge.hoverCallbacks.get(0).onResult(new com.cocode.vcode.ide.core.lsp.HoverInfo("### `test`\n\nDoc"));
 
         assertTrue("Toolbar should be visible when hover documentation is available", toolbar.isVisible());
     }

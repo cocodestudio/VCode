@@ -44,6 +44,16 @@ public class BareImportCompletionTest {
         testProjectDir = new File(baseTemp, "project");
         testProjectDir.mkdirs();
 
+        // Setup package.json
+        writeFile(new File(testProjectDir, "package.json"), "{\n" +
+                "  \"name\": \"test-app\",\n" +
+                "  \"version\": \"1.0.0\",\n" +
+                "  \"dependencies\": {\n" +
+                "    \"axios\": \"^1.6.2\",\n" +
+                "    \"express\": \"^4.18.2\"\n" +
+                "  }\n" +
+                "}");
+
         // Setup package-lock.json with axios and express
         File lockFile = new File(testProjectDir, "package-lock.json");
         String lockContent = "{\n" +

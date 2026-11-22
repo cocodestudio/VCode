@@ -29,16 +29,44 @@ public class SelectionToolbarTest {
     @Before
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
-        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
 
         clipboardManager = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
             clipboardManager.setPrimaryClip(ClipData.newPlainText("test", "clipboard content"));
         }
 
-        editor = new CodeEditText(context);
+        editor = new CodeEditText(context) {
+            @Override
+            public void setText(CharSequence text) {
+                super.setText(text);
+                pumpUntilTextLoaded();
+            }
+
+            @Override
+            public void setText(CharSequence text, Object bufferType) {
+                super.setText(text, bufferType);
+                pumpUntilTextLoaded();
+            }
+
+            private void pumpUntilTextLoaded() {
+                long deadline = System.currentTimeMillis() + 5000;
+                while (isSettingText() && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException ignored) {}
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                }
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            }
+        };
         toolbar = new SelectionToolbar(context);
         toolbar.bindEditor(editor);
+
+        android.app.Activity activity = org.robolectric.Robolectric.buildActivity(android.app.Activity.class)
+                .create().start().resume().visible().get();
+        activity.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
+        activity.setContentView(editor);
     }
 
     @Test

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.widget.FrameLayout;
 
 import com.cocode.vcode.ide.core.model.FileType;
-import com.cocode.vcode.ide.core.terminal.TerminalBuffer;
 import com.cocode.vcode.ide.core.terminal.TerminalEmulator;
 import com.cocode.vcode.ide.core.terminal.TerminalSession;
 import com.cocode.vcode.ide.data.model.EditorFile;
@@ -38,9 +37,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+
+import com.cocode.vcode.ide.data.repository.FileRepository;
+import com.cocode.vcode.ide.data.repository.ProjectRepository;
+import com.cocode.vcode.ide.data.repository.ProjectStateRepository;
+import com.cocode.vcode.ide.data.repository.SettingsRepository;
 
 /**
  * Validates terminal virtual state serialization, deserialization,
@@ -57,18 +58,45 @@ public class TerminalViewerStateTest {
     private Context context;
     private File projectRoot;
     private File subDir;
-    private EditorViewModel viewModel;
+    private TestEditorViewModel viewModel;
     private TerminalViewer viewer;
+
+    private static class TestEditorViewModel extends EditorViewModel {
+        private final File projectRoot;
+        boolean dirtyNotified = false;
+        boolean autoSaveTriggered = false;
+
+        public TestEditorViewModel(Context context, File projectRoot) {
+            super(context, new FileRepository(), new ProjectStateRepository(),
+                    new SettingsRepository(context), new ProjectRepository(context));
+            this.projectRoot = projectRoot;
+        }
+
+        @Override
+        public File getProjectRoot() {
+            return projectRoot;
+        }
+
+        @Override
+        public void notifyFileDirtyStatusChanged() {
+            dirtyNotified = true;
+        }
+
+        @Override
+        public void triggerAutoSave() {
+            autoSaveTriggered = true;
+        }
+    }
 
     @Before
     public void setUp() throws Exception {
         context = RuntimeEnvironment.getApplication();
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         projectRoot = tempFolder.newFolder("TerminalWorkspace");
         subDir = new File(projectRoot, "src/main");
         assertTrue(subDir.mkdirs());
 
-        viewModel = mock(EditorViewModel.class);
-        when(viewModel.getProjectRoot()).thenReturn(projectRoot);
+        viewModel = new TestEditorViewModel(context, projectRoot);
 
         viewer = new TerminalViewer();
         FrameLayout parent = new FrameLayout(context);
@@ -173,8 +201,8 @@ public class TerminalViewerStateTest {
         assertTrue(parsed.getString("buffer").contains("output line"));
 
         assertTrue(editorFile.isDirty());
-        verify(viewModel).notifyFileDirtyStatusChanged();
-        verify(viewModel).triggerAutoSave();
+        assertTrue("ViewModel dirty status must be notified", viewModel.dirtyNotified);
+        assertTrue("ViewModel auto save must be triggered", viewModel.autoSaveTriggered);
     }
 
     @Test

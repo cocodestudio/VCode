@@ -155,7 +155,9 @@ public class CompletionPipelineUnificationTest {
     @Before
     public void setUp() throws IOException {
         context = RuntimeEnvironment.getApplication();
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         LanguageServiceFacade.getInstance().setApplicationContext(context);
+        LspClientManager.getInstance().setApplicationContext(context);
 
         editor = new RecordingCodeEditText(context);
         realContent = editor.getContent();

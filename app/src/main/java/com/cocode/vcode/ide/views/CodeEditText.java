@@ -6281,8 +6281,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             }
             int currentWordLen = cursor.column - identCol;
 
-            // Update matched item replacement length if standard completion
-            if (!item.isSnippetChoice() && item.getReplaceAfterLength() <= 0
+            // Update matched item replacement length if standard completion (snippets manage their own replace bounds)
+            if (!item.isSnippetChoice() && !item.isSnippet() && item.getReplaceAfterLength() <= 0
                     && (item.getAdditionalTextEdits() == null || item.getAdditionalTextEdits().isEmpty())) {
                 item.setReplaceLength(currentWordLen);
             }
@@ -7286,6 +7286,27 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                         : editor.snapshotAt(editor.cursor, null);
                 String deleted = editor.initialComposingSnapshot != null ? editor.initialComposingSnapshot : "";
 
+                // When IME commits a closing bracket or quote matching the character right after the active composing range, skip over it
+                boolean skippedOver = false;
+                if (!insertText.isEmpty() && end < total) {
+                    char lastCh = insertText.charAt(insertText.length() - 1);
+                    boolean isBracket = (lastCh == ')' || lastCh == ']' || lastCh == '}') && editor.autoCloseBrackets;
+                    boolean isQuote = (lastCh == '"' || lastCh == '\'' || lastCh == '`') && editor.autoCloseQuotes;
+                    if ((isBracket || isQuote) && endPos.column < editor.content.lineLength(endPos.line)
+                            && editor.content.charAt(endPos.line, endPos.column) == lastCh) {
+                        String cleanInsert = insertText.substring(0, insertText.length() - 1);
+                        if (cleanInsert.isEmpty() && end > start) {
+                            try {
+                                cleanInsert = editor.content.getSubstring(start, end);
+                            } catch (Exception e) {
+                                cleanInsert = "";
+                            }
+                        }
+                        insertText = cleanInsert;
+                        skippedOver = true;
+                    }
+                }
+
                 editor.isSuppressingMirrorUndo = true;
                 try {
                     editor.content.replace(startPos.line, startPos.column, endPos.line, endPos.column, insertText);
@@ -7302,7 +7323,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     finalPrimaryStart = editor.initialComposingStart >= 0 ? editor.initialComposingStart : start;
                 }
 
-                int finalCursorFlat = Math.max(0, Math.min(finalPrimaryStart + insertText.length(), editor.content.totalLength()));
+                int finalCursorFlat = Math.max(0, Math.min(finalPrimaryStart + insertText.length() + (skippedOver ? 1 : 0), editor.content.totalLength()));
                 ContentPosition after = editor.content.positionAt(finalCursorFlat);
                 editor.cursor = after;
                 editor.selectionAnchor = null;

@@ -99,6 +99,7 @@ public class UserlandTerminalSessionTest {
 
     @Test
     public void testPkgInstallAndList() throws Exception {
+        bootstrapManager.initializeMinimalEnvironment(context);
         TerminalSession session = new TerminalSession(context, projectRoot);
         session.start();
 
@@ -106,11 +107,13 @@ public class UserlandTerminalSessionTest {
         session.handleInput("pkg install git\n");
 
         for (int i = 0; i < 50; i++) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
             if (session.getBuffer().getAllText().contains("Package 'git' installed successfully")) {
                 break;
             }
             Thread.sleep(50);
         }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertTrue("Package installation must succeed",
                 session.getBuffer().getAllText().contains("Package 'git' installed successfully"));
 
@@ -247,6 +250,7 @@ public class UserlandTerminalSessionTest {
     @Test
     public void testTerminalSessionInputCursorPositionAndTracking() {
         TerminalSession session = new TerminalSession(context, projectRoot);
+        session.start();
         assertEquals("", session.getCurrentInput());
         assertEquals(0, session.getInputCursorPos());
 
@@ -305,6 +309,7 @@ public class UserlandTerminalSessionTest {
     @Test
     public void testTerminalSessionCtrlKeysResetInputTracking() {
         TerminalSession session = new TerminalSession(context, projectRoot);
+        session.start();
         session.handleInput("npm run dev");
         assertEquals("npm run dev", session.getCurrentInput());
         assertEquals(11, session.getInputCursorPos());

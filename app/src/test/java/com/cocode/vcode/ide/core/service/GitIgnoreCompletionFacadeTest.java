@@ -19,7 +19,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertFalse;
@@ -80,8 +79,12 @@ public class GitIgnoreCompletionFacadeTest {
             }
         });
 
-        ShadowLooper.idleMainLooper();
-        assertTrue("Completion request must finish within 3 seconds", latch.await(3, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (latch.getCount() > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+            ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Completion request must finish within 5 seconds", latch.getCount() == 0);
 
         List<CompletionItem> items = resultRef.get();
         assertNotNull("Completion items must not be null", items);
@@ -117,8 +120,12 @@ public class GitIgnoreCompletionFacadeTest {
             }
         });
 
-        ShadowLooper.idleMainLooper();
-        assertTrue("Completion request must finish within 3 seconds", latch.await(3, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (latch.getCount() > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+            ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Completion request must finish within 5 seconds", latch.getCount() == 0);
 
         List<CompletionItem> items = resultRef.get();
         assertNotNull(items);

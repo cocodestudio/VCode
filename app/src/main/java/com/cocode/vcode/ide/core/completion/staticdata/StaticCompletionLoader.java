@@ -284,12 +284,15 @@ public final class StaticCompletionLoader {
 
     public static Map<String, List<CompletionItem>> getHtmlTagAttributeMap() {
         if (htmlTagAttributeMapCache == null) {
+            // Ensure HTML definitions are loaded before acquiring the static loader lock to prevent
+            // lock inversion deadlocks with threads that synchronize on HtmlDefinitions.class first.
+            com.cocode.vcode.ide.core.language.html.HtmlDefinitions.ensureLoaded();
+            List<CompletionItem> globalAttrs = com.cocode.vcode.ide.core.language.html.HtmlDefinitions.getGlobalAttrs();
+
             synchronized (lock) {
                 if (htmlTagAttributeMapCache == null) {
                     StaticCompletionItem[] tags = getHtmlTags();
                     Map<String, List<CompletionItem>> map = new LinkedHashMap<>();
-                    com.cocode.vcode.ide.core.language.html.HtmlDefinitions.ensureLoaded();
-                    List<CompletionItem> globalAttrs = com.cocode.vcode.ide.core.language.html.HtmlDefinitions.getGlobalAttrs();
 
                     for (StaticCompletionItem t : tags) {
                         List<CompletionItem> attrList = new ArrayList<>(globalAttrs);
@@ -696,6 +699,12 @@ public final class StaticCompletionLoader {
         StreamingCompletionReader.clearDocumentationCacheForTest();
 
         customCacheDirForTest = null;
+        try {
+            getBinaryCacheFile("v2_html.bin").delete();
+            getBinaryCacheFile("v2_css.bin").delete();
+            getBinaryCacheFile("v2_js.bin").delete();
+        } catch (Throwable ignored) {
+        }
         JsStaticCompletionDispatcher.clearCachesForTest();
         HtmlStaticCompletionDispatcher.clearCachesForTest();
         CssStaticCompletionDispatcher.clearCachesForTest();
@@ -778,7 +787,9 @@ public final class StaticCompletionLoader {
             // 2. Try warm start from binary cache
             File cacheFile = getBinaryCacheFile("v2_css.bin");
             CssSpecification cached = loadCssSpecificationFromBinaryCache(cacheFile);
-            if (cached != null && cached.properties.length > 0) {
+            if (cached != null && cached.properties.length > 0
+                    && cached.pseudoItems != null && !cached.pseudoItems.isEmpty()
+                    && cached.atRuleItems != null && !cached.atRuleItems.isEmpty()) {
                 setCssSpecification(cached);
                 return;
             }

@@ -661,6 +661,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         ScopeTree cachedScopeTree = analysis.getScopeTree();
         List<CompletionItem> cachedGenericSymbols = analysis.getGenericSymbols();
         Map<String, CompletionItem> bufferDeclarations = analysis.getBufferDeclarations();
+        boolean isHtmlContext = (requestContext != null && requestContext.getScopedHtmlSymbols() != null)
+                || !analysis.getScopedHtmlSymbols().isEmpty();
         List<CompletionItem> scopedHtmlSymbols = !analysis.getScopedHtmlSymbols().isEmpty() ? analysis.getScopedHtmlSymbols() : null;
         List<CompletionItem> scopedHtmlIds = !analysis.getScopedHtmlIds().isEmpty() ? analysis.getScopedHtmlIds() : null;
 
@@ -781,7 +783,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         String currentRelPath = null;
         String projectRootStr = null;
-        if (scopedHtmlSymbols == null || !isClassicScript) {
+        if (!isHtmlContext && (scopedHtmlSymbols == null || !isClassicScript)) {
             projectRootStr = indexService.getProjectRoot();
             if (currentFile != null) {
                 File root = ProjectRepository.findProjectRoot(currentFile);
@@ -796,7 +798,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         // Sibling classic-script workspace globals (top-level function/var/let/const/class) at Tier 3, no ES6 import edits
-        if (scopedHtmlSymbols == null && !"typescript".equals(langId) && !isExplicitModule) {
+        if (!isHtmlContext && scopedHtmlSymbols == null && !"typescript".equals(langId) && !isExplicitModule) {
             List<IndexSymbolEntry> globalEntries = indexService.queryPrefix(SymbolKey.PREFIX_JS_GLOBAL, 500);
             if (globalEntries != null && !globalEntries.isEmpty()) {
                 for (IndexSymbolEntry entry : globalEntries) {
@@ -1698,6 +1700,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         String lowerTyped = typedPath != null ? typedPath.toLowerCase() : "";
 
         File projectRoot = currentFile != null ? ProjectRepository.findProjectRoot(currentFile) : null;
+        if (projectRoot == null && workspaceRoot != null) {
+            projectRoot = workspaceRoot;
+        }
         File nodeModulesDir = projectRoot != null ? new File(projectRoot, "node_modules") : null;
 
         int lastSlash = typedPath != null ? typedPath.lastIndexOf('/') : -1;

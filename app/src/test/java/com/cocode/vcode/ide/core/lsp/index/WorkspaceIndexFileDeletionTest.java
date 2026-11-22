@@ -40,7 +40,7 @@ public class WorkspaceIndexFileDeletionTest {
         projectRoot = tempFolder.newFolder("vcode_deletion_test_workspace");
         indexService = WorkspaceIndexService.getInstance();
         indexService.clear();
-        indexService.buildIndex(projectRoot);
+        indexService.setSegmentedStoreForTesting(new SegmentedSymbolStore(projectRoot), projectRoot.getAbsolutePath());
     }
 
     @After
@@ -67,11 +67,8 @@ public class WorkspaceIndexFileDeletionTest {
                     + ":root { --invoice-accent: #007acc; }\n");
         }
 
-        // Index the files
-        indexService.indexFile(jsFile);
+        // Index the files synchronously for test
         indexService.indexFileSyncForTest(jsFile);
-
-        indexService.indexFile(cssFile);
         indexService.indexFileSyncForTest(cssFile);
 
         // Verify JS symbols and definitions exist

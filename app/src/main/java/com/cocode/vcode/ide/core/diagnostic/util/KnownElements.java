@@ -94,11 +94,9 @@ public final class KnownElements {
                 "require", "module", "exports", "process", "global", "globalThis", "Buffer",
                 "__dirname", "__filename", "setImmediate", "clearImmediate");
 
-        if (ASYNC_APIS.isEmpty()) {
-            Collections.addAll(ASYNC_APIS,
-                    "fetch", "setTimeout", "setInterval", "requestAnimationFrame", "Promise",
-                    "queueMicrotask", "setImmediate");
-        }
+        Collections.addAll(ASYNC_APIS,
+                "fetch", "setTimeout", "setInterval", "requestAnimationFrame", "Promise",
+                "queueMicrotask", "setImmediate");
     }
 
     static {

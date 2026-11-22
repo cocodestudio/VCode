@@ -1291,6 +1291,12 @@
   ],
   "asyncApis": [
     "fetch",
+    "setTimeout",
+    "setInterval",
+    "requestAnimationFrame",
+    "Promise",
+    "queueMicrotask",
+    "setImmediate",
     "json",
     "text",
     "arrayBuffer",

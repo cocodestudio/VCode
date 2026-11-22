@@ -274,7 +274,17 @@ public final class UserlandBootstrapManager {
             String trimmed = customUrl.trim();
             if (trimmed.contains("%s")) {
                 try {
-                    return String.format(trimmed, BOOTSTRAP_VERSION, getNormalizedArch());
+                    int count = 0;
+                    int idx = 0;
+                    while ((idx = trimmed.indexOf("%s", idx)) != -1) {
+                        count++;
+                        idx += 2;
+                    }
+                    if (count == 1) {
+                        return String.format(trimmed, getNormalizedArch());
+                    } else if (count >= 2) {
+                        return String.format(trimmed, BOOTSTRAP_VERSION, getNormalizedArch());
+                    }
                 } catch (Exception ignored) {
                 }
             }

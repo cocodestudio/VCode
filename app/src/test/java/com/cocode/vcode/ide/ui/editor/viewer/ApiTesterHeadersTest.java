@@ -33,7 +33,7 @@ public class ApiTesterHeadersTest {
     @Before
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
-        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
     }
 
     @Test

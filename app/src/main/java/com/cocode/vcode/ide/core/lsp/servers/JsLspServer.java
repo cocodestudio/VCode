@@ -276,11 +276,13 @@ public final class JsLspServer implements LspServer {
     public List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> completion(CompletionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
         LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        if (doc == null) return Collections.emptyList();
+        String docText = doc.getText();
+        if (docText == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        int offset = params.position != null ? doc.toOffset(params.position) : doc.text.length();
-        if (offset < 0) offset = doc.text.length();
+        int offset = params.position != null ? doc.toOffset(params.position) : docText.length();
+        if (offset < 0) offset = docText.length();
 
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
         CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
@@ -288,7 +290,7 @@ public final class JsLspServer implements LspServer {
                 .docVersion(doc.version)
                 .currentFile(new File(doc.uri))
                 .build();
-        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
+        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(docText, offset, reqCtx);
         if (suggestions == null || suggestions.isEmpty()) return Collections.emptyList();
 
         List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> out = new ArrayList<>(suggestions.size());
@@ -302,9 +304,11 @@ public final class JsLspServer implements LspServer {
 
     @Override
     public List<LspCompletionItem> completion(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        if (doc == null) return Collections.emptyList();
+        String docText = doc.getText();
+        if (docText == null) return Collections.emptyList();
         int offset = doc.toOffset(pos);
-        if (offset < 0) offset = doc.text.length();
+        if (offset < 0) offset = docText.length();
 
         autoCompleteEngine.setCurrentFile(new File(doc.uri));
         CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
@@ -312,7 +316,7 @@ public final class JsLspServer implements LspServer {
                 .docVersion(doc.version)
                 .currentFile(new File(doc.uri))
                 .build();
-        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
+        List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(docText, offset, reqCtx);
         if (suggestions == null) return Collections.emptyList();
 
         return convertCompletions(suggestions);

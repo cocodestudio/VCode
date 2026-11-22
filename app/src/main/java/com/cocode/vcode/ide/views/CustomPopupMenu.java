@@ -182,8 +182,6 @@ public class CustomPopupMenu {
     }
 
     public void show(@NonNull View targetAnchor) {
-        if (targetAnchor.getWindowToken() == null) return;
-
         View parentView = tokenView;
         if (parentView == null || parentView.getWindowToken() == null) {
             Activity activity = findActivity(targetAnchor.getContext());

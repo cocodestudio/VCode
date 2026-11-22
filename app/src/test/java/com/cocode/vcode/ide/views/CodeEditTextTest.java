@@ -35,7 +35,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.Mockito;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
@@ -55,9 +54,32 @@ public class CodeEditTextTest {
     public void setUp() {
         Context context = RuntimeEnvironment.getApplication();
         // Required theme for CodeEditText instantiation
-        context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         
-        editor = new CodeEditText(context);
+        editor = new CodeEditText(context) {
+            @Override
+            public void setText(CharSequence text) {
+                super.setText(text);
+                pumpUntilTextLoaded();
+            }
+
+            @Override
+            public void setText(CharSequence text, Object bufferType) {
+                super.setText(text, bufferType);
+                pumpUntilTextLoaded();
+            }
+
+            private void pumpUntilTextLoaded() {
+                long deadline = System.currentTimeMillis() + 5000;
+                while (isSettingText() && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException ignored) {}
+                    ShadowLooper.idleMainLooper();
+                }
+                ShadowLooper.idleMainLooper();
+            }
+        };
         
         EditorInfo editorInfo = new EditorInfo();
         inputConnection = editor.onCreateInputConnection(editorInfo);
@@ -101,11 +123,13 @@ public class CodeEditTextTest {
 
     @Test
     public void testAutoCloseBrackets() {
+        editor.setAutoCloseBrackets(true);
         editor.setText("");
         inputConnection.setSelection(0, 0);
         
         // Type open parenthesis
         inputConnection.commitText("(", 1);
+        ShadowLooper.idleMainLooper();
         
         // The editor should auto-close the parenthesis
         assertEquals("()", editor.getText().toString());
@@ -155,6 +179,7 @@ public class CodeEditTextTest {
         
         // Type double quote
         inputConnection.commitText("\"", 1);
+        ShadowLooper.idleMainLooper();
         
         // The editor should auto-close the quote
         assertEquals("\"\"", editor.getText().toString());
@@ -168,6 +193,7 @@ public class CodeEditTextTest {
         
         // Type open parenthesis
         inputConnection.commitText("(", 1);
+        ShadowLooper.idleMainLooper();
         
         assertEquals("()", editor.getText().toString());
         // Cursor should be between the parentheses
@@ -177,12 +203,14 @@ public class CodeEditTextTest {
     @Test
     public void testAutoIndentationOnEnter() {
         editor.setFileType(FileType.JAVASCRIPT);
+        editor.setTabSize(4);
         editor.setText("function test() {");
         inputConnection.setSelection(17, 17);
         
         // Simulate pressing Enter
         KeyEvent enterEvent = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER);
         inputConnection.sendKeyEvent(enterEvent);
+        ShadowLooper.idleMainLooper();
         
         // The next line should be auto-indented with 4 spaces (default)
         String expected = "function test() {\n    ";
@@ -835,36 +863,75 @@ public class CodeEditTextTest {
 
     @Test
     public void testOnDrawDoesNotInvokeSyntaxHighlighter() {
-        JsSyntaxHighlighter spyHighlighter = Mockito.spy(JsSyntaxHighlighter.forTest());
-        editor.getContent().loadText("const a = 1;\nconst b = 2;\nreturn a + b;");
-        editor.setSyntaxHighlighterForTest(spyHighlighter);
+        AtomicInteger highlightViewportCalls = new AtomicInteger(0);
+        AtomicInteger tokenizeLineCalls = new AtomicInteger(0);
+        AtomicInteger computeEndStateCalls = new AtomicInteger(0);
 
-        // Give the background scheduler a brief window to settle initial pass, then clear all tokens and mocks
-        ShadowLooper.idleMainLooper();
-        for (int i = 0; i < editor.getContent().lineCount(); i++) {
-            editor.getContent().getLine(i).setTokens(null);
-        }
-        Mockito.clearInvocations(spyHighlighter);
+        JsSyntaxHighlighter trackingHighlighter = new JsSyntaxHighlighter((Void) null) {
+            @Override
+            public void highlightViewport(com.cocode.vcode.ide.core.editor.text.Content content, int startLine, int endLine) {
+                highlightViewportCalls.incrementAndGet();
+                super.highlightViewport(content, startLine, endLine);
+            }
+
+            @Override
+            public List<HighlightToken> tokenizeLine(String line, int lineIndex, int startState) {
+                tokenizeLineCalls.incrementAndGet();
+                return super.tokenizeLine(line, lineIndex, startState);
+            }
+
+            @Override
+            public int computeEndState(com.cocode.vcode.ide.core.editor.text.ContentLine line, int startState) {
+                computeEndStateCalls.incrementAndGet();
+                return super.computeEndState(line, startState);
+            }
+        };
+
+        editor.getContent().loadText("const a = 1;\nconst b = 2;\nreturn a + b;");
+        editor.setSyntaxHighlighterForTest(trackingHighlighter);
 
         editor.measure(
                 android.view.View.MeasureSpec.makeMeasureSpec(800, android.view.View.MeasureSpec.EXACTLY),
                 android.view.View.MeasureSpec.makeMeasureSpec(600, android.view.View.MeasureSpec.EXACTLY)
         );
         editor.layout(0, 0, 800, 600);
+
+        // Allow any background highlighting from initial layout/load to settle before verifying onDraw isolation
+        ShadowLooper.idleMainLooper();
+        try {
+            Thread.sleep(50);
+        } catch (InterruptedException ignored) {}
+        ShadowLooper.idleMainLooper();
+
+        for (int i = 0; i < editor.getContent().lineCount(); i++) {
+            editor.getContent().getLine(i).setTokens(null);
+        }
+        highlightViewportCalls.set(0);
+        tokenizeLineCalls.set(0);
+        computeEndStateCalls.set(0);
+
         editor.onDraw(new Canvas());
 
-        Mockito.verify(spyHighlighter, Mockito.never())
-                .highlightViewport(Mockito.any(), Mockito.anyInt(), Mockito.anyInt());
-        Mockito.verify(spyHighlighter, Mockito.never())
-                .tokenizeLine(Mockito.anyString(), Mockito.anyInt(), Mockito.anyInt());
-        Mockito.verify(spyHighlighter, Mockito.never())
-                .computeEndState(Mockito.any(), Mockito.anyInt());
+        assertEquals(0, highlightViewportCalls.get());
+        assertEquals(0, tokenizeLineCalls.get());
+        assertEquals(0, computeEndStateCalls.get());
     }
 
     @Test
     public void testScheduleViewportHighlightRunsOnCpuThreadAndCallsPostInvalidateOnAnimation() throws InterruptedException {
-        CodeEditText spyEditor = Mockito.spy(editor);
-        spyEditor.getContent().loadText("const line0 = 0;\nconst line1 = 1;\nconst line2 = 2;\nconst line3 = 3;\nconst line4 = 4;\nconst line5 = 5;");
+        AtomicInteger postInvalidateCalls = new AtomicInteger(0);
+        CountDownLatch postInvalidateLatch = new CountDownLatch(1);
+        Context context = RuntimeEnvironment.getApplication();
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
+        CodeEditText customEditor = new CodeEditText(context) {
+            @Override
+            public void postInvalidateOnAnimation() {
+                postInvalidateCalls.incrementAndGet();
+                postInvalidateLatch.countDown();
+                super.postInvalidateOnAnimation();
+            }
+        };
+        customEditor.getContent().loadText("const line0 = 0;\nconst line1 = 1;\nconst line2 = 2;\nconst line3 = 3;\nconst line4 = 4;\nconst line5 = 5;");
 
         CountDownLatch workerDone = new CountDownLatch(1);
         AtomicBoolean ranOffMainThread = new AtomicBoolean(false);
@@ -881,14 +948,16 @@ public class CodeEditTextTest {
             }
         };
 
-        spyEditor.setSyntaxHighlighterForTest(customHighlighter);
-        spyEditor.scheduleViewportHighlight(1, 4);
+        customEditor.setSyntaxHighlighterForTest(customHighlighter);
+        customEditor.scheduleViewportHighlight(1, 4);
 
         assertTrue("Background highlighting must complete promptly on CPU executor",
                 workerDone.await(3, TimeUnit.SECONDS));
         assertTrue("highlightViewport must execute off the Android main thread", ranOffMainThread.get());
-        Mockito.verify(spyEditor, Mockito.atLeastOnce()).postInvalidateOnAnimation();
-        assertNotNull(spyEditor.getContent().getLine(2).getTokens());
+        assertTrue("postInvalidateOnAnimation should be called at least once",
+                postInvalidateLatch.await(3, TimeUnit.SECONDS));
+        assertTrue("postInvalidateOnAnimation call count must be positive", postInvalidateCalls.get() > 0);
+        assertNotNull(customEditor.getContent().getLine(2).getTokens());
     }
 
     @Test

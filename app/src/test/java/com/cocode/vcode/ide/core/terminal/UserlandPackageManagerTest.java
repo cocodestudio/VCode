@@ -17,12 +17,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
@@ -85,7 +83,12 @@ public class UserlandPackageManagerTest {
             }
         });
 
-        assertTrue("Install timed out", installLatch.await(5, TimeUnit.SECONDS));
+        long deadlineInstall = System.currentTimeMillis() + 5000;
+        while (installLatch.getCount() > 0 && System.currentTimeMillis() < deadlineInstall) {
+            Thread.sleep(20);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Install timed out", installLatch.getCount() == 0);
         assertTrue("Install should succeed", installSuccess.get());
 
         List<String> installed = pkgManager.listInstalledPackages(context);
@@ -111,7 +114,12 @@ public class UserlandPackageManagerTest {
             }
         });
 
-        assertTrue("Uninstall timed out", uninstallLatch.await(5, TimeUnit.SECONDS));
+        long deadlineUninstall = System.currentTimeMillis() + 5000;
+        while (uninstallLatch.getCount() > 0 && System.currentTimeMillis() < deadlineUninstall) {
+            Thread.sleep(20);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Uninstall timed out", uninstallLatch.getCount() == 0);
         assertTrue("Uninstall should succeed", uninstallSuccess.get());
 
         List<String> afterUninstall = pkgManager.listInstalledPackages(context);

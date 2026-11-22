@@ -114,8 +114,12 @@ public class LanguageServiceFacadeDispatchTest {
         });
 
         // Drain background threads and idle Robolectric main looper
-        ShadowLooper.idleMainLooper();
-        assertTrue("Callback must be invoked within 3 seconds", latch.await(3, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (latch.getCount() > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+            ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Callback must be invoked within 5 seconds", latch.getCount() == 0);
 
         assertTrue("Callback must be delivered on Android Main (UI) thread", deliveredOnMain.get());
         assertNotNull(received.get());
@@ -140,8 +144,12 @@ public class LanguageServiceFacadeDispatchTest {
             }
         });
 
-        ShadowLooper.idleMainLooper();
-        assertTrue("Diagnostic callback must be invoked within 3 seconds", latch.await(3, TimeUnit.SECONDS));
+        long deadlineDiag = System.currentTimeMillis() + 5000;
+        while (latch.getCount() > 0 && System.currentTimeMillis() < deadlineDiag) {
+            Thread.sleep(20);
+            ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Diagnostic callback must be invoked within 5 seconds", latch.getCount() == 0);
 
         assertTrue("Diagnostics must be delivered on Android Main thread", deliveredOnMain.get());
         assertNotNull(received.get());

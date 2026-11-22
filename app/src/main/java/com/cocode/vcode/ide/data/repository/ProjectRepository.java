@@ -99,6 +99,10 @@ public class ProjectRepository {
         if (file == null) {
             return "";
         }
+        if (file.isDirectory() && (FileTemplateManager.TEMPLATES_DIR_NAME.equalsIgnoreCase(file.getName())
+                || "templates".equalsIgnoreCase(file.getName()))) {
+            return "templates";
+        }
         File projectRoot = findProjectRoot(file);
         if (projectRoot == null) {
             projectRoot = FileUtils.resolveProjectRoot(file);
@@ -267,6 +271,11 @@ public class ProjectRepository {
             } else if ("HTML".equals(templateChoice)) {
                 String htmlContent = readTemplateFromAssets("template_blank.html");
                 FileUtils.writeFile(new File(projectDir, resolvedMainFile), htmlContent);
+            } else {
+                File target = new File(projectDir, resolvedMainFile);
+                if (!target.exists()) {
+                    FileUtils.writeFile(target, "");
+                }
             }
         }
     }
