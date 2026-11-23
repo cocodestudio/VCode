@@ -243,17 +243,17 @@ public final class WordWrapHelper {
     public static int getSubRowStart(int[] breaks, int sr) {
         if (breaks == null || breaks.length == 0 || sr <= 0) return 0;
         if (sr >= breaks.length) return breaks[breaks.length - 1];
-        return breaks[sr];
+        return Math.max(0, breaks[sr]);
     }
 
     /**
-     * Returns the ending column of the specified sub-row.
+     * Returns the ending column of the specified sub-row clamped strictly to line length.
      */
     public static int getSubRowEnd(int[] breaks, int sr, int lineLen) {
-        if (breaks == null || breaks.length == 0) return lineLen;
+        if (breaks == null || breaks.length == 0) return Math.max(0, lineLen);
         if (sr + 1 < breaks.length) {
-            return breaks[sr + 1];
+            return Math.max(0, Math.min(lineLen, breaks[sr + 1]));
         }
-        return lineLen;
+        return Math.max(0, lineLen);
     }
 }

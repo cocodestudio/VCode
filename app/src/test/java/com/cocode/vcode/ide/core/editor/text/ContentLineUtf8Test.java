@@ -182,5 +182,24 @@ public class ContentLineUtf8Test {
         assertEquals(multiByte.getUtf8ByteLength(), multiByte.getUtf8ByteOffset(multiByte.length()));
         assertEquals(multiByte.getUtf8ByteLength(), multiByte.getUtf8ByteOffset(multiByte.length() + 50));
     }
+
+    @Test(expected = IndexOutOfBoundsException.class)
+    public void testCharAtNegativeThrows() {
+        ContentLine line = new ContentLine("hello");
+        line.charAt(-1);
+    }
+
+    @Test(expected = IndexOutOfBoundsException.class)
+    public void testCharAtLengthThrows() {
+        ContentLine line = new ContentLine("hello");
+        line.charAt(5);
+    }
+
+    @Test
+    public void testCharAtValidReturnsChar() {
+        ContentLine line = new ContentLine("hello");
+        assertEquals('h', line.charAt(0));
+        assertEquals('o', line.charAt(4));
+    }
 }
 

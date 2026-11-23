@@ -80,6 +80,7 @@ typedef struct {
 #define MAX_ACTIVE_TREES 4096
 static VCodeTree *s_active_trees[MAX_ACTIVE_TREES];
 static pthread_mutex_t s_tree_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t s_parser_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static void register_tree(VCodeTree *tree) {
     if (!tree) return;
@@ -379,7 +380,9 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (parserPtr != 0) {
         TSParser *parser = (TSParser *)(intptr_t)parserPtr;
+        pthread_mutex_lock(&s_parser_mutex);
         ts_parser_delete(parser);
+        pthread_mutex_unlock(&s_parser_mutex);
     }
 }
 
@@ -452,11 +455,21 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     edit.new_end_point.column = (newEndColByte < 0) ? 0 : (uint32_t)newEndColByte;
 
     pthread_mutex_lock(&s_tree_mutex);
-    if (!vtree->working_tree) {
-        vtree->working_tree = ts_tree_copy(vtree->tree);
-    }
-    if (vtree->working_tree) {
-        ts_tree_edit(vtree->working_tree, &edit);
+    uint32_t current_len = vtree->working_utf8_valid ? vtree->working_utf8_len : vtree->utf8_len;
+    if (edit.start_byte <= edit.old_end_byte && (current_len == 0 || edit.old_end_byte <= current_len)) {
+        if (!vtree->working_tree) {
+            vtree->working_tree = ts_tree_copy(vtree->tree);
+        }
+        if (vtree->working_tree) {
+            ts_tree_edit(vtree->working_tree, &edit);
+        }
+    } else {
+        // Range mismatch or out of bounds: avoid corrupting working tree
+        if (vtree->working_tree) {
+            ts_tree_delete(vtree->working_tree);
+            vtree->working_tree = NULL;
+        }
+        vtree->working_utf8_valid = false;
     }
 
     // Keep vtree->utf8_copy and vtree->utf8_len 100% immutable for the entire lifetime of vtree
@@ -581,6 +594,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         }
     }
 
+    pthread_mutex_lock(&s_parser_mutex);
     if (cancellationFlagPtr != 0) {
         ts_parser_set_cancellation_flag(parser, (const size_t *)(intptr_t)cancellationFlagPtr);
     } else {
@@ -664,6 +678,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 
     // Reset cancellation flag
     ts_parser_set_cancellation_flag(parser, NULL);
+    pthread_mutex_unlock(&s_parser_mutex);
 
     if (old_ts_tree) {
         ts_tree_delete(old_ts_tree);

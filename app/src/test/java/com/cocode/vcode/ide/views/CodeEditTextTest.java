@@ -2114,4 +2114,232 @@ public class CodeEditTextTest {
         assertEquals(0, editor.getCursorPositionForTest().column);
         assertEquals(null, editor.getSelectionAnchorForTest());
     }
+
+    @Test
+    public void testWordWrapBreakSplicing_onNewlineInsertAndDelete() {
+        String longLine = "This is a very long line designed to wrap across multiple sub-rows in word wrap mode.";
+        editor.getContent().loadText(longLine + "\nshort line\nthird line");
+
+        int wrapPx = 300;
+        editor.setWordWrap(true);
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(wrapPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, wrapPx, 600);
+        ShadowLooper.idleMainLooper();
+
+        int initialLineCount = editor.getContent().lineCount();
+        assertEquals(3, initialLineCount);
+        assertEquals(initialLineCount, editor.getLineWrapBreaksCountForTest());
+        assertNotNull("Long line 0 must have word wrap breaks", editor.getLineWrapBreaksForTest(0));
+
+        // Insert newline in the middle of line 0
+        editor.getContent().insert(0, 20, "\n");
+        ShadowLooper.idleMainLooper();
+
+        int afterInsertCount = editor.getContent().lineCount();
+        assertEquals(4, afterInsertCount);
+        assertEquals("Breaks array size must match content line count after insert",
+                afterInsertCount, editor.getLineWrapBreaksCountForTest());
+
+        // Delete the inserted newline to merge lines back
+        editor.getContent().delete(0, 20, 1, 0);
+        ShadowLooper.idleMainLooper();
+
+        int afterDeleteCount = editor.getContent().lineCount();
+        assertEquals(3, afterDeleteCount);
+        assertEquals("Breaks array size must match content line count after delete",
+                afterDeleteCount, editor.getLineWrapBreaksCountForTest());
+
+        // Verify touchToPosition does not throw on any line or sub-row
+        ContentPosition pos = editor.touchToPosition(150f, editor.getPaddingTop() + 10f);
+        assertNotNull(pos);
+        assertTrue(pos.line >= 0 && pos.line < afterDeleteCount);
+        assertTrue(pos.column >= 0 && pos.column <= editor.getContent().lineLength(pos.line));
+    }
+
+    @Test
+    public void testWordWrapBreakSplicing_onMultiLineReplace() {
+        editor.getContent().loadText("line 0\nline 1\nline 2\nline 3");
+        int wrapPx = 300;
+        editor.setWordWrap(true);
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(wrapPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, wrapPx, 600);
+        ShadowLooper.idleMainLooper();
+
+        assertEquals(4, editor.getContent().lineCount());
+        assertEquals(4, editor.getLineWrapBreaksCountForTest());
+
+        // Replace lines 1..2 with 3 new lines
+        editor.getContent().replace(1, 0, 2, 6, "replacement A\nreplacement B\nreplacement C");
+        ShadowLooper.idleMainLooper();
+
+        int newLineCount = editor.getContent().lineCount();
+        assertEquals(5, newLineCount);
+        assertEquals("Breaks array size must match content line count after multi-line replace",
+                newLineCount, editor.getLineWrapBreaksCountForTest());
+    }
+
+    @Test
+    public void testScratchBufferDoesNotBleedCharsFromLongerPreviousLine() {
+        String longLine = "1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        String shortLine = "short";
+        editor.getContent().loadText(longLine + "\n" + shortLine);
+
+        editor.setWordWrap(false);
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, 1200, 600);
+
+        List<String> renderedSegments = new ArrayList<>();
+        Canvas recordingCanvas = new Canvas() {
+            @Override
+            public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
+                renderedSegments.add(new String(text, index, count));
+            }
+        };
+
+        editor.onDraw(recordingCanvas);
+
+        boolean foundShortLine = false;
+        for (String seg : renderedSegments) {
+            if (seg.startsWith(shortLine)) {
+                foundShortLine = true;
+                assertEquals("Rendered short line segment must never bleed leftover characters from lineBuffer",
+                        shortLine, seg);
+            }
+        }
+        assertTrue("Short line must be drawn", foundShortLine);
+    }
+
+    @Test
+    public void testTouchToPosition_boundsClampingNeverThrows() {
+        editor.getContent().loadText("first line\nsecond line");
+        int wrapPx = 300;
+        editor.setWordWrap(true);
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(wrapPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, wrapPx, 600);
+
+        // Negative coordinates
+        ContentPosition p1 = editor.touchToPosition(-500f, -500f);
+        assertNotNull(p1);
+        assertEquals(0, p1.line);
+        assertEquals(0, p1.column);
+
+        // Huge coordinates far past the document bounds
+        ContentPosition p2 = editor.touchToPosition(10000f, 10000f);
+        assertNotNull(p2);
+        assertEquals(1, p2.line);
+        assertEquals(editor.getContent().lineLength(1), p2.column);
+    }
+
+    @Test
+    public void testWordWrapBreakSplicing_htmlDocumentOnDeviceScenario() {
+        String html = "<!DOCTYPE html>\n" +
+                "<html>\n" +
+                "<head>\n" +
+                "    <title>Test Page</title>\n" +
+                "    <link rel=\"stylesheet\" href=\"styles.css\" type=\"text/css\" media=\"all\">\n" +
+                "</head>\n" +
+                "<body>\n" +
+                "    <h2 onclick=\"\" class=\"container\" id=\"new\">Welcome to VCode</h2>\n" +
+                "</body>\n" +
+                "</html>";
+        editor.getContent().loadText(html);
+
+        float charW = editor.getCharWidth();
+        int wrapPx = Math.round(25 * Math.max(1f, charW) + editor.getPaddingLeft() + editor.getPaddingRight());
+        editor.setWordWrap(true);
+        editor.measure(
+                View.MeasureSpec.makeMeasureSpec(wrapPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY)
+        );
+        editor.layout(0, 0, wrapPx, 1200);
+        ShadowLooper.idleMainLooper();
+
+        int lineCount = editor.getContent().lineCount();
+        assertEquals(10, lineCount);
+        assertEquals(lineCount, editor.getLineWrapBreaksCountForTest());
+
+        // Line 4 (<link rel...>) and Line 7 (<h2 onclick...>) are long and wrap
+        assertNotNull(editor.getLineWrapBreaksForTest(4));
+        assertTrue(editor.getLineWrapBreaksForTest(4).length >= 2);
+        assertNotNull(editor.getLineWrapBreaksForTest(7));
+        assertTrue(editor.getLineWrapBreaksForTest(7).length >= 2);
+
+        // Insert newline after </title> on line 3
+        int titleLineLen = editor.getContent().lineLength(3);
+        editor.getContent().insert(3, titleLineLen, "\n");
+        ShadowLooper.idleMainLooper();
+
+        assertEquals(11, editor.getContent().lineCount());
+        assertEquals(11, editor.getLineWrapBreaksCountForTest());
+        // <link> is now line 5, <h2> is line 8
+        assertNotNull(editor.getLineWrapBreaksForTest(5));
+        assertTrue(editor.getLineWrapBreaksForTest(5).length >= 2);
+        assertNotNull(editor.getLineWrapBreaksForTest(8));
+        assertTrue(editor.getLineWrapBreaksForTest(8).length >= 2);
+
+        // Delete the inserted newline
+        editor.getContent().delete(3, titleLineLen, 4, 0);
+        ShadowLooper.idleMainLooper();
+
+        assertEquals(10, editor.getContent().lineCount());
+        assertEquals(10, editor.getLineWrapBreaksCountForTest());
+
+        // <link> at line 4 and <h2> at line 7 still wrap
+        assertNotNull(editor.getLineWrapBreaksForTest(4));
+        assertTrue(editor.getLineWrapBreaksForTest(4).length >= 2);
+        assertNotNull(editor.getLineWrapBreaksForTest(7));
+        assertTrue(editor.getLineWrapBreaksForTest(7).length >= 2);
+
+        // </head> at line 5 has 0 wrap breaks (null or length <= 1)
+        int[] headBreaks = editor.getLineWrapBreaksForTest(5);
+        assertTrue(headBreaks == null || headBreaks.length <= 1);
+
+        // touchToPosition across all visual rows and far-right X throws 0 exceptions
+        int totalRows = editor.getTotalVisualRowsForTest();
+        for (int r = 0; r < totalRows; r++) {
+            float y = editor.getPaddingTop() + r * editor.getEditorLineHeight() + 2f;
+            ContentPosition p1 = editor.touchToPosition(10f, y);
+            assertNotNull(p1);
+            ContentPosition pFar = editor.touchToPosition(wrapPx + 500f, y);
+            assertNotNull(pFar);
+        }
+
+        // Draw onto recording canvas: never draws text longer than line.length()
+        List<String> drawn = new ArrayList<>();
+        Canvas recordingCanvas = new Canvas() {
+            @Override
+            public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
+                drawn.add(new String(text, index, count));
+            }
+        };
+        editor.onDraw(recordingCanvas);
+        for (String segment : drawn) {
+            assertFalse("Segment must never bleed '</head> rel=\"stylesheet\"'",
+                    segment.contains("</head> rel"));
+            assertFalse("Segment must never bleed 'Welcome to VCodess=\"container\"'",
+                    segment.contains("Welcome to VCodess="));
+        }
+
+        // Test onReplace with net negative line delta
+        editor.getContent().replace(1, 0, 3, 0, "");
+        ShadowLooper.idleMainLooper();
+        assertEquals(editor.getContent().lineCount(), editor.getLineWrapBreaksCountForTest());
+
+        // Test onReplace with net positive line delta
+        editor.getContent().replace(0, 0, 0, 0, "alpha\nbeta\ngamma\n");
+        ShadowLooper.idleMainLooper();
+        assertEquals(editor.getContent().lineCount(), editor.getLineWrapBreaksCountForTest());
+    }
 }

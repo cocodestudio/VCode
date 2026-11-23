@@ -52,5 +52,36 @@ public class CodeEditTextCompletionHelpersTest {
         assertTrue(CodeEditText.hasTextMateSnippetSyntax("const id = '$UUID';"));
         assertTrue(CodeEditText.hasTextMateSnippetSyntax("\\\\$1"));
     }
+
+    @Test
+    public void testIsPrefixContinuationChar_supportsDigitsAndLanguageSpecificDelimiters() {
+        // Universal alphanumeric, underscore, dollar
+        assertTrue(CodeEditText.isPrefixContinuationChar('h', "html"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('2', "html"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('a', "javascript"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('9', "javascript"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('_', "javascript"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('$', "javascript"));
+
+        // HTML & XML allow hyphens and colons (e.g. data-id, v-model, xlink:href)
+        assertTrue(CodeEditText.isPrefixContinuationChar('-', "html"));
+        assertTrue(CodeEditText.isPrefixContinuationChar(':', "html"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('-', "xml"));
+        assertTrue(CodeEditText.isPrefixContinuationChar(':', "xml"));
+
+        // CSS & SCSS allow hyphens (e.g. --var-name, max-width)
+        assertTrue(CodeEditText.isPrefixContinuationChar('-', "css"));
+        assertTrue(CodeEditText.isPrefixContinuationChar('-', "scss"));
+
+        // Delimiters that must never continue a prefix
+        assertFalse(CodeEditText.isPrefixContinuationChar(';', "html"));
+        assertFalse(CodeEditText.isPrefixContinuationChar(' ', "html"));
+        assertFalse(CodeEditText.isPrefixContinuationChar('\t', "html"));
+        assertFalse(CodeEditText.isPrefixContinuationChar('\n', "html"));
+        assertFalse(CodeEditText.isPrefixContinuationChar('(', "javascript"));
+        assertFalse(CodeEditText.isPrefixContinuationChar(')', "javascript"));
+        assertFalse(CodeEditText.isPrefixContinuationChar('{', "javascript"));
+        assertFalse(CodeEditText.isPrefixContinuationChar('}', "javascript"));
+    }
 }
 

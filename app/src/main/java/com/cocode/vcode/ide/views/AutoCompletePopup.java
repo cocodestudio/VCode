@@ -263,11 +263,26 @@ public class AutoCompletePopup {
                 if ("Word".equals(item.getDetail()) && item.getLabel().equalsIgnoreCase(currentPrefix)) {
                     continue;
                 }
-                int score = AutoCompleteEngine.computeFuzzyScore(item.getLabel(), lowerPrefix);
-                if (item.getFilterText() != null && !item.getFilterText().isEmpty()) {
-                    int filterScore = AutoCompleteEngine.computeFuzzyScore(item.getFilterText(), lowerPrefix);
+                String label = item.getLabel();
+                String filterText = item.getFilterText();
+                int score = AutoCompleteEngine.computeFuzzyScore(label, lowerPrefix);
+                if (filterText != null && !filterText.isEmpty()) {
+                    int filterScore = AutoCompleteEngine.computeFuzzyScore(filterText, lowerPrefix);
                     if (filterScore > score) {
                         score = filterScore;
+                    }
+                }
+                // Normalize HTML/XML tag matching (e.g. <h2 vs h2)
+                if (score == 0 && (lowerPrefix.startsWith("<") || label.startsWith("<"))) {
+                    String cleanPrefix = lowerPrefix.startsWith("<") ? lowerPrefix.substring(1) : lowerPrefix;
+                    String cleanLabel = label.startsWith("<")
+                            ? (label.endsWith(">") ? label.substring(1, label.length() - 1) : label.substring(1))
+                            : label;
+                    score = AutoCompleteEngine.computeFuzzyScore(cleanLabel, cleanPrefix);
+                    if (filterText != null && !filterText.isEmpty()) {
+                        String cleanFilter = filterText.startsWith("<") ? filterText.substring(1) : filterText;
+                        int s2 = AutoCompleteEngine.computeFuzzyScore(cleanFilter, cleanPrefix);
+                        if (s2 > score) score = s2;
                     }
                 }
                 if (score > 0) {
@@ -324,7 +339,9 @@ public class AutoCompletePopup {
         List<CompletionItem> filtered = filterAndRankItems(baseItems, currentPrefix, initialPrefix, cursorOffset, initialShowCursorOffset);
 
         if (filtered.isEmpty()) {
-            dismiss();
+            // Case B: 0 matches in cached list from shorter prefix.
+            // Do NOT call dismiss() here! Keep the popup active while the authoritative
+            // LSP/background query fetches the full completion list for the extended prefix.
             return false;
         }
 

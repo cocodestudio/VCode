@@ -20,6 +20,7 @@ import java.io.IOException;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Unit tests verifying autocomplete triggering discipline in {@link LspEditorBridge}.
@@ -104,6 +105,47 @@ public class LspEditorBridgeTriggerTest {
 
         assertFalse("Popup must not show after closing bracket", editor.isAutoCompleteVisible());
         assertNull("Completion token must not be scheduled on closing bracket", bridge.getActiveCompletionToken());
+    }
+
+    @Test
+    public void testPrefixContinuationInHtmlDoesNotDismiss() {
+        editor.setFileType(FileType.HTML);
+        editor.setText("<h");
+        editor.setSelection("<h".length());
+
+        // Continuation characters in HTML
+        assertTrue("Digit 2 must continue prefix in HTML (e.g. h2)", LspEditorBridge.isPrefixContinuationChar('2', "html"));
+        assertTrue("Hyphen must continue prefix in HTML (e.g. data-id)", LspEditorBridge.isPrefixContinuationChar('-', "html"));
+        assertTrue("Colon must continue prefix in HTML (e.g. xlink:href)", LspEditorBridge.isPrefixContinuationChar(':', "html"));
+
+        editor.setText("<h2");
+        editor.setSelection("<h2".length());
+        bridge.performCompletion();
+        assertTrue("Digit 2 remains a valid prefix continuation char", LspEditorBridge.isPrefixContinuationChar('2', "html"));
+    }
+
+    @Test
+    public void testPrefixContinuationInCssDoesNotDismiss() {
+        editor.setFileType(FileType.CSS);
+        assertTrue("Hyphen must continue prefix in CSS (e.g. --var-name)", LspEditorBridge.isPrefixContinuationChar('-', "css"));
+        assertTrue("Digits must continue prefix in CSS (e.g. h2, col-2)", LspEditorBridge.isPrefixContinuationChar('2', "css"));
+        assertTrue("Multi-character continuation in CSS (--color-500)",
+                LspEditorBridge.isPrefixContinuationChar('5', "css") && LspEditorBridge.isPrefixContinuationChar('0', "css"));
+    }
+
+    @Test
+    public void testPrefixContinuationInJsAndTsDoesNotDismiss() {
+        editor.setFileType(FileType.JAVASCRIPT);
+        // Continuation for v -> v2, sha -> sha256, es -> es2022
+        assertTrue("Digit 2 must continue prefix in JS (e.g. v2)", LspEditorBridge.isPrefixContinuationChar('2', "javascript"));
+        assertTrue("Digit 5 must continue prefix in JS (e.g. sha256)", LspEditorBridge.isPrefixContinuationChar('5', "javascript"));
+        assertTrue("Digit 6 must continue prefix in JS (e.g. sha256)", LspEditorBridge.isPrefixContinuationChar('6', "javascript"));
+        assertTrue("Underscore must continue prefix in JS (e.g. _init)", LspEditorBridge.isPrefixContinuationChar('_', "javascript"));
+        assertTrue("Dollar must continue prefix in JS (e.g. $1)", LspEditorBridge.isPrefixContinuationChar('$', "javascript"));
+
+        editor.setFileType(FileType.TYPESCRIPT);
+        assertTrue("Digit must continue prefix in TS", LspEditorBridge.isPrefixContinuationChar('1', "typescript"));
+        assertTrue("Underscore must continue prefix in TS", LspEditorBridge.isPrefixContinuationChar('_', "typescript"));
     }
 }
 

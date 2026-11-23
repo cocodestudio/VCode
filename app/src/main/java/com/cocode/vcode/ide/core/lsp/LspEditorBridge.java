@@ -606,7 +606,11 @@ public class LspEditorBridge {
                     char prevChar = col >= 2 ? content.charAt(cursorLine, col - 2) : '\0';
                     boolean isTemplateDollar = lastChar == '$'
                             && (prevChar == '`' || (col < lineLen && content.charAt(cursorLine, col) == '{'));
-                    if (CodeEditText.isIdentifierChar(lastChar) && !isTemplateDollar) {
+                    final FileType ft = (editor.getFileType() != null)
+                            ? editor.getFileType()
+                            : (currentFile != null ? FileType.fromExtension(currentFile.getName()) : FileType.TEXT);
+                    final String langId = ft != null ? ft.getLspLanguageId() : null;
+                    if (isPrefixContinuationChar(lastChar, langId) && !isTemplateDollar) {
                         editor.refilterAutoCompletePopup();
                     }
                 }
@@ -825,6 +829,26 @@ public class LspEditorBridge {
     }
 
     /**
+     * Language-aware prefix continuation check. Supports digits, underscores, hyphens,
+     * colons (for HTML/XML), and currency symbols where appropriate.
+     */
+    public static boolean isPrefixContinuationChar(char c, @androidx.annotation.Nullable String languageId) {
+        if (Character.isLetterOrDigit(c) || c == '_' || c == '$') {
+            return true;
+        }
+        if (languageId != null) {
+            String lower = languageId.toLowerCase(java.util.Locale.ROOT);
+            if ("html".equals(lower) || "xml".equals(lower)) {
+                return c == '-' || c == '_' || c == ':';
+            }
+            if ("css".equals(lower) || "scss".equals(lower)) {
+                return c == '-' || c == '_';
+            }
+        }
+        return false;
+    }
+
+    /**
      * Checks if the character is a standard identifier character.
      */
     public static boolean isIdentifierChar(char c) {
@@ -835,16 +859,7 @@ public class LspEditorBridge {
      * Language-aware identifier character check. Permits hyphens for CSS/SCSS/HTML.
      */
     public static boolean isIdentifierChar(char c, @androidx.annotation.Nullable String languageId) {
-        if (isIdentifierChar(c)) {
-            return true;
-        }
-        if (languageId != null) {
-            String lower = languageId.toLowerCase(java.util.Locale.ROOT);
-            if (("css".equals(lower) || "scss".equals(lower) || "html".equals(lower)) && c == '-') {
-                return true;
-            }
-        }
-        return false;
+        return isPrefixContinuationChar(c, languageId);
     }
 
     public void setEditorCallback(IEditorCallback callback) {
@@ -2039,8 +2054,7 @@ public class LspEditorBridge {
                 && cursorCol >= 2 && content.charAt(cursorLine, cursorCol - 2) == '$';
         boolean isTriggerChar = (triggerChars != null && triggerChars.indexOf(lastChar) >= 0)
                 || isUnifiedTrigger || isTemplateInterpolationTrigger;
-        boolean isIdentifier = Character.isLetterOrDigit(lastChar)
-                || lastChar == '_' || lastChar == '$' || lastChar == '-';
+        boolean isIdentifier = isPrefixContinuationChar(lastChar, langId);
 
         if (!isIdentifier && !isTriggerChar) {
             editor.dismissAutoCompletePopup();

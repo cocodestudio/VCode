@@ -183,6 +183,9 @@ public final class ContentLine implements CharSequence {
     }
 
     public char charAt(int column) {
+        if (column < 0 || column >= length()) {
+            throw new IndexOutOfBoundsException("Index: " + column + ", length: " + length());
+        }
         if (column < gapStart) return buffer[column];
         return buffer[column + (gapEnd - gapStart)];
     }

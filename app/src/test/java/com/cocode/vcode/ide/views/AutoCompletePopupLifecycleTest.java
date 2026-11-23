@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -64,6 +65,23 @@ public class AutoCompletePopupLifecycleTest {
         popup.getDismissListener().onDismiss();
 
         assertNull("Active editor view must be released when PopupWindow is dismissed by system", popup.getActiveEditorView());
+    }
+
+    @Test
+    public void testFilterAndRank_emptyMatchDoesNotDismissPopup() {
+        AutoCompletePopup popup = new AutoCompletePopup(context);
+        View editorView = new View(context);
+        List<CompletionItem> items = Collections.singletonList(
+                new CompletionItem("head", "head", "HTML element", CompletionItem.Type.KEYWORD, 0));
+
+        popup.show(items, editorView, 0);
+        assertTrue("Popup should be showing", popup.isShowing());
+
+        // Typing '2' results in prefix 'h2' which is not in the cached items.
+        // It must return false without calling dismiss().
+        boolean matched = popup.filterAndRank("h2");
+        assertFalse("Should return false for no matches in cache", matched);
+        assertTrue("Popup must remain showing (Case B non-destructive filtering) pending authoritative query", popup.isShowing());
     }
 }
 

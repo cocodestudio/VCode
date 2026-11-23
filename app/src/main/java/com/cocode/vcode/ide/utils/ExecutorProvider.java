@@ -21,32 +21,57 @@ public class ExecutorProvider {
     private final ExecutorService extensionExecutor;
     private final Handler mainHandler;
 
+    private static final String TAG = "ExecutorProvider";
+
+    private static Runnable wrapWorkerRunnable(Runnable r) {
+        return () -> {
+            try {
+                if (r != null) r.run();
+            } catch (Throwable t) {
+                android.util.Log.e(TAG, "Uncaught worker exception during execution", t);
+            }
+        };
+    }
+
     private ExecutorProvider() {
         // Single-threaded executor guarantees sequential, deterministic file operations
-        ioExecutor = Executors.newSingleThreadExecutor();
-        cpuExecutor = Executors.newFixedThreadPool(2);
+        ioExecutor = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(wrapWorkerRunnable(r), "vcode-io-worker");
+            t.setDaemon(true);
+            t.setUncaughtExceptionHandler((th, ex) -> android.util.Log.e(TAG, "Uncaught exception in " + th.getName(), ex));
+            return t;
+        });
+        cpuExecutor = Executors.newFixedThreadPool(2, r -> {
+            Thread t = new Thread(wrapWorkerRunnable(r), "vcode-cpu-worker");
+            t.setDaemon(true);
+            t.setUncaughtExceptionHandler((th, ex) -> android.util.Log.e(TAG, "Uncaught exception in " + th.getName(), ex));
+            return t;
+        });
         // Dedicated bounded worker pool for CPU-bound diagnostic/linting work.
         // Isolated from ioExecutor so diagnostics are never queued behind auto-saves.
         // Threads run with lower priority so UI typing is never starved on low-end devices.
         int diagThreads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors()));
         diagnosticExecutor = Executors.newFixedThreadPool(diagThreads, r -> {
-            Thread t = new Thread(r, "vcode-diagnostic-worker");
+            Thread t = new Thread(wrapWorkerRunnable(r), "vcode-diagnostic-worker");
             t.setPriority(Thread.NORM_PRIORITY - 1);
             t.setDaemon(true);
+            t.setUncaughtExceptionHandler((th, ex) -> android.util.Log.e(TAG, "Uncaught exception in " + th.getName(), ex));
             return t;
         });
         // Dedicated worker for package management (npm download/extraction/metadata)
         packageExecutor = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "vcode-package-worker");
+            Thread t = new Thread(wrapWorkerRunnable(r), "vcode-package-worker");
             t.setPriority(Thread.NORM_PRIORITY - 1);
             t.setDaemon(true);
+            t.setUncaughtExceptionHandler((th, ex) -> android.util.Log.e(TAG, "Uncaught exception in " + th.getName(), ex));
             return t;
         });
         // Dedicated thread pool for third-party extensions and plugins
         extensionExecutor = Executors.newFixedThreadPool(2, r -> {
-            Thread t = new Thread(r, "vcode-extension-worker");
+            Thread t = new Thread(wrapWorkerRunnable(r), "vcode-extension-worker");
             t.setPriority(Thread.NORM_PRIORITY - 1);
             t.setDaemon(true);
+            t.setUncaughtExceptionHandler((th, ex) -> android.util.Log.e(TAG, "Uncaught exception in " + th.getName(), ex));
             return t;
         });
         Handler handler = null;
