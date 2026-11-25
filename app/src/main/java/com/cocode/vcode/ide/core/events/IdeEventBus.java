@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.events;
 
+import android.os.Looper;
+
 import androidx.annotation.NonNull;
 
 import com.cocode.vcode.ide.utils.ExecutorProvider;
@@ -122,7 +124,11 @@ public final class IdeEventBus {
 
         switch (sub.threadMode) {
             case MAIN:
-                ExecutorProvider.getInstance().runOnMain(task);
+                if (isOnMainThread()) {
+                    task.run();
+                } else {
+                    ExecutorProvider.getInstance().runOnMain(task);
+                }
                 break;
             case BACKGROUND:
                 ExecutorProvider.getInstance().runOnCpu(task);
@@ -134,6 +140,15 @@ public final class IdeEventBus {
             default:
                 task.run();
                 break;
+        }
+    }
+
+    private static boolean isOnMainThread() {
+        try {
+            Looper mainLooper = Looper.getMainLooper();
+            return mainLooper == null || Looper.myLooper() == mainLooper;
+        } catch (Throwable ignored) {
+            return true;
         }
     }
 

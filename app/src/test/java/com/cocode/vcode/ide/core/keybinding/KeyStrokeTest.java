@@ -74,43 +74,43 @@ public class KeyStrokeTest {
         assertNotNull(stroke);
 
         // PC Ctrl+S
-        KeyEvent pcCtrlS = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S, 0, KeyEvent.META_CTRL_ON);
+        KeyInput pcCtrlS = new KeyInput(KeyEvent.KEYCODE_S, true, false, false, false);
         assertTrue(stroke.matches(pcCtrlS));
 
-        // Mac Cmd+S (META_META_ON)
-        KeyEvent macCmdS = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S, 0, KeyEvent.META_META_ON);
+        // Mac Cmd+S (meta=true)
+        KeyInput macCmdS = new KeyInput(KeyEvent.KEYCODE_S, false, false, false, true);
         assertTrue(stroke.matches(macCmdS));
 
         // Plain 'S' should not match
-        KeyEvent plainS = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S);
+        KeyInput plainS = new KeyInput(KeyEvent.KEYCODE_S, false, false, false, false);
         assertFalse(stroke.matches(plainS));
 
         // Ctrl+Shift+S should not match Ctrl+S
-        KeyEvent ctrlShiftS = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S, 0, KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON);
+        KeyInput ctrlShiftS = new KeyInput(KeyEvent.KEYCODE_S, true, false, true, false);
         assertFalse(stroke.matches(ctrlShiftS));
 
         // Action UP should not match
-        KeyEvent keyUp = new KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_S, 0, KeyEvent.META_CTRL_ON);
+        KeyInput keyUp = new KeyInput(KeyEvent.KEYCODE_S, false, true, false, false, false);
         assertFalse(stroke.matches(keyUp));
     }
 
     @Test
     public void testFromKeyEvent() {
         // Physical keypress: Ctrl + F
-        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F, 0, KeyEvent.META_CTRL_ON);
-        KeyStroke stroke = KeyStroke.fromKeyEvent(event);
+        KeyInput event = new KeyInput(KeyEvent.KEYCODE_F, true, false, false, false);
+        KeyStroke stroke = KeyStroke.fromKeyInput(event);
         assertNotNull(stroke);
         assertEquals(KeyEvent.KEYCODE_F, stroke.keyCode);
         assertTrue(stroke.ctrl);
         assertFalse(stroke.shift);
 
         // Modifier-only keypress should return null
-        KeyEvent shiftOnly = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT);
-        assertNull(KeyStroke.fromKeyEvent(shiftOnly));
+        KeyInput shiftOnly = new KeyInput(KeyEvent.KEYCODE_SHIFT_LEFT, false, false, false, false);
+        assertNull(KeyStroke.fromKeyInput(shiftOnly));
 
         // Back keypress should return null (reserved for navigation)
-        KeyEvent backEvent = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK);
-        assertNull(KeyStroke.fromKeyEvent(backEvent));
+        KeyInput backEvent = new KeyInput(KeyEvent.KEYCODE_BACK, false, false, false, false);
+        assertNull(KeyStroke.fromKeyInput(backEvent));
     }
 
     @Test

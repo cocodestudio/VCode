@@ -22,7 +22,7 @@ import com.cocode.vcode.ide.core.template.FileTemplate;
 import com.cocode.vcode.ide.core.template.FileTemplateManager;
 import com.cocode.vcode.ide.databinding.DialogEditTemplateBinding;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 /**

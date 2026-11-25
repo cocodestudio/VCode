@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetGitFetchReviewBinding;
-import com.cocode.vcode.ide.git.adapters.CommitHistoryAdapter;
+import com.cocode.vcode.ide.ui.git.adapters.CommitHistoryAdapter;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.git.model.GitFileItem;

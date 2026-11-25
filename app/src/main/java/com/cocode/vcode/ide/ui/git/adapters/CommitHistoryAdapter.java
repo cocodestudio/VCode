@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.git.adapters;
+package com.cocode.vcode.ide.ui.git.adapters;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
@@ -15,8 +15,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ItemCommitHistoryBinding;
 import com.cocode.vcode.ide.git.model.CommitItem;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
 
 /**
  * RecyclerView adapter rendering Git commit history as an interactive timeline.

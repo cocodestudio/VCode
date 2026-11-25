@@ -4,6 +4,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.events.ProjectEvent;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.service.DocumentStore;
@@ -11,7 +13,6 @@ import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.utils.FileUtils;
-import com.cocode.vcode.ide.views.CodeEditText;
 
 import org.json.JSONObject;
 
@@ -189,10 +190,10 @@ public final class PackageJsonSync {
 
             for (String packageName : dependencies.keySet()) {
                 if (packageName != null && !packageName.trim().isEmpty()) {
-                    com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
-                            new com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent(
+                    IdeEventBus.getInstance().publish(
+                            new ProjectEvent.DependencyChangedEvent(
                                     projectRoot, packageName.trim(),
-                                    com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent.Action.ADDED));
+                                    ProjectEvent.DependencyChangedEvent.Action.ADDED));
                 }
             }
             return true;
@@ -229,10 +230,10 @@ public final class PackageJsonSync {
             File file = new File(projectRoot, PACKAGE_JSON);
             try {
                 writeManifestAndSync(projectRoot, file, json.toString(2));
-                com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
-                        new com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent(
+                IdeEventBus.getInstance().publish(
+                        new ProjectEvent.DependencyChangedEvent(
                                 projectRoot, packageName,
-                                com.cocode.vcode.ide.core.events.ProjectEvent.DependencyChangedEvent.Action.REMOVED));
+                                ProjectEvent.DependencyChangedEvent.Action.REMOVED));
                 return true;
             } catch (Exception e) {
                 return false;
@@ -242,8 +243,8 @@ public final class PackageJsonSync {
     }
 
     /**
-     * Atomically writes formatted manifest JSON to disk and synchronizes any open buffer in
-     * {@link DocumentStore} and live {@link CodeEditText} tabs without resetting cursor stability.
+     * Atomically writes formatted manifest JSON to disk, synchronizes any open buffer in
+     * {@link DocumentStore}, and broadcasts an external reload event for active editors.
      */
     public static void writeManifestAndSync(@Nullable File projectRoot,
                                             @NonNull File targetFile,
@@ -258,15 +259,15 @@ public final class PackageJsonSync {
             documentStore.applyChange(openKey, nextVersion, null, 0, formattedJson);
             WorkspaceIndexService.getInstance().updateDocumentSnapshot(
                     targetFile.getAbsolutePath(), formattedJson, "json");
-            CodeEditText.refreshActiveEditorsForFile(targetFile.getAbsolutePath(), formattedJson);
+            documentStore.notifyExternalReload(targetFile.getAbsolutePath(), formattedJson, nextVersion);
             if (projectRoot != null) {
                 WorkspaceEventManager.getInstance().notifyWorkspaceSync(
                         projectRoot, Collections.singletonList(targetFile.getAbsolutePath()), true);
             }
         } else {
-            // Even when closed in DocumentStore, refresh any active editor view bound directly
-            // to this file path and notify workspace listeners of the updated manifest.
-            CodeEditText.refreshActiveEditorsForFile(targetFile.getAbsolutePath(), formattedJson);
+            // Even when closed in DocumentStore, notify any active editor view bound directly
+            // to this file path of the updated manifest.
+            documentStore.notifyExternalReload(targetFile.getAbsolutePath(), formattedJson, 1L);
         }
     }
 

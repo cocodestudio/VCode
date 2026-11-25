@@ -28,7 +28,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ItemCustomPopupBinding;
 import com.cocode.vcode.ide.databinding.LayoutCustomPopupBinding;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 /**
  * Custom popup menu with Material 3 styling, icon support,
@@ -61,7 +61,7 @@ public class CustomPopupMenu {
                 true /* focusable so outside touch dismisses */
         );
         this.popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        this.popupWindow.setElevation(UiUtils.dpToPx(context, 8));
+        this.popupWindow.setElevation(ViewDisplayUtils.dpToPx(context, 8));
         this.popupWindow.setAnimationStyle(R.style.VCodePopupMenuAnimation);
         this.popupWindow.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
     }
@@ -161,9 +161,9 @@ public class CustomPopupMenu {
         View divider = new View(context);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                UiUtils.dpToPx(context, 1)
+                ViewDisplayUtils.dpToPx(context, 1)
         );
-        params.setMargins(0, UiUtils.dpToPx(context, 4), 0, UiUtils.dpToPx(context, 4));
+        params.setMargins(0, ViewDisplayUtils.dpToPx(context, 4), 0, ViewDisplayUtils.dpToPx(context, 4));
         divider.setLayoutParams(params);
 
         TypedValue typedValue = new TypedValue();
@@ -226,7 +226,7 @@ public class CustomPopupMenu {
         if (customWidth > 0) {
             width = Math.min(customWidth, maxAllowedWidth);
         } else {
-            int minWidth = UiUtils.dpToPx(context, 160);
+            int minWidth = ViewDisplayUtils.dpToPx(context, 160);
             int contentWidth = measureContentWidth(maxAllowedWidth);
             width = Math.min(Math.max(contentWidth, minWidth), maxAllowedWidth);
         }
@@ -246,7 +246,7 @@ public class CustomPopupMenu {
         int anchorWidth = targetAnchor.getWidth();
         int anchorHeight = targetAnchor.getHeight();
 
-        int margin = UiUtils.dpToPx(context, 4);
+        int margin = ViewDisplayUtils.dpToPx(context, 4);
 
         // Horizontal positioning: align right edge with anchor right edge if alignRight;
         // otherwise align left edge with anchor left edge.

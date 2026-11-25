@@ -16,6 +16,7 @@ import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.prefs.PreferenceKeys;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer;
+import com.cocode.vcode.ide.ui.editor.AndroidKeyInputMapper;
 import com.cocode.vcode.ide.views.AutoCompletePopup;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.CodeEditorLayout;
@@ -135,14 +136,14 @@ public class EditorKeybindingAndSettingsTest {
         for (int keyCode : interceptedKeys) {
             KeyEvent ev = new KeyEvent(KeyEvent.ACTION_DOWN, keyCode);
             assertNull("Scope.EDITOR must yield to AutoCompletePopup for keyCode " + keyCode,
-                    keybindingManager.findCommand(ev, KeyCommand.Scope.EDITOR, editor));
+                    keybindingManager.findCommand(AndroidKeyInputMapper.fromKeyEvent(ev), KeyCommand.Scope.EDITOR, editor));
             assertNull("Scope.GLOBAL must yield to AutoCompletePopup for keyCode " + keyCode,
-                    keybindingManager.findCommand(ev, KeyCommand.Scope.GLOBAL, editor));
+                    keybindingManager.findCommand(AndroidKeyInputMapper.fromKeyEvent(ev), KeyCommand.Scope.GLOBAL, editor));
         }
 
         // Ctrl+Tab remains untouched so tab switching still resolves cleanly
         KeyEvent ctrlTab = new KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, 0, KeyEvent.META_CTRL_ON);
-        assertEquals(KeyCommand.NEXT_TAB, keybindingManager.findCommand(ctrlTab, KeyCommand.Scope.GLOBAL, editor));
+        assertEquals(KeyCommand.NEXT_TAB, keybindingManager.findCommand(AndroidKeyInputMapper.fromKeyEvent(ctrlTab), KeyCommand.Scope.GLOBAL, editor));
 
         AutoCompletePopup popup = editor.getAutoCompletePopupForTest();
         assertNotNull(popup);
@@ -186,9 +187,9 @@ public class EditorKeybindingAndSettingsTest {
         KeyEvent shiftTabEvent = new KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, 0, KeyEvent.META_SHIFT_ON);
         KeyEvent escEvent = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE);
 
-        assertNull(keybindingManager.findCommand(tabEvent, KeyCommand.Scope.EDITOR, editor));
-        assertNull(keybindingManager.findCommand(shiftTabEvent, KeyCommand.Scope.EDITOR, editor));
-        assertNull(keybindingManager.findCommand(escEvent, KeyCommand.Scope.GLOBAL, editor));
+        assertNull(keybindingManager.findCommand(AndroidKeyInputMapper.fromKeyEvent(tabEvent), KeyCommand.Scope.EDITOR, editor));
+        assertNull(keybindingManager.findCommand(AndroidKeyInputMapper.fromKeyEvent(shiftTabEvent), KeyCommand.Scope.EDITOR, editor));
+        assertNull(keybindingManager.findCommand(AndroidKeyInputMapper.fromKeyEvent(escEvent), KeyCommand.Scope.GLOBAL, editor));
 
         // Tab jumps forward to $2 instead of indenting
         assertTrue(editor.onKeyDown(KeyEvent.KEYCODE_TAB, tabEvent));
@@ -527,7 +528,7 @@ public class EditorKeybindingAndSettingsTest {
 
         KeyEvent numpadEnter = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_NUMPAD_ENTER);
         assertTrue("Modal gate must intercept KEYCODE_NUMPAD_ENTER for autocomplete",
-                keybindingManager.isModalIntercepted(numpadEnter, editor));
+                keybindingManager.isModalIntercepted(AndroidKeyInputMapper.fromKeyEvent(numpadEnter), editor));
         assertTrue(editor.onKeyDown(KeyEvent.KEYCODE_NUMPAD_ENTER, numpadEnter));
         ShadowLooper.idleMainLooper();
         assertFalse("AutoCompletePopup must be dismissed after accepting suggestion via NUMPAD_ENTER",
@@ -541,7 +542,7 @@ public class EditorKeybindingAndSettingsTest {
 
         KeyEvent escEvent = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE);
         assertTrue("Modal gate must intercept plain Escape for active floating popups",
-                keybindingManager.isModalIntercepted(escEvent, editor));
+                keybindingManager.isModalIntercepted(AndroidKeyInputMapper.fromKeyEvent(escEvent), editor));
         assertTrue(editor.onKeyDown(KeyEvent.KEYCODE_ESCAPE, escEvent));
         assertFalse(editor.isHoverDocVisible());
         assertFalse(editor.isAnyFloatingPopupShowing());

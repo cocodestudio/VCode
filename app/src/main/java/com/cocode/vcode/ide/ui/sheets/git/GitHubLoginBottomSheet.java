@@ -20,12 +20,12 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetGithubLoginBinding;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.github.GitHubApiClient;
-import com.cocode.vcode.ide.git.github.GitHubAuthNotificationHelper;
 import com.cocode.vcode.ide.git.github.GitHubDeviceFlowClient;
+import com.cocode.vcode.ide.ui.git.GitHubAuthNotificationHelper;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 

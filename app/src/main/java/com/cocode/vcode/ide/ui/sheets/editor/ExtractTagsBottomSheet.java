@@ -16,7 +16,7 @@ import com.cocode.vcode.ide.databinding.BottomSheetRenameBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.TagExtractor;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * Bottom sheet dialog for viewing HTML tag statistics and structure extracted from the active document.
@@ -94,7 +94,7 @@ public class ExtractTagsBottomSheet extends BaseBottomSheetDialogFragment {
 
         binding.etProjectName.postDelayed(() -> {
             if (getContext() != null) {
-                com.cocode.vcode.ide.utils.UiUtils.showKeyboard(binding.etProjectName);
+                com.cocode.vcode.ide.ui.util.UiUtils.showKeyboard(binding.etProjectName);
             }
         }, 200);
     }

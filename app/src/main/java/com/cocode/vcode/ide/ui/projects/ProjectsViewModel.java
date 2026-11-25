@@ -4,6 +4,9 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import com.cocode.vcode.ide.core.events.Disposable;
+import com.cocode.vcode.ide.core.events.GitEvent;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.Project;
 import com.cocode.vcode.ide.data.model.Result;
@@ -48,10 +51,21 @@ public class ProjectsViewModel extends ViewModel {
         }
     };
     private androidx.lifecycle.LiveData<com.cocode.vcode.ide.data.model.Result<java.util.List<com.cocode.vcode.ide.data.model.Project>>> currentProjectsLiveData;
+    private final Disposable cloneCompleteSub;
 
     public ProjectsViewModel(ProjectRepository projectRepo, SettingsRepository settingsRepo) {
         this.projectRepo = projectRepo;
         this.settingsRepo = settingsRepo;
+        this.cloneCompleteSub = IdeEventBus.getInstance().subscribe(
+                GitEvent.GitCloneCompleteEvent.class,
+                IdeEventBus.ThreadMode.MAIN,
+                event -> {
+                    Runnable listener = onCloneCompleteListener;
+                    if (listener != null) {
+                        listener.run();
+                    }
+                }
+        );
         loadProjects();
         loadSettings();
     }
@@ -74,6 +88,7 @@ public class ProjectsViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         super.onCleared();
+        cloneCompleteSub.dispose();
         if (currentProjectsLiveData != null) {
             currentProjectsLiveData.removeObserver(projectsObserver);
         }

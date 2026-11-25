@@ -15,8 +15,8 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
-import com.cocode.vcode.ide.core.keybinding.KeycapViewHelper;
 import com.cocode.vcode.ide.databinding.DialogEditKeybindingBinding;
+import com.cocode.vcode.ide.ui.editor.AndroidKeyInputMapper;
 import com.cocode.vcode.ide.utils.FontManager;
 
 /**
@@ -139,7 +139,7 @@ public class EditKeybindingDialog extends Dialog {
                 return false;
             }
 
-            KeyStroke stroke = KeyStroke.fromKeyEvent(event);
+            KeyStroke stroke = AndroidKeyInputMapper.toKeyStroke(event);
             if (stroke != null) {
                 recordedStroke = stroke;
                 binding.tvRecordingHint.setVisibility(View.GONE);

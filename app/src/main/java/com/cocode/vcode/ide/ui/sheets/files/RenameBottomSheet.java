@@ -15,7 +15,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetRenameBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * RenameBottomSheet provides a specialized input form for renaming various project entities.
@@ -144,7 +144,7 @@ public class RenameBottomSheet extends BaseBottomSheetDialogFragment {
         // Show soft keyboard with a slight delay to ensure the window is ready
         binding.etProjectName.postDelayed(() -> {
             if (getContext() != null) {
-                com.cocode.vcode.ide.utils.UiUtils.showKeyboard(binding.etProjectName);
+                com.cocode.vcode.ide.ui.util.UiUtils.showKeyboard(binding.etProjectName);
             }
         }, 200);
     }

@@ -23,9 +23,9 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.databinding.ItemAutocompleteSuggestionBinding;
 import com.cocode.vcode.ide.databinding.PopupAutocompleteBinding;
-import com.cocode.vcode.ide.utils.FileIconHelper;
+import com.cocode.vcode.ide.views.util.ViewIconHelper;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -460,7 +460,7 @@ public class AutoCompletePopup {
         }
         String doc = item.getDocumentation();
         if (doc != null && !doc.trim().isEmpty()) {
-            binding.tvDocContent.setText(UiUtils.parseMarkdownToSpanned(context, doc.trim()));
+            binding.tvDocContent.setText(ViewDisplayUtils.parseMarkdownToSpanned(context, doc.trim()));
             binding.layoutDocPreview.setVisibility(View.VISIBLE);
         } else {
             binding.layoutDocPreview.setVisibility(View.GONE);
@@ -479,11 +479,11 @@ public class AutoCompletePopup {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int maxWidth = context.getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
         int targetMaxWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
-        int popupWidth = Math.min(UiUtils.dpToPx(context, WIDTH_DP), targetMaxWidth);
+        int popupWidth = Math.min(ViewDisplayUtils.dpToPx(context, WIDTH_DP), targetMaxWidth);
         popupWindow.setWidth(popupWidth);
 
         int itemCount = Math.min(adapter.getItemCount(), MAX_VISIBLE_ITEMS);
-        int listHeight = itemCount * UiUtils.dpToPx(context, ITEM_HEIGHT_DP);
+        int listHeight = itemCount * ViewDisplayUtils.dpToPx(context, ITEM_HEIGHT_DP);
         ViewGroup.LayoutParams rvLp = binding.rvSuggestions.getLayoutParams();
         if (rvLp != null) {
             rvLp.height = listHeight;
@@ -516,25 +516,25 @@ public class AutoCompletePopup {
         android.graphics.Rect visibleFrame = new android.graphics.Rect();
         editorView.getWindowVisibleDisplayFrame(visibleFrame);
 
-        int yBelow = windowYBottom + UiUtils.dpToPx(context, 4);
-        int yAbove = windowYTop - estimatedHeight - UiUtils.dpToPx(context, 4);
+        int yBelow = windowYBottom + ViewDisplayUtils.dpToPx(context, 4);
+        int yAbove = windowYTop - estimatedHeight - ViewDisplayUtils.dpToPx(context, 4);
 
         int y;
         if (yBelow + estimatedHeight > visibleFrame.bottom) {
             y = Math.max(visibleFrame.top, yAbove);
             if (y < visibleFrame.top) {
                 y = visibleFrame.top;
-                estimatedHeight = Math.max(UiUtils.dpToPx(context, 80), windowYTop - visibleFrame.top - UiUtils.dpToPx(context, 8));
+                estimatedHeight = Math.max(ViewDisplayUtils.dpToPx(context, 80), windowYTop - visibleFrame.top - ViewDisplayUtils.dpToPx(context, 8));
             }
         } else {
             y = yBelow;
             if (y + estimatedHeight > visibleFrame.bottom) {
-                estimatedHeight = Math.max(UiUtils.dpToPx(context, 80), visibleFrame.bottom - y - UiUtils.dpToPx(context, 8));
+                estimatedHeight = Math.max(ViewDisplayUtils.dpToPx(context, 80), visibleFrame.bottom - y - ViewDisplayUtils.dpToPx(context, 8));
             }
         }
 
         if (x + popupWidth > screenWidth) {
-            x = screenWidth - popupWidth - UiUtils.dpToPx(context, 8);
+            x = screenWidth - popupWidth - ViewDisplayUtils.dpToPx(context, 8);
         }
         x = Math.max(0, x);
 
@@ -655,7 +655,7 @@ public class AutoCompletePopup {
                     int folderColor = item.getCustomColor() != 0 ? item.getCustomColor() : colorPrimary;
                     holder.binding.ivTypeIcon.setColorFilter(folderColor, PorterDuff.Mode.SRC_IN);
                 } else {
-                    FileIconHelper.setFileIconAndColor(holder.binding.ivTypeIcon, item.getLabel());
+                    ViewIconHelper.setFileIconAndColor(holder.binding.ivTypeIcon, item.getLabel());
                     if (item.getCustomColor() != 0) {
                         holder.binding.ivTypeIcon.setColorFilter(item.getCustomColor(), PorterDuff.Mode.SRC_IN);
                     }

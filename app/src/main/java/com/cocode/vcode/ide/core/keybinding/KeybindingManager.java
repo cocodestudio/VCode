@@ -1,12 +1,10 @@
 package com.cocode.vcode.ide.core.keybinding;
 
 import android.content.Context;
-import android.view.KeyEvent;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.utils.FileUtils;
-import com.cocode.vcode.ide.views.CodeEditText;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -198,26 +196,26 @@ public class KeybindingManager {
 
     /**
      * Returns true when a modal UI interaction on {@code focusedEditor} (an open autocomplete
-     * popup or active snippet session) must consume {@code event} directly instead of dispatching
+     * popup or active snippet session) must consume {@code input} directly instead of dispatching
      * any editor or global shortcut.
      */
-    public boolean isModalIntercepted(@Nullable KeyEvent event, @Nullable CodeEditText focusedEditor) {
-        if (event == null || event.getAction() != KeyEvent.ACTION_DOWN || focusedEditor == null) {
+    public boolean isModalIntercepted(@Nullable KeyInput input, @Nullable ModalKeyTarget focusedEditor) {
+        if (input == null || !input.actionDown || focusedEditor == null) {
             return false;
         }
         // Modifier chords such as Ctrl+Tab belong to window/tab navigation rather than modal navigation.
-        if (event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed()) {
+        if (input.ctrl || input.meta || input.alt) {
             return false;
         }
-        int keyCode = event.getKeyCode();
+        int keyCode = input.keyCode;
         if (focusedEditor.isAutoCompletePopupShowing()) {
             switch (keyCode) {
-                case KeyEvent.KEYCODE_TAB:
-                case KeyEvent.KEYCODE_ENTER:
-                case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                case KeyEvent.KEYCODE_DPAD_UP:
-                case KeyEvent.KEYCODE_DPAD_DOWN:
-                case KeyEvent.KEYCODE_ESCAPE:
+                case KeyInput.KEYCODE_TAB:
+                case KeyInput.KEYCODE_ENTER:
+                case KeyInput.KEYCODE_NUMPAD_ENTER:
+                case KeyInput.KEYCODE_DPAD_UP:
+                case KeyInput.KEYCODE_DPAD_DOWN:
+                case KeyInput.KEYCODE_ESCAPE:
                     return true;
                 default:
                     break;
@@ -225,57 +223,57 @@ public class KeybindingManager {
         }
         if (focusedEditor.isSnippetSessionActive()) {
             switch (keyCode) {
-                case KeyEvent.KEYCODE_TAB:
-                case KeyEvent.KEYCODE_ESCAPE:
+                case KeyInput.KEYCODE_TAB:
+                case KeyInput.KEYCODE_ESCAPE:
                     return true;
                 default:
                     break;
             }
         }
-        if (keyCode == KeyEvent.KEYCODE_ESCAPE && focusedEditor.isAnyFloatingPopupShowing()) {
+        if (keyCode == KeyInput.KEYCODE_ESCAPE && focusedEditor.isAnyFloatingPopupShowing()) {
             return true;
         }
         return false;
     }
 
     /**
-     * Resolves an incoming hardware KeyEvent into a matching KeyCommand using GLOBAL scope.
+     * Resolves an incoming platform-neutral KeyInput into a matching KeyCommand using GLOBAL scope.
      */
     @Nullable
-    public KeyCommand findCommand(@Nullable KeyEvent event) {
-        return findCommand(event, KeyCommand.Scope.GLOBAL, null);
+    public KeyCommand findCommand(@Nullable KeyInput input) {
+        return findCommand(input, KeyCommand.Scope.GLOBAL, null);
     }
 
     /**
-     * Resolves an incoming hardware KeyEvent into a matching KeyCommand using GLOBAL scope,
+     * Resolves an incoming platform-neutral KeyInput into a matching KeyCommand using GLOBAL scope,
      * honoring modal interaction precedence on {@code focusedEditor}.
      */
     @Nullable
-    public KeyCommand findCommand(@Nullable KeyEvent event, @Nullable CodeEditText focusedEditor) {
-        return findCommand(event, KeyCommand.Scope.GLOBAL, focusedEditor);
+    public KeyCommand findCommand(@Nullable KeyInput input, @Nullable ModalKeyTarget focusedEditor) {
+        return findCommand(input, KeyCommand.Scope.GLOBAL, focusedEditor);
     }
 
     /**
-     * Resolves an incoming hardware KeyEvent into a matching KeyCommand.
+     * Resolves an incoming platform-neutral KeyInput into a matching KeyCommand.
      * Takes scope priority into account (editor commands take precedence when editor is active).
      */
     @Nullable
-    public KeyCommand findCommand(@Nullable KeyEvent event, @NonNull KeyCommand.Scope activeScope) {
-        return findCommand(event, activeScope, null);
+    public KeyCommand findCommand(@Nullable KeyInput input, @NonNull KeyCommand.Scope activeScope) {
+        return findCommand(input, activeScope, null);
     }
 
     /**
-     * Resolves an incoming hardware KeyEvent into a matching KeyCommand while checking
+     * Resolves an incoming platform-neutral KeyInput into a matching KeyCommand while checking
      * {@code focusedEditor} for modal states (autocomplete popup or snippet session) first.
      */
     @Nullable
-    public KeyCommand findCommand(@Nullable KeyEvent event,
+    public KeyCommand findCommand(@Nullable KeyInput input,
                                   @NonNull KeyCommand.Scope activeScope,
-                                  @Nullable CodeEditText focusedEditor) {
-        if (event == null || event.getAction() != KeyEvent.ACTION_DOWN) {
+                                  @Nullable ModalKeyTarget focusedEditor) {
+        if (input == null || !input.actionDown) {
             return null;
         }
-        if (isModalIntercepted(event, focusedEditor)) {
+        if (isModalIntercepted(input, focusedEditor)) {
             return null;
         }
 
@@ -284,7 +282,7 @@ public class KeybindingManager {
         synchronized (activeBindings) {
             for (Map.Entry<KeyCommand, KeyStroke> entry : activeBindings.entrySet()) {
                 KeyStroke stroke = entry.getValue();
-                if (stroke != null && stroke.matches(event)) {
+                if (stroke != null && stroke.matches(input)) {
                     KeyCommand cmd = entry.getKey();
                     if (cmd.getScope() == activeScope) {
                         return cmd;
@@ -303,7 +301,7 @@ public class KeybindingManager {
         }
 
         // Standard alias: Ctrl+Shift+Z / Cmd+Shift+Z maps to REDO
-        if (event.getKeyCode() == KeyEvent.KEYCODE_Z && (event.isCtrlPressed() || event.isMetaPressed()) && event.isShiftPressed()) {
+        if (input.keyCode == KeyInput.KEYCODE_Z && (input.ctrl || input.meta) && input.shift) {
             return KeyCommand.REDO;
         }
 

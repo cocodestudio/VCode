@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.terminal;
 
 import android.content.Context;
+import android.content.res.Configuration;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -9,7 +10,6 @@ import com.cocode.vcode.ide.core.terminal.pty.PtyBridge;
 import com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
-import com.cocode.vcode.ide.utils.UiUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -114,7 +114,9 @@ public class TerminalSession {
         this.projectName = ProjectRepository.getProjectName(projectRoot);
         this.buffer = new TerminalBuffer();
         this.emulator = new TerminalEmulator(buffer);
-        this.emulator.setDarkTheme(UiUtils.isNightMode(context));
+        boolean isNightMode = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        this.emulator.setDarkTheme(isNightMode);
         this.emulator.setCprListener(this::writeToProcess);
     }
 

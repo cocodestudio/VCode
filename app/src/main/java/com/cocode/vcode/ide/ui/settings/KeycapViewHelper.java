@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.core.keybinding;
+package com.cocode.vcode.ide.ui.settings;
 
 import android.content.Context;
 import android.graphics.Typeface;
@@ -13,6 +13,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.utils.FontManager;
 
 import java.util.List;

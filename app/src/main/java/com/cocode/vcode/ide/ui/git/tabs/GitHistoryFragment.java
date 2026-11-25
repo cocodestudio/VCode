@@ -21,7 +21,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.FragmentGitHistoryBinding;
-import com.cocode.vcode.ide.git.adapters.CommitHistoryAdapter;
+import com.cocode.vcode.ide.ui.git.adapters.CommitHistoryAdapter;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.ui.commitdetails.CommitDetailsActivity;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
@@ -29,7 +29,7 @@ import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.ResetConfirmBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.util.ArrayList;
 import java.util.List;

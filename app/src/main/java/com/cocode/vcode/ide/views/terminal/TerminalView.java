@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.core.terminal;
+package com.cocode.vcode.ide.views.terminal;
 
 import android.content.Context;
 import android.graphics.Canvas;
@@ -23,8 +23,12 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.terminal.TerminalBuffer;
+import com.cocode.vcode.ide.core.terminal.TerminalEmulator;
+import com.cocode.vcode.ide.core.terminal.TerminalLine;
+import com.cocode.vcode.ide.core.terminal.TerminalSession;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 import java.util.List;
 
@@ -130,7 +134,7 @@ public class TerminalView extends View {
         cursorPaint.setColor(cursorColor);
         textPaint.setColor(defaultFgColor);
         if (session != null) {
-            session.getEmulator().setDarkTheme(UiUtils.isNightMode(context));
+            session.getEmulator().setDarkTheme(ViewDisplayUtils.isNightMode(context));
         }
         invalidate();
     }
@@ -210,7 +214,7 @@ public class TerminalView extends View {
             int screenHeight = getResources().getDisplayMetrics().heightPixels;
             updateDimensions(screenWidth, screenHeight);
         }
-        session.getEmulator().setDarkTheme(UiUtils.isNightMode(getContext()));
+        session.getEmulator().setDarkTheme(ViewDisplayUtils.isNightMode(getContext()));
         internalSessionListener = new TerminalSession.TerminalSessionListener() {
             @Override
             public void onOutput() {

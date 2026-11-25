@@ -19,7 +19,8 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.databinding.ItemFileTreeNodeBinding;
 import com.cocode.vcode.ide.git.model.FileStatus;
-import com.cocode.vcode.ide.utils.FileIconHelper;
+import com.cocode.vcode.ide.ui.util.FileIconHelper;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 
@@ -523,7 +524,7 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
                 if (adapter.listener != null) adapter.listener.onFileClick(clickedFile);
             } else {
                 // Hand over unsupported formats (e.g., PDF) to external system apps
-                FileUtils.openFileExternally(binding.getRoot().getContext(), clickedFile);
+                UiUtils.openFileExternally(binding.getRoot().getContext(), clickedFile);
             }
         }
 

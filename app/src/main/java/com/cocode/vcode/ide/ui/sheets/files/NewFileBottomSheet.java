@@ -20,7 +20,7 @@ import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.databinding.BottomSheetCreateNewFileBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 

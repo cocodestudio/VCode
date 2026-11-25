@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.KeyEvent;
+import android.widget.FrameLayout;
 
 import org.robolectric.RuntimeEnvironment;
 
@@ -20,9 +21,11 @@ import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxHighlighter;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.snippet.SnippetSession;
 import org.robolectric.shadows.ShadowLooper;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -2419,5 +2422,39 @@ public class CodeEditTextTest {
         editor.cancelSnippetSession();
         editor.cancelAutoComplete();
         ShadowLooper.idleMainLooper();
+    }
+
+    @Test
+    public void testDetachedEditorReceivesExternalReloadAndDeleteUntilUnregistered() throws Exception {
+        File tempFile = File.createTempFile("vcode_detached_sync", ".js");
+        tempFile.deleteOnExit();
+
+        editor.setCurrentFile(tempFile);
+        editor.getContent().loadText("initial content\n");
+
+        // Simulate attaching to a viewer container and detaching on tab switch (onDetachedFromWindow)
+        FrameLayout container = new FrameLayout(editor.getContext());
+        container.addView(editor);
+        container.removeAllViews();
+        ShadowLooper.idleMainLooper();
+
+        // While detached (inactive background tab), external reloads must still apply
+        DocumentStore store = DocumentStore.getInstance();
+        store.notifyExternalReload(tempFile.getAbsolutePath(), "reloaded v2\n", 2L);
+        ShadowLooper.idleMainLooper();
+        assertEquals("reloaded v2\n", editor.getTextAsString());
+
+        // While detached, external deletes must still clear the buffer
+        store.notifyExternalDelete(tempFile.getAbsolutePath());
+        ShadowLooper.idleMainLooper();
+        assertEquals("", editor.getTextAsString());
+
+        // After unregisterActiveEditor() (CodeFileViewer.destroy), events must no longer mutate buffer
+        editor.getContent().loadText("before unregister\n");
+        editor.unregisterActiveEditor();
+        store.notifyExternalReload(tempFile.getAbsolutePath(), "ignored reload\n", 3L);
+        store.notifyExternalDelete(tempFile.getAbsolutePath());
+        ShadowLooper.idleMainLooper();
+        assertEquals("before unregister\n", editor.getTextAsString());
     }
 }

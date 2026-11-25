@@ -11,7 +11,6 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
-import com.cocode.vcode.ide.views.CodeEditText;
 
 import org.eclipse.jgit.lib.ObjectId;
 
@@ -26,8 +25,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Coordinates open editor buffers, {@link DocumentStore} snapshots, live {@link CodeEditText}
- * instances, and {@link WorkspaceIndexService} delta indexing after Git working-tree mutations.
+ * Coordinates open editor buffers, {@link DocumentStore} snapshots, external sync events,
+ * and {@link WorkspaceIndexService} delta indexing after Git working-tree mutations.
  */
 public final class GitWorkspaceSyncHelper {
 
@@ -62,8 +61,8 @@ public final class GitWorkspaceSyncHelper {
     }
 
     /**
-     * Synchronizes all open documents in {@link DocumentStore}, refreshes matching live
-     * {@link CodeEditText} views, triggers targeted {@link WorkspaceIndexService#indexFilesDelta},
+     * Synchronizes all open documents in {@link DocumentStore}, broadcasts external sync events
+     * for matching open tabs, triggers targeted {@link WorkspaceIndexService#indexFilesDelta},
      * and notifies workspace listeners after a Git mutation.
      */
     public static void syncAfterGitMutation(@Nullable GitRepository repository,
@@ -182,7 +181,7 @@ public final class GitWorkspaceSyncHelper {
 
     /**
      * Immediately pushes resolved conflict content from disk into any open {@link DocumentStore}
-     * buffer and live {@link CodeEditText} view, then triggers delta indexing and workspace sync.
+     * buffer and broadcasts external reload/delete events, then triggers delta indexing and workspace sync.
      */
     public static void syncResolvedFiles(@Nullable GitRepository repository,
                                          @Nullable Collection<String> resolvedRelativePaths) {
@@ -214,8 +213,8 @@ public final class GitWorkspaceSyncHelper {
                     putUniqueFile(dirtyFilesByKey, target);
                     String freshContent = vfs.readTextFromDisk(absPath).toString();
 
-                    updateMatchingOpenDocument(documentStore, openPaths, target, freshContent);
-                    CodeEditText.refreshActiveEditorsForFile(absPath, freshContent);
+                    int updatedVersion = updateMatchingOpenDocument(documentStore, openPaths, target, freshContent);
+                    documentStore.notifyExternalReload(absPath, freshContent, updatedVersion);
                 } else {
                     putUniqueFile(deletedFilesByKey, target);
                     closeMatchingOpenDocument(documentStore, openPaths, target);
@@ -224,7 +223,7 @@ public final class GitWorkspaceSyncHelper {
                     if (norm != null) {
                         DiagnosticEngine.clearLaneCache(norm);
                     }
-                    CodeEditText.notifyActiveEditorsFileDeleted(absPath);
+                    documentStore.notifyExternalDelete(absPath);
                 }
             }
         }
@@ -286,7 +285,7 @@ public final class GitWorkspaceSyncHelper {
                     }
                 }
 
-                CodeEditText.refreshActiveEditorsForFile(openPath, reloadedText);
+                documentStore.notifyExternalReload(openPath, reloadedText, nextVersion);
                 syncedPaths.add(openPath);
             } else {
                 if (!mutatedPaths.isEmpty() && !isMutated) {
@@ -298,7 +297,7 @@ public final class GitWorkspaceSyncHelper {
                 if (norm != null) {
                     DiagnosticEngine.clearLaneCache(norm);
                 }
-                CodeEditText.notifyActiveEditorsFileDeleted(openPath);
+                documentStore.notifyExternalDelete(openPath);
                 if (openFile != null) {
                     DiagnosticEngine.clearLaneCache(openFile.getAbsolutePath());
                     WorkspaceIndexService.getInstance().closeDocument(openFile.getAbsolutePath());
@@ -329,10 +328,10 @@ public final class GitWorkspaceSyncHelper {
         return false;
     }
 
-    private static void updateMatchingOpenDocument(@NonNull DocumentStore documentStore,
-                                                   @NonNull Collection<String> openPaths,
-                                                   @NonNull File targetFile,
-                                                   @NonNull String freshContent) {
+    private static int updateMatchingOpenDocument(@NonNull DocumentStore documentStore,
+                                                  @NonNull Collection<String> openPaths,
+                                                  @NonNull File targetFile,
+                                                  @NonNull String freshContent) {
         String targetCanon = canonicalPathOrAbsolute(targetFile);
         String matchedKey = null;
 
@@ -356,8 +355,10 @@ public final class GitWorkspaceSyncHelper {
             String langId = resolveLanguageId(documentStore, matchedKey, targetFile.getName());
             WorkspaceIndexService.getInstance().updateDocumentSnapshot(
                     targetFile.getAbsolutePath(), freshContent, langId);
+            return nextVersion;
         } else {
             WorkspaceIndexService.getInstance().closeDocument(targetFile.getAbsolutePath());
+            return 1;
         }
     }
 

@@ -48,7 +48,7 @@ import com.cocode.vcode.ide.ui.sheets.files.NewFolderBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 import java.util.HashMap;

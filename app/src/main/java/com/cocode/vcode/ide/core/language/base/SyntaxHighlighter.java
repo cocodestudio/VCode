@@ -7,9 +7,7 @@ import androidx.core.content.ContextCompat;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
 import com.cocode.vcode.ide.core.editor.text.Content;
-import com.cocode.vcode.ide.core.editor.text.SpanPool;
 import com.cocode.vcode.ide.utils.ColorParser;
-import com.cocode.vcode.ide.views.span.SyntaxHighlightSpan;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -92,23 +90,6 @@ public class SyntaxHighlighter {
 
     public void setContent(Content content) {
         this.content = content;
-    }
-
-    public android.text.SpannableStringBuilder highlight(String code) {
-        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(code);
-        String[] lines = code.split("\n", -1);
-        int state = 0;
-        int offset = 0;
-        for (String lineStr : lines) {
-            List<HighlightToken> tokens = tokenizeLine(lineStr, 0, state);
-            state = lastLineState;
-            for (HighlightToken t : tokens) {
-                ssb.setSpan(SpanPool.getInstance().obtain(t.color, t.underline),
-                        offset + t.startCol, offset + t.endCol, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-            offset += lineStr.length() + 1;
-        }
-        return ssb;
     }
 
     public List<HighlightToken> highlightLines(Content content, int startLine, int endLine) {

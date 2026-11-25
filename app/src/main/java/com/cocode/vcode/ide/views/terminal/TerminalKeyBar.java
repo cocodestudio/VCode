@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.core.terminal;
+package com.cocode.vcode.ide.views.terminal;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
@@ -9,13 +9,13 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.terminal.TerminalSession;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 /**
  * Accessory keyboard bar providing mobile-first virtual keys for terminal interactions:
@@ -69,12 +69,12 @@ public class TerminalKeyBar extends HorizontalScrollView {
         keyActiveColor = ContextCompat.getColor(context, R.color.vcode_accent_primary);
         keyTextColor = ContextCompat.getColor(context, R.color.vcode_text_primary);
         keyActiveTextColor = ContextCompat.getColor(context, R.color.vcode_on_primary);
-        cornerRadius = UiUtils.dpToPx(context, 6);
+        cornerRadius = ViewDisplayUtils.dpToPx(context, 6);
 
         container = new LinearLayout(context);
         container.setOrientation(LinearLayout.HORIZONTAL);
         container.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = UiUtils.dpToPx(context, 4);
+        int pad = ViewDisplayUtils.dpToPx(context, 4);
         container.setPadding(pad * 2, pad, pad * 2, pad);
 
         addView(container, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
@@ -182,8 +182,8 @@ public class TerminalKeyBar extends HorizontalScrollView {
         tv.setFocusable(false);
         tv.setFocusableInTouchMode(false);
 
-        int padH = UiUtils.dpToPx(getContext(), 10);
-        int padV = UiUtils.dpToPx(getContext(), 6);
+        int padH = ViewDisplayUtils.dpToPx(getContext(), 10);
+        int padV = ViewDisplayUtils.dpToPx(getContext(), 6);
         tv.setPadding(padH, padV, padH, padV);
 
         applyBackground(tv, keyBgColor);
@@ -192,7 +192,7 @@ public class TerminalKeyBar extends HorizontalScrollView {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        int margin = UiUtils.dpToPx(getContext(), 3);
+        int margin = ViewDisplayUtils.dpToPx(getContext(), 3);
         lp.setMargins(margin, 0, margin, 0);
         tv.setLayoutParams(lp);
 

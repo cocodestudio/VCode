@@ -221,7 +221,7 @@
             android:exported="false" />
 
         <receiver
-            android:name=".git.github.GitHubAuthActionReceiver"
+            android:name=".ui.git.GitHubAuthActionReceiver"
             android:exported="false" />
     </application>
 

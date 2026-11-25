@@ -25,7 +25,7 @@ import com.cocode.vcode.ide.databinding.ItemQuickSymbolChipSuggestedBinding;
 import com.cocode.vcode.ide.ui.settings.SettingsViewModel;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.google.android.material.chip.Chip;
 
 import java.util.ArrayList;

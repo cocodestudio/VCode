@@ -13,7 +13,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.cocode.vcode.ide.databinding.FragmentGitStashBinding;
-import com.cocode.vcode.ide.git.adapters.StashAdapter;
+import com.cocode.vcode.ide.ui.git.adapters.StashAdapter;
 import com.cocode.vcode.ide.git.model.StashItem;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;

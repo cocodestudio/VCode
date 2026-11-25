@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.git.github;
+package com.cocode.vcode.ide.ui.git;
 
 import android.content.BroadcastReceiver;
 import android.content.ClipData;

@@ -32,6 +32,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.view.ViewGroup;
 
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
+import com.cocode.vcode.ide.core.keybinding.KeyInput;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.ui.git.GitActivity;
 import com.cocode.vcode.ide.ui.settings.SettingsActivity;
@@ -68,7 +69,7 @@ import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.CustomPopupMenu;
 import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.utils.ProjectFileRecovery;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
 
 import java.io.File;
@@ -435,14 +436,15 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             }
 
             KeybindingManager km = KeybindingManager.getInstance(this);
-            KeyCommand cmd = km.findCommand(event, focusedEditor);
+            KeyInput keyInput = AndroidKeyInputMapper.fromKeyEvent(event);
+            KeyCommand cmd = km.findCommand(keyInput, focusedEditor);
             if (cmd != null && handleGlobalCommand(cmd)) {
                 return true;
             }
 
             // Route editor-scoped shortcuts directly to the active editor when not modal-intercepted
             if (focusedEditor != null) {
-                KeyCommand editorCmd = km.findCommand(event, KeyCommand.Scope.EDITOR, focusedEditor);
+                KeyCommand editorCmd = km.findCommand(keyInput, KeyCommand.Scope.EDITOR, focusedEditor);
                 if (editorCmd != null && editorCmd.getScope() == KeyCommand.Scope.EDITOR
                         && focusedEditor.executeEditorCommand(editorCmd)) {
                     return true;

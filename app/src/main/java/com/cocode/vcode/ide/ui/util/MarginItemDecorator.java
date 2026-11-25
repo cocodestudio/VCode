@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.utils;
+package com.cocode.vcode.ide.ui.util;
 
 import android.graphics.Rect;
 import android.view.View;

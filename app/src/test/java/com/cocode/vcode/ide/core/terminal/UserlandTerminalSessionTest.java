@@ -5,6 +5,7 @@ import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
 
 import com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager;
+import com.cocode.vcode.ide.views.terminal.TerminalView;
 
 import org.junit.After;
 import org.junit.Before;

@@ -20,7 +20,7 @@ import androidx.activity.OnBackPressedCallback;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ActivityPreviewBinding;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * PreviewActivity provides an in-app web environment for viewing HTML and web projects.

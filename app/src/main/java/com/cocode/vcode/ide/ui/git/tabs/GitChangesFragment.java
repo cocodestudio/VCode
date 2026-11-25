@@ -18,14 +18,14 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.FragmentGitChangesBinding;
-import com.cocode.vcode.ide.git.adapters.GitFilesAdapter;
+import com.cocode.vcode.ide.ui.git.adapters.GitFilesAdapter;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
 import com.cocode.vcode.ide.ui.sheets.git.GitAuthorInfoBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * GitChangesFragment displays the staging area for the current repository.

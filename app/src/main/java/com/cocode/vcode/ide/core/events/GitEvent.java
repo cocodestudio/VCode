@@ -118,4 +118,26 @@ public abstract class GitEvent implements IdeEvent {
             return branch;
         }
     }
+
+    /**
+     * Dispatched when a background repository clone finishes (succeeded or failed).
+     */
+    public static class GitCloneCompleteEvent extends GitEvent {
+        private final boolean success;
+        private final String message;
+
+        public GitCloneCompleteEvent(@NonNull File repoRoot, boolean success, String message) {
+            super(repoRoot);
+            this.success = success;
+            this.message = message;
+        }
+
+        public boolean isSuccess() {
+            return success;
+        }
+
+        public String getMessage() {
+            return message;
+        }
+    }
 }

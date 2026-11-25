@@ -38,13 +38,20 @@ import androidx.core.view.GestureDetectorCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
+import com.cocode.vcode.ide.core.lsp.EditorHost;
+import com.cocode.vcode.ide.core.events.Disposable;
+import com.cocode.vcode.ide.core.events.DocumentEvent;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
+import com.cocode.vcode.ide.core.keybinding.KeyInput;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
+import com.cocode.vcode.ide.core.keybinding.ModalKeyTarget;
+import com.cocode.vcode.ide.core.quickfix.CodeEditorTarget;
 import com.cocode.vcode.ide.ui.editor.helper.EditorCommentHelper;
 import com.cocode.vcode.ide.core.editor.highlight.GradientPreview;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
@@ -95,7 +102,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Rendering in {@link #onDraw(Canvas)} uses viewport culling to draw only the visible lines for smooth 60fps
  * scrolling on large files.
  */
-public class CodeEditText extends View implements com.cocode.vcode.ide.core.quickfix.CodeEditorTarget {
+public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarget, EditorHost {
 
     // Editor settings
     public static final int LARGE_FILE_LINE_THRESHOLD = 10000;
@@ -127,7 +134,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
      * — see {@link #dispatchContentChanged()}, which is wired to discrete Content
      * insert/delete edits, not to bulk loads).
      */
-    private final List<OnTextLoadListener> textLoadListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<EditorHost.TextLoadListener> textLoadListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<OnContentChangeListener> contentChangeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<Runnable> cursorChangeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AutoCompletePopup autoCompletePopup;
@@ -259,6 +266,8 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
     private static final CopyOnWriteArrayList<WeakReference<CodeEditText>> ACTIVE_EDITORS =
             new CopyOnWriteArrayList<>();
+    private Disposable externalReloadSub;
+    private Disposable externalDeleteSub;
     private boolean wasAutoCompleteVisibleBeforeDelete = false;
     private List<Problem> currentProblems = new ArrayList<>();
     private boolean autoCloseBrackets = true;
@@ -1611,7 +1620,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
 
         // 1. Dispatch configured shortcuts through KeybindingManager
         KeybindingManager km = KeybindingManager.getInstance(getContext());
-        KeyCommand cmd = km.findCommand(event, KeyCommand.Scope.EDITOR, this);
+        KeyInput keyInput = new KeyInput(
+                keyCode,
+                event.getAction() == KeyEvent.ACTION_DOWN,
+                event.isCtrlPressed(),
+                event.isAltPressed(),
+                event.isShiftPressed(),
+                event.isMetaPressed()
+        );
+        KeyCommand cmd = km.findCommand(keyInput, KeyCommand.Scope.EDITOR, this);
         if (cmd != null && executeEditorCommand(cmd)) {
             return true;
         }
@@ -1626,7 +1643,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         // forward it to the host Activity
         if (cmd == null && (event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed()
                 || (keyCode >= KeyEvent.KEYCODE_F1 && keyCode <= KeyEvent.KEYCODE_F12))) {
-            KeyCommand globalCmd = km.findCommand(event, KeyCommand.Scope.GLOBAL, this);
+            KeyCommand globalCmd = km.findCommand(keyInput, KeyCommand.Scope.GLOBAL, this);
             if (globalCmd != null && getContext() instanceof Activity) {
                 if (((Activity) getContext()).dispatchKeyEvent(event)) {
                     return true;
@@ -3775,7 +3792,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         isSettingText = true;
         if (!textLoadListeners.isEmpty()) {
             mainHandler.post(() -> {
-                for (OnTextLoadListener l : textLoadListeners) l.onTextLoadStateChanged(true);
+                for (EditorHost.TextLoadListener l : textLoadListeners) l.onTextLoadStateChanged(true);
             });
         }
         ExecutorProvider.getInstance().runOnCpu(() -> {
@@ -3786,7 +3803,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 mainHandler.post(() -> {
                     if (myToken == textLoadToken) {
                         isSettingText = false;
-                        for (OnTextLoadListener l : textLoadListeners)
+                        for (EditorHost.TextLoadListener l : textLoadListeners)
                             l.onTextLoadStateChanged(false);
                     }
                 });
@@ -3815,7 +3832,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     notifySelectionChanged();
                 } finally {
                     isSettingText = false;
-                    for (OnTextLoadListener l : textLoadListeners) l.onTextLoadStateChanged(false);
+                    for (EditorHost.TextLoadListener l : textLoadListeners) l.onTextLoadStateChanged(false);
                 }
             });
         });
@@ -4031,13 +4048,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
      * Adds to an internal list rather than replacing — safe to call from multiple independent
      * observers (e.g. a loading-state UI and {@code LspEditorBridge}) without one clobbering another.
      */
-    public void addTextLoadListener(OnTextLoadListener listener) {
+    @Override
+    public void addTextLoadListener(EditorHost.TextLoadListener listener) {
         if (listener != null && !textLoadListeners.contains(listener)) {
             textLoadListeners.add(listener);
         }
     }
 
-    public void removeTextLoadListener(OnTextLoadListener listener) {
+    @Override
+    public void removeTextLoadListener(EditorHost.TextLoadListener listener) {
         textLoadListeners.remove(listener);
     }
 
@@ -4330,7 +4349,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         if (isSettingText) {
             isSettingText = false;
             if (!textLoadListeners.isEmpty()) {
-                for (OnTextLoadListener l : textLoadListeners) {
+                for (EditorHost.TextLoadListener l : textLoadListeners) {
                     l.onTextLoadStateChanged(false);
                 }
             }
@@ -7217,6 +7236,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     private void registerActiveEditor() {
+        ensureExternalSyncSubscribed();
         for (WeakReference<CodeEditText> ref : ACTIVE_EDITORS) {
             CodeEditText existing = ref.get();
             if (existing == null) {
@@ -7229,6 +7249,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
     }
 
     public void unregisterActiveEditor() {
+        unsubscribeExternalSync();
         for (WeakReference<CodeEditText> ref : ACTIVE_EDITORS) {
             CodeEditText existing = ref.get();
             if (existing == null || existing == this) {
@@ -7237,79 +7258,77 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         }
     }
 
-    @FunctionalInterface
-    private interface ActiveEditorAction {
-        void apply(@NonNull CodeEditText editor);
+    private void ensureExternalSyncSubscribed() {
+        if (externalReloadSub != null && externalDeleteSub != null) {
+            return;
+        }
+        WeakReference<CodeEditText> selfRef = new WeakReference<>(this);
+        IdeEventBus bus = IdeEventBus.getInstance();
+        if (externalReloadSub == null) {
+            final Disposable[] holder = new Disposable[1];
+            Disposable sub = bus.subscribe(
+                    DocumentEvent.DocumentExternalReloadEvent.class,
+                    IdeEventBus.ThreadMode.MAIN,
+                    event -> {
+                        CodeEditText editor = selfRef.get();
+                        if (editor == null) {
+                            if (holder[0] != null) holder[0].dispose();
+                            return;
+                        }
+                        if (editor.matchesExternalSyncUri(event.getCanonicalUri())) {
+                            editor.reloadExternalContent(event.getNewText(), false);
+                        }
+                    }
+            );
+            holder[0] = sub;
+            externalReloadSub = sub;
+        }
+        if (externalDeleteSub == null) {
+            final Disposable[] holder = new Disposable[1];
+            Disposable sub = bus.subscribe(
+                    DocumentEvent.DocumentExternalDeleteEvent.class,
+                    IdeEventBus.ThreadMode.MAIN,
+                    event -> {
+                        CodeEditText editor = selfRef.get();
+                        if (editor == null) {
+                            if (holder[0] != null) holder[0].dispose();
+                            return;
+                        }
+                        if (editor.matchesExternalSyncUri(event.getCanonicalUri())) {
+                            editor.reloadExternalContent("", true);
+                        }
+                    }
+            );
+            holder[0] = sub;
+            externalDeleteSub = sub;
+        }
     }
 
-    private static int dispatchToActiveEditors(@Nullable String pathOrUri, @NonNull ActiveEditorAction action) {
-        if (pathOrUri == null || pathOrUri.isEmpty()) return 0;
-        String canonicalTarget = UriNormalizer.normalize(pathOrUri);
-        if (canonicalTarget == null || canonicalTarget.isEmpty()) return 0;
-        File targetFile = !UriNormalizer.isContentUri(canonicalTarget) ? new File(canonicalTarget) : null;
-
-        List<CodeEditText> matches = new ArrayList<>();
-        for (WeakReference<CodeEditText> ref : ACTIVE_EDITORS) {
-            CodeEditText editor = ref.get();
-            if (editor == null) {
-                ACTIVE_EDITORS.remove(ref);
-                continue;
-            }
-            File editorFile = editor.getCurrentFile();
-            if (editorFile == null) continue;
-            String editorNorm = UriNormalizer.normalize(editorFile.getAbsolutePath());
-            if (canonicalTarget.equals(editorNorm) || (targetFile != null && FileUtils.isSameFile(editorFile, targetFile))) {
-                matches.add(editor);
-            }
+    private void unsubscribeExternalSync() {
+        if (externalReloadSub != null) {
+            externalReloadSub.dispose();
+            externalReloadSub = null;
         }
-
-        if (matches.isEmpty()) {
-            return 0;
+        if (externalDeleteSub != null) {
+            externalDeleteSub.dispose();
+            externalDeleteSub = null;
         }
-
-        Runnable task = () -> {
-            for (CodeEditText editor : matches) {
-                File current = editor.getCurrentFile();
-                if (current == null) continue;
-                String currentNorm = UriNormalizer.normalize(current.getAbsolutePath());
-                if (canonicalTarget.equals(currentNorm) || (targetFile != null && FileUtils.isSameFile(current, targetFile))) {
-                    action.apply(editor);
-                }
-            }
-        };
-
-        Looper mainLooper = null;
-        try {
-            mainLooper = Looper.getMainLooper();
-        } catch (Throwable ignored) {
-        }
-        if (mainLooper == null || Looper.myLooper() == mainLooper) {
-            task.run();
-        } else {
-            ExecutorProvider.getInstance().runOnMain(task);
-        }
-        return matches.size();
     }
 
-    /**
-     * Refreshes all live {@link CodeEditText} buffers currently viewing {@code pathOrUri},
-     * dispatching onto the Android main thread when invoked from a worker thread.
-     *
-     * @return number of active editor views matched and scheduled/refreshed
-     */
-    public static int refreshActiveEditorsForFile(@Nullable String pathOrUri, @NonNull String newContent) {
-        return dispatchToActiveEditors(pathOrUri, editor -> editor.reloadExternalContent(newContent, false));
-    }
-
-    /**
-     * Notifies all live {@link CodeEditText} buffers viewing {@code pathOrUri} that the underlying
-     * file was deleted on disk (e.g. branch checkout or reset), clearing buffer contents, undo stack,
-     * snippets, and IME state, and notifying language services without resurrecting the document.
-     *
-     * @return number of active editor views matched and scheduled/notified
-     */
-    public static int notifyActiveEditorsFileDeleted(@Nullable String pathOrUri) {
-        return dispatchToActiveEditors(pathOrUri, editor -> editor.reloadExternalContent("", true));
+    private boolean matchesExternalSyncUri(@Nullable String canonicalTarget) {
+        if (canonicalTarget == null || canonicalTarget.isEmpty()) {
+            return false;
+        }
+        File editorFile = getCurrentFile();
+        if (editorFile == null) {
+            return false;
+        }
+        String editorNorm = UriNormalizer.normalize(editorFile.getAbsolutePath());
+        if (canonicalTarget.equals(editorNorm)) {
+            return true;
+        }
+        return !UriNormalizer.isContentUri(canonicalTarget)
+                && FileUtils.isSameFile(editorFile, new File(canonicalTarget));
     }
 
     public void applyWorkspaceEdit(WorkspaceEdit edit) {
@@ -7452,8 +7471,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         void onContentChanged();
     }
 
-    public interface OnTextLoadListener {
-        void onTextLoadStateChanged(boolean isLoading);
+    public interface OnTextLoadListener extends EditorHost.TextLoadListener {
     }
 
     /**

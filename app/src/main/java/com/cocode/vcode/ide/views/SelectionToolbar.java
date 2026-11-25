@@ -15,7 +15,7 @@ import android.widget.PopupWindow;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ViewSelectionToolbarBinding;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 /**
  * Floating toolbar shown for text selections or cursor long-presses.

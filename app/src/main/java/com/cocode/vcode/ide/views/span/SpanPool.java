@@ -1,9 +1,7 @@
-package com.cocode.vcode.ide.core.editor.text;
+package com.cocode.vcode.ide.views.span;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
-import com.cocode.vcode.ide.views.span.SyntaxHighlightSpan;
 
 import java.util.Collection;
 

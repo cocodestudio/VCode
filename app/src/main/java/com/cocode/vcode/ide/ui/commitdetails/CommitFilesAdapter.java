@@ -14,9 +14,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ItemGitFileBinding;
 import com.cocode.vcode.ide.git.model.GitFileItem;
-import com.cocode.vcode.ide.utils.FileIconHelper;
+import com.cocode.vcode.ide.ui.util.FileIconHelper;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * CommitFilesAdapter manages the display of files modified within a specific commit.

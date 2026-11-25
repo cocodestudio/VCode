@@ -31,9 +31,7 @@ import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.Scheduler;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
-import com.cocode.vcode.ide.views.CodeEditText;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -42,21 +40,21 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Bridges {@link CodeEditText} to the in-process {@link LanguageServiceFacade}.
+ * Bridges {@link EditorHost} to the in-process {@link LanguageServiceFacade}.
  *
  * <h3>Responsibilities</h3>
  * <ul>
  *   <li>Listens to text changes via {@link ContentChangeListener}.</li>
  *   <li>Debounces rapid keystrokes across fast (100 ms) and slow (300 ms) diagnostic lanes.</li>
  *   <li>Builds an {@link LspDocument} snapshot from the editor's current text on every change.</li>
- *   <li>Feeds merged diagnostic results to {@link CodeEditText#applyDiagnostics(List)}.</li>
+ *   <li>Feeds merged diagnostic results to {@link EditorHost#applyDiagnostics(List)}.</li>
  *   <li>Exposes async methods for completion, definition, references, and signature help
  *       that callers can invoke directly (e.g., from a long-press context menu).</li>
  * </ul>
  *
  * <h3>Lifecycle</h3>
  * <ol>
- *   <li>Construct once and call {@link #attach(CodeEditText)} when a file is loaded.</li>
+ *   <li>Construct once and call {@link #attach(EditorHost)} when a file is loaded.</li>
  *   <li>Call {@link #detach()} when the file is closed or the editor is destroyed.</li>
  * </ol>
  *
@@ -80,7 +78,7 @@ public class LspEditorBridge {
      * Monotonically increasing document version counter — invalidates stale responses.
      */
     final AtomicInteger docVersion = new AtomicInteger(0);
-    private CodeEditText editor;
+    private EditorHost editor;
     private File currentFile;
     private FileType fileType;
     /**
@@ -88,7 +86,7 @@ public class LspEditorBridge {
      */
     private boolean attached = false;
     private boolean diagnosticsEnabled = true;
-    private IEditorCallback editorCallback;
+    private EditorBridgeCallback editorCallback;
     /**
      * Active cancellation tokens for ongoing background diagnostic and completion jobs.
      * Cancelled instantly on every keystroke to abort stale worker tasks without CPU churn.
@@ -135,12 +133,12 @@ public class LspEditorBridge {
     private volatile String lastSnapshotUri = null;
 
     /**
-     * Fires when {@link CodeEditText#setText} finishes loading new content into the editor.
+     * Fires when {@link EditorHost#setText} finishes loading new content into the editor.
      * Used to detect the moment a file switch's content has landed (see
      * {@link #contentSyncPending}) and to run the diagnostic pass that {@link #setFile(File)}
      * had to defer, once {@code editor.getText()} matches {@code currentFile}.
      */
-    private final CodeEditText.OnTextLoadListener textLoadListener = isLoading -> {
+    private final EditorHost.TextLoadListener textLoadListener = isLoading -> {
         if (isLoading) return;
         // Bulk loads bump Content.version without touching docVersion, so drop any cached snapshot
         invalidateSnapshotCache();
@@ -864,7 +862,7 @@ public class LspEditorBridge {
         return isPrefixContinuationChar(c, languageId);
     }
 
-    public void setEditorCallback(IEditorCallback callback) {
+    public void setEditorCallback(EditorBridgeCallback callback) {
         this.editorCallback = callback;
     }
 
@@ -876,9 +874,9 @@ public class LspEditorBridge {
      * Attaches this bridge to the given editor instance and file.
      * Safe to call multiple times — detaches from the previous editor first.
      *
-     * @param codeEditor the editor view to observe
+     * @param codeEditor the editor host to observe
      */
-    public void attach(CodeEditText codeEditor) {
+    public void attach(EditorHost codeEditor) {
         detach();
         this.editor = codeEditor;
         this.fileType = codeEditor.getFileType();
@@ -2441,7 +2439,7 @@ public class LspEditorBridge {
      * Routes code action requests through {@link LanguageServiceFacade} when enabled,
      * seamlessly passing metadata payloads and falling back to legacy LSP servers if empty.
      */
-    public static List<CodeAction> getCodeActionsForProblem(Problem problem, CodeEditText editor) {
+    public static List<CodeAction> getCodeActionsForProblem(Problem problem, EditorHost editor) {
         if (problem == null) return Collections.emptyList();
         File file = problem.getFile();
         if (file == null && editor != null && editor.getCurrentFile() != null) {
@@ -2482,7 +2480,7 @@ public class LspEditorBridge {
     /**
      * Checks if any CodeAction / QuickFix is available for the given problem.
      */
-    public static boolean hasCodeActionsForProblem(Problem problem, CodeEditText editor) {
+    public static boolean hasCodeActionsForProblem(Problem problem, EditorHost editor) {
         List<CodeAction> actions = getCodeActionsForProblem(problem, editor);
         return actions != null && !actions.isEmpty();
     }

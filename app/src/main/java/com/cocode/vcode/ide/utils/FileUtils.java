@@ -369,36 +369,6 @@ public class FileUtils {
     }
 
     /**
-     * Launches a system chooser intent to open the specified file with an external application.
-     */
-    public static void openFileExternally(Context context, java.io.File file) {
-        try {
-            String authority = context.getPackageName() + ".fileprovider";
-            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(context, authority, file);
-
-            String mimeType = "*/*";
-            String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(uri.toString());
-            if (extension != null && !extension.isEmpty()) {
-                String type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
-                if (type != null) {
-                    mimeType = type;
-                }
-            }
-
-            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, mimeType);
-
-            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-
-            context.startActivity(android.content.Intent.createChooser(intent, "Open " + file.getName() + " with..."));
-
-        } catch (Exception e) {
-            android.widget.Toast.makeText(context, R.string.vcode_no_app_found_to_open_file, android.widget.Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    /**
      * Builds a hierarchical list of {@link FileNode} items representing the project directory tree.
      */
     public static List<FileNode> buildFileTree(File root) {

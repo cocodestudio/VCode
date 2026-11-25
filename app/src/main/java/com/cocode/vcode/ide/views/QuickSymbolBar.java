@@ -20,7 +20,7 @@ import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 import com.cocode.vcode.ide.data.model.AppSettings;
 
@@ -78,8 +78,8 @@ public class QuickSymbolBar extends LinearLayout {
         layoutKeysContainer.removeAllViews();
         FontManager fm = FontManager.getInstance();
 
-        int heightPx = UiUtils.dpToPx(context, 28);
-        int marginPx = UiUtils.dpToPx(context, 2);
+        int heightPx = ViewDisplayUtils.dpToPx(context, 28);
+        int marginPx = ViewDisplayUtils.dpToPx(context, 2);
         int textColor = ContextCompat.getColor(context, R.color.vcode_text_primary);
 
         for (String sym : currentSymbols) {
@@ -94,9 +94,9 @@ public class QuickSymbolBar extends LinearLayout {
             keyView.setClickable(true);
             keyView.setFocusable(true);
 
-            int minWidth = isTextLabel ? UiUtils.dpToPx(context, 42) : UiUtils.dpToPx(context, 32);
+            int minWidth = isTextLabel ? ViewDisplayUtils.dpToPx(context, 42) : ViewDisplayUtils.dpToPx(context, 32);
             keyView.setMinWidth(minWidth);
-            keyView.setPadding(UiUtils.dpToPx(context, 4), 0, UiUtils.dpToPx(context, 4), 0);
+            keyView.setPadding(ViewDisplayUtils.dpToPx(context, 4), 0, ViewDisplayUtils.dpToPx(context, 4), 0);
 
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, heightPx);
             lp.setMargins(marginPx, 0, marginPx, 0);
@@ -128,8 +128,8 @@ public class QuickSymbolBar extends LinearLayout {
         Context context = getContext();
         FontManager fm = FontManager.getInstance();
 
-        int heightPx = UiUtils.dpToPx(context, 28);
-        int marginPx = UiUtils.dpToPx(context, 2);
+        int heightPx = ViewDisplayUtils.dpToPx(context, 28);
+        int marginPx = ViewDisplayUtils.dpToPx(context, 2);
         int textColor = ContextCompat.getColor(context, R.color.vcode_text_primary);
 
         TextView chipView = new TextView(context);
@@ -142,9 +142,9 @@ public class QuickSymbolBar extends LinearLayout {
         chipView.setClickable(true);
         chipView.setFocusable(true);
 
-        int minWidth = UiUtils.dpToPx(context, 42);
+        int minWidth = ViewDisplayUtils.dpToPx(context, 42);
         chipView.setMinWidth(minWidth);
-        chipView.setPadding(UiUtils.dpToPx(context, 6), 0, UiUtils.dpToPx(context, 6), 0);
+        chipView.setPadding(ViewDisplayUtils.dpToPx(context, 6), 0, ViewDisplayUtils.dpToPx(context, 6), 0);
 
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, heightPx);
         lp.setMargins(marginPx, 0, marginPx, 0);

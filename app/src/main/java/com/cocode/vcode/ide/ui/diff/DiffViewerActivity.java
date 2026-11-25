@@ -21,9 +21,9 @@ import com.cocode.vcode.ide.databinding.ItemDiffLineBinding;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.editor.EditorActivity;
-import com.cocode.vcode.ide.utils.FileIconHelper;
+import com.cocode.vcode.ide.ui.util.FileIconHelper;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 import java.util.List;

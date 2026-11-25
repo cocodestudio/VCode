@@ -11,7 +11,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
-import com.cocode.vcode.ide.core.keybinding.KeycapViewHelper;
 import com.cocode.vcode.ide.databinding.ItemKeybindingBinding;
 import com.cocode.vcode.ide.utils.FontManager;
 

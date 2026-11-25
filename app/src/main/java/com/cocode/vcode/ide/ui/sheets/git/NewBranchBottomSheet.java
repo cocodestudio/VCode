@@ -49,8 +49,8 @@ public class NewBranchBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvCreateFromSelector.setTypeface(fm.getUiMedium(context));
         binding.btnCreateBranch.setTypeface(fm.getUiSemiBold(context));
 
-        com.cocode.vcode.ide.utils.UiUtils.setViewRounded(binding.etBranchName, com.cocode.vcode.ide.utils.UiUtils.dpToPx(context, 10), androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.R.color.vcode_bg_elevated));
-        com.cocode.vcode.ide.utils.UiUtils.setViewRounded(binding.tvCreateFromSelector, com.cocode.vcode.ide.utils.UiUtils.dpToPx(context, 10), androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.R.color.vcode_bg_elevated));
+        com.cocode.vcode.ide.ui.util.UiUtils.setViewRounded(binding.etBranchName, com.cocode.vcode.ide.ui.util.UiUtils.dpToPx(context, 10), androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.R.color.vcode_bg_elevated));
+        com.cocode.vcode.ide.ui.util.UiUtils.setViewRounded(binding.tvCreateFromSelector, com.cocode.vcode.ide.ui.util.UiUtils.dpToPx(context, 10), androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.R.color.vcode_bg_elevated));
 
         setupDropdown();
 

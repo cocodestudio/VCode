@@ -5,6 +5,8 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.events.DocumentEvent;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -393,6 +395,34 @@ public final class DocumentStore {
 
     public void removeListener(@NonNull DocumentListener listener) {
         listeners.remove(listener);
+    }
+
+    /**
+     * Broadcasts an external reload event on {@link IdeEventBus} so active editor views
+     * bound to the canonicalized path refresh in-place without direct view references.
+     */
+    public void notifyExternalReload(@Nullable String pathOrUri,
+                                     @NonNull String newText,
+                                     long version) {
+        String canonicalUri = UriNormalizer.normalize(pathOrUri);
+        if (canonicalUri == null || canonicalUri.isEmpty()) {
+            return;
+        }
+        IdeEventBus.getInstance().publish(
+                new DocumentEvent.DocumentExternalReloadEvent(canonicalUri, newText, version));
+    }
+
+    /**
+     * Broadcasts an external delete event on {@link IdeEventBus} so active editor views
+     * bound to the canonicalized path clear their buffers without resurrecting the file.
+     */
+    public void notifyExternalDelete(@Nullable String pathOrUri) {
+        String canonicalUri = UriNormalizer.normalize(pathOrUri);
+        if (canonicalUri == null || canonicalUri.isEmpty()) {
+            return;
+        }
+        IdeEventBus.getInstance().publish(
+                new DocumentEvent.DocumentExternalDeleteEvent(canonicalUri));
     }
 
     private void notifyDocumentOpened(@NonNull TextSnapshot snapshot) {

@@ -12,15 +12,15 @@ import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.terminal.TerminalBuffer;
-import com.cocode.vcode.ide.core.terminal.TerminalKeyBar;
 import com.cocode.vcode.ide.core.terminal.TerminalSession;
-import com.cocode.vcode.ide.core.terminal.TerminalView;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.databinding.ViewerTerminalBinding;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.terminal.TerminalKeyBar;
+import com.cocode.vcode.ide.views.terminal.TerminalView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

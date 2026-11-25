@@ -26,8 +26,9 @@ import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.utils.CodeFormatter;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.span.HighlightSpanApplier;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -430,7 +431,7 @@ public class ApiTesterViewer implements IFileViewer {
                 CharSequence highlightedResponse = finalFormattedResponse;
                 try {
                     JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter(context);
-                    highlightedResponse = highlighter.highlight(finalFormattedResponse);
+                    highlightedResponse = HighlightSpanApplier.highlight(highlighter, finalFormattedResponse);
                 } catch (Exception ignored) {
                 }
 

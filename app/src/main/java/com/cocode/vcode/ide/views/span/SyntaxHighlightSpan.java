@@ -7,7 +7,7 @@ import androidx.annotation.NonNull;
 
 /**
  * Character formatting span that applies syntax highlighting colors and optional underline styles to tokens.
- * Supports reconfiguration for instance pooling via {@link com.cocode.vcode.ide.core.editor.text.SpanPool}.
+ * Supports reconfiguration for instance pooling via {@link SpanPool}.
  */
 public class SyntaxHighlightSpan extends ForegroundColorSpan {
 

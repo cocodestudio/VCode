@@ -26,7 +26,7 @@ import com.cocode.vcode.ide.databinding.BottomSheetProjectSearchBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.span.SolidHighlightSpan;
 
 import java.io.File;
@@ -600,7 +600,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                 fh.binding.tvMatchesCount.setText(String.valueOf(group.matches.size()));
                 fh.binding.tvMatchesCount.setTypeface(FontManager.getInstance().getUiMedium(holder.itemView.getContext()));
 
-                com.cocode.vcode.ide.utils.FileIconHelper.setFileIconAndColor(fh.binding.ivFileIcon, group.file.getName());
+                com.cocode.vcode.ide.ui.util.FileIconHelper.setFileIconAndColor(fh.binding.ivFileIcon, group.file.getName());
 
                 if (group.expanded) {
                     fh.binding.ivChevron.setImageResource(R.drawable.ic_chevron_down);

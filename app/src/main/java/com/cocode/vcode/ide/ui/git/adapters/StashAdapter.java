@@ -1,4 +1,4 @@
-package com.cocode.vcode.ide.git.adapters;
+package com.cocode.vcode.ide.ui.git.adapters;
 
 import android.content.Context;
 import android.view.LayoutInflater;

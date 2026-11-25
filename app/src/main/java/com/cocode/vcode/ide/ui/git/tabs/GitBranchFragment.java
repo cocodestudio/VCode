@@ -16,7 +16,7 @@ import android.widget.Toast;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.FragmentGitBranchBinding;
-import com.cocode.vcode.ide.git.adapters.BranchAdapter;
+import com.cocode.vcode.ide.ui.git.adapters.BranchAdapter;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.ui.dialogs.MergeConfirmDialog;
 import com.cocode.vcode.ide.ui.git.GitViewModel;

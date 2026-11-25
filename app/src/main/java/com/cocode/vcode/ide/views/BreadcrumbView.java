@@ -14,7 +14,7 @@ import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -108,7 +108,7 @@ public class BreadcrumbView extends HorizontalScrollView {
         container.setOrientation(LinearLayout.HORIZONTAL);
         container.setGravity(Gravity.CENTER_VERTICAL);
 
-        int padPx = UiUtils.dpToPx(getContext(), 16);
+        int padPx = ViewDisplayUtils.dpToPx(getContext(), 16);
         container.setPaddingRelative(padPx, 0, padPx, 0);
         container.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         addView(container);
@@ -244,8 +244,8 @@ public class BreadcrumbView extends HorizontalScrollView {
                 isActive ? Typeface.BOLD : Typeface.NORMAL);
         tv.setTextColor(ContextCompat.getColor(getContext(), getSymbolColor(symbol, isActive)));
 
-        int padH = UiUtils.dpToPx(getContext(), 4);
-        int padV = UiUtils.dpToPx(getContext(), 2);
+        int padH = ViewDisplayUtils.dpToPx(getContext(), 4);
+        int padV = ViewDisplayUtils.dpToPx(getContext(), 2);
         tv.setPadding(padH, padV, padH, padV);
 
         TypedValue outValue = new TypedValue();
@@ -306,8 +306,8 @@ public class BreadcrumbView extends HorizontalScrollView {
         iv.setImageDrawable(ContextCompat.getDrawable(getContext(), R.drawable.ic_chevron_right));
         iv.setColorFilter(ContextCompat.getColor(getContext(), R.color.vcode_text_hint));
 
-        int size = UiUtils.dpToPx(getContext(), 14);
-        int margin = UiUtils.dpToPx(getContext(), 4);
+        int size = ViewDisplayUtils.dpToPx(getContext(), 14);
+        int margin = ViewDisplayUtils.dpToPx(getContext(), 4);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
         params.setMarginStart(margin);
         params.setMarginEnd(margin);

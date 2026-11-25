@@ -1,8 +1,9 @@
-package com.cocode.vcode.ide.git.adapters;
+package com.cocode.vcode.ide.ui.git.adapters;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -14,9 +15,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ItemGitFileBinding;
 import com.cocode.vcode.ide.git.model.GitFileItem;
-import com.cocode.vcode.ide.utils.FileIconHelper;
+import com.cocode.vcode.ide.ui.util.FileIconHelper;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
 
 /**
  * RecyclerView adapter managing modified, staged, untracked, and conflicted files in Git panels.
@@ -125,10 +126,10 @@ public class GitFilesAdapter extends ListAdapter<GitFileItem, GitFilesAdapter.Vi
 
             if (binding.btnDiscard != null) {
                 if (!item.isStaged()) {
-                    binding.btnDiscard.setVisibility(android.view.View.VISIBLE);
+                    binding.btnDiscard.setVisibility(View.VISIBLE);
                     binding.btnDiscard.setOnClickListener(v -> listener.onDiscardClick(item));
                 } else {
-                    binding.btnDiscard.setVisibility(android.view.View.GONE);
+                    binding.btnDiscard.setVisibility(View.GONE);
                 }
             }
         }

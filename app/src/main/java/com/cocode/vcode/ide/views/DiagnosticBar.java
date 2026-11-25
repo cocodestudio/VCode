@@ -11,7 +11,7 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.databinding.ViewDiagnosticBarBinding;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 /**
  * Status bar widget displaying real-time diagnostic counts (errors, warnings, infos)
@@ -89,7 +89,7 @@ public class DiagnosticBar extends LinearLayout {
                 binding.tvWarningCount.setText(String.valueOf(warnings));
                 // Add margin if errors is also visible
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) binding.llWarnings.getLayoutParams();
-                params.setMarginStart(errors > 0 ? UiUtils.dpToPx(getContext(), 8) : 0);
+                params.setMarginStart(errors > 0 ? ViewDisplayUtils.dpToPx(getContext(), 8) : 0);
                 binding.llWarnings.setLayoutParams(params);
             } else {
                 binding.llWarnings.setVisibility(View.GONE);
@@ -100,7 +100,7 @@ public class DiagnosticBar extends LinearLayout {
                 binding.tvInfoCount.setText(String.valueOf(infos));
                 // Add margin if errors or warnings are visible
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) binding.llInfos.getLayoutParams();
-                params.setMarginStart((errors > 0 || warnings > 0) ? UiUtils.dpToPx(getContext(), 8) : 0);
+                params.setMarginStart((errors > 0 || warnings > 0) ? ViewDisplayUtils.dpToPx(getContext(), 8) : 0);
                 binding.llInfos.setLayoutParams(params);
             } else {
                 binding.llInfos.setVisibility(View.GONE);

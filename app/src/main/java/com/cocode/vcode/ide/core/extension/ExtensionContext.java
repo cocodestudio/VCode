@@ -72,29 +72,6 @@ public class ExtensionContext {
     }
 
     /**
-     * Registers a custom viewer factory and tracks its disposable token for automatic cleanup.
-     */
-    @NonNull
-    public Disposable registerViewer(@NonNull com.cocode.vcode.ide.ui.editor.viewer.ViewerManager.ViewerPredicate predicate,
-                                     @NonNull com.cocode.vcode.ide.ui.editor.viewer.ViewerManager.ViewerFactory factory) {
-        Disposable d = com.cocode.vcode.ide.ui.editor.viewer.ViewerManager.registerGlobalViewer(predicate, factory);
-        addDisposable(d);
-        return d;
-    }
-
-    /**
-     * Registers a preview request handler (e.g. for module rewriting, dev server proxies, synthetic routing)
-     * and tracks its disposable token for automatic cleanup upon deactivation.
-     */
-    @NonNull
-    public Disposable registerPreviewHandler(@NonNull com.cocode.vcode.ide.ui.preview.PreviewRequestHandler handler) {
-        com.cocode.vcode.ide.ui.preview.PreviewRequestHandler.registerHandler(handler);
-        Disposable d = () -> com.cocode.vcode.ide.ui.preview.PreviewRequestHandler.unregisterHandler(handler);
-        addDisposable(d);
-        return d;
-    }
-
-    /**
      * Registers a custom diagnostic provider and tracks its disposable token for automatic cleanup.
      */
     @NonNull

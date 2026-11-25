@@ -24,7 +24,7 @@ import com.cocode.vcode.ide.data.npm.model.NpmPackageInfo;
 import com.cocode.vcode.ide.databinding.ActivityPackageManagerBinding;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 import java.util.ArrayList;

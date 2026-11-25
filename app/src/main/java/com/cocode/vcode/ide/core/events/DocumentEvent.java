@@ -91,4 +91,55 @@ public abstract class DocumentEvent implements IdeEvent {
             super(file);
         }
     }
+
+    /**
+     * Dispatched when an external operation (such as Git checkout or NPM sync)
+     * replaces a file's contents on disk so active views reload in-place.
+     */
+    public static class DocumentExternalReloadEvent extends DocumentEvent {
+        private final String canonicalUri;
+        private final String newText;
+        private final long version;
+
+        public DocumentExternalReloadEvent(@NonNull String canonicalUri,
+                                           @NonNull String newText,
+                                           long version) {
+            super(new File(canonicalUri));
+            this.canonicalUri = canonicalUri;
+            this.newText = newText;
+            this.version = version;
+        }
+
+        @NonNull
+        public String getCanonicalUri() {
+            return canonicalUri;
+        }
+
+        @NonNull
+        public String getNewText() {
+            return newText;
+        }
+
+        public long getVersion() {
+            return version;
+        }
+    }
+
+    /**
+     * Dispatched when an external operation deletes a file on disk so active views
+     * clear their buffers without resurrecting the closed document.
+     */
+    public static class DocumentExternalDeleteEvent extends DocumentEvent {
+        private final String canonicalUri;
+
+        public DocumentExternalDeleteEvent(@NonNull String canonicalUri) {
+            super(new File(canonicalUri));
+            this.canonicalUri = canonicalUri;
+        }
+
+        @NonNull
+        public String getCanonicalUri() {
+            return canonicalUri;
+        }
+    }
 }

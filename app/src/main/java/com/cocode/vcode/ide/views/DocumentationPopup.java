@@ -24,7 +24,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.lsp.HoverInfo;
 import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
 /**
  * Floating popup window for documentation and signature hints.
@@ -105,15 +105,15 @@ public class DocumentationPopup {
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 int widthMode = MeasureSpec.getMode(widthMeasureSpec);
                 int width = (widthMode == MeasureSpec.EXACTLY) ? MeasureSpec.getSize(widthMeasureSpec) : 0;
-                setMeasuredDimension(width, UiUtils.dpToPx(context, 1));
+                setMeasuredDimension(width, ViewDisplayUtils.dpToPx(context, 1));
             }
         };
         vDivider.setBackgroundColor(ContextCompat.getColor(context, R.color.vcode_divider));
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                UiUtils.dpToPx(context, 1)
+                ViewDisplayUtils.dpToPx(context, 1)
         );
-        int marginVertical = UiUtils.dpToPx(context, 6);
+        int marginVertical = ViewDisplayUtils.dpToPx(context, 6);
         dividerParams.topMargin = marginVertical;
         dividerParams.bottomMargin = marginVertical;
         container.addView(vDivider, dividerParams);
@@ -138,7 +138,7 @@ public class DocumentationPopup {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        paramParams.bottomMargin = UiUtils.dpToPx(context, 4);
+        paramParams.bottomMargin = ViewDisplayUtils.dpToPx(context, 4);
         contentContainer.addView(tvParamDoc, paramParams);
 
         // Main documentation body (JSDoc, MDN, markdown text)
@@ -146,7 +146,7 @@ public class DocumentationPopup {
         tvContent.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_primary));
         tvContent.setTypeface(FontManager.getInstance().getUiFont(context));
         tvContent.setTextSize(12f);
-        tvContent.setLineSpacing(UiUtils.dpToPx(context, 2), 1.1f);
+        tvContent.setLineSpacing(ViewDisplayUtils.dpToPx(context, 2), 1.1f);
         tvContent.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         contentContainer.addView(tvContent, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -969,7 +969,7 @@ public class DocumentationPopup {
         Rect visibleFrame = new Rect();
         editorView.getWindowVisibleDisplayFrame(visibleFrame);
 
-        int spacing = UiUtils.dpToPx(context, 4);
+        int spacing = ViewDisplayUtils.dpToPx(context, 4);
         int yBelow = windowYBottom + spacing;
         int yAbove = windowYTop - popupHeight - spacing;
 
@@ -990,7 +990,7 @@ public class DocumentationPopup {
         }
 
         int x = windowX;
-        int margin = UiUtils.dpToPx(context, 8);
+        int margin = ViewDisplayUtils.dpToPx(context, 8);
         if (x + popupWidth > screenWidth - margin) {
             x = screenWidth - popupWidth - margin;
         }
@@ -1035,9 +1035,9 @@ public class DocumentationPopup {
         Rect visibleFrame = new Rect();
         anchor.getWindowVisibleDisplayFrame(visibleFrame);
 
-        int spacing = UiUtils.dpToPx(context, 8);
+        int spacing = ViewDisplayUtils.dpToPx(context, 8);
         int yAbove = screenY - popupHeight - spacing;
-        int yBelow = screenY + UiUtils.dpToPx(context, 24);
+        int yBelow = screenY + ViewDisplayUtils.dpToPx(context, 24);
 
         int y;
         if (yAbove >= visibleFrame.top) {
@@ -1056,7 +1056,7 @@ public class DocumentationPopup {
         }
 
         int x = screenX;
-        int margin = UiUtils.dpToPx(context, 8);
+        int margin = ViewDisplayUtils.dpToPx(context, 8);
         if (x + popupWidth > screenWidth - margin) {
             x = screenWidth - popupWidth - margin;
         }
@@ -1106,7 +1106,7 @@ public class DocumentationPopup {
      * being stripped as HTML tags.
      */
     private Spanned parseMarkdownToSpanned(String markdown) {
-        return UiUtils.parseMarkdownToSpanned(context, markdown);
+        return ViewDisplayUtils.parseMarkdownToSpanned(context, markdown);
     }
 
     public void dismiss() {
