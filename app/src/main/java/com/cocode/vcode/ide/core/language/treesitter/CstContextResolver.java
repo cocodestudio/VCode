@@ -154,6 +154,18 @@ public final class CstContextResolver {
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
         long treePtr = pr.getNativeTreeHandle();
 
+        // 0. Comment check MUST strictly precede receiver extraction and member access.
+        // Dot-access completion should never trigger inside a single-line or block comment.
+        if (JsContextScanner.isInsideComment(fullText, cursorPos)) {
+            return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0,
+                    JsContextScanner.ContextType.STRING_OR_COMMENT, false, true, false);
+        }
+        Boolean cstComment = isInsideCommentCst(pr, fullText, cursorPos);
+        if (Boolean.TRUE.equals(cstComment)) {
+            return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0,
+                    JsContextScanner.ContextType.STRING_OR_COMMENT, false, true, false);
+        }
+
         // 1. Check for member access (e.g. obj. or obj.foo or a.b().c.)
         String receiver = NativeTreeSitterBridge.nativeGetJsReceiver(treePtr, byteOffset);
         if (receiver != null && !receiver.isEmpty()) {
@@ -515,6 +527,12 @@ public final class CstContextResolver {
         // because nativeGetHtmlContext only reports the enclosing node category.
         if (cst.kind == HtmlContextKind.ATTRIBUTE_VALUE || cst.kind == HtmlContextKind.ATTRIBUTE_NAME || cst.kind == HtmlContextKind.TEXT) {
             HtmlTagParser.HtmlContext parsed = HtmlTagParser.parseContext(fullText, cursorPos);
+            if (parsed.isInsideOpenTag && parsed.isTypingTagName) {
+                return parsed;
+            }
+            if (cst.kind == HtmlContextKind.TEXT && parsed.isInsideOpenTag) {
+                return parsed;
+            }
             if (cst.kind == HtmlContextKind.ATTRIBUTE_VALUE) {
                 ctx.currentAttributeValue = parsed.currentAttributeValue != null
                         ? parsed.currentAttributeValue
@@ -1176,7 +1194,13 @@ public final class CstContextResolver {
         int extraFlag = "const".equals(kw) ? JsSyntaxTree.FLAG_CONST
                 : ("let".equals(kw) ? JsSyntaxTree.FLAG_LET : JsSyntaxTree.FLAG_VAR);
         int p = skipWsAndCommentsForward(source, afterKw, len);
-        if (p >= len || !isJsWordStart(source.charAt(p))) {
+        if (p >= len) {
+            return null;
+        }
+        if (source.charAt(p) == '{') {
+            return parseDestructuredVarDeclarations(source, kw, declStart, p, len, activeFrame, scopeTree, tree, varTypeMap);
+        }
+        if (!isJsWordStart(source.charAt(p))) {
             return null;
         }
         int nameStart = p;
@@ -1269,6 +1293,161 @@ public final class CstContextResolver {
             endedStatement = true;
         }
         return new VarDeclResult(advanceTo, endedStatement, modified);
+    }
+
+    private static VarDeclResult parseDestructuredVarDeclarations(String source,
+                                                                 String kw,
+                                                                 int declStart,
+                                                                 int braceStart,
+                                                                 int len,
+                                                                 ScopeFrame activeFrame,
+                                                                 ScopeTree scopeTree,
+                                                                 JsSyntaxTree tree,
+                                                                 Map<String, String> varTypeMap) {
+        int extraFlag = "const".equals(kw) ? JsSyntaxTree.FLAG_CONST
+                : ("let".equals(kw) ? JsSyntaxTree.FLAG_LET : JsSyntaxTree.FLAG_VAR);
+
+        int braceDepth = 0;
+        int closeBrace = -1;
+        for (int i = braceStart; i < len; i++) {
+            char c = source.charAt(i);
+            if (c == '{') braceDepth++;
+            else if (c == '}') {
+                braceDepth--;
+                if (braceDepth == 0) {
+                    closeBrace = i;
+                    break;
+                }
+            } else if (c == ';' || c == '\n') {
+                if (braceDepth == 0) break;
+            }
+        }
+        if (closeBrace <= braceStart) return null;
+
+        int eqPos = skipWsAndCommentsForward(source, closeBrace + 1, len);
+        if (eqPos >= len || source.charAt(eqPos) != '=') return null;
+
+        int rhsStart = skipWsAndCommentsForward(source, eqPos + 1, len);
+        int rhsEnd = findInitializerEndForward(source, rhsStart, len);
+        if (rhsEnd <= rhsStart) return null;
+
+        String rhsExpr = source.substring(rhsStart, rhsEnd).trim();
+        boolean endedStatement = (rhsEnd < len && (source.charAt(rhsEnd) == ';' || source.charAt(rhsEnd) == '\n'));
+
+        boolean modified = false;
+        int destructureNode = 0;
+        if (tree != null) {
+            destructureNode = tree.addNode(JsSyntaxTree.N_VAR_DECL, braceStart, rhsEnd, activeFrame.nodeId, "{destructure}", null, extraFlag);
+            tree.addNode(JsSyntaxTree.N_STATEMENT, rhsStart, rhsEnd, destructureNode, rhsExpr, null, 0);
+            modified = true;
+        }
+
+        String pattern = source.substring(braceStart + 1, closeBrace);
+        parseDestructurePatternBindings(source, pattern, braceStart + 1, destructureNode, "", activeFrame, scopeTree, tree, varTypeMap, extraFlag);
+
+        int nextIdx = rhsEnd + (endedStatement ? 1 : 0);
+        return new VarDeclResult(nextIdx, endedStatement, modified);
+    }
+
+    private static void parseDestructurePatternBindings(String source,
+                                                        String pattern,
+                                                        int baseOffset,
+                                                        int destructureNode,
+                                                        String propPrefix,
+                                                        ScopeFrame activeFrame,
+                                                        ScopeTree scopeTree,
+                                                        JsSyntaxTree tree,
+                                                        Map<String, String> varTypeMap,
+                                                        int extraFlag) {
+        if (pattern == null || pattern.isEmpty()) return;
+        int n = pattern.length();
+        int i = 0;
+        while (i < n) {
+            while (i < n && (Character.isWhitespace(pattern.charAt(i)) || pattern.charAt(i) == ',')) i++;
+            if (i >= n) break;
+
+            if (!isJsWordStart(pattern.charAt(i))) {
+                i++;
+                continue;
+            }
+            int idStart = i;
+            while (i < n && isJsWordPart(pattern.charAt(i))) i++;
+            String firstId = pattern.substring(idStart, i);
+
+            while (i < n && Character.isWhitespace(pattern.charAt(i))) i++;
+
+            String propName = firstId;
+            String varName = firstId;
+
+            if (i < n && pattern.charAt(i) == ':') {
+                i++;
+                while (i < n && Character.isWhitespace(pattern.charAt(i))) i++;
+                if (i < n && pattern.charAt(i) == '{') {
+                    int subBraceStart = i;
+                    int subDepth = 0;
+                    int subClose = -1;
+                    for (int j = subBraceStart; j < n; j++) {
+                        if (pattern.charAt(j) == '{') subDepth++;
+                        else if (pattern.charAt(j) == '}') {
+                            subDepth--;
+                            if (subDepth == 0) {
+                                subClose = j;
+                                break;
+                            }
+                        }
+                    }
+                    if (subClose > subBraceStart) {
+                        String subPattern = pattern.substring(subBraceStart + 1, subClose);
+                        String nextPrefix = propPrefix.isEmpty() ? (propName + ".") : (propPrefix + propName + ".");
+                        parseDestructurePatternBindings(source, subPattern, baseOffset + subBraceStart + 1, destructureNode, nextPrefix, activeFrame, scopeTree, tree, varTypeMap, extraFlag);
+                        i = subClose + 1;
+                        continue;
+                    }
+                } else if (i < n && isJsWordStart(pattern.charAt(i))) {
+                    int aliasStart = i;
+                    while (i < n && isJsWordPart(pattern.charAt(i))) i++;
+                    varName = pattern.substring(aliasStart, i);
+                }
+            }
+
+            while (i < n && Character.isWhitespace(pattern.charAt(i))) i++;
+            if (i < n && pattern.charAt(i) == '=') {
+                i++;
+                int paren = 0, brack = 0, brace = 0;
+                while (i < n) {
+                    char sc = pattern.charAt(i);
+                    if (sc == '(') paren++;
+                    else if (sc == ')' && paren > 0) paren--;
+                    else if (sc == '[') brack++;
+                    else if (sc == ']' && brack > 0) brack--;
+                    else if (sc == '{') brace++;
+                    else if (sc == '}' && brace > 0) brace--;
+                    else if (paren == 0 && brack == 0 && brace == 0 && sc == ',') {
+                        break;
+                    }
+                    i++;
+                }
+            }
+
+            if (!varName.isEmpty() && isJsIdentifier(varName)) {
+                String fullProp = propPrefix.isEmpty() ? propName : (propPrefix + propName);
+                int absStart = baseOffset + idStart;
+                int absEnd = absStart + varName.length();
+                int dNode = 0;
+                if (tree != null && destructureNode > 0) {
+                    dNode = tree.addNode(JsSyntaxTree.N_VAR_DECL, absStart, absEnd, destructureNode, varName, "@DESTRUCTURE_PROP:" + fullProp, extraFlag);
+                    if (scopeTree != null) {
+                        scopeTree.setNodeScope(dNode, activeFrame.scopeId);
+                    }
+                }
+                if (scopeTree != null && !hasSymbolInScope(scopeTree, varName, activeFrame.scopeId)) {
+                    scopeTree.addSymbol(varName, activeFrame.scopeId, dNode, JsSyntaxTree.N_VAR_DECL);
+                }
+                if (varTypeMap != null) {
+                    varTypeMap.put(varName, "@DESTRUCTURE_PROP:" + fullProp);
+                }
+            }
+        }
     }
 
     private static String normalizeRecoveredType(String type) {

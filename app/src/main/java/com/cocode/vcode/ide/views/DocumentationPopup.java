@@ -171,7 +171,8 @@ public class DocumentationPopup {
         popupWindow.setOutsideTouchable(false);
         popupWindow.setFocusable(false);
         popupWindow.setElevation(10f);
-        popupWindow.setAnimationStyle(android.R.style.Animation_Toast);
+        // Instant dismissal without window exit animation prevents Vulkan/HWUI RenderThread race conditions
+        popupWindow.setAnimationStyle(0);
         popupWindow.setOnDismissListener(() -> {
             currentMode = PopupMode.NONE;
             activeAnchorView = null;

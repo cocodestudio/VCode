@@ -85,7 +85,8 @@ public class AutoCompletePopup {
         popupWindow.setOutsideTouchable(false);
         popupWindow.setFocusable(false);
         popupWindow.setElevation(8f);
-        popupWindow.setAnimationStyle(R.style.VCodePopupMenuAnimation);
+        // Instant dismissal without window exit animation prevents Vulkan/HWUI RenderThread race conditions
+        popupWindow.setAnimationStyle(0);
         popupWindow.setOnDismissListener(dismissListener);
     }
 
@@ -314,6 +315,10 @@ public class AutoCompletePopup {
         if (item.getReplaceAfterLength() > 0
                 || (item.getAdditionalTextEdits() != null && !item.getAdditionalTextEdits().isEmpty())) {
             // Explicit full-range edit or custom replaceAfterLength: adjust for ALL delta (grew, same, or backspaced)
+            int initLen = Math.max(0, item.getInitialReplaceLength());
+            item.setReplaceLength(Math.max(0, initLen + delta));
+        } else if (item.getInsertText() != null && item.getInsertText().startsWith("<") && item.getInitialReplaceLength() > 0) {
+            // HTML/XML tag snippet starting with '<' (e.g. <h2>$0</h2> replacing <h2): adjust initial replace length with delta
             int initLen = Math.max(0, item.getInitialReplaceLength());
             item.setReplaceLength(Math.max(0, initLen + delta));
         } else {

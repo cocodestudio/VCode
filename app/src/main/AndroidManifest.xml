@@ -29,6 +29,7 @@
         android:theme="@style/Theme.VCode"
         android:resizeableActivity="true"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:allowNativeHeapPointerTagging="false"
         tools:targetApi="31">
         <activity
             android:name=".ui.commitdetails.CommitDetailsActivity"

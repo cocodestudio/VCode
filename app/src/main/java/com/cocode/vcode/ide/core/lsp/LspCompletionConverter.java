@@ -77,7 +77,7 @@ public final class LspCompletionConverter {
                 }
             }
             int kind = mapKind(ci.getType());
-            InsertTextFormat format = (ci.isSnippet() || kind == LspCompletionItem.KIND_SNIPPET)
+            InsertTextFormat format = (ci.isSnippet() || ci.getInsertTextFormat() == InsertTextFormat.SNIPPET || kind == LspCompletionItem.KIND_SNIPPET)
                     ? InsertTextFormat.SNIPPET : InsertTextFormat.PLAIN_TEXT;
             result.add(new LspCompletionItem(
                     ci.getLabel(),
@@ -146,7 +146,7 @@ public final class LspCompletionConverter {
         if (filter != null && !filter.isEmpty()) {
             b.setFilterText(filter);
         }
-        if (ci.isSnippet() || kind == CompletionItemKind.SNIPPET) {
+        if (ci.isSnippet() || ci.getInsertTextFormat() == InsertTextFormat.SNIPPET || kind == CompletionItemKind.SNIPPET) {
             b.setInsertTextFormat(InsertTextFormat.SNIPPET);
         }
         List<TextEdit> additionalEdits = ci.getAdditionalTextEdits();

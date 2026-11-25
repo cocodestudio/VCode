@@ -52,7 +52,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 5;
+    private static final int BINARY_CACHE_VERSION = 6;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -510,6 +510,10 @@ public final class StaticCompletionLoader {
                             type = CompletionItem.Type.SNIPPET;
                         }
                         CompletionItem kwItem = new CompletionItem(k.label, insertText, k.detail, type, 0);
+                        if (type == CompletionItem.Type.SNIPPET || com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.containsSnippetSyntax(insertText)) {
+                            kwItem.setSnippet(true);
+                            kwItem.setInsertTextFormat(com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);
+                        }
                         String doc = com.cocode.vcode.ide.core.language.js.JsDocumentationProvider.resolveIdentifierDoc(k.label, "javascript");
                         if (doc == null || doc.isEmpty()) {
                             doc = StreamingCompletionReader.getLazyDocumentation(type == CompletionItem.Type.BUILTIN ? "js_builtin" : "keyword", k.label);

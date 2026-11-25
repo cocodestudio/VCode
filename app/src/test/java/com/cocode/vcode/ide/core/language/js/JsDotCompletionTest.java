@@ -9,6 +9,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 
 public class JsDotCompletionTest extends BaseJsAstTest {
 
@@ -662,6 +663,261 @@ public class JsDotCompletionTest extends BaseJsAstTest {
         List<CompletionItem> items = getCompletions(code, code.length());
         assertTrue("Expected 'host' property in dot completions", hasCompletion(items, "host"));
         assertTrue("Expected 'port' property in dot completions", hasPort(items, "port"));
+    }
+
+    @Test
+    public void testNestedObjectDotIsolation_Store() {
+        String code = "const store = {\n" +
+                "  storeId: 'ST-01',\n" +
+                "  storeName: 'Downtown',\n" +
+                "  inventory: {\n" +
+                "    stockCount: 150,\n" +
+                "    warehouseCode: 'WH-EAST',\n" +
+                "    checkStock() { return true; }\n" +
+                "  }\n" +
+                "};\n" +
+                "store.";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Expected 'storeId' on store", hasCompletion(items, "storeId"));
+        assertTrue("Expected 'storeName' on store", hasCompletion(items, "storeName"));
+        assertTrue("Expected 'inventory' on store", hasCompletion(items, "inventory"));
+        assertFalse("Inner property 'stockCount' must NOT leak into store", hasCompletion(items, "stockCount"));
+        assertFalse("Inner property 'warehouseCode' must NOT leak into store", hasCompletion(items, "warehouseCode"));
+        assertFalse("Inner method 'checkStock' must NOT leak into store", hasCompletion(items, "checkStock"));
+    }
+
+    @Test
+    public void testNestedObjectDotIsolation_StoreInventory() {
+        String code = "const store = {\n" +
+                "  storeId: 'ST-01',\n" +
+                "  storeName: 'Downtown',\n" +
+                "  inventory: {\n" +
+                "    stockCount: 150,\n" +
+                "    warehouseCode: 'WH-EAST',\n" +
+                "    checkStock() { return true; }\n" +
+                "  }\n" +
+                "};\n" +
+                "store.inventory.";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Expected 'stockCount' on store.inventory", hasCompletion(items, "stockCount"));
+        assertTrue("Expected 'warehouseCode' on store.inventory", hasCompletion(items, "warehouseCode"));
+        assertTrue("Expected 'checkStock' on store.inventory", hasCompletion(items, "checkStock"));
+        assertFalse("Outer property 'storeId' must NOT appear on store.inventory", hasCompletion(items, "storeId"));
+        assertFalse("Outer property 'storeName' must NOT appear on store.inventory", hasCompletion(items, "storeName"));
+        assertFalse("Outer property 'inventory' must NOT appear on store.inventory", hasCompletion(items, "inventory"));
+    }
+
+    @Test
+    public void testDeepNestedObjectDotChain() {
+        String code = "const workspace = {\n" +
+                "  config: {\n" +
+                "    network: {\n" +
+                "      retryPolicy: {\n" +
+                "        maxAttempts: 5,\n" +
+                "        backoffMs: 1000,\n" +
+                "        computeDelay() { return 100; }\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "};\n" +
+                "workspace.config.network.retryPolicy.";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Expected 'maxAttempts' on retryPolicy", hasCompletion(items, "maxAttempts"));
+        assertTrue("Expected 'backoffMs' on retryPolicy", hasCompletion(items, "backoffMs"));
+        assertTrue("Expected 'computeDelay' on retryPolicy", hasCompletion(items, "computeDelay"));
+        assertFalse("Ancestor 'network' must not appear on retryPolicy", hasCompletion(items, "network"));
+        assertFalse("Ancestor 'config' must not appear on retryPolicy", hasCompletion(items, "config"));
+    }
+
+    @Test
+    public void testDestructuringDotCompletion_DirectAndAliased() {
+        String code1 = "const workspace = {\n" +
+                "  config: {\n" +
+                "    network: {\n" +
+                "      retryPolicy: {\n" +
+                "        maxAttempts: 5,\n" +
+                "        backoffMs: 1000,\n" +
+                "        computeDelay() { return 100; }\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "};\n" +
+                "const { retryPolicy } = workspace.config.network;\n" +
+                "retryPolicy.";
+        List<CompletionItem> items1 = getCompletions(code1, code1.length());
+        assertTrue("Expected 'maxAttempts' on destructured retryPolicy", hasCompletion(items1, "maxAttempts"));
+        assertTrue("Expected 'backoffMs' on destructured retryPolicy", hasCompletion(items1, "backoffMs"));
+        assertTrue("Expected 'computeDelay' on destructured retryPolicy", hasCompletion(items1, "computeDelay"));
+
+        String code2 = "const workspace = {\n" +
+                "  config: {\n" +
+                "    network: {\n" +
+                "      retryPolicy: {\n" +
+                "        maxAttempts: 5,\n" +
+                "        backoffMs: 1000,\n" +
+                "        computeDelay() { return 100; }\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "};\n" +
+                "const { retryPolicy: rp } = workspace.config.network;\n" +
+                "rp.";
+        List<CompletionItem> items2 = getCompletions(code2, code2.length());
+        assertTrue("Expected 'maxAttempts' on aliased destructured rp", hasCompletion(items2, "maxAttempts"));
+        assertTrue("Expected 'backoffMs' on aliased destructured rp", hasCompletion(items2, "backoffMs"));
+        assertTrue("Expected 'computeDelay' on aliased destructured rp", hasCompletion(items2, "computeDelay"));
+    }
+
+    @Test
+    public void testNestedDestructuringDotCompletion() {
+        String code = "const workspace = {\n" +
+                "  config: {\n" +
+                "    network: {\n" +
+                "      retryPolicy: {\n" +
+                "        maxAttempts: 5,\n" +
+                "        backoffMs: 1000,\n" +
+                "        computeDelay() { return 100; }\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "};\n" +
+                "const { network: { retryPolicy } } = workspace.config;\n" +
+                "retryPolicy.";
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Expected 'maxAttempts' on nested destructured retryPolicy", hasCompletion(items, "maxAttempts"));
+        assertTrue("Expected 'backoffMs' on nested destructured retryPolicy", hasCompletion(items, "backoffMs"));
+        assertTrue("Expected 'computeDelay' on nested destructured retryPolicy", hasCompletion(items, "computeDelay"));
+    }
+
+    @Test
+    public void testClassInstanceInheritanceAndConstructorProperties() {
+        String code = "class BaseEntity {\n" +
+                "  constructor(id) { this.entityId = id; }\n" +
+                "  serialize() { return JSON.stringify(this); }\n" +
+                "  static fromJson(raw) { return new BaseEntity(JSON.parse(raw).id); }\n" +
+                "}\n" +
+                "class OrderService extends BaseEntity {\n" +
+                "  constructor(id, taxRate) {\n" +
+                "    super(id);\n" +
+                "    this.taxRate = taxRate;\n" +
+                "    this.items = [];\n" +
+                "  }\n" +
+                "  addItem(name, price) { this.items.push({ name, price }); return this; }\n" +
+                "  calculateGrandTotal() { return this.items.reduce((s, i) => s + i.price, 0); }\n" +
+                "  static defaultCurrency() { return \"INR\"; }\n" +
+                "}\n" +
+                "const orderSvc = new OrderService(\"ord_1\", 0.18);\n" +
+                "orderSvc.";
+
+        List<CompletionItem> items = getCompletions(code, code.length());
+
+        // Instance methods (own + inherited)
+        assertTrue("Expected 'addItem' on orderSvc", hasCompletion(items, "addItem"));
+        assertTrue("Expected 'calculateGrandTotal' on orderSvc", hasCompletion(items, "calculateGrandTotal"));
+        assertTrue("Expected 'serialize' (inherited) on orderSvc", hasCompletion(items, "serialize"));
+
+        // Instance fields from constructor this.<prop> assignments
+        assertTrue("Expected 'taxRate' constructor field on orderSvc", hasCompletion(items, "taxRate"));
+        assertTrue("Expected 'items' constructor field on orderSvc", hasCompletion(items, "items"));
+        assertTrue("Expected 'entityId' inherited constructor field on orderSvc", hasCompletion(items, "entityId"));
+
+        // Static methods and constructor must NEVER leak onto instance completions
+        assertFalse("Static method 'defaultCurrency' must not appear on instance", hasCompletion(items, "defaultCurrency"));
+        assertFalse("Static method 'fromJson' must not appear on instance", hasCompletion(items, "fromJson"));
+        assertFalse("Constructor function must not appear on instance dot completion", hasCompletion(items, "constructor"));
+    }
+
+    @Test
+    public void testClassStaticMembersSeparation() {
+        String code = "class BaseEntity {\n" +
+                "  constructor(id) { this.entityId = id; }\n" +
+                "  serialize() { return JSON.stringify(this); }\n" +
+                "  static fromJson(raw) { return new BaseEntity(JSON.parse(raw).id); }\n" +
+                "}\n" +
+                "class OrderService extends BaseEntity {\n" +
+                "  constructor(id, taxRate) {\n" +
+                "    super(id);\n" +
+                "    this.taxRate = taxRate;\n" +
+                "    this.items = [];\n" +
+                "  }\n" +
+                "  addItem(name, price) { this.items.push({ name, price }); return this; }\n" +
+                "  calculateGrandTotal() { return this.items.reduce((s, i) => s + i.price, 0); }\n" +
+                "  static defaultCurrency() { return \"INR\"; }\n" +
+                "}\n" +
+                "OrderService.";
+
+        List<CompletionItem> items = getCompletions(code, code.length());
+
+        // Own static method and inherited static method
+        assertTrue("Expected 'defaultCurrency' static method on OrderService", hasCompletion(items, "defaultCurrency"));
+        assertTrue("Expected 'fromJson' inherited static method on OrderService", hasCompletion(items, "fromJson"));
+
+        // Instance methods, constructor properties, and constructor must NEVER leak onto static class identifier
+        assertFalse("Instance method 'addItem' must not appear on static class", hasCompletion(items, "addItem"));
+        assertFalse("Instance method 'calculateGrandTotal' must not appear on static class", hasCompletion(items, "calculateGrandTotal"));
+        assertFalse("Instance method 'serialize' must not appear on static class", hasCompletion(items, "serialize"));
+        assertFalse("Constructor field 'taxRate' must not appear on static class", hasCompletion(items, "taxRate"));
+        assertFalse("Constructor field 'items' must not appear on static class", hasCompletion(items, "items"));
+        assertFalse("Inherited field 'entityId' must not appear on static class", hasCompletion(items, "entityId"));
+        assertFalse("Constructor must not appear on static dot completion", hasCompletion(items, "constructor"));
+    }
+
+    @Test
+    public void testThisInsideClassMethodAndChainedArrayProperties() {
+        String code = "class BaseEntity {\n" +
+                "  constructor(id) { this.entityId = id; }\n" +
+                "  serialize() { return JSON.stringify(this); }\n" +
+                "  static fromJson(raw) { return new BaseEntity(JSON.parse(raw).id); }\n" +
+                "}\n" +
+                "class OrderService extends BaseEntity {\n" +
+                "  constructor(id, taxRate) {\n" +
+                "    super(id);\n" +
+                "    this.taxRate = taxRate;\n" +
+                "    this.items = [];\n" +
+                "  }\n" +
+                "  calculateGrandTotal() {\n" +
+                "    this.\n" +
+                "  }\n" +
+                "  static defaultCurrency() { return \"INR\"; }\n" +
+                "}\n";
+
+        int thisDotPos = code.indexOf("this.", code.indexOf("calculateGrandTotal")) + 5;
+        List<CompletionItem> thisComps = getCompletions(code, thisDotPos);
+
+        assertTrue("Expected 'taxRate' on this.", hasCompletion(thisComps, "taxRate"));
+        assertTrue("Expected 'items' on this.", hasCompletion(thisComps, "items"));
+        assertTrue("Expected 'entityId' on this.", hasCompletion(thisComps, "entityId"));
+        assertTrue("Expected 'serialize' on this.", hasCompletion(thisComps, "serialize"));
+        assertTrue("Expected 'calculateGrandTotal' on this.", hasCompletion(thisComps, "calculateGrandTotal"));
+        assertFalse("Static method 'defaultCurrency' must not appear on this.", hasCompletion(thisComps, "defaultCurrency"));
+
+        // Chained dot completion on array property: orderSvc.items.
+        String chainCode = code + "const orderSvc = new OrderService(\"ord_1\", 0.18);\norderSvc.items.";
+        List<CompletionItem> itemComps = getCompletions(chainCode, chainCode.length());
+        assertTrue("Expected 'push' on orderSvc.items.", hasCompletion(itemComps, "push"));
+        assertTrue("Expected 'map' on orderSvc.items.", hasCompletion(itemComps, "map"));
+        assertTrue("Expected 'filter' on orderSvc.items.", hasCompletion(itemComps, "filter"));
+        assertTrue("Expected 'reduce' on orderSvc.items.", hasCompletion(itemComps, "reduce"));
+    }
+
+    @Test
+    public void testCyclicClassInheritanceTermination() {
+        String code = "class A extends B {\n" +
+                "  methodA() {}\n" +
+                "}\n" +
+                "class B extends A {\n" +
+                "  methodB() {}\n" +
+                "}\n" +
+                "const a = new A();\n" +
+                "a.";
+
+        List<CompletionItem> items = getCompletions(code, code.length());
+        assertTrue("Expected 'methodA' on cyclic class instance", hasCompletion(items, "methodA"));
+        assertTrue("Expected 'methodB' on cyclic class instance", hasCompletion(items, "methodB"));
+
+        String staticCode = code + "\nA.";
+        List<CompletionItem> staticItems = getCompletions(staticCode, staticCode.length());
+        assertNotNull("Static query on cyclic class must terminate cleanly", staticItems);
     }
 
     private boolean hasPort(List<CompletionItem> items, String label) {

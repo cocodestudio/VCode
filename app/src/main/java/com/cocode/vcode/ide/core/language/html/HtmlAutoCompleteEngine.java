@@ -467,7 +467,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
             // 8b. Opening Tag Name position (typing directly after '<')
             if (ctx.isTypingTagName) {
-                String tagPrefix = word != null ? word : "";
+                String tagPrefix = extractHtmlTagNamePrefix(fullText, cursorPos);
                 List<CompletionItem> tagMatches = tagIndex != null ? tagIndex.filter(tagPrefix, MAX_SUGGESTIONS) : Collections.emptyList();
                 if (tagMatches.isEmpty()) {
                     tagMatches = fuzzyFilter(tagItems, tagPrefix);
@@ -491,7 +491,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     pos == com.cocode.vcode.ide.core.completion.staticdata.HtmlStaticCompletionDispatcher.Position.ATTRIBUTE_NAME ? pos :
                             com.cocode.vcode.ide.core.completion.staticdata.HtmlStaticCompletionDispatcher.Position.ATTRIBUTE_NAME,
                     fullText, cursorPos);
-            String attrPrefix = word != null ? word : "";
+            String attrPrefix = extractHtmlAttributePrefix(fullText, cursorPos);
             List<CompletionItem> filteredAttrs = fuzzyFilter(attrItems, attrPrefix);
             List<CompletionItem> outAttrs = new ArrayList<>(filteredAttrs.size());
             for (CompletionItem ci : filteredAttrs) {
@@ -1449,5 +1449,55 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
             return new HtmlEmbeddedProjector.EmbeddedRegion(regionType, openEnd + 1, endOffset, tag, false);
         }
         return null;
+    }
+
+    /**
+     * Extracts the tag-name prefix directly preceding the cursor, scanning backward over
+     * valid tag characters [a-zA-Z0-9_:-] and verifying that the tag begins with a letter immediately after '<'.
+     */
+    public static String extractHtmlTagNamePrefix(String fullText, int cursorPos) {
+        if (fullText == null || cursorPos <= 0 || cursorPos > fullText.length()) {
+            return "";
+        }
+        int i = cursorPos;
+        while (i > 0) {
+            char c = fullText.charAt(i - 1);
+            if (isHtmlIdentifierChar(c)) {
+                i--;
+            } else {
+                break;
+            }
+        }
+        if (i > 0 && fullText.charAt(i - 1) == '<') {
+            String candidate = fullText.substring(i, cursorPos);
+            if (!candidate.isEmpty() && Character.isLetter(candidate.charAt(0))) {
+                return candidate;
+            }
+        }
+        return fullText.substring(i, cursorPos);
+    }
+
+    /**
+     * Extracts the attribute-name prefix preceding the cursor, scanning backward over
+     * valid attribute characters [a-zA-Z0-9_:-].
+     */
+    public static String extractHtmlAttributePrefix(String fullText, int cursorPos) {
+        if (fullText == null || cursorPos <= 0 || cursorPos > fullText.length()) {
+            return "";
+        }
+        int i = cursorPos;
+        while (i > 0) {
+            char c = fullText.charAt(i - 1);
+            if (isHtmlIdentifierChar(c)) {
+                i--;
+            } else {
+                break;
+            }
+        }
+        return fullText.substring(i, cursorPos);
+    }
+
+    private static boolean isHtmlIdentifierChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == ':';
     }
 }

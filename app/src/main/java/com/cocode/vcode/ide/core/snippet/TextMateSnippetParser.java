@@ -20,6 +20,39 @@ import java.util.List;
 public class TextMateSnippetParser {
 
     /**
+     * Checks whether the supplied text contains TextMate snippet syntax (e.g. $0, $1, ${1:...}, or variables).
+     */
+    public static boolean containsSnippetSyntax(@Nullable String text) {
+        if (text == null) return false;
+        int len = text.length();
+        for (int i = 0; i < len - 1; i++) {
+            if (text.charAt(i) != '$') continue;
+            int backslashes = 0;
+            for (int b = i - 1; b >= 0 && text.charAt(b) == '\\'; b--) {
+                backslashes++;
+            }
+            if ((backslashes & 1) != 0) continue;
+
+            char next = text.charAt(i + 1);
+            if ((next >= '0' && next <= '9') || next == '{') {
+                return true;
+            }
+            if (text.startsWith("TM_", i + 1)
+                    || text.startsWith("CURRENT_", i + 1)
+                    || text.startsWith("WORKSPACE_", i + 1)
+                    || text.startsWith("RELATIVE_FILEPATH", i + 1)
+                    || text.startsWith("RANDOM", i + 1)
+                    || text.startsWith("UUID", i + 1)
+                    || text.startsWith("CLIPBOARD", i + 1)
+                    || text.startsWith("LINE_COMMENT", i + 1)
+                    || text.startsWith("BLOCK_COMMENT_", i + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Parses the snippet template into an indexed {@link ParsedSnippet} AST.
      * Never throws parsing exceptions; gracefully falls back to plain text on malformed syntax.
      */

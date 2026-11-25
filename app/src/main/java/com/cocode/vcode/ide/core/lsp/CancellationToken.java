@@ -30,6 +30,15 @@ public final class CancellationToken {
     }
 
     /**
+     * Removes a previously registered cancellation listener.
+     *
+     * @param action the listener to remove
+     */
+    public void removeListener(@NonNull Runnable action) {
+        cancelListeners.remove(action);
+    }
+
+    /**
      * Marks this token as cancelled and notifies all registered listeners.
      */
     public void cancel() {

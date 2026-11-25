@@ -433,6 +433,15 @@ public class GitViewModelWorkspaceSyncTest {
     }
 
     private void pumpGitAndIndexTasks() {
+        for (int round = 0; round < 3; round++) {
+            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnIo(latch::countDown);
+            try {
+                latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        }
         for (int i = 0; i < 100; i++) {
             ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
             try {
@@ -445,7 +454,15 @@ public class GitViewModelWorkspaceSyncTest {
                 break;
             }
         }
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        for (int round = 0; round < 2; round++) {
+            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnIo(latch::countDown);
+            try {
+                latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        }
     }
 
     private static boolean hasProjectSymbol(String name) {

@@ -74,8 +74,10 @@ public final class JsContextScanner {
         int scanLen = Math.min(cursorPos, fullText.length());
         String word = extractWordBeforeCursor(fullText, scanLen);
 
+        LexicalAnalysis lex = analyzeLexicalState(fullText, scanLen);
+
         // 1. Line and block comment check
-        if (isInsideComment(fullText, scanLen)) {
+        if (lex.inComment) {
             return new JsContext(ContextType.STRING_OR_COMMENT, word, -1, null, null, false, null, false, true, false);
         }
 
@@ -86,7 +88,7 @@ public final class JsContextScanner {
         }
 
         // 3. Dot-member access check (e.g. obj. or obj.foo or obj?. or obj?.foo)
-        JsContext memberCtx = checkDotMemberContext(fullText, scanLen, word);
+        JsContext memberCtx = checkDotMemberContext(fullText, scanLen, word, lex.insideTemplateExpr);
         if (memberCtx != null) {
             return memberCtx;
         }
@@ -106,7 +108,7 @@ public final class JsContextScanner {
         }
 
         // 6. Default to lexical scope
-        return new JsContext(ContextType.SCOPE, word, -1, null, null, false, null, false, false, false);
+        return new JsContext(ContextType.SCOPE, word, -1, null, null, false, null, lex.insideTemplateExpr, false, false);
     }
 
     private static String extractWordBeforeCursor(String text, int pos) {
@@ -233,7 +235,8 @@ public final class JsContextScanner {
                 continue;
             }
 
-            if (c == '/' && i + 1 < pos) {
+            // Check for unescaped comment triggers outside quotes
+            if (c == '/' && i + 1 < pos && (i == 0 || text.charAt(i - 1) != '\\')) {
                 char next = text.charAt(i + 1);
                 if (next == '/') {
                     comment = COMMENT_LINE;
@@ -295,7 +298,10 @@ public final class JsContextScanner {
         return new LexicalAnalysis(false, (char) 0, -1, finalTop == LEX_TEMPLATE_EXPR);
     }
 
-    private static boolean isInsideComment(String text, int pos) {
+    /**
+     * Determines whether the given character offset lies inside a single-line or multi-line comment.
+     */
+    public static boolean isInsideComment(String text, int pos) {
         return analyzeLexicalState(text, pos).inComment;
     }
 
@@ -367,7 +373,7 @@ public final class JsContextScanner {
         return new JsContext(ContextType.STRING_OR_COMMENT, word, -1, null, null, false, null, false, false, true);
     }
 
-    private static JsContext checkDotMemberContext(String text, int pos, String word) {
+    private static JsContext checkDotMemberContext(String text, int pos, String word, boolean insideTemplateExpr) {
         int idx = pos - word.length() - 1;
         idx = JsAutoCompleteEngine.skipWhitespaceAndCommentsBack(text, idx);
         if (idx < 0) return null;
@@ -399,7 +405,7 @@ public final class JsContextScanner {
 
         // Extract receiver expression before the dot or '?.'
         String receiver = extractReceiverBeforeDot(text, isOptionalChain ? dotOffset - 1 : dotOffset);
-        return new JsContext(ContextType.DOT_MEMBER, word, dotOffset, receiver, null, false, null, false, false, false);
+        return new JsContext(ContextType.DOT_MEMBER, word, dotOffset, receiver, null, false, null, insideTemplateExpr, false, false);
     }
 
     private static String extractReceiverBeforeDot(String text, int dotPos) {

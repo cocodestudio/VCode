@@ -15,6 +15,7 @@ import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
+import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.model.CompletionItem;
@@ -196,6 +197,7 @@ public class LspEditorBridge {
      */
     private static CompletionItem.Type mapKindToLegacy(int kind) {
         switch (kind) {
+            case LspCompletionItem.KIND_METHOD:
             case LspCompletionItem.KIND_FUNCTION:
                 return CompletionItem.Type.FUNCTION;
             case LspCompletionItem.KIND_CLASS:
@@ -2235,6 +2237,10 @@ public class LspEditorBridge {
             }
             CompletionItem ci = new CompletionItem(
                     li.label, insert, li.detail, type, li.cursorOffset, li.sourceUri);
+            if (li.isSnippet() || li.insertTextFormat == InsertTextFormat.SNIPPET) {
+                ci.setSnippet(true);
+                ci.setInsertTextFormat(InsertTextFormat.SNIPPET);
+            }
             ci.setReplaceLength(li.replaceLength);
             ci.setReplaceAfterLength(li.replaceAfterLength);
             if (li.proximityBoost > 0) {

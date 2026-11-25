@@ -16,6 +16,7 @@ import com.cocode.vcode.ide.core.service.DocumentStore;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * High-performance syntax parser powered by the native Tree-sitter C99 engine.
@@ -89,16 +90,21 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         }
 
         long cancelFlag = 0L;
+        final AtomicBoolean flagActive = new AtomicBoolean(true);
+        Runnable cancelListener = null;
         if (token != null && NativeTreeSitterBridge.isAvailable()) {
             try {
                 cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
                 final long flagRef = cancelFlag;
-                token.onCancelled(() -> {
-                    try {
-                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
-                    } catch (Throwable ignored) {
+                cancelListener = () -> {
+                    if (flagActive.get()) {
+                        try {
+                            NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                        } catch (Throwable ignored) {
+                        }
                     }
-                });
+                };
+                token.onCancelled(cancelListener);
                 if (token.isCancelled()) {
                     NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
                 }
@@ -119,6 +125,10 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         } catch (Throwable t) {
             return fallbackParser.parse(source, oldResult, token);
         } finally {
+            flagActive.set(false);
+            if (token != null && cancelListener != null) {
+                token.removeListener(cancelListener);
+            }
             if (cancelFlag != 0L) {
                 try {
                     NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
@@ -151,16 +161,21 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
 
         long oldTree = oldResult.getNativeTreeHandle();
         long cancelFlag = 0L;
+        final AtomicBoolean flagActive = new AtomicBoolean(true);
+        Runnable cancelListener = null;
         if (token != null && NativeTreeSitterBridge.isAvailable()) {
             try {
                 cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
                 final long flagRef = cancelFlag;
-                token.onCancelled(() -> {
-                    try {
-                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
-                    } catch (Throwable ignored) {
+                cancelListener = () -> {
+                    if (flagActive.get()) {
+                        try {
+                            NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                        } catch (Throwable ignored) {
+                        }
                     }
-                });
+                };
+                token.onCancelled(cancelListener);
                 if (token.isCancelled()) {
                     NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
                 }
@@ -213,6 +228,10 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         } catch (Throwable t) {
             return parse(source, oldResult, token);
         } finally {
+            flagActive.set(false);
+            if (token != null && cancelListener != null) {
+                token.removeListener(cancelListener);
+            }
             if (cancelFlag != 0L) {
                 try {
                     NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
@@ -237,16 +256,21 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
 
         long oldTree = oldResult.getNativeTreeHandle();
         long cancelFlag = 0L;
+        final AtomicBoolean flagActive = new AtomicBoolean(true);
+        Runnable cancelListener = null;
         if (token != null && NativeTreeSitterBridge.isAvailable()) {
             try {
                 cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
                 final long flagRef = cancelFlag;
-                token.onCancelled(() -> {
-                    try {
-                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
-                    } catch (Throwable ignored) {
+                cancelListener = () -> {
+                    if (flagActive.get()) {
+                        try {
+                            NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                        } catch (Throwable ignored) {
+                        }
                     }
-                });
+                };
+                token.onCancelled(cancelListener);
                 if (token.isCancelled()) {
                     NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
                 }
@@ -309,6 +333,10 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         } catch (Throwable t) {
             return parse(source, oldResult, token);
         } finally {
+            flagActive.set(false);
+            if (token != null && cancelListener != null) {
+                token.removeListener(cancelListener);
+            }
             if (cancelFlag != 0L) {
                 try {
                     NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);
@@ -525,16 +553,21 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
 
         long oldTree = oldResult.getNativeTreeHandle();
         long cancelFlag = 0L;
+        final AtomicBoolean flagActive = new AtomicBoolean(true);
+        Runnable cancelListener = null;
         if (token != null && NativeTreeSitterBridge.isAvailable()) {
             try {
                 cancelFlag = NativeTreeSitterBridge.nativeCreateCancellationFlag();
                 final long flagRef = cancelFlag;
-                token.onCancelled(() -> {
-                    try {
-                        NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
-                    } catch (Throwable ignored) {
+                cancelListener = () -> {
+                    if (flagActive.get()) {
+                        try {
+                            NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
+                        } catch (Throwable ignored) {
+                        }
                     }
-                });
+                };
+                token.onCancelled(cancelListener);
                 if (token.isCancelled()) {
                     NativeTreeSitterBridge.nativeSetCancellationFlag(flagRef, true);
                 }
@@ -578,6 +611,10 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         } catch (Throwable t) {
             return parse(source, oldResult, token);
         } finally {
+            flagActive.set(false);
+            if (token != null && cancelListener != null) {
+                token.removeListener(cancelListener);
+            }
             if (cancelFlag != 0L) {
                 try {
                     NativeTreeSitterBridge.nativeDeleteCancellationFlag(cancelFlag);

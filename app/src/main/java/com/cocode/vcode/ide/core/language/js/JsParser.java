@@ -2488,10 +2488,16 @@ public class JsParser {
     }
 
     private static int parseDestructuredVars(String source, TokenStream stream, JsSyntaxTree tree, int startIdx, int parent, int flag, char openChar, char closeChar, int emitType) {
+        return parseDestructuredVars(source, stream, tree, startIdx, parent, flag, openChar, closeChar, emitType, "");
+    }
+
+    private static int parseDestructuredVars(String source, TokenStream stream, JsSyntaxTree tree, int startIdx, int parent, int flag, char openChar, char closeChar, int emitType, String propPrefix) {
 
         int i = skipToken(stream, startIdx); // skip '{' or '['
 
-        String pendingName = null;
+        String propName = null;
+
+        String localName = null;
 
         int pendingNodeStart = -1;
 
@@ -2513,11 +2519,16 @@ public class JsParser {
 
                 if (c == closeChar) {
 
-                    if (pendingName != null) {
+                    if (localName != null) {
 
-                        int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, pendingName);
+                        int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
 
                         if (emitType == JsSyntaxTree.N_VAR_DECL) tree.nodeExtra[dNode] = flag;
+
+                        if (openChar == '{') {
+                            String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
+                            tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                        }
 
                     }
 
@@ -2533,13 +2544,19 @@ public class JsParser {
 
                     }
 
-                    pendingName = null;
-
                     char nestedClose = c == '{' ? '}' : ']';
 
-                    i = parseDestructuredVars(source, stream, tree, i, parent, flag, c, nestedClose, emitType);
+                    String nextPrefix = (openChar == '{' && propName != null)
+                            ? ((propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName + "." : propName + ".")
+                            : propPrefix;
+
+                    propName = null;
+
+                    localName = null;
 
                     inAlias = false;
+
+                    i = parseDestructuredVars(source, stream, tree, i, parent, flag, c, nestedClose, emitType, nextPrefix);
 
                     continue;
 
@@ -2549,13 +2566,20 @@ public class JsParser {
 
                 } else if (c == ',') {
 
-                    if (pendingName != null) {
+                    if (localName != null) {
 
-                        int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, pendingName);
+                        int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
 
                         if (emitType == JsSyntaxTree.N_VAR_DECL) tree.nodeExtra[dNode] = flag;
 
-                        pendingName = null;
+                        if (openChar == '{') {
+                            String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
+                            tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                        }
+
+                        propName = null;
+
+                        localName = null;
 
                     }
 
@@ -2565,15 +2589,24 @@ public class JsParser {
 
             } else if (t == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[i]) == '=') {
 
-                if (pendingName != null) {
+                if (localName != null) {
 
-                    int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, pendingName);
+                    int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
 
                     if (emitType == JsSyntaxTree.N_VAR_DECL) tree.nodeExtra[dNode] = flag;
 
-                    pendingName = null;
+                    if (openChar == '{') {
+                        String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
+                        tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                    }
+
+                    propName = null;
+
+                    localName = null;
 
                 }
+
+                inAlias = false;
 
                 i = skipToken(stream, i);
 
@@ -2609,15 +2642,23 @@ public class JsParser {
 
                 continue;
 
-            } else if (t == TokenStream.TK_IDENTIFIER) {
+            } else if (t == TokenStream.TK_IDENTIFIER || (t == TokenStream.TK_KEYWORD && !"default".equals(getWord(source, stream, i)))) {
 
-                if (pendingName == null || inAlias) {
+                String word = getWord(source, stream, i);
 
-                    pendingName = getWord(source, stream, i);
+                if (inAlias) {
 
-                    pendingNodeStart = stream.tokenStart[i];
+                    localName = word;
 
                     inAlias = false;
+
+                } else {
+
+                    propName = word;
+
+                    localName = word;
+
+                    pendingNodeStart = stream.tokenStart[i];
 
                 }
 

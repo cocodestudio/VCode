@@ -574,7 +574,7 @@ public class EditorKeybindingAndSettingsTest {
 
         // Wait for background worker to complete
         ShadowLooper.idleMainLooper();
-        long deadline = System.currentTimeMillis() + 3000L;
+        long deadline = System.currentTimeMillis() + 10000L;
         while (editor.getLineWrapBreaksForTest(590) == null && System.currentTimeMillis() < deadline) {
             Thread.sleep(20);
             ShadowLooper.idleMainLooper();

@@ -242,4 +242,8 @@ public final class LspCompletionItem {
     public InsertTextFormat getInsertTextFormat() {
         return insertTextFormat;
     }
+
+    public boolean isSnippet() {
+        return kind == KIND_SNIPPET || insertTextFormat == InsertTextFormat.SNIPPET;
+    }
 }

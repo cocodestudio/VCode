@@ -115,12 +115,18 @@ public final class JsSyntaxTree {
         if (nodeCount > 2) {
             sortNodesByOffsetIterative(1, nodeCount - 1);
         }
+        if (shapeTable.isEmpty()) {
+            populateShapeTable();
+        }
     }
 
     /**
      * Walks the syntax tree to populate member shapes for object literals and class declarations
-     * into {@link #shapeTable}. Ensures both pure CST-flattened trees and AST parses expose
-     * accurate instance properties and member keys without overwriting existing entries.
+     * into {@link #shapeTable}.
+     *
+     * Ensures object literals expose strictly their own direct properties, methods, getters,
+     * and setters without cascading or merging nested child/grandchild object keys upward into
+     * outer scopes, preserving complete shape isolation between parent and child objects.
      */
     public void populateShapeTable() {
         if (nodeCount <= 1) return;
@@ -128,16 +134,11 @@ public final class JsSyntaxTree {
             int type = nodeType[i];
             if (type == N_OBJECT_LITERAL) {
                 java.util.List<String> keys = new java.util.ArrayList<>();
-                String[] existing = shapeTable.get(i);
-                if (existing != null) {
-                    for (String k : existing) {
-                        if (!keys.contains(k)) keys.add(k);
-                    }
-                }
                 int child = nodeChild[i];
                 int loopGuard = 0;
                 while (child > 0 && child < nodeCount && ++loopGuard <= nodeCount) {
-                    if (nodeType[child] == N_PROPERTY) {
+                    int cType = nodeType[child];
+                    if (cType == N_PROPERTY || cType == N_METHOD || cType == N_GETTER || cType == N_SETTER) {
                         String name = nodeName[child];
                         if (name != null && !name.isEmpty() && !keys.contains(name)) {
                             keys.add(name);
@@ -145,19 +146,22 @@ public final class JsSyntaxTree {
                     }
                     child = nodeSibling[child];
                 }
+                if (keys.isEmpty()) {
+                    String[] existing = shapeTable.get(i);
+                    if (existing != null) {
+                        for (String k : existing) {
+                            if (!keys.contains(k)) keys.add(k);
+                        }
+                    }
+                }
                 if (!keys.isEmpty()) {
                     String[] keyArr = keys.toArray(new String[0]);
                     shapeTable.put(i, keyArr);
                     int parent = nodeParent[i];
                     if (parent > 0 && parent < nodeCount) {
-                        String[] pExisting = shapeTable.get(parent);
-                        if (pExisting != null) {
-                            java.util.List<String> pKeys = new java.util.ArrayList<>(Arrays.asList(pExisting));
-                            for (String k : keyArr) {
-                                if (!pKeys.contains(k)) pKeys.add(k);
-                            }
-                            shapeTable.put(parent, pKeys.toArray(new String[0]));
-                        } else {
+                        int pType = nodeType[parent];
+                        if (pType == N_VAR_DECL || pType == N_PROPERTY) {
+                            // Link variable declaration or enclosing property to its immediate object literal keys
                             shapeTable.put(parent, keyArr);
                         }
                     }
@@ -175,9 +179,12 @@ public final class JsSyntaxTree {
                 while (child > 0 && child < nodeCount && ++loopGuard <= nodeCount) {
                     int cType = nodeType[child];
                     if (cType == N_METHOD || cType == N_GETTER || cType == N_SETTER || cType == N_PROPERTY) {
-                        String name = nodeName[child];
-                        if (name != null && !name.isEmpty() && !"constructor".equals(name) && !keys.contains(name)) {
-                            keys.add(name);
+                        boolean isStatic = (nodeExtra[child] & FLAG_STATIC) != 0;
+                        if (!isStatic) {
+                            String name = nodeName[child];
+                            if (name != null && !name.isEmpty() && !"constructor".equals(name) && !keys.contains(name)) {
+                                keys.add(name);
+                            }
                         }
                     }
                     child = nodeSibling[child];

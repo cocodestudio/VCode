@@ -2342,4 +2342,82 @@ public class CodeEditTextTest {
         ShadowLooper.idleMainLooper();
         assertEquals(editor.getContent().lineCount(), editor.getLineWrapBreaksCountForTest());
     }
+
+    @Test
+    public void testAcceptCompletionViaTapTabEnterAndNumpadEnterActivatesSnippetSession() {
+        // 1. Direct acceptance (tap): console.log with parameter placeholder
+        editor.getContent().loadText("console.lo");
+        editor.setSelection(10);
+        CompletionItem consoleLog = new CompletionItem(
+                "log", "log(${1:message})", "Built-in", CompletionItem.Type.SNIPPET, 0);
+        consoleLog.setSnippet(true);
+        consoleLog.setReplaceLength(2);
+
+        editor.insertCompletion(consoleLog);
+        ShadowLooper.idleMainLooper();
+
+        assertEquals("console.log(message)", editor.getText().toString());
+        assertTrue("Snippet session must be active after inserting method snippet", editor.isSnippetSessionActive());
+        assertTrue("Placeholder range must be selected", editor.hasSelection());
+        assertEquals("message", editor.getSelectedText());
+
+        // Cancel session to test Enter key acceptance path
+        editor.cancelSnippetSession();
+        assertFalse(editor.isSnippetSessionActive());
+
+        // 2. Acceptance via KEYCODE_ENTER from AutoCompletePopup
+        editor.getContent().loadText("console.lo");
+        editor.setSelection(10);
+        editor.showLspCompletions(Collections.singletonList(consoleLog));
+        assertTrue(editor.isAutoCompleteVisible());
+
+        editor.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+        ShadowLooper.idleMainLooper();
+
+        assertFalse("Popup must be dismissed after Enter acceptance", editor.isAutoCompleteVisible());
+        assertTrue("Snippet session must be active after Enter acceptance", editor.isSnippetSessionActive());
+        assertTrue(editor.hasSelection());
+        assertEquals("message", editor.getSelectedText());
+
+        editor.cancelSnippetSession();
+
+        // 3. Acceptance via KEYCODE_TAB from AutoCompletePopup for keyword snippet
+        String forLoop = "for (let ${1:i} = 0; ${1:i} < ${2:array}.length; ${1:i}++) {\n\t$0\n}";
+        CompletionItem forSnippet = new CompletionItem("for", forLoop, "Keyword", CompletionItem.Type.SNIPPET, 0);
+        forSnippet.setSnippet(true);
+        forSnippet.setReplaceLength(3);
+
+        editor.getContent().loadText("for");
+        editor.setSelection(3);
+        editor.showLspCompletions(Collections.singletonList(forSnippet));
+        assertTrue(editor.isAutoCompleteVisible());
+
+        editor.onKeyDown(KeyEvent.KEYCODE_TAB, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+        ShadowLooper.idleMainLooper();
+
+        assertFalse(editor.isAutoCompleteVisible());
+        assertTrue("SnippetSession must be active after Tab acceptance", editor.isSnippetSessionActive());
+        assertTrue(editor.hasSelection());
+        assertEquals("i", editor.getSelectedText());
+
+        editor.cancelSnippetSession();
+
+        // 4. Acceptance via KEYCODE_NUMPAD_ENTER from AutoCompletePopup
+        editor.getContent().loadText("for");
+        editor.setSelection(3);
+        editor.showLspCompletions(Collections.singletonList(forSnippet));
+        assertTrue(editor.isAutoCompleteVisible());
+
+        editor.onKeyDown(KeyEvent.KEYCODE_NUMPAD_ENTER, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_NUMPAD_ENTER));
+        ShadowLooper.idleMainLooper();
+
+        assertFalse(editor.isAutoCompleteVisible());
+        assertTrue("SnippetSession must be active after Numpad Enter acceptance", editor.isSnippetSessionActive());
+        assertTrue(editor.hasSelection());
+        assertEquals("i", editor.getSelectedText());
+
+        editor.cancelSnippetSession();
+        editor.cancelAutoComplete();
+        ShadowLooper.idleMainLooper();
+    }
 }

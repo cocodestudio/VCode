@@ -63,6 +63,8 @@ public class TextMateSnippet {
         String label = (name != null && !name.isEmpty()) ? name : prefix;
         CompletionItem item = new CompletionItem(label, body, description, CompletionItem.Type.SNIPPET, 0);
         item.setFilterText(prefix);
+        item.setSnippet(true);
+        item.setInsertTextFormat(com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);
         return item;
     }
 

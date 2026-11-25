@@ -36,6 +36,9 @@ public class CompletionItem {
     @androidx.annotation.Nullable
     private String documentation;
     private boolean snippetChoice = false;
+    private boolean isSnippet = false;
+    @androidx.annotation.Nullable
+    private com.cocode.vcode.ide.core.lsp.model.InsertTextFormat insertTextFormat;
 
     public CompletionItem(String label, String insertText, String detail, Type type, int cursorOffset) {
         this.label = label;
@@ -100,6 +103,8 @@ public class CompletionItem {
         this.documentation = other.documentation != null ? other.documentation : other.doc;
         this.doc = this.documentation;
         this.snippetChoice = other.snippetChoice;
+        this.isSnippet = other.isSnippet;
+        this.insertTextFormat = other.insertTextFormat;
     }
 
     public java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> getAdditionalTextEdits() {
@@ -166,7 +171,21 @@ public class CompletionItem {
     }
 
     public boolean isSnippet() {
-        return type == Type.SNIPPET;
+        return isSnippet || type == Type.SNIPPET
+                || (insertTextFormat == com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);
+    }
+
+    public void setSnippet(boolean snippet) {
+        this.isSnippet = snippet;
+    }
+
+    @androidx.annotation.Nullable
+    public com.cocode.vcode.ide.core.lsp.model.InsertTextFormat getInsertTextFormat() {
+        return insertTextFormat;
+    }
+
+    public void setInsertTextFormat(@androidx.annotation.Nullable com.cocode.vcode.ide.core.lsp.model.InsertTextFormat insertTextFormat) {
+        this.insertTextFormat = insertTextFormat;
     }
 
     public boolean isSnippetChoice() {

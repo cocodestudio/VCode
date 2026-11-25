@@ -63,6 +63,7 @@ extern const TSLanguage *tree_sitter_json(void);
 #define FLAG_CONST 3
 #define FLAG_REST 4
 #define FLAG_DEFAULT 16
+#define FLAG_STATIC 32
 
 typedef struct {
     TSTree *tree;
@@ -716,12 +717,58 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     return (jlong)(intptr_t)vtree;
 }
 
+#define MAX_ACTIVE_FLAGS 2048
+static size_t *s_active_flags[MAX_ACTIVE_FLAGS];
+static pthread_mutex_t s_flag_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void register_flag(size_t *flag) {
+    if (!flag) return;
+    pthread_mutex_lock(&s_flag_mutex);
+    for (int i = 0; i < MAX_ACTIVE_FLAGS; i++) {
+        if (s_active_flags[i] == NULL) {
+            s_active_flags[i] = flag;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_flag_mutex);
+}
+
+static bool unregister_flag(size_t *flag) {
+    if (!flag) return false;
+    pthread_mutex_lock(&s_flag_mutex);
+    for (int i = 0; i < MAX_ACTIVE_FLAGS; i++) {
+        if (s_active_flags[i] == flag) {
+            s_active_flags[i] = NULL;
+            pthread_mutex_unlock(&s_flag_mutex);
+            return true;
+        }
+    }
+    pthread_mutex_unlock(&s_flag_mutex);
+    return false;
+}
+
+static bool is_flag_active(size_t *flag) {
+    if (!flag) return false;
+    pthread_mutex_lock(&s_flag_mutex);
+    for (int i = 0; i < MAX_ACTIVE_FLAGS; i++) {
+        if (s_active_flags[i] == flag) {
+            pthread_mutex_unlock(&s_flag_mutex);
+            return true;
+        }
+    }
+    pthread_mutex_unlock(&s_flag_mutex);
+    return false;
+}
+
 JNIEXPORT jlong JNICALL
 Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeCreateCancellationFlag(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
     size_t *flag = (size_t *)calloc(1, sizeof(size_t));
+    if (flag) {
+        register_flag(flag);
+    }
     return (jlong)(intptr_t)flag;
 }
 
@@ -732,7 +779,9 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)clazz;
     if (flagPtr != 0) {
         size_t *flag = (size_t *)(intptr_t)flagPtr;
-        *flag = cancelled ? 1 : 0;
+        if (is_flag_active(flag)) {
+            *flag = cancelled ? 1 : 0;
+        }
     }
 }
 
@@ -742,7 +791,10 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     (void)env;
     (void)clazz;
     if (flagPtr != 0) {
-        free((void *)(intptr_t)flagPtr);
+        size_t *flag = (size_t *)(intptr_t)flagPtr;
+        if (unregister_flag(flag)) {
+            free(flag);
+        }
     }
 }
 
@@ -3047,9 +3099,28 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             if (!ts_node_is_null(name_node)) {
                 j_name = extract_node_string(env, source, source_len, name_node);
             }
-            TSNode type_params = ts_node_child_by_field_name(node, "type_parameters", 15);
-            if (!ts_node_is_null(type_params)) {
-                j_type_ann = extract_node_string(env, source, source_len, type_params);
+            uint32_t cc = ts_node_child_count(node);
+            for (uint32_t ci = 0; ci < cc; ci++) {
+                TSNode ch = ts_node_child(node, ci);
+                const char *cht = ts_node_type(ch);
+                if (strcmp(cht, "class_heritage") == 0) {
+                    uint32_t hcc = ts_node_child_count(ch);
+                    for (uint32_t hi = 0; hi < hcc; hi++) {
+                        TSNode hch = ts_node_child(ch, hi);
+                        const char *ht = ts_node_type(hch);
+                        if (strcmp(ht, "identifier") == 0 || strcmp(ht, "member_expression") == 0) {
+                            j_type_ann = extract_node_string(env, source, source_len, hch);
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+            if (j_type_ann == NULL) {
+                TSNode type_params = ts_node_child_by_field_name(node, "type_parameters", 15);
+                if (!ts_node_is_null(type_params)) {
+                    j_type_ann = extract_node_string(env, source, source_len, type_params);
+                }
             }
         } else if (strcmp(type_name, "method_definition") == 0) {
             TSNode name_node = ts_node_child_by_field_name(node, "name", 4);
@@ -3057,6 +3128,13 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 j_name = extract_node_string(env, source, source_len, name_node);
             }
             uint32_t child_count = ts_node_child_count(node);
+            for (uint32_t ci = 0; ci < child_count; ci++) {
+                const char *ct = ts_node_type(ts_node_child(node, ci));
+                if (strcmp(ct, "static") == 0) {
+                    target_extra |= FLAG_STATIC;
+                    break;
+                }
+            }
             if (child_count > 0 && strcmp(ts_node_type(ts_node_child(node, 0)), "get") == 0) {
                 target_type = N_GETTER;
             } else if (child_count > 0 && strcmp(ts_node_type(ts_node_child(node, 0)), "set") == 0) {
@@ -3067,6 +3145,30 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             TSNode ret_node = ts_node_child_by_field_name(node, "return_type", 11);
             if (!ts_node_is_null(ret_node)) {
                 j_type_ann = extract_node_string(env, source, source_len, ret_node);
+            }
+        } else if (strcmp(type_name, "field_definition") == 0 || strcmp(type_name, "public_field_definition") == 0 || strcmp(type_name, "class_field") == 0) {
+            target_type = N_PROPERTY;
+            uint32_t child_count = ts_node_child_count(node);
+            for (uint32_t ci = 0; ci < child_count; ci++) {
+                const char *ct = ts_node_type(ts_node_child(node, ci));
+                if (strcmp(ct, "static") == 0) {
+                    target_extra |= FLAG_STATIC;
+                    break;
+                }
+            }
+            TSNode name_node = ts_node_child_by_field_name(node, "property", 8);
+            if (ts_node_is_null(name_node)) {
+                name_node = ts_node_child_by_field_name(node, "name", 4);
+            }
+            if (!ts_node_is_null(name_node)) {
+                j_name = extract_node_string(env, source, source_len, name_node);
+            }
+            TSNode type_node = ts_node_child_by_field_name(node, "type", 4);
+            if (!ts_node_is_null(type_node)) {
+                j_type_ann = extract_node_string(env, source, source_len, type_node);
+            } else {
+                TSNode val_node = ts_node_child_by_field_name(node, "value", 5);
+                j_type_ann = infer_js_value_type_hint(env, source, source_len, val_node);
             }
         } else if (strcmp(type_name, "lexical_declaration") == 0) {
             uint32_t child_count = ts_node_child_count(node);

@@ -105,6 +105,10 @@ public final class JsStaticCompletionDispatcher {
                 }
                 ci = new CompletionItem(k.label, insert, k.detail, type, cursorOffset);
             }
+            if (type == CompletionItem.Type.SNIPPET || com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.containsSnippetSyntax(insert)) {
+                ci.setSnippet(true);
+                ci.setInsertTextFormat(com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);
+            }
             String doc = com.cocode.vcode.ide.core.language.js.JsDocumentationProvider.resolveIdentifierDoc(k.label, "javascript");
             if (doc == null || doc.isEmpty()) {
                 doc = StreamingCompletionReader.getLazyDocumentation(type == CompletionItem.Type.BUILTIN ? "js_builtin" : "keyword", k.label);

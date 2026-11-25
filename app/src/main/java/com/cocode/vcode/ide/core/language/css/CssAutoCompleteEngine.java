@@ -9,6 +9,8 @@ import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.CssStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
+import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.model.CompletionItem;
 
 import org.json.JSONArray;
@@ -714,6 +716,19 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 list.add(new CompletionItem(label, insert, "HTML Class", CompletionItem.Type.CSS_VALUE, 0));
             }
         }
+        List<IndexSymbolEntry> liveClasses = WorkspaceIndexService.getInstance().queryPrefix("css:class:");
+        if (liveClasses != null) {
+            for (IndexSymbolEntry entry : liveClasses) {
+                if (entry == null) continue;
+                String name = entry.getName();
+                if (name == null || name.isEmpty()) continue;
+                String label = name.startsWith(".") ? name : ("." + name);
+                String insert = label;
+                if (seen.add(label)) {
+                    list.add(new CompletionItem(label, insert, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+                }
+            }
+        }
         return list;
     }
 
@@ -752,6 +767,19 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText() : ("#" + ci.getEffectiveInsertText());
             if (seen.add(label)) {
                 list.add(new CompletionItem(label, insert, "HTML ID", CompletionItem.Type.CSS_VALUE, 0));
+            }
+        }
+        List<IndexSymbolEntry> liveIds = WorkspaceIndexService.getInstance().queryPrefix("html:id:");
+        if (liveIds != null) {
+            for (IndexSymbolEntry entry : liveIds) {
+                if (entry == null) continue;
+                String name = entry.getName();
+                if (name == null || name.isEmpty()) continue;
+                String label = name.startsWith("#") ? name : ("#" + name);
+                String insert = label;
+                if (seen.add(label)) {
+                    list.add(new CompletionItem(label, insert, "HTML ID", CompletionItem.Type.CSS_VALUE, 0));
+                }
             }
         }
         return list;

@@ -361,6 +361,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         initDiagnosticPaint();
         initWavePath();
         registerActiveEditor();
+        registerContentChangeListener();
     }
 
     public CodeEditText(Context context, AttributeSet attrs) {
@@ -629,7 +630,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         // Ensure the GestureDetector recognises long-press
         gestureDetector.setIsLongpressEnabled(true);
 
-        // Register ContentChangeListener for tracking longest line + Content change shim
+        registerContentChangeListener();
+
+        autoCompletePopup.setOnItemSelectedListener(this::insertCompletion);
+
+        // Start cursor blink
+        scheduleBlink();
+    }
+
+    private void registerContentChangeListener() {
         content.addChangeListener(new ContentChangeListener() {
             @Override
             public void onInsert(int line, int col, CharSequence inserted) {
@@ -691,11 +700,6 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 handleContentReplaceForWordWrap(startLine, endLine, addedNewlines);
             }
         });
-
-        autoCompletePopup.setOnItemSelectedListener(this::insertCompletion);
-
-        // Start cursor blink
-        scheduleBlink();
     }
 
     @Override
@@ -3273,11 +3277,15 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
         return isCompletionTerminator(text.charAt(text.length() - 1));
     }
 
-    public void cancelAutoComplete() {
+    public void cancelPendingAutoComplete() {
         mainHandler.removeCallbacks(autoCompleteRunnable);
         if (lspBridge != null) {
             lspBridge.cancelPendingCompletion();
         }
+    }
+
+    public void cancelAutoComplete() {
+        cancelPendingAutoComplete();
         dismissAutoCompletePopup();
         dismissHoverDoc();
     }
@@ -6446,33 +6454,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
      * choice, or built-in variable syntax rather than literal identifier dollars like {@code $el}.
      */
     static boolean hasTextMateSnippetSyntax(@Nullable String text) {
-        if (text == null) return false;
-        int len = text.length();
-        for (int i = 0; i < len - 1; i++) {
-            if (text.charAt(i) != '$') continue;
-            int backslashes = 0;
-            for (int b = i - 1; b >= 0 && text.charAt(b) == '\\'; b--) {
-                backslashes++;
-            }
-            if ((backslashes & 1) != 0) continue;
-
-            char next = text.charAt(i + 1);
-            if ((next >= '0' && next <= '9') || next == '{') {
-                return true;
-            }
-            if (text.startsWith("TM_", i + 1)
-                    || text.startsWith("CURRENT_", i + 1)
-                    || text.startsWith("WORKSPACE_", i + 1)
-                    || text.startsWith("RELATIVE_FILEPATH", i + 1)
-                    || text.startsWith("RANDOM", i + 1)
-                    || text.startsWith("UUID", i + 1)
-                    || text.startsWith("CLIPBOARD", i + 1)
-                    || text.startsWith("LINE_COMMENT", i + 1)
-                    || text.startsWith("BLOCK_COMMENT_", i + 1)) {
-                return true;
-            }
-        }
-        return false;
+        return com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.containsSnippetSyntax(text);
     }
 
     /**
@@ -6572,6 +6554,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
             // 1. Snippet detection and interactive expansion (suppressed inside import clauses)
             boolean isSnippet = !insideImport && (item.isSnippet()
                     || item.getType() == CompletionItem.Type.SNIPPET
+                    || (item.getInsertTextFormat() == com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET)
                     || hasTextMateSnippetSyntax(insertText));
 
             if (isSnippet) {
@@ -6584,6 +6567,39 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                 if (parsedSnippet != null) {
                     undoStack.beginAtomicGroup();
                     try {
+                        if (item.getAutoImportPath() != null && !item.getAutoImportPath().isEmpty() && !insideImport) {
+                            File curFile = getCurrentFile();
+                            com.cocode.vcode.ide.core.lsp.model.TextEdit importEdit =
+                                    com.cocode.vcode.ide.core.autocomplete.AutoImportHelper.computeAutoImportEdit(
+                                            content.getText(), item.getAutoImportPath(), item.getLabel(), curFile);
+                            if (importEdit != null) {
+                                java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> existingEdits = item.getAdditionalTextEdits();
+                                java.util.List<com.cocode.vcode.ide.core.lsp.model.TextEdit> updatedEdits = existingEdits != null
+                                        ? new java.util.ArrayList<>(existingEdits)
+                                        : new java.util.ArrayList<>();
+                                updatedEdits.add(importEdit);
+                                item.setAdditionalTextEdits(updatedEdits);
+                            }
+                        }
+
+                        if (item.getAdditionalTextEdits() != null && !item.getAdditionalTextEdits().isEmpty()) {
+                            int delta = 0;
+                            for (com.cocode.vcode.ide.core.lsp.model.TextEdit edit : item.getAdditionalTextEdits()) {
+                                if (edit.range != null && edit.range.start != null && edit.range.end != null) {
+                                    int editStartFlat = content.flatOffset(new ContentPosition(edit.range.start.line, edit.range.start.character));
+                                    int editEndFlat = content.flatOffset(new ContentPosition(edit.range.end.line, edit.range.end.character));
+                                    if (editEndFlat <= wordStart) {
+                                        int oldLen = Math.max(0, editEndFlat - editStartFlat);
+                                        int newLen = edit.newText != null ? edit.newText.length() : 0;
+                                        delta += (newLen - oldLen);
+                                    }
+                                }
+                            }
+                            applyTextEdits(item.getAdditionalTextEdits());
+                            wordStart += delta;
+                            flatCursor += delta;
+                        }
+
                         int deleteEnd = flatCursor + Math.max(0, item.getReplaceAfterLength());
                         deleteEnd = Math.min(deleteEnd, content.totalLength());
 
@@ -8102,7 +8118,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     if (editor.shouldScheduleBackgroundCompletionRefresh()) {
                         editor.scheduleAutoComplete();
                     } else {
-                        editor.cancelAutoComplete();
+                        editor.cancelPendingAutoComplete();
                     }
                 } else {
                     editor.scheduleAutoComplete();
@@ -8168,7 +8184,7 @@ public class CodeEditText extends View implements com.cocode.vcode.ide.core.quic
                     if (editor.shouldScheduleBackgroundCompletionRefresh()) {
                         editor.scheduleAutoComplete();
                     } else {
-                        editor.cancelAutoComplete();
+                        editor.cancelPendingAutoComplete();
                     }
                 } else {
                     editor.scheduleAutoComplete();
