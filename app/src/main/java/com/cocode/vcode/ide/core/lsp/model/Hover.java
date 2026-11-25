@@ -1,11 +1,12 @@
 package com.cocode.vcode.ide.core.lsp.model;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.Objects;
 
 /**
- * The result of a hover request matching LSP 3.17 Hover.
+ * Canonical LSP 3.17 hover response holding markup documentation and optional target range.
  */
 public final class Hover {
 
@@ -27,6 +28,23 @@ public final class Hover {
 
     public Hover(String markdownText, LspRange range) {
         this(MarkupContent.markdown(markdownText), range);
+    }
+
+    /**
+     * Parameter-ordered convenience overload matching legacy hover providers.
+     */
+    public Hover(@Nullable LspRange range, @Nullable String markdownText) {
+        this(MarkupContent.markdown(markdownText), range);
+    }
+
+    @Nullable
+    public LspRange getRange() {
+        return range;
+    }
+
+    @NonNull
+    public String getMarkdownContent() {
+        return contents != null && contents.value != null ? contents.value : "";
     }
 
     @NonNull

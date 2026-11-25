@@ -2,7 +2,8 @@ package com.cocode.vcode.ide.core.autocomplete;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -157,24 +158,8 @@ public abstract class AutoCompleteEngine {
      */
     public static String getTriggerCharacters(FileType fileType) {
         if (fileType == null) return ".";
-        switch (fileType) {
-            case CSS:
-                return ".#:@-(!&/\"'$";
-            case HTML:
-                return "<'/\"!=:@-.*+^#&$";
-            case JAVASCRIPT:
-                return ".'\"`/@({*:<$";
-            case TYPESCRIPT:
-                return ".'\"`/@({*:<$";
-            case JSON:
-                return "\"':{[/\\.";
-            case MARKDOWN:
-                return "[(#*`!|-/.\"<";
-            case GITIGNORE:
-                return "/\\.";
-            default:
-                return ".";
-        }
+        LanguageHub hub = LanguageHub.getInstance();
+        return hub.getTriggerCharacters(hub.resolveLanguageId(fileType));
     }
 
     /**

@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.html;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.views.AutoCompletePopup;
 import org.junit.Test;
 

@@ -10,7 +10,7 @@ import android.widget.LinearLayout;
 
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;

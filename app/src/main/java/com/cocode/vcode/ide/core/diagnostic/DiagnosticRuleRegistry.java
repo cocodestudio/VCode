@@ -3,31 +3,12 @@ package com.cocode.vcode.ide.core.diagnostic;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.language.css.CssLexer;
-import com.cocode.vcode.ide.core.language.css.CssParser;
-import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
-import com.cocode.vcode.ide.core.language.css.CssTokenStream;
-import com.cocode.vcode.ide.core.language.html.HtmlLexer;
-import com.cocode.vcode.ide.core.language.html.HtmlParser;
-import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
-import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
-import com.cocode.vcode.ide.core.language.js.JsLexer;
-import com.cocode.vcode.ide.core.language.js.JsParser;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
-import com.cocode.vcode.ide.core.language.js.ScopeTree;
-import com.cocode.vcode.ide.core.language.json.JsonLexer;
-import com.cocode.vcode.ide.core.language.json.JsonParser;
-import com.cocode.vcode.ide.core.language.json.JsonSyntaxTree;
-import com.cocode.vcode.ide.core.language.json.JsonTokenStream;
-import com.cocode.vcode.ide.core.language.md.MdLexer;
-import com.cocode.vcode.ide.core.language.md.MdLineStream;
-import com.cocode.vcode.ide.core.language.md.MdParser;
-import com.cocode.vcode.ide.core.language.md.MdSyntaxTree;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -175,45 +156,6 @@ public final class DiagnosticRuleRegistry {
                                      @NonNull String text,
                                      @NonNull String languageId,
                                      @Nullable JsSyntaxTree existingTree) {
-        String lang = languageId.toLowerCase(Locale.ROOT);
-        File javaFile = file.toJavaFile();
-
-        switch (lang) {
-            case "javascript":
-            case "typescript": {
-                com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = JsLexer.tokenize(text);
-                JsSyntaxTree tree = (existingTree != null) ? existingTree : JsParser.parseFull(text, tokens);
-                if (tree != null && tree.nodesByOffset == null) {
-                    tree.buildNodesByOffset();
-                }
-                ScopeTree scopeTree = ScopeTree.build(tree);
-                return new ParseResult(javaFile, text, tokens, tree, scopeTree, ParseResult.MODE_FULL);
-            }
-            case "html": {
-                HtmlTokenStream stream = HtmlLexer.tokenize(text);
-                return HtmlParser.parse(text, stream);
-            }
-            case "css":
-            case "scss": {
-                CssTokenStream stream = CssLexer.tokenize(text);
-                CssSyntaxTree tree = CssParser.parse(stream, text);
-                return new ParseResult(javaFile, text, stream, tree);
-            }
-            case "json": {
-                JsonTokenStream stream = JsonLexer.tokenize(text);
-                JsonSyntaxTree tree = JsonParser.parse(stream, text);
-                return new ParseResult(javaFile, text, stream, tree);
-            }
-            case "markdown": {
-                MdLineStream stream = MdLexer.lex(text);
-                MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
-                return new ParseResult(javaFile, text, stream, tree);
-            }
-            default: {
-                com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = JsLexer.tokenize(text);
-                JsSyntaxTree tree = JsParser.parseFull(text, tokens);
-                return new ParseResult(javaFile, text, tokens, tree);
-            }
-        }
+        return LanguageHub.getInstance().parseForDiagnostics(file, text, languageId, existingTree);
     }
 }

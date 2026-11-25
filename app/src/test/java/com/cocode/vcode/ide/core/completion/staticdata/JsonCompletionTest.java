@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.After;
 import org.junit.Test;
 

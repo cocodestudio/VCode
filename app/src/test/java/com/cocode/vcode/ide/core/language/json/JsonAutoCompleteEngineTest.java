@@ -5,7 +5,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Rule;
 import org.junit.Test;

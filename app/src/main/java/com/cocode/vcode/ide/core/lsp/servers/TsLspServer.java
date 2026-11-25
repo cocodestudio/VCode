@@ -8,28 +8,21 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
-import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
-import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.language.ts.TsFormatter;
 import com.cocode.vcode.ide.core.language.ts.TsLinter;
 import com.cocode.vcode.ide.core.language.ts.TsParser;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
@@ -39,7 +32,6 @@ import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
-import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
@@ -55,8 +47,10 @@ import com.cocode.vcode.ide.core.lsp.model.FoldingRangeParams;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.InitializeParams;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
-import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
 import com.cocode.vcode.ide.core.lsp.model.PrepareRenameParams;
 import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
 import com.cocode.vcode.ide.core.lsp.model.RenameParams;
@@ -64,7 +58,6 @@ import com.cocode.vcode.ide.core.lsp.model.SemanticTokens;
 import com.cocode.vcode.ide.core.lsp.model.SemanticTokensParams;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelpParams;
-import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
@@ -74,6 +67,9 @@ import com.cocode.vcode.ide.core.lsp.model.TypeDefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
@@ -87,18 +83,6 @@ import java.util.regex.Pattern;
 
 /**
  * In-process Language Server for TypeScript and TSX files implementing LSP 3.17 capabilities.
- *
- * <h3>Capabilities</h3>
- * <ul>
- *   <li><b>Document Synchronization</b>: didOpen, didChange, didSave, didClose with AST indexing.</li>
- *   <li><b>Dual Navigation</b>: definition() jumps to value/constructor while typeDefinition() jumps directly to interfaces and type aliases.</li>
- *   <li><b>TypeScript Diagnostics</b>: Eliminates false positives, enforces interface implementation and required properties, supports &#64;ts-ignore suppressions.</li>
- *   <li><b>TypeScript Code Actions</b>: Generates interface method stubs (ts-implement-interface) and adds missing object properties.</li>
- *   <li><b>Declarations & Package Types</b>: Integrated .d.ts resolution from node_modules for rich hover and signature help.</li>
- *   <li><b>Document Symbols & Outline</b>: Hierarchical DOM/symbol tree covering interfaces, enums, classes, and types.</li>
- *   <li><b>Semantic Tokens</b>: Rich token encoding distinguishing types, interfaces, enums, properties, and parameters.</li>
- *   <li><b>Formatting</b>: Full-document formatting with type annotation spacing and union pipe standardization.</li>
- * </ul>
  */
 public final class TsLspServer implements LspServer {
 
@@ -120,7 +104,7 @@ public final class TsLspServer implements LspServer {
             .build();
 
     private final TsAutoCompleteEngine autoCompleteEngine;
-    private final ConcurrentHashMap<String, LspDocument> openDocs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private final JsLspServer jsLspServer;
     private volatile boolean ready = false;
     private ProjectIndex projectIndex;
@@ -185,7 +169,7 @@ public final class TsLspServer implements LspServer {
     @Override
     public void didOpen(TextDocumentItem document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = new LspDocument(document.uri, document.text, "typescript", document.version);
+        TextSnapshot doc = new TextSnapshot(document.uri, document.version, "typescript", document.text);
         openDocs.put(document.uri, doc);
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
@@ -196,35 +180,37 @@ public final class TsLspServer implements LspServer {
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> changes) {
         if (document == null || document.uri == null || changes == null) return;
-        LspDocument existing = getDocument(document.uri);
-        String currentText = existing != null ? existing.text : "";
+        TextSnapshot existing = getDocument(document.uri);
+        String currentText = existing != null ? existing.getText() : "";
 
         for (TextDocumentContentChangeEvent change : changes) {
             if (change.range != null && existing != null) {
                 int startOff = existing.toOffset(change.range.start);
                 int endOff = existing.toOffset(change.range.end);
                 if (startOff >= 0 && endOff >= startOff && endOff <= currentText.length()) {
-                    currentText = currentText.substring(0, startOff) + (change.text != null ? change.text : "") + currentText.substring(endOff);
+                    currentText = currentText.substring(0, startOff)
+                            + (change.text != null ? change.text : "")
+                            + currentText.substring(endOff);
                 } else {
-                    currentText = change.text;
+                    currentText = change.text != null ? change.text : "";
                 }
             } else {
-                currentText = change.text;
+                currentText = change.text != null ? change.text : "";
             }
         }
 
-        LspDocument updated = new LspDocument(document.uri, currentText, "typescript", document.version);
+        TextSnapshot updated = new TextSnapshot(document.uri, document.version, "typescript", currentText);
         openDocs.put(document.uri, updated);
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
-            wis.updateDocumentSnapshot(document.uri, updated.text, "typescript");
+            wis.updateDocumentSnapshot(document.uri, updated.getText(), "typescript");
         }
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = getDocument(document.uri);
+        TextSnapshot doc = getDocument(document.uri);
         if (doc != null) {
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
             if (wis != null) {
@@ -239,9 +225,9 @@ public final class TsLspServer implements LspServer {
         openDocs.remove(document.uri);
     }
 
-    private LspDocument getDocument(String uri) {
+    private TextSnapshot getDocument(String uri) {
         if (uri == null) return null;
-        LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
+        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
         if (doc != null) return doc;
         doc = openDocs.get(uri);
         if (doc != null) return doc;
@@ -259,7 +245,7 @@ public final class TsLspServer implements LspServer {
             if (f.exists() && f.isFile()) {
                 String text = FileUtils.readFile(f);
                 if (text != null) {
-                    return new LspDocument(uri, text, "typescript", 1);
+                    return new TextSnapshot(uri, 1, "typescript", text);
                 }
             }
         } catch (Throwable ignored) {
@@ -274,46 +260,40 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<CompletionItem> completion(CompletionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
-        if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        int offset = doc.toOffset(params.position);
-        if (offset < 0) offset = doc.text.length();
-        autoCompleteEngine.setCurrentFile(new File(doc.uri));
-        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
-                .normalizedUri(doc.uri)
-                .docVersion(doc.version)
-                .currentFile(new File(doc.uri))
-                .build();
-        List<com.cocode.vcode.ide.core.model.CompletionItem> rawItems = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
-        if (rawItems == null || rawItems.isEmpty()) return Collections.emptyList();
-
-        List<CompletionItem> result = new ArrayList<>(rawItems.size());
-
-        for (com.cocode.vcode.ide.core.model.CompletionItem ri : rawItems) {
-            if (token != null && token.isCancelled()) break;
-            if (ri == null) continue;
-            result.add(LspCompletionConverter.toModelItem(ri, doc, offset, mapCompletionKind(ri.getType())));
-        }
-
-        return result;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
+        return completionInternal(doc, params.position, token);
     }
 
     @Override
-    public List<LspCompletionItem> completion(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null) return Collections.emptyList();
-        int offset = doc.toOffset(pos);
-        if (offset < 0) offset = doc.text.length();
+    public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
+        if (doc == null) return Collections.emptyList();
+        return completionInternal(doc, pos, null);
+    }
 
-        autoCompleteEngine.setCurrentFile(new File(doc.uri));
+    private List<CompletionItem> completionInternal(TextSnapshot doc, LspPosition pos, CancellationToken token) {
+        String text = doc.getText();
+        if (token != null && token.isCancelled()) return Collections.emptyList();
+
+        int offset = pos != null ? doc.toOffset(pos) : text.length();
+        if (offset < 0) offset = text.length();
+
+        autoCompleteEngine.setCurrentFile(new File(doc.getUri()));
         CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
-                .normalizedUri(doc.uri)
-                .docVersion(doc.version)
-                .currentFile(new File(doc.uri))
+                .normalizedUri(doc.getUri())
+                .docVersion(doc.getVersion())
+                .currentFile(new File(doc.getUri()))
                 .build();
-        List<com.cocode.vcode.ide.core.model.CompletionItem> suggestions = autoCompleteEngine.getSuggestions(doc.text, offset, reqCtx);
-        return suggestions != null ? LspCompletionConverter.convert(suggestions) : Collections.emptyList();
+        List<CompletionItem> rawItems = autoCompleteEngine.getSuggestions(text, offset, reqCtx);
+        if (rawItems == null || rawItems.isEmpty()) return Collections.emptyList();
+
+        List<CompletionItem> result = new ArrayList<>(rawItems.size());
+        for (CompletionItem item : rawItems) {
+            if (token != null && token.isCancelled()) break;
+            if (item == null) continue;
+            result.add(item.withResolvedTextEdit(doc, offset, CompletionItem.mapKind(item.getType()), null, null));
+        }
+        return result;
     }
 
     // -------------------------------------------------------------------------
@@ -323,44 +303,25 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<Diagnostic> diagnostics(DocumentDiagnosticParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        List<Problem> raw = diagnostics(doc);
-        if (raw == null || raw.isEmpty()) return Collections.emptyList();
-
-        List<Diagnostic> result = new ArrayList<>(raw.size());
-        for (Problem p : raw) {
-            int line = Math.max(0, p.getLine() - 1);
-            int col = Math.max(0, p.getColumn() - 1);
-            int len = Math.max(1, p.getLength());
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(line, col),
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(line, col + len)
-            );
-            DiagnosticSeverity sev = mapSeverity(p.getSeverity());
-            String diagCode = p.getCode() != null ? p.getCode() : "";
-            Diagnostic d = new Diagnostic(range, sev, diagCode, "ts", p.getMessage());
-            result.add(d);
-        }
-        return result;
+        return diagnostics(doc);
     }
 
     @Override
-    public List<Problem> diagnostics(LspDocument doc) {
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
+    public List<Diagnostic> diagnostics(TextSnapshot doc) {
+        if (doc == null) return Collections.emptyList();
+        String text = doc.getText();
+        if (text.trim().isEmpty()) return Collections.emptyList();
         try {
-            File file = new File(doc.uri);
+            File file = new File(doc.getUri());
             List<Problem> problems = new ArrayList<>();
-            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            if (NativeTreeSitterBridge.isAvailable()) {
                 try {
-                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "typescript", doc.text);
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                                    .getOrComputeParseResult(doc.uri, snapshot, null);
-                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
-                            .getProblems(file, pr, doc.text);
+                    ParseResult pr = LanguageServiceFacade.getInstance()
+                            .getOrComputeParseResult(doc.getUri(), doc, null);
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
@@ -368,11 +329,24 @@ public final class TsLspServer implements LspServer {
                 }
             }
             if (problems.isEmpty()) {
-                problems.addAll(BracketMatcher.findMismatches(file, doc.text));
+                problems.addAll(BracketMatcher.findMismatches(file, text));
             }
-            List<Problem> tsProblems = TsLinter.analyze(file, doc.text, ProjectIndex.getInstance());
+            List<Problem> tsProblems = TsLinter.analyze(file, text, ProjectIndex.getInstance());
             if (tsProblems != null) problems.addAll(tsProblems);
-            return DiagnosticEngine.deduplicateAndSort(file, problems);
+            List<Problem> raw = DiagnosticEngine.deduplicateAndSort(file, problems);
+            if (raw == null || raw.isEmpty()) return Collections.emptyList();
+
+            List<Diagnostic> result = new ArrayList<>(raw.size());
+            for (Problem p : raw) {
+                int line = Math.max(0, p.getLine() - 1);
+                int col = Math.max(0, p.getColumn() - 1);
+                int len = Math.max(1, p.getLength());
+                LspRange range = new LspRange(new LspPosition(line, col), new LspPosition(line, col + len));
+                DiagnosticSeverity sev = mapSeverity(p.getSeverity());
+                String diagCode = p.getCode() != null ? p.getCode() : "";
+                result.add(new Diagnostic(range, sev, diagCode, "ts", p.getMessage()));
+            }
+            return result;
         } catch (Throwable t) {
             return Collections.emptyList();
         }
@@ -385,19 +359,21 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<LspLocation> definition(DefinitionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        LspLocation loc = definition(doc, new LspPosition(params.position.line, params.position.character));
+        LspLocation loc = definition(doc, params.position);
         return loc != null ? Collections.singletonList(loc) : Collections.emptyList();
     }
 
     @Override
-    public LspLocation definition(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public LspLocation definition(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, null);
 
@@ -405,14 +381,11 @@ public final class TsLspServer implements LspServer {
             for (int i = 1; i < tree.nodeCount; i++) {
                 if (tree.nodeType[i] == JsSyntaxTree.N_IMPORT) {
                     if (offset >= tree.nodeStart[i] && offset <= tree.nodeEnd[i]) {
-                        // Delegate import symbol and module path resolution to jsLspServer
-                        if (jsLspServer != null) {
-                            LspLocation jsDef = jsLspServer.definition(doc, pos);
-                            if (jsDef != null) return jsDef;
-                        }
+                        LspLocation jsDef = jsLspServer.definition(doc, pos);
+                        if (jsDef != null) return jsDef;
                         String importPath = tree.nodeName[i];
                         if (importPath != null && !importPath.isEmpty()) {
-                            LspLocation resolved = ModuleResolver.resolveModulePath(doc.uri, importPath);
+                            LspLocation resolved = ModuleResolver.resolveModulePath(uri, importPath);
                             if (resolved != null) return resolved;
                         }
                     }
@@ -420,14 +393,14 @@ public final class TsLspServer implements LspServer {
             }
         }
 
-        String word = extractWord(doc.text, offset);
+        String word = extractWord(text, offset);
         if (word.isEmpty()) return null;
 
-        // Check local constructor, function, or imported declaration
         if (tree != null) {
             for (int i = 1; i < tree.nodeCount; i++) {
                 int t = tree.nodeType[i];
-                if ((t == JsSyntaxTree.N_CLASS_DECL || t == JsSyntaxTree.N_FUNC_DECL || t == JsSyntaxTree.N_VAR_DECL) && word.equals(tree.nodeName[i])) {
+                if ((t == JsSyntaxTree.N_CLASS_DECL || t == JsSyntaxTree.N_FUNC_DECL || t == JsSyntaxTree.N_VAR_DECL)
+                        && word.equals(tree.nodeName[i])) {
                     if (tree.nodeParent[i] > 0 && tree.nodeType[tree.nodeParent[i]] == JsSyntaxTree.N_IMPORT) {
                         String modPath = tree.nodeName[tree.nodeParent[i]];
                         String expName = word;
@@ -439,16 +412,11 @@ public final class TsLspServer implements LspServer {
                                 expName = typeAnn.substring(colon + 1);
                             }
                         }
-                        if (jsLspServer != null) {
-                            LspLocation crossLoc = jsLspServer.resolveImportedSymbolDefinition(doc.uri, modPath, expName);
-                            if (crossLoc != null) return crossLoc;
-                        }
+                        LspLocation crossLoc = jsLspServer.resolveImportedSymbolDefinition(uri, modPath, expName);
+                        if (crossLoc != null) return crossLoc;
                     }
                     LspPosition p = doc.toPosition(tree.nodeStart[i]);
-                    return new LspLocation(doc.uri, new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                            new com.cocode.vcode.ide.core.lsp.model.LspPosition(p.line, p.character),
-                            new com.cocode.vcode.ide.core.lsp.model.LspPosition(p.line, p.character + word.length())
-                    ));
+                    return new LspLocation(uri, new LspRange(p, new LspPosition(p.line, p.character + word.length())));
                 }
             }
         }
@@ -460,17 +428,18 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<LspLocation> typeDefinition(TypeDefinitionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(params.position);
-        if (offset < 0 || offset > doc.text.length()) return Collections.emptyList();
+        if (offset < 0 || offset > text.length()) return Collections.emptyList();
 
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
         String targetType = null;
 
-        // If cursor is on a variable, parameter, or property: inspect declared type annotation
         if (tree != null) {
             for (int i = 1; i < tree.nodeCount; i++) {
                 if (offset >= tree.nodeStart[i] && offset <= tree.nodeEnd[i]) {
@@ -486,24 +455,21 @@ public final class TsLspServer implements LspServer {
             }
         }
 
-        // Fallback: word under cursor
         if (targetType == null || targetType.isEmpty()) {
-            targetType = extractWord(doc.text, offset);
+            targetType = extractWord(text, offset);
         }
 
         if (targetType == null || targetType.isEmpty()) return Collections.emptyList();
 
-        // 1. Look in active file for interface, type alias, enum, or class
         if (tree != null) {
             int node = TsParser.findInterfaceOrType(tree, targetType);
             if (node > 0) {
                 LspPosition p = doc.toPosition(tree.nodeStart[node]);
-                com.cocode.vcode.ide.core.lsp.model.LspPosition mp = new com.cocode.vcode.ide.core.lsp.model.LspPosition(p.line, p.character);
-                return Collections.singletonList(new LspLocation(doc.uri, new com.cocode.vcode.ide.core.lsp.model.LspRange(mp, new com.cocode.vcode.ide.core.lsp.model.LspPosition(p.line, p.character + targetType.length()))));
+                return Collections.singletonList(new LspLocation(
+                        uri, new LspRange(p, new LspPosition(p.line, p.character + targetType.length()))));
             }
         }
 
-        // 2. Search project index prioritizing .ts/.d.ts definitions
         List<LspLocation> defs = ProjectIndex.getInstance().findDefinitions(targetType);
         if (!defs.isEmpty()) {
             for (LspLocation loc : defs) {
@@ -514,13 +480,14 @@ public final class TsLspServer implements LspServer {
             return Collections.singletonList(defs.get(0));
         }
 
-        // 3. Search package .d.ts declarations from node_modules
         String rootPath = ProjectIndex.getInstance().getProjectRoot();
         File projectRoot = rootPath != null ? new File(rootPath) : null;
         if (projectRoot != null) {
             File dts = TypeDefinitionIndexer.resolveTypeDefinitionFile(projectRoot, targetType);
             if (dts != null && dts.exists()) {
-                return Collections.singletonList(new LspLocation("file://" + dts.getAbsolutePath(), 0, 0, 0, 0));
+                return Collections.singletonList(new LspLocation(
+                        "file://" + dts.getAbsolutePath(),
+                        new LspRange(new LspPosition(0, 0), new LspPosition(0, 0))));
             }
         }
 
@@ -544,8 +511,8 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<CodeAction> codeAction(CodeActionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
         List<CodeAction> actions = new ArrayList<>();
@@ -557,23 +524,28 @@ public final class TsLspServer implements LspServer {
                 String code = diag.code != null ? diag.code : "";
                 String msg = diag.message != null ? diag.message : "";
 
-                // 1. ts-implement-interface: Generate missing interface method stubs
                 if (ProblemCode.TS_INTERFACE_NOT_IMPLEMENTED.name().equals(code) || msg.contains("incorrectly implements interface")) {
                     CodeAction ca = createImplementInterfaceAction(doc, tree, diag);
                     if (ca != null) actions.add(ca);
                 }
 
-                // 2. ts-add-missing-properties: Add missing interface properties to object literal
                 if (ProblemCode.TS_MISSING_PROPERTIES.name().equals(code) || msg.contains("missing required property")) {
-                    CodeAction ca = createAddMissingPropertiesAction(doc, tree, diag);
+                    CodeAction ca = createAddMissingPropertiesAction(doc, diag);
                     if (ca != null) actions.add(ca);
                 }
 
-                // 3. ts-replace-any: Replace 'as any' with 'unknown'
                 if (ProblemCode.TS_EXPLICIT_ANY.name().equals(code) && msg.contains("'as any'")) {
                     TextEdit edit = new TextEdit(diag.range, "as unknown");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
-                    actions.add(new CodeAction("Replace 'as any' with 'as unknown'", CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
+                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.getUri(), Collections.singletonList(edit)));
+                    actions.add(new CodeAction(
+                            "Replace 'as any' with 'as unknown'",
+                            CodeActionKind.QUICKFIX,
+                            Collections.singletonList(diag),
+                            true,
+                            wsEdit,
+                            null,
+                            null
+                    ));
                 }
             }
         }
@@ -581,26 +553,19 @@ public final class TsLspServer implements LspServer {
         return actions;
     }
 
-    private CodeAction createImplementInterfaceAction(LspDocument doc, JsSyntaxTree tree, Diagnostic diag) {
+    private CodeAction createImplementInterfaceAction(TextSnapshot doc, JsSyntaxTree tree, Diagnostic diag) {
         if (doc == null || tree == null || diag == null) return null;
         String msg = diag.message != null ? diag.message : "";
 
-        // Format: "Class 'Foo' incorrectly implements interface 'IFoo'. Missing method: 'run'"
-        String className = null;
-        String ifaceName = null;
-        String missingMethod = null;
-
         Pattern p = Pattern.compile("Class '([^']+)' incorrectly implements interface '([^']+)'. Missing method: '([^']+)'");
         Matcher m = p.matcher(msg);
-        if (m.find()) {
-            className = m.group(1);
-            ifaceName = m.group(2);
-            missingMethod = m.group(3);
-        }
+        if (!m.find()) return null;
 
+        String className = m.group(1);
+        String ifaceName = m.group(2);
+        String missingMethod = m.group(3);
         if (className == null || missingMethod == null) return null;
 
-        // Locate class node in AST
         int classNode = -1;
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL && className.equals(tree.nodeName[i])) {
@@ -610,11 +575,11 @@ public final class TsLspServer implements LspServer {
         }
         if (classNode <= 0) return null;
 
-        // Find closing brace of class
+        String text = doc.getText();
         int classEnd = tree.nodeEnd[classNode];
         int closeBraceIdx = -1;
         for (int idx = classEnd - 1; idx >= tree.nodeStart[classNode]; idx--) {
-            if (doc.text.charAt(idx) == '}') {
+            if (text.charAt(idx) == '}') {
                 closeBraceIdx = idx;
                 break;
             }
@@ -622,35 +587,49 @@ public final class TsLspServer implements LspServer {
         if (closeBraceIdx == -1) return null;
 
         String stub = "\n    " + missingMethod + "(): void {\n        throw new Error(\"Method not implemented.\");\n    }\n";
-        com.cocode.vcode.ide.core.lsp.model.LspPosition insertPos = doc.toModelPosition(closeBraceIdx);
-        TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(insertPos, insertPos), stub);
-        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+        LspPosition insertPos = doc.toPosition(closeBraceIdx);
+        TextEdit edit = new TextEdit(new LspRange(insertPos, insertPos), stub);
+        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.getUri(), Collections.singletonList(edit)));
 
-        return new CodeAction("Implement missing method '" + missingMethod + "()' of interface '" + ifaceName + "'",
-                CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null);
+        return new CodeAction(
+                "Implement missing method '" + missingMethod + "()' of interface '" + ifaceName + "'",
+                CodeActionKind.QUICKFIX,
+                Collections.singletonList(diag),
+                true,
+                wsEdit,
+                null,
+                null
+        );
     }
 
-    private CodeAction createAddMissingPropertiesAction(LspDocument doc, JsSyntaxTree tree, Diagnostic diag) {
+    private CodeAction createAddMissingPropertiesAction(TextSnapshot doc, Diagnostic diag) {
         if (doc == null || diag == null) return null;
         String msg = diag.message != null ? diag.message : "";
 
-        // Format: "Type '{ ... }' is missing required property 'name' from interface 'IUser'"
         Pattern p = Pattern.compile("missing required property '([^']+)'");
         Matcher m = p.matcher(msg);
         if (!m.find()) return null;
         String propName = m.group(1);
 
+        String text = doc.getText();
         int offset = doc.toOffset(diag.range.start);
-        int braceIdx = doc.text.indexOf('{', offset);
+        int braceIdx = text.indexOf('{', offset);
         if (braceIdx == -1) return null;
 
         String stub = "\n    " + propName + ": \"\",";
-        com.cocode.vcode.ide.core.lsp.model.LspPosition insertPos = doc.toModelPosition(braceIdx + 1);
-        TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(insertPos, insertPos), stub);
-        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+        LspPosition insertPos = doc.toPosition(braceIdx + 1);
+        TextEdit edit = new TextEdit(new LspRange(insertPos, insertPos), stub);
+        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.getUri(), Collections.singletonList(edit)));
 
-        return new CodeAction("Add missing required property '" + propName + "'",
-                CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null);
+        return new CodeAction(
+                "Add missing required property '" + propName + "'",
+                CodeActionKind.QUICKFIX,
+                Collections.singletonList(diag),
+                true,
+                wsEdit,
+                null,
+                null
+        );
     }
 
     // -------------------------------------------------------------------------
@@ -660,8 +639,8 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<DocumentSymbol> documentSymbol(DocumentSymbolParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
@@ -680,11 +659,11 @@ public final class TsLspServer implements LspServer {
         return symbols;
     }
 
-    private DocumentSymbol buildDocumentSymbol(JsSyntaxTree tree, int node, LspDocument doc) {
+    private DocumentSymbol buildDocumentSymbol(JsSyntaxTree tree, int node, TextSnapshot doc) {
         if (node <= 0 || node >= tree.nodeCount) return null;
         int type = tree.nodeType[node];
         String name = tree.nodeName[node];
-        SymbolKind kind = null;
+        SymbolKind kind;
         String detail = null;
 
         switch (type) {
@@ -736,16 +715,11 @@ public final class TsLspServer implements LspServer {
             else return null;
         }
 
-        int start = Math.max(0, Math.min(tree.nodeStart[node], doc.text.length()));
-        int end = Math.max(start, Math.min(tree.nodeEnd[node], doc.text.length()));
-        com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                doc.toModelPosition(start),
-                doc.toModelPosition(end)
-        );
-        com.cocode.vcode.ide.core.lsp.model.LspRange selRange = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                doc.toModelPosition(start),
-                doc.toModelPosition(Math.min(start + name.length(), end))
-        );
+        String text = doc.getText();
+        int start = Math.max(0, Math.min(tree.nodeStart[node], text.length()));
+        int end = Math.max(start, Math.min(tree.nodeEnd[node], text.length()));
+        LspRange range = doc.toRange(start, end);
+        LspRange selRange = doc.toRange(start, Math.min(start + name.length(), end));
 
         List<DocumentSymbol> children = new ArrayList<>();
         int ch = tree.nodeChild[node];
@@ -764,7 +738,7 @@ public final class TsLspServer implements LspServer {
     // Semantic Tokens
     // -------------------------------------------------------------------------
 
-    private static class RawToken implements Comparable<RawToken> {
+    private static final class RawToken implements Comparable<RawToken> {
         final int line;
         final int character;
         final int length;
@@ -789,15 +763,16 @@ public final class TsLspServer implements LspServer {
     @Override
     public SemanticTokens semanticTokens(SemanticTokensParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return new SemanticTokens(new int[0]);
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return new SemanticTokens(new int[0]);
         if (token != null && token.isCancelled()) return null;
 
-        TokenStream stream = JsLexer.tokenize(doc.text);
+        String text = doc.getText();
+        TokenStream stream = JsLexer.tokenize(text);
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
 
         List<RawToken> rawTokens = new ArrayList<>();
-        int len = doc.text.length();
+        int len = text.length();
 
         for (int i = 0; i < stream.length && i < len; ) {
             if (token != null && token.isCancelled()) return null;
@@ -907,19 +882,18 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<TextEdit> formatting(DocumentFormattingParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        String formatted = new TsFormatter().format(doc.text);
-        if (formatted != null && !doc.text.endsWith("\n") && formatted.endsWith("\n")) {
+        String text = doc.getText();
+        String formatted = new TsFormatter().format(text);
+        if (formatted != null && !text.endsWith("\n") && formatted.endsWith("\n")) {
             formatted = formatted.substring(0, formatted.length() - 1);
         }
-        if (formatted == null || formatted.equals(doc.text)) return Collections.emptyList();
+        if (formatted == null || formatted.equals(text)) return Collections.emptyList();
 
-        com.cocode.vcode.ide.core.lsp.model.LspPosition start = new com.cocode.vcode.ide.core.lsp.model.LspPosition(0, 0);
-        com.cocode.vcode.ide.core.lsp.model.LspPosition end = doc.toModelPosition(doc.text.length());
-        return Collections.singletonList(new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(start, end), formatted));
+        return Collections.singletonList(new TextEdit(doc.toRange(0, text.length()), formatted));
     }
 
     // -------------------------------------------------------------------------
@@ -929,12 +903,23 @@ public final class TsLspServer implements LspServer {
     @Override
     public Hover hover(HoverParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return null;
         if (token != null && token.isCancelled()) return null;
 
-        int offset = doc.toOffset(params.position);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        return hoverInternal(doc, params.position, token);
+    }
+
+    @Override
+    public Hover hover(TextSnapshot doc, LspPosition pos) {
+        return hoverInternal(doc, pos, null);
+    }
+
+    private Hover hoverInternal(TextSnapshot doc, LspPosition pos, CancellationToken token) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
+        int offset = doc.toOffset(pos);
+        if (offset < 0 || offset > text.length()) return null;
 
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
         if (tree != null) {
@@ -942,96 +927,58 @@ public final class TsLspServer implements LspServer {
                 if (offset >= tree.nodeStart[i] && offset <= tree.nodeEnd[i]) {
                     int t = tree.nodeType[i];
                     String name = tree.nodeName[i];
-                    if (t == JsSyntaxTree.N_INTERFACE) {
-                        String snippet = TsParser.extractTypeSnippet(doc.text, tree, i);
+                    if (t == JsSyntaxTree.N_INTERFACE || t == JsSyntaxTree.N_TYPE_ALIAS || t == JsSyntaxTree.N_ENUM) {
+                        String snippet = TsParser.extractTypeSnippet(text, tree, i);
                         if (snippet != null) {
-                            return new Hover(new MarkupContent("markdown", "```typescript\n" + snippet + "\n```"), toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
-                        }
-                    } else if (t == JsSyntaxTree.N_TYPE_ALIAS) {
-                        String snippet = TsParser.extractTypeSnippet(doc.text, tree, i);
-                        if (snippet != null) {
-                            return new Hover(new MarkupContent("markdown", "```typescript\n" + snippet + "\n```"), toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
-                        }
-                    } else if (t == JsSyntaxTree.N_ENUM) {
-                        String snippet = TsParser.extractTypeSnippet(doc.text, tree, i);
-                        if (snippet != null) {
-                            return new Hover(new MarkupContent("markdown", "```typescript\n" + snippet + "\n```"), toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
+                            return new Hover(
+                                    MarkupContent.markdown("```typescript\n" + snippet + "\n```"),
+                                    toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
                         }
                     } else if (t == JsSyntaxTree.N_VAR_DECL || t == JsSyntaxTree.N_PARAM) {
                         String ann = tree.nodeTypeAnn[i];
                         if (ann != null && !ann.isEmpty() && name != null) {
-                            String displayType = com.cocode.vcode.ide.core.language.js.JsTypeInference.toDisplayType(ann);
-                            return new Hover(new MarkupContent("markdown", "```typescript\n(variable) " + name + ": " + displayType + "\n```"), toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
+                            String displayType = JsTypeInference.toDisplayType(ann);
+                            return new Hover(
+                                    MarkupContent.markdown("```typescript\n(variable) " + name + ": " + displayType + "\n```"),
+                                    toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
                         }
                     }
                 }
             }
         }
 
-        String word = extractWord(doc.text, offset);
+        String word = extractWord(text, offset);
         if (!word.isEmpty()) {
-            // Check indexed .d.ts dependency symbols
             ProjectSymbolIndex psi = ProjectIndex.getInstance() != null ? ProjectSymbolIndex.getInstance() : null;
             if (psi != null) {
-                Map<String, List<com.cocode.vcode.ide.core.model.CompletionItem>> depExports = psi.getDependencyExports();
-                for (Map.Entry<String, List<com.cocode.vcode.ide.core.model.CompletionItem>> entry : depExports.entrySet()) {
-                    for (com.cocode.vcode.ide.core.model.CompletionItem ci : entry.getValue()) {
+                Map<String, List<CompletionItem>> depExports = psi.getDependencyExports();
+                for (Map.Entry<String, List<CompletionItem>> entry : depExports.entrySet()) {
+                    for (CompletionItem ci : entry.getValue()) {
                         if (word.equals(ci.getLabel())) {
                             String sig = ci.getDetail() != null ? ci.getDetail() : word;
                             String md = "```typescript\n(" + entry.getKey() + " declaration) " + word + ": " + sig + "\n```";
-                            return new Hover(new MarkupContent("markdown", md), null);
+                            return new Hover(MarkupContent.markdown(md), null);
                         }
                     }
                 }
             }
         }
 
-        HoverInfo legacy = jsLspServer.hover(doc, new LspPosition(params.position.line, params.position.character));
-        if (legacy != null && legacy.getMarkdownContent() != null) {
-            return new Hover(new MarkupContent("markdown", legacy.getMarkdownContent()), null);
-        }
-
-        return null;
-    }
-
-    @Override
-    public HoverInfo hover(LspDocument doc, LspPosition pos) {
-        if (doc == null || pos == null) return null;
-        Hover h = hover(new HoverParams(new TextDocumentIdentifier(doc.uri), new com.cocode.vcode.ide.core.lsp.model.LspPosition(pos.line, pos.character)), null);
-        if (h != null && h.contents != null) {
-            return new HoverInfo(null, h.contents.value);
-        }
         return jsLspServer.hover(doc, pos);
     }
 
     @Override
     public SignatureHelp signatureHelp(SignatureHelpParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return null;
         if (token != null && token.isCancelled()) return null;
 
-        LspSignatureHelp leg = signatureHelp(doc, new LspPosition(params.position.line, params.position.character));
-        if (leg == null || leg.signatures == null || leg.signatures.isEmpty()) return null;
-
-        List<SignatureInformation> sigs = new ArrayList<>();
-        for (LspSignatureHelp.LspSignatureInformation si : leg.signatures) {
-            List<ParameterInformation> paramsInfo = new ArrayList<>();
-            if (si.parameters != null) {
-                for (LspSignatureHelp.LspParameterInformation pi : si.parameters) {
-                    paramsInfo.add(new ParameterInformation(pi.label, pi.documentation));
-                }
-            }
-            MarkupContent sigDoc = (si.documentation != null && !si.documentation.isEmpty())
-                    ? MarkupContent.markdown(si.documentation) : null;
-            sigs.add(new SignatureInformation(si.label, sigDoc, paramsInfo));
-        }
-
-        return new SignatureHelp(sigs, leg.activeSignature, leg.activeParameter);
+        return signatureHelp(doc, params.position);
     }
 
     @Override
-    public LspSignatureHelp signatureHelp(LspDocument doc, LspPosition pos) {
+    public SignatureHelp signatureHelp(TextSnapshot doc, LspPosition pos) {
         return JsSignatureParser.parse(doc, pos);
     }
 
@@ -1042,18 +989,20 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<LspLocation> references(ReferenceParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        return references(doc, new LspPosition(params.position.line, params.position.character));
+        return references(doc, params.position);
     }
 
     @Override
-    public List<LspLocation> references(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return Collections.emptyList();
+    public List<LspLocation> references(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return Collections.emptyList();
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(pos);
-        String word = extractWord(doc.text, Math.max(offset, 0));
+        String word = extractWord(text, Math.max(offset, 0));
         if (word.isEmpty()) return Collections.emptyList();
 
         List<LspLocation> localRefs = JsSymbolRenamer.rename(doc, pos);
@@ -1070,7 +1019,7 @@ public final class TsLspServer implements LspServer {
                 if (declScopeId > 0 || declKind == JsSyntaxTree.N_PARAM) {
                     isLocalOnly = true;
                 } else if (declScopeId == 0) {
-                    boolean isExported = isSymbolExported(tree, doc.uri, word);
+                    boolean isExported = isSymbolExported(tree, uri, word);
                     if (!isExported) {
                         isLocalOnly = true;
                     }
@@ -1089,7 +1038,7 @@ public final class TsLspServer implements LspServer {
         }
         if (projectRefs != null) {
             for (LspLocation loc : projectRefs) {
-                if (loc != null && !doc.uri.equals(loc.uri)) {
+                if (loc != null && !uri.equals(loc.uri)) {
                     combined.add(loc);
                 }
             }
@@ -1101,17 +1050,18 @@ public final class TsLspServer implements LspServer {
         List<LspLocation> result = new ArrayList<>();
         if (word == null || word.trim().isEmpty()) return result;
         String trimmed = word.trim();
-        ProjectIndex projectIndex = ProjectIndex.getInstance();
-        List<LspLocation> defs = projectIndex.findDefinitions(trimmed);
+        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        List<LspLocation> defs = pIndex.findDefinitions(trimmed);
 
         final int MAX_REFS = 100;
-        for (String uri : projectIndex.getAllUris()) {
+        for (String uri : pIndex.getAllUris()) {
             if (result.size() >= MAX_REFS) break;
-            LspDocument d = projectIndex.getDocument(uri);
-            if (d == null || d.text == null) continue;
+            TextSnapshot d = pIndex.getDocument(uri);
+            if (d == null) continue;
+            String dText = d.getText();
 
             if (uri.endsWith(".js") || uri.endsWith(".ts") || uri.endsWith(".jsx") || uri.endsWith(".tsx")) {
-                TokenStream ts = JsLexer.tokenize(d.text);
+                TokenStream ts = JsLexer.tokenize(dText);
                 int tLen = trimmed.length();
                 for (int i = 0; i < ts.length && result.size() < MAX_REFS; ) {
                     if (ts.types[i] == TokenStream.TK_IDENTIFIER) {
@@ -1121,9 +1071,9 @@ public final class TsLspServer implements LspServer {
                             end++;
                         }
                         int idLen = end - start;
-                        if (idLen == tLen && d.text.regionMatches(start, trimmed, 0, tLen)) {
-                            LspPosition posStart = SymbolExtractor.offsetToPosition(d.text, start);
-                            LspPosition posEnd = SymbolExtractor.offsetToPosition(d.text, end);
+                        if (idLen == tLen && dText.regionMatches(start, trimmed, 0, tLen)) {
+                            LspPosition posStart = SymbolExtractor.offsetToPosition(dText, start);
+                            LspPosition posEnd = SymbolExtractor.offsetToPosition(dText, end);
                             LspRange range = new LspRange(posStart, posEnd);
                             LspLocation loc = new LspLocation(uri, range);
 
@@ -1151,32 +1101,30 @@ public final class TsLspServer implements LspServer {
     @Override
     public WorkspaceEdit rename(RenameParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null || params.newName == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return null;
         if (token != null && token.isCancelled()) return null;
 
-        LspPosition legacyPos = new LspPosition(params.position.line, params.position.character);
-        return JsSymbolRenamer.renameWorkspace(doc, legacyPos, params.newName);
+        return JsSymbolRenamer.renameWorkspace(doc, params.position, params.newName);
     }
 
     @Override
-    public List<LspLocation> rename(LspDocument doc, LspPosition pos) {
+    public List<LspLocation> rename(TextSnapshot doc, LspPosition pos) {
         return JsSymbolRenamer.rename(doc, pos);
     }
 
-    private JsSyntaxTree getOrComputeSyntaxTree(LspDocument doc, CancellationToken token) {
-        if (doc == null || doc.text == null) return null;
+    private JsSyntaxTree getOrComputeSyntaxTree(TextSnapshot doc, CancellationToken token) {
+        if (doc == null) return null;
         JsSyntaxTree tree = null;
-        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.uri);
+        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.getUri());
         if (snapshot != null) {
-            com.cocode.vcode.ide.core.language.ParseResult pr =
-                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, token);
+            ParseResult pr = LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.getUri(), snapshot, token);
             if (pr != null && !pr.isClosed()) {
                 tree = pr.getSyntaxTree();
             }
         }
         if (tree == null) {
-            tree = TsParser.parseFull(doc.text);
+            tree = TsParser.parseFull(doc.getText());
         }
         if (tree != null) {
             tree.buildNodesByOffset();
@@ -1202,40 +1150,38 @@ public final class TsLspServer implements LspServer {
     @Override
     public LspRange prepareRename(PrepareRenameParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return null;
 
+        String text = doc.getText();
         int offset = doc.toOffset(params.position);
-        String word = extractWord(doc.text, offset);
+        String word = extractWord(text, offset);
         if (word.isEmpty()) return null;
 
         int wordStart = offset;
-        while (wordStart > 0 && isWordChar(doc.text.charAt(wordStart - 1))) wordStart--;
-        com.cocode.vcode.ide.core.lsp.model.LspPosition s = doc.toModelPosition(wordStart);
-        com.cocode.vcode.ide.core.lsp.model.LspPosition e = doc.toModelPosition(wordStart + word.length());
-        return new LspRange(s, e);
+        while (wordStart > 0 && isWordChar(text.charAt(wordStart - 1))) wordStart--;
+        return doc.toRange(wordStart, wordStart + word.length());
     }
 
     @Override
     public List<DocumentHighlight> documentHighlight(DocumentHighlightParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
+        String text = doc.getText();
         int offset = doc.toOffset(params.position);
-        String word = extractWord(doc.text, offset);
+        String word = extractWord(text, offset);
         if (word.isEmpty()) return Collections.emptyList();
 
         List<DocumentHighlight> highlights = new ArrayList<>();
-        int idx = doc.text.indexOf(word);
+        int idx = text.indexOf(word);
         while (idx >= 0) {
-            boolean leftOk = (idx == 0) || !isWordChar(doc.text.charAt(idx - 1));
-            boolean rightOk = (idx + word.length() >= doc.text.length()) || !isWordChar(doc.text.charAt(idx + word.length()));
+            boolean leftOk = (idx == 0) || !isWordChar(text.charAt(idx - 1));
+            boolean rightOk = (idx + word.length() >= text.length()) || !isWordChar(text.charAt(idx + word.length()));
             if (leftOk && rightOk) {
-                com.cocode.vcode.ide.core.lsp.model.LspPosition s = doc.toModelPosition(idx);
-                com.cocode.vcode.ide.core.lsp.model.LspPosition e = doc.toModelPosition(idx + word.length());
-                highlights.add(new DocumentHighlight(new com.cocode.vcode.ide.core.lsp.model.LspRange(s, e)));
+                highlights.add(new DocumentHighlight(doc.toRange(idx, idx + word.length())));
             }
-            idx = doc.text.indexOf(word, idx + 1);
+            idx = text.indexOf(word, idx + 1);
         }
         return highlights;
     }
@@ -1249,10 +1195,11 @@ public final class TsLspServer implements LspServer {
     // Utilities
     // -------------------------------------------------------------------------
 
-    private static com.cocode.vcode.ide.core.lsp.model.LspRange toModelRange(LspDocument doc, int startOffset, int endOffset) {
-        int s = Math.max(0, Math.min(startOffset, doc.text.length()));
-        int e = Math.max(s, Math.min(endOffset, doc.text.length()));
-        return new com.cocode.vcode.ide.core.lsp.model.LspRange(doc.toModelPosition(s), doc.toModelPosition(e));
+    private static LspRange toModelRange(TextSnapshot doc, int startOffset, int endOffset) {
+        int len = doc.getText().length();
+        int s = Math.max(0, Math.min(startOffset, len));
+        int e = Math.max(s, Math.min(endOffset, len));
+        return doc.toRange(s, e);
     }
 
     private static String extractWord(String text, int offset) {
@@ -1268,24 +1215,14 @@ public final class TsLspServer implements LspServer {
         return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
-    private static CompletionItemKind mapCompletionKind(com.cocode.vcode.ide.core.model.CompletionItem.Type type) {
-        if (type == null) return CompletionItemKind.TEXT;
-        switch (type) {
-            case FUNCTION: return CompletionItemKind.FUNCTION;
-            case KEYWORD: return CompletionItemKind.KEYWORD;
-            case VALUE: return CompletionItemKind.VARIABLE;
-            case SNIPPET: return CompletionItemKind.SNIPPET;
-            default: return CompletionItemKind.TEXT;
-        }
-    }
-
     private static DiagnosticSeverity mapSeverity(Problem.Severity severity) {
         if (severity == null) return DiagnosticSeverity.INFORMATION;
         switch (severity) {
             case ERROR: return DiagnosticSeverity.ERROR;
             case WARNING: return DiagnosticSeverity.WARNING;
-            case INFO: return DiagnosticSeverity.INFORMATION;
-            default: return DiagnosticSeverity.INFORMATION;
+            case INFO:
+            default:
+                return DiagnosticSeverity.INFORMATION;
         }
     }
 }

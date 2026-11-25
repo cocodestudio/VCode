@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.model.Problem;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 public abstract class BaseJsAstTest {
 
@@ -42,7 +43,7 @@ public abstract class BaseJsAstTest {
         JsSemanticLinter.analyze(mockFile, code, tokens, tree, scopeTree, mockIndex, problems);
     }
 
-    protected List<com.cocode.vcode.ide.core.model.CompletionItem> getCompletions(String code, int offset) {
+    protected List<CompletionItem> getCompletions(String code, int offset) {
         JsAutoCompleteEngine engine = new JsAutoCompleteEngine(null);
         return engine.getSuggestions(code, offset);
     }

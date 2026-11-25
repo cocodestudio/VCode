@@ -1,8 +1,9 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
+import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 
 import org.junit.Before;
@@ -11,7 +12,7 @@ import org.junit.Test;
 import java.util.List;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.io.File;
 
@@ -36,13 +37,13 @@ public class HtmlLspServerTest {
 
     @Test
     public void testDiagnostics() {
-        LspDocument doc = new LspDocument("/test.html", "<div><span>unclosed</div>", "html", 1);
-        List<Problem> problems = server.diagnostics(doc);
+        TextSnapshot doc = new TextSnapshot("/test.html", 1, "html", "<div><span>unclosed</div>");
+        List<Diagnostic> problems = server.diagnostics(doc);
         
         assertNotNull(problems);
         boolean foundUnclosed = false;
-        for (Problem p : problems) {
-            if (p.getMessage().toLowerCase().contains("unclosed") && p.getSeverity() == Problem.Severity.ERROR) {
+        for (Diagnostic d : problems) {
+            if (d.message.toLowerCase().contains("unclosed") && d.severity == DiagnosticSeverity.ERROR) {
                 foundUnclosed = true;
             }
         }
@@ -54,30 +55,30 @@ public class HtmlLspServerTest {
         File htmlFile = new File("src/test_project/index.html").getAbsoluteFile();
         File cssFile = new File("src/test_project/styles.css").getAbsoluteFile();
 
-        ProjectIndex.getInstance().updateDocument(new LspDocument(cssFile.getAbsolutePath(), ".container { display: flex; }\n#unlinked-id { color: red; }", "css", 1));
+        ProjectIndex.getInstance().updateDocument(new TextSnapshot(cssFile.getAbsolutePath(), 1, "css", ".container { display: flex; }\n#unlinked-id { color: red; }"));
         ProjectSymbolIndex.getInstance().invalidateFile(cssFile.getAbsolutePath());
 
         // HTML without linked CSS
         String html = "<!DOCTYPE html>\n<html><head></head><body><div class=\"\"></div></body></html>";
-        LspDocument doc = new LspDocument(htmlFile.getAbsolutePath(), html, "html", 1);
+        TextSnapshot doc = new TextSnapshot(htmlFile.getAbsolutePath(), 1, "html", html);
         int classCursor = html.indexOf("class=\"\"") + 7;
         LspPosition pos = doc.toPosition(classCursor);
 
-        List<LspCompletionItem> items = server.completion(doc, pos);
-        for (LspCompletionItem item : items) {
+        List<CompletionItem> items = server.completion(doc, pos);
+        for (CompletionItem item : items) {
             assertFalse("Unlinked CSS class 'container' must NOT appear in HTML class completion via LSP server",
                     "container".equals(item.label));
         }
 
         // HTML WITH linked CSS
         String htmlWithLink = "<!DOCTYPE html>\n<html><head><link rel=\"stylesheet\" href=\"styles.css\"></head><body><div class=\"\"></div></body></html>";
-        LspDocument docWithLink = new LspDocument(htmlFile.getAbsolutePath(), htmlWithLink, "html", 2);
+        TextSnapshot docWithLink = new TextSnapshot(htmlFile.getAbsolutePath(), 2, "html", htmlWithLink);
         int linkedClassCursor = htmlWithLink.indexOf("class=\"\"") + 7;
         LspPosition posWithLink = docWithLink.toPosition(linkedClassCursor);
 
-        List<LspCompletionItem> itemsWithLink = server.completion(docWithLink, posWithLink);
+        List<CompletionItem> itemsWithLink = server.completion(docWithLink, posWithLink);
         boolean foundContainer = false;
-        for (LspCompletionItem item : itemsWithLink) {
+        for (CompletionItem item : itemsWithLink) {
             if ("container".equals(item.label)) {
                 foundContainer = true;
                 break;

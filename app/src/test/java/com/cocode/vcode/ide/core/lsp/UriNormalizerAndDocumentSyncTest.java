@@ -3,10 +3,13 @@ package com.cocode.vcode.ide.core.lsp;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.views.CodeEditText;
 
@@ -38,7 +41,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Verifies canonical URI normalization across {@link DocumentStore} and {@link LspDocumentManager},
+ * Verifies canonical URI normalization across {@link DocumentStore} and {@link LanguageServiceFacade},
  * single-source-of-truth snapshot sharing, and synchronous debounce flushing in {@link LspEditorBridge}.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -50,13 +53,11 @@ public class UriNormalizerAndDocumentSyncTest {
     @Before
     public void setUp() {
         DocumentStore.getInstance().clear();
-        LspDocumentManager.getInstance().clear();
     }
 
     @After
     public void tearDown() {
         DocumentStore.getInstance().clear();
-        LspDocumentManager.getInstance().clear();
     }
 
     @Test
@@ -125,22 +126,22 @@ public class UriNormalizerAndDocumentSyncTest {
     }
 
     @Test
-    public void testLspDocumentManager_readsDirectlyFromDocumentStoreWithoutDuplicateText() throws IOException {
+    public void testDocumentStore_resolvesDirectlyAcrossRawAndFileUrisWithoutDuplicateText() throws IOException {
         File file = tempFolder.newFile("shared.js");
         String rawUri = file.getAbsolutePath();
         String fileUri = file.toURI().toString();
 
         TextSnapshot snapV1 = DocumentStore.getInstance().openDocument(fileUri, "javascript", 1, "const x = 1;\n");
-        LspDocument docV1 = LspDocumentManager.getInstance().getDocument(rawUri);
-        assertNotNull(docV1);
-        assertEquals(1, docV1.version);
-        assertEquals("javascript", docV1.languageId);
-        assertSame("LspDocument view must share TextSnapshot's String without duplicating storage",
-                snapV1.getText(), docV1.getText());
-        assertSame("Repeated getDocument calls for the same snapshot must return cached LspDocument",
-                docV1, LspDocumentManager.getInstance().getDocument(fileUri));
+        TextSnapshot resolvedV1 = LanguageServiceFacade.getInstance().resolveSnapshot(rawUri);
+        assertNotNull(resolvedV1);
+        assertEquals(1, resolvedV1.getVersion());
+        assertEquals("javascript", resolvedV1.getLanguageId());
+        assertSame("Facade snapshot resolution must share DocumentStore's TextSnapshot String without copying",
+                snapV1.getText(), resolvedV1.getText());
+        assertSame("Repeated lookups across raw and file URIs must return the same TextSnapshot",
+                snapV1, DocumentStore.getInstance().getSnapshot(rawUri));
 
-        // Mutate via DocumentStore and confirm LspDocumentManager immediately reflects v2
+        // Mutate via DocumentStore and confirm resolveSnapshot immediately reflects v2
         DocumentStore.getInstance().applyChange(
                 fileUri,
                 2,
@@ -149,18 +150,18 @@ public class UriNormalizerAndDocumentSyncTest {
                 "42"
         );
         TextSnapshot snapV2 = DocumentStore.getInstance().getSnapshot(rawUri);
-        LspDocument docV2 = LspDocumentManager.getInstance().getDocument(rawUri);
+        TextSnapshot resolvedV2 = LanguageServiceFacade.getInstance().resolveSnapshot(rawUri);
         assertNotNull(snapV2);
-        assertNotNull(docV2);
-        assertNotSame(docV1, docV2);
-        assertEquals(2, docV2.version);
-        assertEquals("const x = 42;\n", docV2.getText());
-        assertSame(snapV2.getText(), docV2.getText());
+        assertNotNull(resolvedV2);
+        assertNotSame(snapV1, resolvedV2);
+        assertEquals(2, resolvedV2.getVersion());
+        assertEquals("const x = 42;\n", resolvedV2.getText());
+        assertSame(snapV2.getText(), resolvedV2.getText());
 
-        // Closing in DocumentStore evicts LspDocumentManager view
+        // Closing in DocumentStore evicts snapshot cleanly
         DocumentStore.getInstance().closeDocument(fileUri);
-        assertNull(LspDocumentManager.getInstance().getDocument(rawUri));
-        assertFalse(LspDocumentManager.getInstance().isDocumentOpen(fileUri));
+        assertNull(DocumentStore.getInstance().getSnapshot(rawUri));
+        assertFalse(DocumentStore.getInstance().isDocumentOpen(fileUri));
     }
 
     @Test
@@ -189,9 +190,9 @@ public class UriNormalizerAndDocumentSyncTest {
             int versionAfterKeystroke = bridge.docVersion.get();
 
             // Before the 75ms debounce fires, invoke flushPendingChangesSync() / requestHover()
-            bridge.requestHover(new LspCallback<HoverInfo>() {
+            bridge.requestHover(new LspCallback<Hover>() {
                 @Override
-                public void onResult(HoverInfo result) {
+                public void onResult(Hover result) {
                 }
 
                 @Override
@@ -242,12 +243,12 @@ public class UriNormalizerAndDocumentSyncTest {
 
             AtomicInteger deliveredCount = new AtomicInteger(0);
             AtomicBoolean errorDelivered = new AtomicBoolean(false);
-            AtomicReference<List<LspCompletionItem>> itemsRef = new AtomicReference<>();
+            AtomicReference<List<CompletionItem>> itemsRef = new AtomicReference<>();
             CountDownLatch settledLatch = new CountDownLatch(1);
 
-            bridge.requestCompletion(new LspCallback<List<LspCompletionItem>>() {
+            bridge.requestCompletion(new LspCallback<List<CompletionItem>>() {
                 @Override
-                public void onResult(List<LspCompletionItem> result) {
+                public void onResult(List<CompletionItem> result) {
                     deliveredCount.incrementAndGet();
                     itemsRef.set(result);
                     settledLatch.countDown();

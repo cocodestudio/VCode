@@ -1,8 +1,8 @@
 package com.cocode.vcode.ide.core.navigation;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -105,8 +105,8 @@ public class ImportNavigationTest {
         String mainCode = "import { calculateTotal } from './utils.js';\nlet res = calculateTotal([]);\n";
         FileUtils.writeFile(mainFile, mainCode);
 
-        LspDocument utilsDoc = new LspDocument(utilsFile.getAbsolutePath(), utilsCode, "javascript", 1);
-        LspDocument mainDoc = new LspDocument(mainFile.getAbsolutePath(), mainCode, "javascript", 1);
+        TextSnapshot utilsDoc = new TextSnapshot(utilsFile.getAbsolutePath(), 1, "javascript", utilsCode);
+        TextSnapshot mainDoc = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", mainCode);
 
         ProjectIndex.getInstance().updateDocument(utilsDoc);
         ProjectIndex.getInstance().updateDocument(mainDoc);
@@ -153,8 +153,8 @@ public class ImportNavigationTest {
         String mainCode = "import {\n       calculateTotal,\n       data\n} from './utils.js';\nlet res = calculateTotal(data);\n";
         FileUtils.writeFile(mainFile, mainCode);
 
-        LspDocument utilsDoc = new LspDocument(utilsFile.getAbsolutePath(), utilsCode, "javascript", 1);
-        LspDocument mainDoc = new LspDocument(mainFile.getAbsolutePath(), mainCode, "javascript", 1);
+        TextSnapshot utilsDoc = new TextSnapshot(utilsFile.getAbsolutePath(), 1, "javascript", utilsCode);
+        TextSnapshot mainDoc = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", mainCode);
 
         ProjectIndex.getInstance().updateDocument(utilsDoc);
         ProjectIndex.getInstance().updateDocument(mainDoc);
@@ -195,7 +195,7 @@ public class ImportNavigationTest {
         String mainCode = "import { calculateTotal } from './utils.js';\ncalculateTotal();\n";
         FileUtils.writeFile(mainFile, mainCode);
 
-        LspDocument mainDoc = new LspDocument(mainFile.getAbsolutePath(), mainCode, "javascript", 1);
+        TextSnapshot mainDoc = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", mainCode);
         ProjectIndex.getInstance().updateDocument(mainDoc);
 
         // Initial resolution using disk file
@@ -235,8 +235,8 @@ public class ImportNavigationTest {
         String appCode = "import { add } from './math.js';\nlet sum = add(1, 2);\n";
         FileUtils.writeFile(appFile, appCode);
 
-        LspDocument mathDoc = new LspDocument(mathFile.getAbsolutePath(), mathCode, "javascript", 1);
-        LspDocument appDoc = new LspDocument(appFile.getAbsolutePath(), appCode, "javascript", 1);
+        TextSnapshot mathDoc = new TextSnapshot(mathFile.getAbsolutePath(), 1, "javascript", mathCode);
+        TextSnapshot appDoc = new TextSnapshot(appFile.getAbsolutePath(), 1, "javascript", appCode);
 
         ProjectIndex.getInstance().updateDocument(mathDoc);
         ProjectIndex.getInstance().updateDocument(appDoc);

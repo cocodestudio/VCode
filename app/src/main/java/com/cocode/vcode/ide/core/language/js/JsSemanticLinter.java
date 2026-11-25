@@ -5,7 +5,7 @@ import com.cocode.vcode.ide.core.diagnostic.UndeclaredVariableRule;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -407,9 +407,9 @@ public class JsSemanticLinter {
                     }
                 }
             } else if (index != null) {
-                List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = index.findDefinitions(superName);
+                List<LspLocation> defs = index.findDefinitions(superName);
                 if (defs != null) {
-                    for (com.cocode.vcode.ide.core.lsp.LspLocation loc : defs) {
+                    for (LspLocation loc : defs) {
                         if (loc == null || loc.uri == null) continue;
                         File tFile = new File(loc.uri);
                         ParseResult pr = index.getOrParseJsFile(tFile);
@@ -548,9 +548,9 @@ public class JsSemanticLinter {
 
         // Check cross-file declarations in ProjectIndex
         if (index != null) {
-            List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = index.findDefinitions(className);
+            List<LspLocation> defs = index.findDefinitions(className);
             if (defs != null) {
-                for (com.cocode.vcode.ide.core.lsp.LspLocation loc : defs) {
+                for (LspLocation loc : defs) {
                     if (loc == null || loc.uri == null) continue;
                     File tFile = new File(loc.uri);
                     ParseResult pr = index.getOrParseJsFile(tFile);

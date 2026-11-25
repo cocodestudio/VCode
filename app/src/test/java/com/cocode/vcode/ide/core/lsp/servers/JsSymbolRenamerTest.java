@@ -1,8 +1,8 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 
 import org.junit.Test;
@@ -34,7 +34,7 @@ public class JsSymbolRenamerTest {
 
     @Test
     public void testRenameThisPropertyInConstructorDoesNotChangeConstructorParam() {
-        LspDocument doc = new LspDocument("/test.js", STUDENT_CLASS_CODE, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", STUDENT_CLASS_CODE);
         int offset = STUDENT_CLASS_CODE.indexOf("this.name") + 6; // Cursor on 'name' in 'this.name'
         LspPosition pos = SymbolExtractor.offsetToPosition(STUDENT_CLASS_CODE, offset);
 
@@ -63,7 +63,7 @@ public class JsSymbolRenamerTest {
 
     @Test
     public void testRenameConstructorParamDoesNotAffectThisProperty() {
-        LspDocument doc = new LspDocument("/test.js", STUDENT_CLASS_CODE, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", STUDENT_CLASS_CODE);
         int offset = STUDENT_CLASS_CODE.indexOf("(name,") + 2; // Cursor on param 'name'
         LspPosition pos = SymbolExtractor.offsetToPosition(STUDENT_CLASS_CODE, offset);
 
@@ -88,7 +88,7 @@ public class JsSymbolRenamerTest {
 
     @Test
     public void testRenameClassMethodFromDeclarationRenamesDeclarationAndCallSites() {
-        LspDocument doc = new LspDocument("/test.js", STUDENT_CLASS_CODE, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", STUDENT_CLASS_CODE);
         int offset = STUDENT_CLASS_CODE.indexOf("getProfile()") + 2; // Cursor on declaration
         LspPosition pos = SymbolExtractor.offsetToPosition(STUDENT_CLASS_CODE, offset);
 
@@ -118,7 +118,7 @@ public class JsSymbolRenamerTest {
 
     @Test
     public void testRenameClassMethodFromCallSiteRenamesDeclarationAndCallSites() {
-        LspDocument doc = new LspDocument("/test.js", STUDENT_CLASS_CODE, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", STUDENT_CLASS_CODE);
         int offset = STUDENT_CLASS_CODE.indexOf("myClass.getProfile()") + 10; // Cursor on call site
         LspPosition pos = SymbolExtractor.offsetToPosition(STUDENT_CLASS_CODE, offset);
 
@@ -149,7 +149,7 @@ public class JsSymbolRenamerTest {
     @Test
     public void testRenameLexicalVariable() {
         String code = "let counter = 0;\ncounter++;\nconsole.log(counter);\n";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, 5); // on 'counter'
 
         List<LspLocation> locs = JsSymbolRenamer.rename(doc, pos);
@@ -176,7 +176,7 @@ public class JsSymbolRenamerTest {
                 "    this.name = name;\n" +
                 "  }\n" +
                 "}\n";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         int offset = code.indexOf("this.name") + 6; // Inside Student
         LspPosition pos = SymbolExtractor.offsetToPosition(code, offset);
 
@@ -200,7 +200,7 @@ public class JsSymbolRenamerTest {
                 "    this.role = role;\n" +
                 "  }\n" +
                 "}\n";
-        LspDocument doc = new LspDocument("/test.ts", tsCode, "typescript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.ts", 1, "typescript", tsCode);
         int offset = tsCode.indexOf("this.role") + 6;
         LspPosition pos = SymbolExtractor.offsetToPosition(tsCode, offset);
 
@@ -218,7 +218,7 @@ public class JsSymbolRenamerTest {
                 "if (typeof safeValue === \"string\") {\n" +
                 "    console.log(safeValue.toUpperCase());\n" +
                 "}\n";
-        LspDocument doc = new LspDocument("/test.ts", code, "typescript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.ts", 1, "typescript", code);
         int offset = code.indexOf("let safeValue") + 5; // On safeValue
         LspPosition pos = SymbolExtractor.offsetToPosition(code, offset);
 
@@ -243,7 +243,7 @@ public class JsSymbolRenamerTest {
                 "}\n" +
                 "\n" +
                 "let currRole: Role = Role.Admin;\n";
-        LspDocument doc = new LspDocument("/test.ts", code, "typescript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.ts", 1, "typescript", code);
         int offset = code.indexOf("enum Role") + 6; // On Role in enum
         LspPosition pos = SymbolExtractor.offsetToPosition(code, offset);
 
@@ -268,7 +268,7 @@ public class JsSymbolRenamerTest {
                 "}\n" +
                 "\n" +
                 "let currRole: Role = Role.Admin;\n";
-        LspDocument doc = new LspDocument("/test.ts", code, "typescript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.ts", 1, "typescript", code);
         int offset = code.indexOf(": Role") + 3; // Cursor directly on Role in : Role
         LspPosition pos = SymbolExtractor.offsetToPosition(code, offset);
 
@@ -294,7 +294,7 @@ public class JsSymbolRenamerTest {
                 "function printUser(u: User): User {\n" +
                 "  return u;\n" +
                 "}\n";
-        LspDocument doc = new LspDocument("/test.ts", code, "typescript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.ts", 1, "typescript", code);
         int offset = code.indexOf("interface User") + 11;
         LspPosition pos = SymbolExtractor.offsetToPosition(code, offset);
 
@@ -322,7 +322,7 @@ public class JsSymbolRenamerTest {
                 "  case 0: break;\n" +
                 "}\n" +
                 "for (let i = count; i < 20; i++) {}\n";
-        LspDocument doc = new LspDocument("/test.ts", code, "typescript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.ts", 1, "typescript", code);
         int offset = code.indexOf("let count") + 5;
         LspPosition pos = SymbolExtractor.offsetToPosition(code, offset);
 

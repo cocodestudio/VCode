@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.language.html;
 import com.cocode.vcode.ide.core.completion.staticdata.HtmlStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.After;
 import org.junit.Before;

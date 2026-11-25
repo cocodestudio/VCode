@@ -6,6 +6,8 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.command.CommandRegistry;
 import com.cocode.vcode.ide.core.events.Disposable;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.data.preferences.ConfigurationRegistry;
 
 import java.io.File;
@@ -69,6 +71,22 @@ public class ExtensionContext {
     @NonNull
     public ConfigurationRegistry getConfigurationRegistry() {
         return ConfigurationRegistry.getInstance();
+    }
+
+    @NonNull
+    public LanguageHub getLanguageHub() {
+        return LanguageHub.getInstance();
+    }
+
+    /**
+     * Registers a custom {@link LanguagePlugin} in {@link LanguageHub} and tracks its
+     * disposable handle for automatic cleanup when the extension is unloaded.
+     */
+    @NonNull
+    public Disposable registerLanguagePlugin(@NonNull LanguagePlugin plugin) {
+        Disposable d = LanguageHub.getInstance().registerPluginDisposable(plugin);
+        addDisposable(d);
+        return d;
     }
 
     /**

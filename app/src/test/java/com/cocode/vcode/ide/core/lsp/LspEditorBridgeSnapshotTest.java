@@ -26,7 +26,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 
 /**
- * Unit tests verifying cheap main-thread {@link LspDocument} snapshot caching and reuse
+ * Unit tests verifying cheap main-thread {@link TextSnapshot} snapshot caching and reuse
  * in {@link LspEditorBridge} to eliminate redundant string allocations.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -69,14 +69,14 @@ public class LspEditorBridgeSnapshotTest {
 
     @Test
     public void testSnapshotReuseWhenVersionUnchanged() {
-        LspDocument firstSnapshot = bridge.buildSnapshot();
+        TextSnapshot firstSnapshot = bridge.buildSnapshot();
         assertNotNull(firstSnapshot);
-        assertEquals(testFile1.getAbsolutePath(), firstSnapshot.uri);
+        assertEquals(testFile1.getAbsolutePath(), firstSnapshot.getUri());
 
         // Caret movement and selection changes do not increment docVersion.
         // Consecutive snapshot requests must return the exact same cached instance.
         for (int i = 0; i < 50; i++) {
-            LspDocument subsequentSnapshot = bridge.buildSnapshot();
+            TextSnapshot subsequentSnapshot = bridge.buildSnapshot();
             assertSame("Snapshot must be reused without string allocation when version is unchanged",
                     firstSnapshot, subsequentSnapshot);
         }
@@ -84,47 +84,47 @@ public class LspEditorBridgeSnapshotTest {
 
     @Test
     public void testSnapshotRebuiltWhenVersionIncrements() {
-        LspDocument firstSnapshot = bridge.buildSnapshot();
+        TextSnapshot firstSnapshot = bridge.buildSnapshot();
         assertNotNull(firstSnapshot);
 
         // Simulate a content edit incrementing docVersion
         bridge.docVersion.incrementAndGet();
 
-        LspDocument secondSnapshot = bridge.buildSnapshot();
+        TextSnapshot secondSnapshot = bridge.buildSnapshot();
         assertNotNull(secondSnapshot);
         assertNotSame("Snapshot must be rebuilt once docVersion increments", firstSnapshot, secondSnapshot);
-        assertEquals(bridge.docVersion.get(), secondSnapshot.version);
+        assertEquals(bridge.docVersion.get(), secondSnapshot.getVersion());
 
         // Further calls without edit should reuse second snapshot
-        LspDocument thirdSnapshot = bridge.buildSnapshot();
+        TextSnapshot thirdSnapshot = bridge.buildSnapshot();
         assertSame(secondSnapshot, thirdSnapshot);
     }
 
     @Test
     public void testSnapshotInvalidatedOnFileSwitch() {
-        LspDocument firstFileSnapshot = bridge.buildSnapshot();
+        TextSnapshot firstFileSnapshot = bridge.buildSnapshot();
         assertNotNull(firstFileSnapshot);
 
         // Switch active editor file
         bridge.setFile(testFile2);
 
-        LspDocument secondFileSnapshot = bridge.buildSnapshot();
+        TextSnapshot secondFileSnapshot = bridge.buildSnapshot();
         assertNotNull(secondFileSnapshot);
         assertNotSame("Snapshot must be invalidated and rebuilt for the new file",
                 firstFileSnapshot, secondFileSnapshot);
-        assertEquals(testFile2.getAbsolutePath(), secondFileSnapshot.uri);
+        assertEquals(testFile2.getAbsolutePath(), secondFileSnapshot.getUri());
     }
 
     @Test
     public void testSnapshotInvalidatedOnReset() {
-        LspDocument firstSnapshot = bridge.buildSnapshot();
+        TextSnapshot firstSnapshot = bridge.buildSnapshot();
         assertNotNull(firstSnapshot);
 
         bridge.reset();
         bridge.attach(editor);
         bridge.setFile(testFile1);
 
-        LspDocument rebuiltSnapshot = bridge.buildSnapshot();
+        TextSnapshot rebuiltSnapshot = bridge.buildSnapshot();
         assertNotNull(rebuiltSnapshot);
         assertNotSame("Resetting bridge must invalidate cached snapshot",
                 firstSnapshot, rebuiltSnapshot);

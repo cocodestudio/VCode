@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.ui.editor.viewer;
 
 import com.cocode.vcode.ide.core.lsp.EditorBridgeCallback;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 
 import java.io.File;

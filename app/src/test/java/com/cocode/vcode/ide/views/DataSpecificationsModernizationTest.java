@@ -7,7 +7,7 @@ import android.view.inputmethod.InputConnection;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 
 import org.json.JSONArray;

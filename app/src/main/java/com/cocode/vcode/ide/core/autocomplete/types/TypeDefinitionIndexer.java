@@ -4,11 +4,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.json.JSONArray;
@@ -718,9 +718,9 @@ public final class TypeDefinitionIndexer {
                                                             @NonNull List<CompletionItem> exports) {
         try {
             String detail = packageName + " (npm)";
-            LspDocument doc = new LspDocument(entryFile.getAbsolutePath(), content, "javascript", 1);
-            List<IndexSymbolEntry> exportedEntries = SymbolExtractor.extractIndexEntries(doc, entryFile.getName(), 0);
-            List<SymbolEntry> astSymbols = SymbolExtractor.extractSymbols(doc);
+            TextSnapshot snapshot = new TextSnapshot(entryFile.getAbsolutePath(), 1, "javascript", content);
+            List<IndexSymbolEntry> exportedEntries = SymbolExtractor.extractIndexEntries(snapshot, entryFile.getName(), 0);
+            List<SymbolEntry> astSymbols = SymbolExtractor.extractSymbols(snapshot);
 
             Map<String, SymbolEntry> symbolByName = new HashMap<>();
             for (SymbolEntry sym : astSymbols) {

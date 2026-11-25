@@ -22,6 +22,9 @@ import com.cocode.vcode.ide.core.lsp.model.FoldingRangeParams;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.InitializeParams;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.PrepareRenameParams;
 import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
 import com.cocode.vcode.ide.core.lsp.model.RenameParams;
@@ -36,7 +39,7 @@ import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.TypeDefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
-import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.Collections;
 import java.util.List;
@@ -200,22 +203,34 @@ public interface LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Legacy in-process capability methods (retained for backward compatibility)
+    // Snapshot convenience capability methods
     // -------------------------------------------------------------------------
 
-    List<LspCompletionItem> completion(LspDocument doc, LspPosition pos);
+    default List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
+        return Collections.emptyList();
+    }
 
-    List<Problem> diagnostics(LspDocument doc);
+    default List<Diagnostic> diagnostics(TextSnapshot doc) {
+        return Collections.emptyList();
+    }
 
-    LspLocation definition(LspDocument doc, LspPosition pos);
+    default LspLocation definition(TextSnapshot doc, LspPosition pos) {
+        return null;
+    }
 
-    List<LspLocation> references(LspDocument doc, LspPosition pos);
+    default List<LspLocation> references(TextSnapshot doc, LspPosition pos) {
+        return Collections.emptyList();
+    }
 
-    List<LspLocation> rename(LspDocument doc, LspPosition pos);
+    default List<LspLocation> rename(TextSnapshot doc, LspPosition pos) {
+        return Collections.emptyList();
+    }
 
-    LspSignatureHelp signatureHelp(LspDocument doc, LspPosition pos);
+    default SignatureHelp signatureHelp(TextSnapshot doc, LspPosition pos) {
+        return null;
+    }
 
-    default HoverInfo hover(LspDocument doc, LspPosition pos) {
+    default Hover hover(TextSnapshot doc, LspPosition pos) {
         return null;
     }
 }

@@ -1,10 +1,11 @@
 package com.cocode.vcode.ide.core.lsp.middleware;
 
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
-import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.List;
 
@@ -14,19 +15,19 @@ import java.util.List;
  */
 public interface LspMiddleware {
 
-    default List<LspCompletionItem> onCompletion(LspDocument doc, LspPosition pos, List<LspCompletionItem> items) {
+    default List<CompletionItem> onCompletion(TextSnapshot doc, LspPosition pos, List<CompletionItem> items) {
         return items;
     }
 
-    default List<Problem> onDiagnostics(LspDocument doc, List<Problem> diagnostics) {
+    default List<Diagnostic> onDiagnostics(TextSnapshot doc, List<Diagnostic> diagnostics) {
         return diagnostics;
     }
 
-    default LspSignatureHelp onSignatureHelp(LspDocument doc, LspPosition pos, LspSignatureHelp help) {
+    default SignatureHelp onSignatureHelp(TextSnapshot doc, LspPosition pos, SignatureHelp help) {
         return help;
     }
 
-    default com.cocode.vcode.ide.core.lsp.HoverInfo onHover(LspDocument doc, LspPosition pos, com.cocode.vcode.ide.core.lsp.HoverInfo hover) {
+    default Hover onHover(TextSnapshot doc, LspPosition pos, Hover hover) {
         return hover;
     }
 }

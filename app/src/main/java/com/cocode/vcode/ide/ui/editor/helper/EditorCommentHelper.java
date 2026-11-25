@@ -5,6 +5,8 @@ import androidx.annotation.Nullable;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 
 /**
@@ -42,26 +44,20 @@ public final class EditorCommentHelper {
 
     @NonNull
     public static CommentTokens getCommentTokens(@Nullable FileType fileType) {
-        if (fileType == null) {
-            return new CommentTokens("// ", null, null);
+        if (fileType != null) {
+            LanguageDescriptor desc = LanguageHub.getInstance().getDescriptorForFileType(fileType);
+            if (desc != null) {
+                if (desc.hasLineComment()) {
+                    return new CommentTokens(desc.getLineCommentPrefix() + " ", null, null);
+                }
+                if (desc.hasBlockComment()) {
+                    return new CommentTokens(null,
+                            desc.getBlockCommentStart() + " ",
+                            " " + desc.getBlockCommentEnd());
+                }
+            }
         }
-        switch (fileType) {
-            case HTML:
-            case SVG:
-            case MARKDOWN:
-                return new CommentTokens(null, "<!-- ", " -->");
-            case CSS:
-            case SCSS:
-                return new CommentTokens(null, "/* ", " */");
-            case ENV:
-            case GITIGNORE:
-                return new CommentTokens("# ", null, null);
-            case JAVASCRIPT:
-            case TYPESCRIPT:
-            case JSON:
-            default:
-                return new CommentTokens("// ", null, null);
-        }
+        return new CommentTokens("// ", null, null);
     }
 
     /**

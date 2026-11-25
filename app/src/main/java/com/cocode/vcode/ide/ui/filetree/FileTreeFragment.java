@@ -362,7 +362,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
             if (!file.isDirectory()) {
                 addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_usages), () -> {
-                    List<com.cocode.vcode.ide.core.lsp.LspLocation> usages = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().findFileUsages(file.getName());
+                    List<com.cocode.vcode.ide.core.lsp.model.LspLocation> usages = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().findFileUsages(file.getName());
                     if (usages == null || usages.isEmpty()) {
                         Toast.makeText(getContext(), R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
                         return;

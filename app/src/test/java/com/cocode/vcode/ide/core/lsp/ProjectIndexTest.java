@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -15,13 +16,12 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.robolectric.shadows.ShadowLooper;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 @RunWith(RobolectricTestRunner.class)
 public class ProjectIndexTest {
@@ -79,9 +79,9 @@ public class ProjectIndexTest {
         assertFalse("Should find exact match", exactMatches.isEmpty());
         
         // Test document caching
-        LspDocument doc = ProjectIndex.getInstance().getDocument(jsFile.getAbsolutePath());
-        assertNotNull("Should have cached LspDocument for JS", doc);
-        assertTrue(doc.text.contains("MY_CONST"));
+        TextSnapshot doc = ProjectIndex.getInstance().getDocument(jsFile.getAbsolutePath());
+        assertNotNull("Should have cached TextSnapshot for JS", doc);
+        assertTrue(doc.getText().contains("MY_CONST"));
     }
 
     @Test
@@ -146,9 +146,9 @@ public class ProjectIndexTest {
         assertEquals(".app-banner", cssSymbols.get(0).name);
 
         // Verify document loading on demand
-        LspDocument doc = ProjectIndex.getInstance().getDocument(cssFile.getAbsolutePath());
+        TextSnapshot doc = ProjectIndex.getInstance().getDocument(cssFile.getAbsolutePath());
         assertNotNull("getDocument should return document", doc);
-        assertTrue(doc.text.contains(".app-banner"));
+        assertTrue(doc.getText().contains(".app-banner"));
 
         // Verify stray tmp file was purged
         assertFalse("Stray tmp file in .vcode/cache/ should be cleaned up", strayTmp.exists());

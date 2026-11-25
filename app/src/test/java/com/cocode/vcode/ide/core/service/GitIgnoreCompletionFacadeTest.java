@@ -27,7 +27,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Unit tests verifying that .gitignore file path completion is routed asynchronously
- * through {@link LanguageServiceFacade} targeting {@link com.cocode.vcode.ide.core.extension.GitIgnoreLanguageModule},
+ * through {@link LanguageServiceFacade} targeting {@link com.cocode.vcode.ide.core.language.api.GitIgnoreLanguagePlugin},
  * completely eliminating the UI-thread engine bypass.
  */
 @RunWith(RobolectricTestRunner.class)

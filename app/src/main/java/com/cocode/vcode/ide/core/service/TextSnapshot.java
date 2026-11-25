@@ -3,17 +3,15 @@ package com.cocode.vcode.ide.core.service;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 
 import java.util.Objects;
 
 /**
  * Immutable, thread-safe snapshot of a document buffer at a specific revision.
- * Provides microsecond coordinate-to-offset mapping and seamless backward-compatibility
- * with legacy {@link LspDocument} consumers.
+ * Provides microsecond coordinate-to-offset mapping over an {@link OffsetIndexCache}.
  */
 public final class TextSnapshot {
 
@@ -115,6 +113,10 @@ public final class TextSnapshot {
         return getOffsetIndexCache().getLineCount();
     }
 
+    public int lineCount() {
+        return getLineCount();
+    }
+
     @NonNull
     public String getLine(int lineIndex) {
         return getOffsetIndexCache().getLine(getText(), lineIndex);
@@ -130,7 +132,7 @@ public final class TextSnapshot {
     }
 
     @NonNull
-    public com.cocode.vcode.ide.core.lsp.LspPosition toPosition(int offset) {
+    public LspPosition toPosition(int offset) {
         return getOffsetIndexCache().toPosition(offset);
     }
 
@@ -140,18 +142,9 @@ public final class TextSnapshot {
 
     @NonNull
     public LspRange toRange(int startOffset, int endOffset) {
-        com.cocode.vcode.ide.core.lsp.LspPosition start = toPosition(startOffset);
-        com.cocode.vcode.ide.core.lsp.LspPosition end = toPosition(endOffset);
+        LspPosition start = toPosition(startOffset);
+        LspPosition end = toPosition(endOffset);
         return new LspRange(start, end);
-    }
-
-    /**
-     * Converts this snapshot into an immutable {@link LspDocument} representation for
-     * legacy language server handlers.
-     */
-    @NonNull
-    public LspDocument toLspDocument() {
-        return new LspDocument(this);
     }
 
     @Override

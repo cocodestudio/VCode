@@ -4,7 +4,7 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;

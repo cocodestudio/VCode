@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.completion.staticdata;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.ArrayList;
 import java.util.List;

@@ -15,11 +15,11 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.SearchResult;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.databinding.BottomSheetProjectSearchBinding;
@@ -428,9 +428,9 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
     }
 
     private List<String> getFileLines(File file) {
-        LspDocument doc = ProjectIndex.getInstance().getDocument(file.getAbsolutePath());
-        if (doc != null && doc.text != null) {
-            String[] split = doc.text.split("\r?\n", -1);
+        TextSnapshot doc = ProjectIndex.getInstance().getDocument(file.getAbsolutePath());
+        if (doc != null) {
+            String[] split = doc.getText().split("\r?\n", -1);
             return Arrays.asList(split);
         }
 

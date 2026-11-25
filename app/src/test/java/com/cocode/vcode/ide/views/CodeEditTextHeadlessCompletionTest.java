@@ -7,13 +7,13 @@ import android.view.inputmethod.InputConnection;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
-import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.snippet.SnippetSession;
 
@@ -109,7 +109,6 @@ public class CodeEditTextHeadlessCompletionTest {
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         LanguageServiceFacade.getInstance().setApplicationContext(context);
-        com.cocode.vcode.ide.core.lsp.LspClientManager.getInstance().setApplicationContext(context);
 
         editor = new HeadlessCodeEditText(context);
 
@@ -131,7 +130,7 @@ public class CodeEditTextHeadlessCompletionTest {
         if (jsFile != null) {
             String uri = jsFile.getAbsolutePath();
             LanguageServiceFacade.getInstance().didClose(uri);
-            LspDocumentManager.getInstance().closeDocument(uri);
+            DocumentStore.getInstance().closeDocument(uri);
         }
     }
 

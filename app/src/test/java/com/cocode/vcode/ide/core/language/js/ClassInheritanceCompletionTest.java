@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.After;
 import org.junit.Test;

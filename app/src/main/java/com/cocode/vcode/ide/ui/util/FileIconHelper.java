@@ -3,8 +3,12 @@ package com.cocode.vcode.ide.ui.util;
 import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 
+import androidx.annotation.DrawableRes;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.views.util.ViewIconHelper;
 
@@ -25,5 +29,28 @@ public class FileIconHelper {
 
     public static void applyFileTypeColor(ImageView imageView, FileType fileType) {
         ViewIconHelper.applyFileTypeColor(imageView, fileType);
+    }
+
+    /**
+     * Resolves an inline preview toggle drawable strictly inside the UI layer from
+     * a pure-Java {@link LanguageDescriptor.PreviewKind} token.
+     */
+    @DrawableRes
+    public static int getPreviewIconResId(@Nullable LanguageDescriptor.PreviewKind previewKind) {
+        if (previewKind == null) {
+            return R.drawable.ic_image_icon;
+        }
+        switch (previewKind) {
+            case CSV:
+                return R.drawable.ic_csv_icon;
+            case MARKDOWN:
+                return R.drawable.ic_md_icon;
+            case HTML:
+                return R.drawable.ic_html_icon;
+            case SVG:
+            case NONE:
+            default:
+                return R.drawable.ic_image_icon;
+        }
     }
 }

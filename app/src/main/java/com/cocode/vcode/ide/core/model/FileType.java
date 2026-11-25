@@ -1,10 +1,16 @@
 package com.cocode.vcode.ide.core.model;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.LspServer;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Supported file types and languages, mapping file extensions, display names, icons, and color resources.
@@ -80,12 +86,12 @@ public enum FileType {
         return fromExtension(name.substring(dot + 1));
     }
 
-    private static final java.util.Map<String, FileType> EXTENSION_MAP = new java.util.HashMap<>();
+    private static final Map<String, FileType> EXTENSION_MAP = new HashMap<>();
 
     static {
         for (FileType type : values()) {
             for (String ext : type.extensions) {
-                EXTENSION_MAP.put(ext.toLowerCase(), type);
+                EXTENSION_MAP.put(ext.toLowerCase(Locale.ROOT), type);
             }
         }
     }
@@ -95,18 +101,12 @@ public enum FileType {
      */
     public static FileType fromExtension(String ext) {
         if (ext == null || ext.isEmpty()) return TEXT;
-        FileType type = EXTENSION_MAP.get(ext.toLowerCase());
+        FileType type = EXTENSION_MAP.get(ext.toLowerCase(Locale.ROOT));
         if (type != null) return type;
 
-        com.cocode.vcode.ide.core.language.base.LanguageDefinition def =
-                com.cocode.vcode.ide.core.language.base.LanguageRegistry.getInstance().getDefinitionForExtension(ext);
-        if (def != null && def.getFallbackFileType() != null) {
-            return def.getFallbackFileType();
-        }
-        com.cocode.vcode.ide.core.language.base.LanguageBackend backend =
-                com.cocode.vcode.ide.core.language.base.LanguageRegistry.getInstance().getBackendForExtension(ext);
-        if (backend != null && backend.getFileType() != null) {
-            return backend.getFileType();
+        LanguageDescriptor descriptor = LanguageHub.getInstance().getDescriptorForExtension(ext);
+        if (descriptor != null && descriptor.getFileType() != null) {
+            return descriptor.getFileType();
         }
         return TEXT;
     }
@@ -129,29 +129,11 @@ public enum FileType {
 
     /**
      * Returns the LSP language identifier for this file type, as required by
-     * {@link com.cocode.vcode.ide.core.lsp.LspServer#getLanguageId()}.
+     * {@link LspServer#getLanguageId()}.
      * Returns {@code "plaintext"} for types that have no language server.
      */
     public String getLspLanguageId() {
-        switch (this) {
-            case HTML:
-                return "html";
-            case CSS:
-                return "css";
-            case SCSS:
-                return "scss";
-            case JAVASCRIPT:
-                return "javascript";
-            case TYPESCRIPT:
-                return "typescript";
-            case JSON:
-                return "json";
-            case MARKDOWN:
-                return "markdown";
-            case SVG:
-            default:
-                return "plaintext";
-        }
+        return LanguageHub.getInstance().resolveLanguageId(this);
     }
 
     /**

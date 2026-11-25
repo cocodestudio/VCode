@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.List;
 

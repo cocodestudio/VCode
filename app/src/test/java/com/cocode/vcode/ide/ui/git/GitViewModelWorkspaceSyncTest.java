@@ -3,7 +3,6 @@ package com.cocode.vcode.ide.ui.git;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
@@ -133,7 +132,7 @@ public class GitViewModelWorkspaceSyncTest {
         assertTrue(hasProjectSymbol("removedOnFeature"));
 
         openBufferAndAttachEditor(appJs, mainContent);
-        LspDocumentManager.getInstance().openDocument(obsoleteJs.getAbsolutePath(), obsoleteContent, "javascript", 1);
+        DocumentStore.getInstance().openDocument(obsoleteJs.getAbsolutePath(), "javascript", 1, obsoleteContent);
 
         gitViewModel.initRepo(repoDir, "main");
         pumpGitAndIndexTasks();
@@ -320,7 +319,7 @@ public class GitViewModelWorkspaceSyncTest {
         }
 
         // Open to_delete.js in DocumentStore and populate DiagnosticEngine
-        LspDocumentManager.getInstance().openDocument(deletedOnBranchJs.getAbsolutePath(), deleteContent, "javascript", 1);
+        DocumentStore.getInstance().openDocument(deletedOnBranchJs.getAbsolutePath(), "javascript", 1, deleteContent);
         String normUri = UriNormalizer.normalize(deletedOnBranchJs.getAbsolutePath());
         Problem problem = new Problem(deletedOnBranchJs, 1, 1, 5, "Sample error", Problem.Severity.ERROR);
         DiagnosticEngine.updateFastLane(normUri, Collections.singletonList(problem));
@@ -402,7 +401,7 @@ public class GitViewModelWorkspaceSyncTest {
     }
 
     private void openBufferAndAttachEditor(File file, String initialText) {
-        LspDocumentManager.getInstance().openDocument(file.getAbsolutePath(), initialText, "javascript", 1);
+        DocumentStore.getInstance().openDocument(file.getAbsolutePath(), "javascript", 1, initialText);
         activeEditor = new CodeEditText(RuntimeEnvironment.getApplication());
         activeEditor.setCurrentFile(file);
         activeEditor.setText(initialText);

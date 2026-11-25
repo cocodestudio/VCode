@@ -21,8 +21,10 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
@@ -216,7 +218,7 @@ public class DocumentationPopup {
      * @param editorView the code editor view hosting the popup
      * @param cursorOffset character flat offset where the cursor is currently placed
      */
-    public void showSignature(LspSignatureHelp help, View editorView, int cursorOffset) {
+    public void showSignature(SignatureHelp help, View editorView, int cursorOffset) {
         if (help == null || help.signatures == null || help.signatures.isEmpty()) {
             dismiss();
             return;
@@ -232,7 +234,7 @@ public class DocumentationPopup {
 
         currentMode = PopupMode.SIGNATURE;
 
-        LspSignatureHelp.LspSignatureInformation activeSig = help.signatures.get(
+        SignatureInformation activeSig = help.signatures.get(
                 Math.max(0, Math.min(help.activeSignature, help.signatures.size() - 1))
         );
 
@@ -273,7 +275,7 @@ public class DocumentationPopup {
 
             if (activeSig.parameters != null && !activeSig.parameters.isEmpty()) {
                 for (int i = 0; i < activeSig.parameters.size(); i++) {
-                    LspSignatureHelp.LspParameterInformation param = activeSig.parameters.get(i);
+                    ParameterInformation param = activeSig.parameters.get(i);
                     String paramLabel = param != null && param.label != null ? param.label : "";
 
                     boolean isLast = (i == activeSig.parameters.size() - 1);
@@ -318,8 +320,9 @@ public class DocumentationPopup {
         // Active parameter documentation
         boolean hasParamDoc = false;
         if (activeSig.parameters != null && help.activeParameter >= 0 && help.activeParameter < activeSig.parameters.size()) {
-            LspSignatureHelp.LspParameterInformation activeParam = activeSig.parameters.get(help.activeParameter);
-            if (activeParam != null && activeParam.documentation != null && !activeParam.documentation.trim().isEmpty()) {
+            ParameterInformation activeParam = activeSig.parameters.get(help.activeParameter);
+            String activeParamDocText = activeParam != null ? activeParam.getDocumentationText() : null;
+            if (activeParamDocText != null && !activeParamDocText.trim().isEmpty()) {
                 String paramName = activeParam.label != null ? activeParam.label.trim() : "";
                 int colonIdx = paramName.indexOf(':');
                 if (colonIdx >= 0) paramName = paramName.substring(0, colonIdx).trim();
@@ -330,7 +333,7 @@ public class DocumentationPopup {
                     psb.setSpan(new StyleSpan(Typeface.BOLD), 0, paramName.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     psb.setSpan(new ForegroundColorSpan(colorActiveParam), 0, paramName.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
-                psb.append(activeParam.documentation.trim());
+                psb.append(activeParamDocText.trim());
                 tvParamDoc.setText(psb);
                 tvParamDoc.setVisibility(View.VISIBLE);
                 hasParamDoc = true;
@@ -342,8 +345,9 @@ public class DocumentationPopup {
 
         // Method / function overview documentation
         boolean hasFuncDoc = false;
-        if (activeSig.documentation != null && !activeSig.documentation.trim().isEmpty()) {
-            tvContent.setText(parseMarkdownToSpanned(activeSig.documentation.trim()));
+        String activeSigDocText = activeSig.getDocumentationText();
+        if (activeSigDocText != null && !activeSigDocText.trim().isEmpty()) {
+            tvContent.setText(parseMarkdownToSpanned(activeSigDocText.trim()));
             tvContent.setVisibility(View.VISIBLE);
             hasFuncDoc = true;
         } else {
@@ -835,7 +839,7 @@ public class DocumentationPopup {
      * @param screenX horizontal screen coordinate
      * @param screenY vertical screen coordinate
      */
-    public void showHover(HoverInfo info, View anchor, int screenX, int screenY) {
+    public void showHover(Hover info, View anchor, int screenX, int screenY) {
         if (!bindHoverViews(info)) {
             return;
         }
@@ -849,7 +853,7 @@ public class DocumentationPopup {
      * @param editorView the code editor view hosting the popup
      * @param cursorOffset character flat offset where the cursor is placed
      */
-    public void showHover(HoverInfo info, View editorView, int cursorOffset) {
+    public void showHover(Hover info, View editorView, int cursorOffset) {
         if (!bindHoverViews(info)) {
             return;
         }
@@ -860,7 +864,7 @@ public class DocumentationPopup {
         }
     }
 
-    private boolean bindHoverViews(HoverInfo info) {
+    private boolean bindHoverViews(Hover info) {
         if (info == null || info.getMarkdownContent() == null || info.getMarkdownContent().trim().isEmpty()) {
             dismiss();
             return false;

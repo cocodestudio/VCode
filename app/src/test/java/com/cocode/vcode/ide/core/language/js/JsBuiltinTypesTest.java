@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;

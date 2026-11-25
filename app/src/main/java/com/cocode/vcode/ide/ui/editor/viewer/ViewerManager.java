@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 
 import com.cocode.vcode.ide.core.events.Disposable;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.EditorFile;
 
@@ -166,7 +167,7 @@ public class ViewerManager {
             return new ImageFileViewer();
         } else if (type == FileType.FONT) {
             return new FontFileViewer();
-        } else if (isPreviewMode && (type == FileType.SVG || type == FileType.CSV || type == FileType.MARKDOWN)) {
+        } else if (isPreviewMode && LanguageHub.getInstance().supportsInlinePreview(type)) {
             return new WebPreviewViewer();
         } else if (type == FileType.API_TESTER) {
             return new ApiTesterViewer();

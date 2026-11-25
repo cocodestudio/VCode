@@ -9,9 +9,9 @@ import android.view.View;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.prefs.PreferenceKeys;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
@@ -52,6 +52,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
+import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
 
 /**
  * Tests modal keybinding precedence, live font/wrap/popup metric synchronization,
@@ -263,10 +265,10 @@ public class EditorKeybindingAndSettingsTest {
         editorLayout.reconfigureFromSettings(smallSettings);
         layoutEditorAt(240, 420);
         ShadowLooper.idleMainLooper();
-        LspSignatureHelp.LspSignatureInformation sigInfo = new LspSignatureHelp.LspSignatureInformation(
+        SignatureInformation sigInfo = new SignatureInformation(
                 "call(arg1, arg2)", "docs",
-                Collections.singletonList(new LspSignatureHelp.LspParameterInformation("arg1", "param")));
-        editor.showSignatureHint(new LspSignatureHelp(Collections.singletonList(sigInfo), 0, 0));
+                Collections.singletonList(new ParameterInformation("arg1", "param")));
+        editor.showSignatureHint(new SignatureHelp(Collections.singletonList(sigInfo), 0, 0));
         assertTrue(editor.isSignatureHintVisible());
         SignatureHintPopup sigPopup = editor.getSignatureHintPopupForTest();
         int sigYBefore = sigPopup.getDelegate().getLastPopupY();
@@ -282,7 +284,7 @@ public class EditorKeybindingAndSettingsTest {
         editorLayout.reconfigureFromSettings(smallSettings);
         layoutEditorAt(240, 420);
         ShadowLooper.idleMainLooper();
-        editor.showHoverDoc(new HoverInfo("Hover documentation content"));
+        editor.showHoverDoc(new Hover("Hover documentation content"));
         assertTrue(editor.isHoverDocVisible());
         HoverDocPopup hoverPopup = editor.getHoverDocPopupForTest();
         int hoverYBefore = hoverPopup.getDelegate().getLastPopupY();
@@ -536,7 +538,7 @@ public class EditorKeybindingAndSettingsTest {
         assertEquals("console", editor.getTextAsString());
 
         // Test floating hover doc escape dismissal
-        editor.showHoverDoc(new HoverInfo("Floating documentation text"));
+        editor.showHoverDoc(new Hover("Floating documentation text"));
         assertTrue(editor.isHoverDocVisible());
         assertTrue(editor.isAnyFloatingPopupShowing());
 

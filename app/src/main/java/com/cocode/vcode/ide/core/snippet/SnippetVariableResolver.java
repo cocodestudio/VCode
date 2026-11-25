@@ -2,6 +2,8 @@ package com.cocode.vcode.ide.core.snippet;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -172,56 +174,34 @@ public class SnippetVariableResolver {
 
     @NonNull
     private String getLineComment() {
-        if (fileType == null) return "//";
-        switch (fileType) {
-            case HTML:
-            case SVG:
+        LanguageDescriptor desc = fileType != null
+                ? LanguageHub.getInstance().getDescriptorForFileType(fileType)
+                : null;
+        if (desc != null) {
+            if (desc.hasLineComment()) {
+                return desc.getLineCommentPrefix();
+            }
+            if ("<!--".equals(desc.getBlockCommentStart())) {
                 return "";
-            case ENV:
-            case GITIGNORE:
-            case GITCONFIG:
-            case GITATTRIBUTES:
-                return "#";
-            case CSS:
-            case SCSS:
-            case JAVASCRIPT:
-            case TYPESCRIPT:
-            case JSON:
-            default:
-                return "//";
+            }
         }
+        return "//";
     }
 
     @NonNull
     private String getBlockCommentStart() {
-        if (fileType == null) return "/*";
-        switch (fileType) {
-            case HTML:
-            case SVG:
-                return "<!--";
-            case CSS:
-            case SCSS:
-            case JAVASCRIPT:
-            case TYPESCRIPT:
-            default:
-                return "/*";
-        }
+        LanguageDescriptor desc = fileType != null
+                ? LanguageHub.getInstance().getDescriptorForFileType(fileType)
+                : null;
+        return (desc != null && desc.getBlockCommentStart() != null) ? desc.getBlockCommentStart() : "/*";
     }
 
     @NonNull
     private String getBlockCommentEnd() {
-        if (fileType == null) return "*/";
-        switch (fileType) {
-            case HTML:
-            case SVG:
-                return "-->";
-            case CSS:
-            case SCSS:
-            case JAVASCRIPT:
-            case TYPESCRIPT:
-            default:
-                return "*/";
-        }
+        LanguageDescriptor desc = fileType != null
+                ? LanguageHub.getInstance().getDescriptorForFileType(fileType)
+                : null;
+        return (desc != null && desc.getBlockCommentEnd() != null) ? desc.getBlockCommentEnd() : "*/";
     }
 
     /**

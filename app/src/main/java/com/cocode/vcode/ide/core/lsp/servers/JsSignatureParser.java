@@ -1,11 +1,26 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
+import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.DocCommentParser;
+import com.cocode.vcode.ide.core.language.js.JsExportTable;
+import com.cocode.vcode.ide.core.language.js.JsLexer;
+import com.cocode.vcode.ide.core.language.js.JsParser;
+import com.cocode.vcode.ide.core.language.js.JsSemanticLinter;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.lsp.ModuleResolver;
+import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -19,16 +34,15 @@ import java.util.List;
  */
 public class JsSignatureParser {
 
-    public static LspSignatureHelp parse(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public static SignatureHelp parse(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
-        String text = doc.text;
-
-        com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = com.cocode.vcode.ide.core.language.js.JsLexer.tokenize(text);
-        JsSyntaxTree tree = com.cocode.vcode.ide.core.language.js.JsParser.parseFull(text, tokens);
-        com.cocode.vcode.ide.core.language.js.ScopeTree scopeTree = com.cocode.vcode.ide.core.language.js.ScopeTree.build(tree);
+        TokenStream tokens = JsLexer.tokenize(text);
+        JsSyntaxTree tree = JsParser.parseFull(text, tokens);
+        ScopeTree scopeTree = ScopeTree.build(tree);
 
         int callNode = 0;
         int activeOpenParen = -1;
@@ -165,15 +179,13 @@ public class JsSignatureParser {
                         expName = "default";
                     }
                     if (modPath != null && pIndex != null) {
-                        com.cocode.vcode.ide.core.lsp.LspLocation loc =
-                                com.cocode.vcode.ide.core.lsp.ModuleResolver.resolveModulePath(doc.uri, modPath);
+                        LspLocation loc = ModuleResolver.resolveModulePath(doc.getUri(), modPath);
                         if (loc != null && loc.uri != null) {
-                            com.cocode.vcode.ide.core.language.js.ParseResult targetPr =
-                                    pIndex.getOrParseJsFile(new java.io.File(loc.uri));
+                            ParseResult targetPr = pIndex.getOrParseJsFile(new java.io.File(loc.uri));
                             if (targetPr != null && targetPr.tree != null) {
-                                int expNode = com.cocode.vcode.ide.core.language.js.JsExportTable.findExportNode(targetPr.tree, expName);
+                                int expNode = JsExportTable.findExportNode(targetPr.tree, expName);
                                 if (expNode <= 0) {
-                                    expNode = com.cocode.vcode.ide.core.language.js.JsExportTable.findTopLevelDecl(targetPr.tree, expName);
+                                    expNode = JsExportTable.findTopLevelDecl(targetPr.tree, expName);
                                 }
                                 if (expNode > 0) {
                                     int eType = targetPr.tree.nodeType[expNode];
@@ -211,16 +223,15 @@ public class JsSignatureParser {
                             }
                         } else {
                             // Check npm dependency package symbols (e.g. `import { debounce } from 'lodash'`)
-                            com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex symIndex =
-                                    com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance();
-                            File currentFile = (doc != null && doc.uri != null) ? new File(doc.uri) : null;
+                            ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+                            File currentFile = (doc != null) ? new File(doc.getUri()) : null;
                             symIndex.ensureDependencyLoaded(currentFile, modPath);
-                            List<com.cocode.vcode.ide.core.model.CompletionItem> pkgExports = symIndex.getDependencyExports().get(modPath);
+                            List<CompletionItem> pkgExports = symIndex.getDependencyExports().get(modPath);
                             if (pkgExports == null || pkgExports.isEmpty()) {
                                 pkgExports = symIndex.getDependencyMembers().get(modPath);
                             }
                             if (pkgExports != null) {
-                                for (com.cocode.vcode.ide.core.model.CompletionItem item : pkgExports) {
+                                for (CompletionItem item : pkgExports) {
                                     if (expName.equals(item.getLabel()) || baseIdentifier.equals(item.getLabel())) {
                                         String detail = item.getDetail();
                                         if (detail != null && detail.contains("(") && detail.contains(")")) {
@@ -330,10 +341,10 @@ public class JsSignatureParser {
         // Check class instance method (e.g. p.getName(|))
         if (signature == null && dotIdx >= 0 && !funcName.startsWith("this.")) {
             String receiver = funcName.substring(0, dotIdx);
-            File currentFile = (doc != null && doc.uri != null) ? new File(doc.uri) : null;
-            com.cocode.vcode.ide.core.language.js.JsSemanticLinter.ResolvedMethod rm =
-                    com.cocode.vcode.ide.core.language.js.JsSemanticLinter.resolveInstanceMethod(
-                            receiver, baseIdentifier, activeOpenParen, currentFile, doc != null ? doc.text : null, tree, scopeTree, com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance());
+            File currentFile = new File(doc.getUri());
+            JsSemanticLinter.ResolvedMethod rm =
+                    JsSemanticLinter.resolveInstanceMethod(
+                            receiver, baseIdentifier, activeOpenParen, currentFile, text, tree, scopeTree, ProjectIndex.getInstance());
             if (rm != null) {
                 parsedParamNames = extractParamNames(rm.tree, rm.methodNode);
                 signature = String.join(", ", parsedParamNames);
@@ -361,9 +372,8 @@ public class JsSignatureParser {
                     }
                 }
             }
-            com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex symIndex =
-                    com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance();
-            File currentFile = (doc != null && doc.uri != null) ? new File(doc.uri) : null;
+            ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+            File currentFile = new File(doc.getUri());
             if (modPath == null) {
                 symIndex.ensureDependencyLoaded(currentFile, receiver);
                 if (symIndex.getDependencyMembers().containsKey(receiver) || symIndex.getDependencyExports().containsKey(receiver)) {
@@ -372,12 +382,12 @@ public class JsSignatureParser {
             }
             if (modPath != null) {
                 symIndex.ensureDependencyLoaded(currentFile, modPath);
-                List<com.cocode.vcode.ide.core.model.CompletionItem> pkgMembers = symIndex.getDependencyMembers().get(modPath);
+                List<CompletionItem> pkgMembers = symIndex.getDependencyMembers().get(modPath);
                 if (pkgMembers == null || pkgMembers.isEmpty()) {
                     pkgMembers = symIndex.getDependencyExports().get(modPath);
                 }
                 if (pkgMembers != null) {
-                    for (com.cocode.vcode.ide.core.model.CompletionItem item : pkgMembers) {
+                    for (CompletionItem item : pkgMembers) {
                         if (baseIdentifier.equals(item.getLabel())) {
                             String detail = item.getDetail();
                             if (detail != null && detail.contains("(") && detail.contains(")")) {
@@ -414,34 +424,34 @@ public class JsSignatureParser {
                 String paramsStr = String.join(", ", builtin.parameters);
                 String displayLabel = baseIdentifier + "(" + paramsStr + ")";
 
-                List<LspSignatureHelp.LspParameterInformation> paramInfoList = new ArrayList<>();
+                List<ParameterInformation> paramInfoList = new ArrayList<>();
                 for (String p : builtin.parameters) {
-                    paramInfoList.add(new LspSignatureHelp.LspParameterInformation(p, null));
+                    paramInfoList.add(new ParameterInformation(p));
                 }
 
-                LspSignatureHelp.LspSignatureInformation sig = new LspSignatureHelp.LspSignatureInformation(
+                SignatureInformation sig = new SignatureInformation(
                         displayLabel,
                         builtin.doc != null && !builtin.doc.isEmpty() ? builtin.doc : "Built-in method",
                         paramInfoList
                 );
-                return new LspSignatureHelp(Collections.singletonList(sig), 0, argIndex, activeOpenParen);
+                return new SignatureHelp(Collections.singletonList(sig), 0, argIndex, activeOpenParen);
             }
         }
 
         // Fallback to ProjectIndex definitions for cross-file and project symbols
         if (signature == null) {
-            com.cocode.vcode.ide.core.lsp.ProjectIndex index = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
-            List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = index.findDefinitions(baseIdentifier);
-            com.cocode.vcode.ide.core.lsp.SymbolEntry targetEntry = null;
+            ProjectIndex index = ProjectIndex.getInstance();
+            List<LspLocation> defs = index.findDefinitions(baseIdentifier);
+            SymbolEntry targetEntry = null;
 
-            for (com.cocode.vcode.ide.core.lsp.LspLocation loc : defs) {
-                List<com.cocode.vcode.ide.core.lsp.SymbolEntry> entries = index.getFileSymbols(loc.uri);
+            for (LspLocation loc : defs) {
+                List<SymbolEntry> entries = index.getFileSymbols(loc.uri);
                 if (entries == null) continue;
-                for (com.cocode.vcode.ide.core.lsp.SymbolEntry entry : entries) {
+                for (SymbolEntry entry : entries) {
                     if (entry.name.equals(baseIdentifier) &&
-                            (entry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_FUNCTION ||
-                                    entry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_METHOD ||
-                                    entry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_CLASS)) {
+                            (entry.kind == SymbolEntry.KIND_FUNCTION ||
+                                    entry.kind == SymbolEntry.KIND_METHOD ||
+                                    entry.kind == SymbolEntry.KIND_CLASS)) {
                         targetEntry = entry;
                         break;
                     }
@@ -452,31 +462,31 @@ public class JsSignatureParser {
             if (targetEntry != null) {
                 if (targetEntry.detail != null) {
                     signature = targetEntry.detail;
-                } else if (targetEntry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_CLASS) {
+                } else if (targetEntry.kind == SymbolEntry.KIND_CLASS) {
                     signature = "";
                 }
-                boolean isSameFile = doc != null && doc.uri != null && (doc.uri.equals(targetEntry.uri) || new java.io.File(doc.uri).equals(new java.io.File(targetEntry.uri)));
+                boolean isSameFile = (doc.getUri().equals(targetEntry.uri) || new File(doc.getUri()).equals(new File(targetEntry.uri)));
                 if (isSameFile) {
-                    if (targetEntry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_CLASS) {
+                    if (targetEntry.kind == SymbolEntry.KIND_CLASS) {
                         sourceLabel = "Class constructor";
-                    } else if (targetEntry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_METHOD) {
+                    } else if (targetEntry.kind == SymbolEntry.KIND_METHOD) {
                         sourceLabel = "Method";
                     } else {
                         sourceLabel = "Local function";
                     }
                 } else {
-                    if (targetEntry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_CLASS) {
+                    if (targetEntry.kind == SymbolEntry.KIND_CLASS) {
                         sourceLabel = "Cross-file class";
-                    } else if (targetEntry.kind == com.cocode.vcode.ide.core.lsp.SymbolEntry.KIND_METHOD) {
+                    } else if (targetEntry.kind == SymbolEntry.KIND_METHOD) {
                         sourceLabel = "Cross-file method";
                     } else {
                         sourceLabel = "Cross-file function";
                     }
                 }
                 if (docInfo == null && targetEntry.uri != null) {
-                    com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+                    ProjectIndex pIndex = ProjectIndex.getInstance();
                     if (pIndex != null) {
-                        com.cocode.vcode.ide.core.language.js.ParseResult defPr = pIndex.getOrParseJsFile(new java.io.File(targetEntry.uri));
+                        ParseResult defPr = pIndex.getOrParseJsFile(new File(targetEntry.uri));
                         if (defPr != null && defPr.tree != null && defPr.source != null) {
                             for (int k = 1; k < defPr.tree.nodeCount; k++) {
                                 if (baseIdentifier.equals(defPr.tree.nodeName[k])) {
@@ -492,10 +502,9 @@ public class JsSignatureParser {
 
         // Fallback: search across all indexed npm dependency symbols
         if (signature == null) {
-            com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex symIndex =
-                    com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance();
-            for (java.util.Map.Entry<String, List<com.cocode.vcode.ide.core.model.CompletionItem>> entry : symIndex.getDependencyExports().entrySet()) {
-                for (com.cocode.vcode.ide.core.model.CompletionItem item : entry.getValue()) {
+            ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+            for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyExports().entrySet()) {
+                for (CompletionItem item : entry.getValue()) {
                     if (baseIdentifier.equals(item.getLabel())) {
                         String detail = item.getDetail();
                         if (detail != null && detail.contains("(") && detail.contains(")")) {
@@ -508,8 +517,8 @@ public class JsSignatureParser {
                 if (signature != null) break;
             }
             if (signature == null) {
-                for (java.util.Map.Entry<String, List<com.cocode.vcode.ide.core.model.CompletionItem>> entry : symIndex.getDependencyMembers().entrySet()) {
-                    for (com.cocode.vcode.ide.core.model.CompletionItem item : entry.getValue()) {
+                for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyMembers().entrySet()) {
+                    for (CompletionItem item : entry.getValue()) {
                         if (baseIdentifier.equals(item.getLabel())) {
                             String detail = item.getDetail();
                             if (detail != null && detail.contains("(") && detail.contains(")")) {
@@ -533,7 +542,7 @@ public class JsSignatureParser {
                 : sourceLabel;
 
         String displayLabel;
-        List<LspSignatureHelp.LspParameterInformation> paramInfoList = new ArrayList<>();
+        List<ParameterInformation> paramInfoList = new ArrayList<>();
 
         if (parsedParamNames != null) {
             displayLabel = baseIdentifier + "(" + signature.trim().replaceAll("\\s+", " ") + ")";
@@ -542,7 +551,7 @@ public class JsSignatureParser {
                 if (pDoc == null && docInfo != null && docInfo.paramTypes.containsKey(arg)) {
                     pDoc = "Type: " + docInfo.paramTypes.get(arg);
                 }
-                paramInfoList.add(new LspSignatureHelp.LspParameterInformation(arg, pDoc));
+                paramInfoList.add(new ParameterInformation(arg, pDoc));
             }
         } else if (signature.trim().startsWith("(")) {
             String trimmedSig = signature.trim();
@@ -571,7 +580,7 @@ public class JsSignatureParser {
             List<String> paramList = splitParameters(insideParams);
             for (String arg : paramList) {
                 String pDoc = (docInfo != null) ? docInfo.paramDocs.get(arg) : null;
-                paramInfoList.add(new LspSignatureHelp.LspParameterInformation(arg, pDoc));
+                paramInfoList.add(new ParameterInformation(arg, pDoc));
             }
         } else if (!signature.trim().isEmpty()) {
             displayLabel = baseIdentifier + "(" + signature.trim().replaceAll("\\s+", " ") + ")";
@@ -581,19 +590,19 @@ public class JsSignatureParser {
                 if (pDoc == null && docInfo != null && docInfo.paramTypes.containsKey(arg)) {
                     pDoc = "Type: " + docInfo.paramTypes.get(arg);
                 }
-                paramInfoList.add(new LspSignatureHelp.LspParameterInformation(arg, pDoc));
+                paramInfoList.add(new ParameterInformation(arg, pDoc));
             }
         } else {
             displayLabel = baseIdentifier + "()";
         }
 
-        LspSignatureHelp.LspSignatureInformation sig = new LspSignatureHelp.LspSignatureInformation(
+        SignatureInformation sig = new SignatureInformation(
                 displayLabel,
                 docText,
                 paramInfoList
         );
 
-        return new LspSignatureHelp(Collections.singletonList(sig), 0, argIndex, activeOpenParen);
+        return new SignatureHelp(Collections.singletonList(sig), 0, argIndex, activeOpenParen);
     }
 
     public static List<String> splitParameters(String paramsStr) {

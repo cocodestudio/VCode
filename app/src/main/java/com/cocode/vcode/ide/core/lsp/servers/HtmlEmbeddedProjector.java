@@ -3,8 +3,7 @@ package com.cocode.vcode.ide.core.lsp.servers;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
@@ -411,30 +410,6 @@ public final class HtmlEmbeddedProjector {
     }
 
     /**
-     * Builds a virtual CSS document where all characters outside <style> blocks are replaced
-     * with whitespace, preserving line and column coordinates 1:1.
-     */
-    @Nullable
-    public static LspDocument createVirtualCssDocument(@Nullable LspDocument htmlDoc, @Nullable List<EmbeddedRegion> regions) {
-        if (htmlDoc == null || htmlDoc.text == null) return null;
-        String virtual = projectVirtualText(htmlDoc.text, regions, EmbeddedRegion.TYPE_CSS);
-        if (virtual == null) return null;
-        return new LspDocument(htmlDoc.uri, virtual, "css", htmlDoc.version);
-    }
-
-    /**
-     * Builds a virtual JS document where all characters outside <script> blocks are replaced
-     * with whitespace, preserving line and column coordinates 1:1.
-     */
-    @Nullable
-    public static LspDocument createVirtualJsDocument(@Nullable LspDocument htmlDoc, @Nullable List<EmbeddedRegion> regions) {
-        if (htmlDoc == null || htmlDoc.text == null) return null;
-        String virtual = projectVirtualText(htmlDoc.text, regions, EmbeddedRegion.TYPE_JS);
-        if (virtual == null) return null;
-        return new LspDocument(htmlDoc.uri, virtual, "javascript", htmlDoc.version);
-    }
-
-    /**
      * Builds a virtual CSS TextSnapshot where all characters outside <style> blocks are replaced
      * with whitespace, preserving line and column coordinates 1:1.
      */
@@ -472,7 +447,7 @@ public final class HtmlEmbeddedProjector {
     /**
      * Validates whether a problem offset falls strictly inside an embedded region of the specified type.
      */
-    public static boolean isInsideRegion(Problem problem, LspDocument doc, List<EmbeddedRegion> regions, int type) {
+    public static boolean isInsideRegion(Problem problem, TextSnapshot doc, List<EmbeddedRegion> regions, int type) {
         if (problem == null || doc == null || regions == null) return false;
         int line = problem.getLine() - 1;
         int col = problem.getColumn() - 1;

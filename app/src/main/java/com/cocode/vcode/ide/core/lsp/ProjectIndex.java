@@ -5,6 +5,8 @@ import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -104,8 +106,8 @@ public final class ProjectIndex {
         return out;
     }
 
-    public void updateDocument(LspDocument doc) {
-        WorkspaceIndexService.getInstance().updateDocument(doc);
+    public void updateDocument(TextSnapshot snapshot) {
+        WorkspaceIndexService.getInstance().updateDocument(snapshot);
     }
 
     public void updateFileSymbols(String uri, List<SymbolEntry> symbols) {
@@ -128,7 +130,7 @@ public final class ProjectIndex {
         WorkspaceIndexService.getInstance().revertToDisk(file);
     }
 
-    public LspDocument getDocument(String uri) {
+    public TextSnapshot getDocument(String uri) {
         return WorkspaceIndexService.getInstance().getDocument(uri);
     }
 

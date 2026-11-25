@@ -8,8 +8,8 @@ import static org.junit.Assert.assertTrue;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.html.HtmlAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.junit.After;
@@ -81,7 +81,7 @@ public class WorkspaceIndexCrossFileTest {
         String liveHtml = "<!DOCTYPE html><html><body>\n"
                 + "  <section id=\"checkout-summary\" class=\"summary-panel\"></section>\n"
                 + "</body></html>";
-        LspDocument htmlDoc = new LspDocument(htmlFile.getAbsolutePath(), liveHtml, "html", 1);
+        TextSnapshot htmlDoc = new TextSnapshot(htmlFile.getAbsolutePath(), 1, "html", liveHtml);
         indexService.updateDocument(htmlDoc);
 
         // Allow live-buffer debounce (150ms) and background CPU worker to swap symbols
@@ -132,7 +132,7 @@ public class WorkspaceIndexCrossFileTest {
         FileUtils.writeFile(htmlFile, initialHtml);
         indexService.indexFile(htmlFile);
 
-        LspDocument initialDoc = new LspDocument(htmlFile.getAbsolutePath(), initialHtml, "html", 1);
+        TextSnapshot initialDoc = new TextSnapshot(htmlFile.getAbsolutePath(), 1, "html", initialHtml);
         indexService.updateDocument(initialDoc);
         drainExecutorAndLooper();
 
@@ -142,7 +142,7 @@ public class WorkspaceIndexCrossFileTest {
 
         // Now delete the element in the live buffer
         String updatedHtml = "<section></section>";
-        LspDocument updatedDoc = new LspDocument(htmlFile.getAbsolutePath(), updatedHtml, "html", 2);
+        TextSnapshot updatedDoc = new TextSnapshot(htmlFile.getAbsolutePath(), 2, "html", updatedHtml);
         indexService.updateDocument(updatedDoc);
         drainExecutorAndLooper();
 
@@ -173,7 +173,7 @@ public class WorkspaceIndexCrossFileTest {
         FileUtils.writeFile(oldHtml, content);
         indexService.indexFile(oldHtml);
 
-        LspDocument doc = new LspDocument(oldHtml.getAbsolutePath(), content, "html", 1);
+        TextSnapshot doc = new TextSnapshot(oldHtml.getAbsolutePath(), 1, "html", content);
         indexService.updateDocument(doc);
         drainExecutorAndLooper();
 

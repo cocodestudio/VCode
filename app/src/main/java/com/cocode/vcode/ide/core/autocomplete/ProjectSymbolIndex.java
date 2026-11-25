@@ -6,7 +6,7 @@ import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.IndexingProgressListener;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.io.File;
 import java.util.List;

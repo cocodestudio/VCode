@@ -2,8 +2,9 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
+import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.md.MarkdownAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.md.MarkdownDocumentationProvider;
 import com.cocode.vcode.ide.core.language.md.MarkdownFormatter;
@@ -12,27 +13,20 @@ import com.cocode.vcode.ide.core.language.md.MdLexer;
 import com.cocode.vcode.ide.core.language.md.MdLineStream;
 import com.cocode.vcode.ide.core.language.md.MdParser;
 import com.cocode.vcode.ide.core.language.md.MdSyntaxTree;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
-import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -40,7 +34,11 @@ import com.cocode.vcode.ide.core.lsp.model.DocumentSymbolParams;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.InitializeParams;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
+import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
@@ -48,8 +46,11 @@ import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
-import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -64,23 +65,10 @@ import java.util.regex.Pattern;
 
 /**
  * In-process Language Server for Markdown files implementing full LSP 3.17 capabilities.
- *
- * <h3>Capabilities</h3>
- * <ul>
- *   <li><b>Document Synchronization</b>: didOpen, didChange, didSave, didClose with LspDocumentManager.</li>
- *   <li><b>Link & Anchor Validation</b>: Real-time diagnostics verifying local files and heading anchor slugs.</li>
- *   <li><b>Heading Hierarchy Outline</b>: Nested H1 → H2 → H3 outline tree for breadcrumbs and symbol navigation.</li>
- *   <li><b>Completions</b>: Fenced code block languages, local heading anchors, file paths, and snippets.</li>
- *   <li><b>Code Actions</b>: Quick fixes to create missing target files, fix broken anchor slugs, and close code blocks.</li>
- *   <li><b>Hover Documentation</b>: Rich Markdown cards for links, images, headings, and code blocks.</li>
- *   <li><b>Formatting</b>: Full-document atomic formatting via MarkdownFormatter.</li>
- *   <li><b>Go to Definition & References</b>: Cross-link jump targets and inbound heading anchor reference discovery.</li>
- * </ul>
  */
 public final class MarkdownLspServer implements LspServer {
 
     private static final Pattern LINK_PATTERN = Pattern.compile("(?<!!)\\[([^\\]]+)\\]\\(([^)]*)\\)");
-    private static final Pattern IMAGE_PATTERN = Pattern.compile("!\\[([^\\]]*)\\]\\(([^)]*)\\)");
 
     private static final ServerCapabilities CAPABILITIES = new ServerCapabilities.Builder()
             .setHoverProvider(true)
@@ -100,7 +88,7 @@ public final class MarkdownLspServer implements LspServer {
     public static final String[][] CODE_BLOCK_LANGUAGES = MarkdownAutoCompleteEngine.CODE_BLOCK_LANGUAGES;
 
     private final MarkdownAutoCompleteEngine markdownEngine;
-    private final ConcurrentHashMap<String, LspDocument> openDocs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private ProjectIndex projectIndex;
 
@@ -166,38 +154,37 @@ public final class MarkdownLspServer implements LspServer {
     @Override
     public void didOpen(TextDocumentItem document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = new LspDocument(document.uri, document.text, document.languageId != null ? document.languageId : "markdown", document.version);
-        openDocs.put(document.uri, doc);
-        LspDocumentManager.getInstance().openDocument(document);
+        String langId = document.languageId != null ? document.languageId : "markdown";
+        openDocs.put(document.uri, new TextSnapshot(document.uri, document.version, langId, document.text));
     }
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> changes) {
         if (document == null || document.uri == null || changes == null) return;
-        LspDocument existing = getDocument(document.uri);
-        String currentText = existing != null ? existing.text : "";
+        TextSnapshot existing = getDocument(document.uri);
+        String currentText = existing != null ? existing.getText() : "";
 
         for (TextDocumentContentChangeEvent change : changes) {
             if (change.range != null && existing != null) {
                 int startOffset = existing.toOffset(change.range.start);
                 int endOffset = existing.toOffset(change.range.end);
                 if (startOffset >= 0 && endOffset >= startOffset && endOffset <= currentText.length()) {
-                    currentText = currentText.substring(0, startOffset) + (change.text != null ? change.text : "") + currentText.substring(endOffset);
+                    currentText = currentText.substring(0, startOffset)
+                            + (change.text != null ? change.text : "")
+                            + currentText.substring(endOffset);
                 }
             } else if (change.text != null) {
                 currentText = change.text;
             }
         }
 
-        LspDocument updated = new LspDocument(document.uri, currentText, "markdown", document.version);
-        openDocs.put(document.uri, updated);
-        LspDocumentManager.getInstance().updateDocument(document.uri, currentText, document.version);
+        openDocs.put(document.uri, new TextSnapshot(document.uri, document.version, "markdown", currentText));
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = getDocument(document.uri);
+        TextSnapshot doc = getDocument(document.uri);
         if (doc != null) {
             openDocs.put(document.uri, doc);
         }
@@ -207,62 +194,72 @@ public final class MarkdownLspServer implements LspServer {
     public void didClose(TextDocumentIdentifier document) {
         if (document == null || document.uri == null) return;
         openDocs.remove(document.uri);
-        LspDocumentManager.getInstance().closeDocument(document.uri);
     }
 
-    public LspDocument getDocument(String uri) {
+    public TextSnapshot getDocument(String uri) {
         if (uri == null) return null;
-        LspDocument doc = openDocs.get(uri);
+        TextSnapshot doc = openDocs.get(uri);
         if (doc != null) return doc;
-        return LspDocumentManager.getInstance().getDocument(uri);
+        return DocumentStore.getInstance().getSnapshot(uri);
     }
 
     // -------------------------------------------------------------------------
-    // Completions (LSP 3.17 & Legacy)
+    // Completions (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
-    public List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> completion(CompletionParams params, CancellationToken token) {
+    public List<CompletionItem> completion(CompletionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) {
             return Collections.emptyList();
         }
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        return completionInternal(getDocument(params.textDocument.uri), params.position, token);
+    }
+
+    @Override
+    public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
+        return completionInternal(doc, pos, null);
+    }
+
+    private List<CompletionItem> completionInternal(TextSnapshot doc,
+                                                    LspPosition position,
+                                                    CancellationToken token) {
+        if (doc == null || position == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        int flatOffset = doc.toOffset(params.position);
-        if (flatOffset < 0) flatOffset = doc.text.length();
+        String text = doc.getText();
+        int flatOffset = doc.toOffset(position);
+        if (flatOffset < 0) flatOffset = text.length();
 
-        File file = doc.uri != null ? uriToFile(doc.uri) : null;
+        File file = uriToFile(doc.getUri());
         if (file != null) {
             markdownEngine.setCurrentFile(file);
-            File root = com.cocode.vcode.ide.utils.FileUtils.resolveProjectRoot(file);
+            File root = FileUtils.resolveProjectRoot(file);
             if (root != null) {
                 markdownEngine.setWorkspaceRoot(root);
             }
         }
 
-        List<CompletionItem> legacy = markdownEngine.getSuggestions(doc.text, flatOffset);
-        List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> results = new ArrayList<>(legacy.size());
-        for (CompletionItem ci : legacy) {
+        List<CompletionItem> items = markdownEngine.getSuggestions(text, flatOffset);
+        if (items == null || items.isEmpty()) return Collections.emptyList();
+
+        List<CompletionItem> results = new ArrayList<>(items.size());
+        for (CompletionItem ci : items) {
             if (token != null && token.isCancelled()) return Collections.emptyList();
             if (ci == null) continue;
             String label = ci.getLabel();
             String insertText = ci.getEffectiveInsertText();
-            // Align filter text so typing after '#' matches the slug query directly without mismatching.
-            String filterText = (insertText != null && !insertText.isEmpty())
+            // Strip leading '#' for filter matching and edit replacement when typing right after '#'.
+            String filterText = !insertText.isEmpty()
                     ? insertText.replaceFirst("^#", "")
-                    : (label != null ? label.replaceFirst("^#", "") : "");
+                    : label.replaceFirst("^#", "");
             String editInsertText = insertText;
-            if (ci.getReplaceLength() >= 0 && doc != null) {
+            if (ci.getReplaceLength() >= 0) {
                 int startOff = Math.max(0, flatOffset - ci.getReplaceLength());
-                if (editInsertText != null && editInsertText.startsWith("#")
-                        && startOff > 0 && doc.text.charAt(startOff - 1) == '#') {
+                if (editInsertText.startsWith("#") && startOff > 0 && text.charAt(startOff - 1) == '#') {
                     editInsertText = editInsertText.substring(1);
                 }
             }
-            results.add(LspCompletionConverter.toModelItem(
-                    ci, doc, flatOffset, mapModelKind(ci.getType()), filterText, editInsertText));
+            results.add(ci.withResolvedTextEdit(doc, flatOffset, mapModelKind(ci.getType()), filterText, editInsertText));
         }
         return results;
     }
@@ -295,100 +292,56 @@ public final class MarkdownLspServer implements LspServer {
         }
     }
 
-    @Override
-    public List<LspCompletionItem> completion(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null) return Collections.emptyList();
-
-        int flatOffset = doc.toOffset(pos);
-        if (flatOffset < 0) flatOffset = doc.text.length();
-
-        File file = doc.uri != null ? uriToFile(doc.uri) : null;
-        if (file != null) {
-            markdownEngine.setCurrentFile(file);
-            File root = com.cocode.vcode.ide.utils.FileUtils.resolveProjectRoot(file);
-            if (root != null) {
-                markdownEngine.setWorkspaceRoot(root);
-            }
-        }
-
-        List<CompletionItem> legacy = markdownEngine.getSuggestions(doc.text, flatOffset);
-        return convertCompletions(legacy);
-    }
-
-    public static List<LspCompletionItem> convertCompletions(List<CompletionItem> legacy) {
-        return LspCompletionConverter.convert(legacy);
-    }
-
     // -------------------------------------------------------------------------
-    // Diagnostics (LSP 3.17 & Legacy)
+    // Diagnostics (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<Diagnostic> diagnostics(DocumentDiagnosticParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        List<Problem> raw = diagnostics(doc);
-        if (raw == null || raw.isEmpty()) return Collections.emptyList();
-
-        List<Diagnostic> result = new ArrayList<>(raw.size());
-        for (Problem p : raw) {
-            int line = Math.max(0, p.getLine() - 1);
-            int col = Math.max(0, p.getColumn() - 1);
-            int len = Math.max(1, p.getLength());
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(line, col),
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(line, col + len)
-            );
-            DiagnosticSeverity sev = mapSeverity(p.getSeverity());
-            String diagCode = p.getCode() != null ? p.getCode() : "";
-            result.add(new Diagnostic(range, sev, diagCode, "markdown", p.getMessage()));
-        }
-        return result;
+        return diagnostics(doc);
     }
 
     @Override
-    public List<Problem> diagnostics(LspDocument doc) {
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) {
+    public List<Diagnostic> diagnostics(TextSnapshot doc) {
+        if (doc == null || doc.getText().trim().isEmpty()) {
             return Collections.emptyList();
         }
 
         try {
-            File docFile = doc.uri != null ? new File(doc.uri) : null;
+            String uri = doc.getUri();
+            String text = doc.getText();
+            File docFile = new File(uri);
             List<Problem> problems = new ArrayList<>();
-            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            if (NativeTreeSitterBridge.isAvailable()) {
                 try {
-                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "markdown", doc.text);
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                                    .getOrComputeParseResult(doc.uri, snapshot, null);
-                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
-                            .getProblems(docFile, pr, doc.text);
+                    ParseResult pr = LanguageServiceFacade.getInstance()
+                            .getOrComputeParseResult(uri, doc, null);
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, pr, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            List<Problem> mdProblems = MarkdownLinter.analyze(docFile, doc.text);
+            List<Problem> mdProblems = MarkdownLinter.analyze(docFile, text);
             if (mdProblems != null) {
                 problems.addAll(mdProblems);
             }
-            return com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine.deduplicateAndSort(docFile, problems);
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(docFile, problems);
+            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
+
+            List<Diagnostic> result = new ArrayList<>(deduped.size());
+            for (Problem p : deduped) {
+                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
+                result.add(new Diagnostic(d.range, d.severity, d.code, "markdown", d.message, d.tags, d.data, d.customQuickFixes));
+            }
+            return result;
         } catch (Throwable t) {
             return Collections.emptyList();
-        }
-    }
-
-    private static DiagnosticSeverity mapSeverity(Problem.Severity severity) {
-        if (severity == null) return DiagnosticSeverity.INFORMATION;
-        switch (severity) {
-            case ERROR: return DiagnosticSeverity.ERROR;
-            case WARNING: return DiagnosticSeverity.WARNING;
-            case INFO: return DiagnosticSeverity.INFORMATION;
-            default: return DiagnosticSeverity.INFORMATION;
         }
     }
 
@@ -399,17 +352,18 @@ public final class MarkdownLspServer implements LspServer {
     @Override
     public List<CodeAction> codeAction(CodeActionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
+        String uri = doc.getUri();
+        String text = doc.getText();
         List<CodeAction> actions = new ArrayList<>();
         if (params.context != null && params.context.diagnostics != null) {
-            // Collect all heading slugs in document for fuzzy-matching broken anchors
             Set<String> headingSlugs = new HashSet<>();
-            MdLineStream stream = MdLexer.lex(doc.text);
-            MdSyntaxTree tree = MdParser.parseBlocks(stream, doc.text);
-            List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, doc.text);
+            MdLineStream stream = MdLexer.lex(text);
+            MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
+            List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, text);
             for (MdParser.HeadingSlug hs : slugs) {
                 headingSlugs.add(hs.slug);
             }
@@ -421,13 +375,13 @@ public final class MarkdownLspServer implements LspServer {
                 // 1. Create missing relative file
                 if (msg.contains("Broken link: target file '") || msg.contains("Broken image link: target file '")) {
                     String missingPath = extractQuotedPath(msg);
-                    if (!missingPath.isEmpty() && doc.uri != null) {
-                        File docFile = uriToFile(doc.uri);
+                    if (!missingPath.isEmpty()) {
+                        File docFile = uriToFile(uri);
                         File parent = docFile != null ? docFile.getParentFile() : null;
                         if (parent != null) {
                             File targetFile = new File(parent, missingPath);
                             String targetUri = targetFile.toURI().toString();
-                            TextEdit initEdit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(0, 0, 0, 0),
+                            TextEdit initEdit = new TextEdit(new LspRange(0, 0, 0, 0),
                                     "# " + targetFile.getName() + "\n\n");
                             WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(targetUri, Collections.singletonList(initEdit)));
                             actions.add(new CodeAction("Create missing file '" + missingPath + "'",
@@ -444,19 +398,16 @@ public final class MarkdownLspServer implements LspServer {
                     if (bestSlug != null) {
                         int startOffset = doc.toOffset(diag.range.start);
                         int endOffset = doc.toOffset(diag.range.end);
-                        if (startOffset >= 0 && endOffset > startOffset && endOffset <= doc.text.length()) {
-                            String linkSlice = doc.text.substring(startOffset, endOffset);
+                        if (startOffset >= 0 && endOffset > startOffset && endOffset <= text.length()) {
+                            String linkSlice = text.substring(startOffset, endOffset);
                             int hashIdx = linkSlice.indexOf('#');
                             if (hashIdx >= 0) {
                                 int anchorStart = startOffset + hashIdx;
                                 int parenEnd = linkSlice.indexOf(')', hashIdx);
                                 int anchorEnd = (parenEnd >= 0) ? startOffset + parenEnd : endOffset;
 
-                                TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                                        doc.toModelPosition(anchorStart),
-                                        doc.toModelPosition(anchorEnd)
-                                ), "#" + bestSlug);
-                                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                                TextEdit edit = new TextEdit(doc.toRange(anchorStart, anchorEnd), "#" + bestSlug);
+                                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                                 actions.add(new CodeAction("Fix anchor to '#" + bestSlug + "'",
                                         CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
                             }
@@ -466,9 +417,9 @@ public final class MarkdownLspServer implements LspServer {
 
                 // 3. Close unclosed code block
                 if (msg.contains("Unclosed code block")) {
-                    com.cocode.vcode.ide.core.lsp.model.LspPosition eof = doc.toModelPosition(doc.text.length());
-                    TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(eof, eof), "\n```\n");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                    LspPosition eof = doc.toPosition(text.length());
+                    TextEdit edit = new TextEdit(new LspRange(eof, eof), "\n```\n");
+                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                     actions.add(new CodeAction("Close code block",
                             CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
                 }
@@ -521,21 +472,26 @@ public final class MarkdownLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Hover Documentation (LSP 3.17 & Legacy)
+    // Hover Documentation (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public Hover hover(HoverParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
         if (token != null && token.isCancelled()) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        return doc != null ? hover(doc, params.position) : null;
+    }
 
-        int offset = doc.toOffset(params.position);
-        if (offset < 0 || offset > doc.text.length()) return null;
+    @Override
+    public Hover hover(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
+        String uri = doc.getUri();
+        int offset = doc.toOffset(pos);
+        if (offset < 0 || offset > text.length()) return null;
 
-        // 1. Check relative file links [text](path) or anchors [text](#anchor)
-        Matcher lm = LINK_PATTERN.matcher(doc.text);
+        Matcher lm = LINK_PATTERN.matcher(text);
         while (lm.find()) {
             if (offset >= lm.start() && offset <= lm.end()) {
                 String label = lm.group(1);
@@ -543,22 +499,21 @@ public final class MarkdownLspServer implements LspServer {
 
                 StringBuilder sb = new StringBuilder();
                 if (target.startsWith("#")) {
-                    String slug = target.substring(1).trim().toLowerCase();
+                    String slug = target.substring(1).trim().toLowerCase(Locale.ROOT);
                     sb.append("### Heading Anchor\n\n");
                     sb.append("**Target:** `").append(target).append("`\n\n");
 
-                    // Extract heading title and section preview if found
-                    MdLineStream stream = MdLexer.lex(doc.text);
-                    MdSyntaxTree tree = MdParser.parseBlocks(stream, doc.text);
-                    List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, doc.text);
+                    MdLineStream stream = MdLexer.lex(text);
+                    MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
+                    List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, text);
                     for (MdParser.HeadingSlug hs : slugs) {
                         if (slug.equals(hs.slug)) {
                             sb.append("**Section:** ").append(hs.title).append(" (H").append(hs.level).append(")\n\n");
-                            int nextLine = doc.text.indexOf('\n', hs.startOffset);
-                            if (nextLine != -1 && nextLine < doc.text.length()) {
-                                int lineEnd = doc.text.indexOf('\n', nextLine + 1);
-                                if (lineEnd == -1) lineEnd = doc.text.length();
-                                String preview = doc.text.substring(nextLine + 1, lineEnd).trim();
+                            int nextLine = text.indexOf('\n', hs.startOffset);
+                            if (nextLine != -1 && nextLine < text.length()) {
+                                int lineEnd = text.indexOf('\n', nextLine + 1);
+                                if (lineEnd == -1) lineEnd = text.length();
+                                String preview = text.substring(nextLine + 1, lineEnd).trim();
                                 if (!preview.isEmpty()) {
                                     sb.append("> ").append(preview).append("\n\n");
                                 }
@@ -566,10 +521,10 @@ public final class MarkdownLspServer implements LspServer {
                             break;
                         }
                     }
-                } else if (!target.startsWith("http://") && !target.startsWith("https://") && doc.uri != null) {
+                } else if (!target.startsWith("http://") && !target.startsWith("https://")) {
                     sb.append("### Relative File Link\n\n");
                     sb.append("**Path:** `").append(target).append("`\n\n");
-                    File parent = new File(doc.uri).getParentFile();
+                    File parent = new File(uri).getParentFile();
                     if (parent != null) {
                         File targetFile = new File(parent, target.split("\\s+")[0]);
                         if (targetFile.exists()) {
@@ -584,38 +539,15 @@ public final class MarkdownLspServer implements LspServer {
                 }
 
                 sb.append("**Label:** ").append(label);
-                com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                        doc.toModelPosition(lm.start()),
-                        doc.toModelPosition(lm.end())
-                );
-                return new Hover(new MarkupContent("markdown", sb.toString()), range);
+                return new Hover(MarkupContent.markdown(sb.toString()), doc.toRange(lm.start(), lm.end()));
             }
         }
 
-        // 2. Delegate to MarkdownDocumentationProvider (images, code fences, blockquotes, headings)
-        String md = MarkdownDocumentationProvider.getMarkdownDoc(doc.text, offset);
+        String md = MarkdownDocumentationProvider.getMarkdownDoc(text, offset);
         if (md != null) {
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                    params.position,
-                    params.position
-            );
-            return new Hover(new MarkupContent("markdown", md), range);
+            return new Hover(MarkupContent.markdown(md), new LspRange(pos, pos));
         }
 
-        return null;
-    }
-
-    @Override
-    public HoverInfo hover(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
-        int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
-
-        String md = MarkdownDocumentationProvider.getMarkdownDoc(doc.text, offset);
-        if (md != null) {
-            LspRange range = new LspRange(pos, pos);
-            return new HoverInfo(range, md);
-        }
         return null;
     }
 
@@ -626,15 +558,15 @@ public final class MarkdownLspServer implements LspServer {
     @Override
     public List<DocumentSymbol> documentSymbol(DocumentSymbolParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        MdLineStream stream = MdLexer.lex(doc.text);
-        MdSyntaxTree tree = MdParser.parseBlocks(stream, doc.text);
+        String text = doc.getText();
+        MdLineStream stream = MdLexer.lex(text);
+        MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
         if (tree == null) return Collections.emptyList();
 
-        // 1. Collect all headings in document order
         List<HeadingEntry> headings = new ArrayList<>();
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == MdSyntaxTree.N_HEADER) {
@@ -643,18 +575,15 @@ public final class MarkdownLspServer implements LspServer {
                     title = "Heading";
                 }
                 int level = Math.max(1, Math.min(6, tree.nodeExtra[i]));
-                int startOffset = tree.nodeStart[i];
-                int endOffset = tree.nodeEnd[i];
-                headings.add(new HeadingEntry(title, level, startOffset, endOffset));
+                headings.add(new HeadingEntry(title, level, tree.nodeStart[i], tree.nodeEnd[i]));
             }
         }
 
         if (headings.isEmpty()) return Collections.emptyList();
 
-        // 2. Compute full section range for each heading (until next heading of same or higher level, or EOF)
         for (int i = 0; i < headings.size(); i++) {
             HeadingEntry curr = headings.get(i);
-            int sectionEnd = doc.text.length();
+            int sectionEnd = text.length();
             for (int j = i + 1; j < headings.size(); j++) {
                 HeadingEntry next = headings.get(j);
                 if (next.level <= curr.level) {
@@ -665,7 +594,6 @@ public final class MarkdownLspServer implements LspServer {
             curr.sectionEnd = sectionEnd;
         }
 
-        // 3. Build strictly nested tree using stack
         List<HeadingNode> roots = new ArrayList<>();
         List<HeadingNode> stack = new ArrayList<>();
 
@@ -682,7 +610,6 @@ public final class MarkdownLspServer implements LspServer {
             } else {
                 stack.get(stack.size() - 1).children.add(node);
             }
-
             stack.add(node);
         }
 
@@ -694,20 +621,14 @@ public final class MarkdownLspServer implements LspServer {
         return rootSymbols;
     }
 
-    private static DocumentSymbol toDocumentSymbol(LspDocument doc, HeadingNode node) {
+    private static DocumentSymbol toDocumentSymbol(TextSnapshot doc, HeadingNode node) {
         List<DocumentSymbol> childSymbols = new ArrayList<>(node.children.size());
         for (HeadingNode child : node.children) {
             childSymbols.add(toDocumentSymbol(doc, child));
         }
 
-        com.cocode.vcode.ide.core.lsp.model.LspRange selRange = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                doc.toModelPosition(node.entry.startOffset),
-                doc.toModelPosition(node.entry.endOffset)
-        );
-        com.cocode.vcode.ide.core.lsp.model.LspRange fullRange = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                doc.toModelPosition(node.entry.startOffset),
-                doc.toModelPosition(node.entry.sectionEnd)
-        );
+        LspRange selRange = doc.toRange(node.entry.startOffset, node.entry.endOffset);
+        LspRange fullRange = doc.toRange(node.entry.startOffset, node.entry.sectionEnd);
 
         return new DocumentSymbol(
                 node.entry.title,
@@ -751,51 +672,52 @@ public final class MarkdownLspServer implements LspServer {
     @Override
     public List<TextEdit> formatting(DocumentFormattingParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        String formatted = new MarkdownFormatter().format(doc.text);
-        if (formatted != null && !doc.text.endsWith("\n") && formatted.endsWith("\n")) {
+        String text = doc.getText();
+        String formatted = new MarkdownFormatter().format(text);
+        if (formatted != null && !text.endsWith("\n") && formatted.endsWith("\n")) {
             formatted = formatted.substring(0, formatted.length() - 1);
         }
-        if (formatted == null || formatted.equals(doc.text)) return Collections.emptyList();
+        if (formatted == null || formatted.equals(text)) return Collections.emptyList();
 
-        com.cocode.vcode.ide.core.lsp.model.LspPosition start = new com.cocode.vcode.ide.core.lsp.model.LspPosition(0, 0);
-        com.cocode.vcode.ide.core.lsp.model.LspPosition end = doc.toModelPosition(doc.text.length());
-        return Collections.singletonList(new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(start, end), formatted));
+        return Collections.singletonList(new TextEdit(doc.toRange(0, text.length()), formatted));
     }
 
     // -------------------------------------------------------------------------
-    // Go to Definition & References (LSP 3.17 & Legacy)
+    // Go to Definition & References (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<LspLocation> definition(DefinitionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        LspLocation loc = definition(doc, new LspPosition(params.position.line, params.position.character));
+        LspLocation loc = definition(doc, params.position);
         return loc != null ? Collections.singletonList(loc) : Collections.emptyList();
     }
 
     @Override
-    public LspLocation definition(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || doc.uri == null || pos == null) {
+    public LspLocation definition(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) {
             return null;
         }
 
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(pos);
         if (offset < 0) {
             return null;
         }
 
-        File docFile = uriToFile(doc.uri);
+        File docFile = uriToFile(uri);
         File parent = docFile != null ? docFile.getParentFile() : null;
 
-        Matcher matcher = LINK_PATTERN.matcher(doc.text);
+        Matcher matcher = LINK_PATTERN.matcher(text);
         while (matcher.find()) {
             if (offset >= matcher.start() && offset <= matcher.end()) {
                 String linkTarget = matcher.group(2).trim();
@@ -803,13 +725,13 @@ public final class MarkdownLspServer implements LspServer {
                 // 1. Heading anchor jump
                 if (linkTarget.startsWith("#")) {
                     String slug = linkTarget.substring(1).trim().toLowerCase(Locale.ROOT);
-                    MdLineStream stream = MdLexer.lex(doc.text);
-                    MdSyntaxTree tree = MdParser.parseBlocks(stream, doc.text);
-                    List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, doc.text);
+                    MdLineStream stream = MdLexer.lex(text);
+                    MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
+                    List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, text);
                     for (MdParser.HeadingSlug hs : slugs) {
                         if (slug.equals(hs.slug)) {
-                            int hLine = LinterUtils.getLine(doc.text, hs.startOffset) - 1;
-                            return new LspLocation(doc.uri, new LspRange(hLine, 0, hLine, 0));
+                            int hLine = LinterUtils.getLine(text, hs.startOffset) - 1;
+                            return new LspLocation(uri, new LspRange(hLine, 0, hLine, 0));
                         }
                     }
                     return null;
@@ -843,18 +765,27 @@ public final class MarkdownLspServer implements LspServer {
     }
 
     @Override
-    public List<LspLocation> references(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || doc.uri == null || pos == null) {
+    public List<LspLocation> references(ReferenceParams params, CancellationToken token) {
+        if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
+        if (token != null && token.isCancelled()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        return doc != null ? references(doc, params.position) : Collections.emptyList();
+    }
+
+    @Override
+    public List<LspLocation> references(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) {
             return Collections.emptyList();
         }
 
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(pos);
         if (offset < 0) return Collections.emptyList();
 
-        // 1. Check if cursor is on a heading to find all inbound anchor links
-        MdLineStream stream = MdLexer.lex(doc.text);
-        MdSyntaxTree tree = MdParser.parseBlocks(stream, doc.text);
-        List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, doc.text);
+        MdLineStream stream = MdLexer.lex(text);
+        MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
+        List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, text);
         String targetSlug = null;
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == MdSyntaxTree.N_HEADER && offset >= tree.nodeStart[i] && offset <= tree.nodeEnd[i]) {
@@ -869,13 +800,12 @@ public final class MarkdownLspServer implements LspServer {
         }
 
         if (targetSlug == null) {
-            // Check if cursor is on an anchor link directly
-            Matcher matcher = LINK_PATTERN.matcher(doc.text);
+            Matcher matcher = LINK_PATTERN.matcher(text);
             while (matcher.find()) {
                 if (offset >= matcher.start() && offset <= matcher.end()) {
                     String target = matcher.group(2).trim();
                     if (target.startsWith("#")) {
-                        targetSlug = target.substring(1).trim().toLowerCase();
+                        targetSlug = target.substring(1).trim().toLowerCase(Locale.ROOT);
                     }
                     break;
                 }
@@ -887,30 +817,20 @@ public final class MarkdownLspServer implements LspServer {
         }
 
         List<LspLocation> locations = new ArrayList<>();
-        Matcher matcher = LINK_PATTERN.matcher(doc.text);
+        Matcher matcher = LINK_PATTERN.matcher(text);
         while (matcher.find()) {
             String target = matcher.group(2).trim();
             if (target.startsWith("#")) {
-                String slug = target.substring(1).trim().toLowerCase();
+                String slug = target.substring(1).trim().toLowerCase(Locale.ROOT);
                 if (targetSlug.equals(slug)) {
-                    int line = LinterUtils.getLine(doc.text, matcher.start()) - 1;
-                    int col = LinterUtils.getColumn(doc.text, matcher.start()) - 1;
+                    int line = LinterUtils.getLine(text, matcher.start()) - 1;
+                    int col = LinterUtils.getColumn(text, matcher.start()) - 1;
                     int len = matcher.end() - matcher.start();
-                    locations.add(new LspLocation(doc.uri, new LspRange(line, col, line, col + len)));
+                    locations.add(new LspLocation(uri, new LspRange(line, col, line, col + len)));
                 }
             }
         }
         return locations;
-    }
-
-    @Override
-    public LspSignatureHelp signatureHelp(LspDocument doc, LspPosition pos) {
-        return null;
-    }
-
-    @Override
-    public List<LspLocation> rename(LspDocument doc, LspPosition pos) {
-        return Collections.emptyList();
     }
 
     public static File uriToFile(String uri) {

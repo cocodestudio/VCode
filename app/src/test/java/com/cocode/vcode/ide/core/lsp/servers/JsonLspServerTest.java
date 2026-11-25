@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionContext;
@@ -72,18 +72,18 @@ public class JsonLspServerTest {
         TextDocumentItem item = new TextDocumentItem(uri, "json", 1, "{\n  \"hello\": \"world\"\n}");
         server.didOpen(item);
 
-        LspDocument doc = server.getDocument(uri);
+        TextSnapshot doc = server.getDocument(uri);
         assertNotNull(doc);
-        assertEquals(1, doc.version);
-        assertTrue(doc.text.contains("\"hello\""));
+        assertEquals(1, doc.getVersion());
+        assertTrue(doc.getText().contains("\"hello\""));
 
         TextDocumentContentChangeEvent change = new TextDocumentContentChangeEvent("{\n  \"hello\": \"updated\"\n}");
         server.didChange(new VersionedTextDocumentIdentifier(uri, 2), Collections.singletonList(change));
 
-        LspDocument updated = server.getDocument(uri);
+        TextSnapshot updated = server.getDocument(uri);
         assertNotNull(updated);
-        assertEquals(2, updated.version);
-        assertTrue(updated.text.contains("\"updated\""));
+        assertEquals(2, updated.getVersion());
+        assertTrue(updated.getText().contains("\"updated\""));
 
         server.didSave(new TextDocumentIdentifier(uri));
         assertNotNull(server.getDocument(uri));
@@ -94,8 +94,8 @@ public class JsonLspServerTest {
 
     @Test
     public void testValidJsonHasNoDiagnostics() {
-        LspDocument doc = new LspDocument("/test.json", "{\n  \"name\": \"vcode\",\n  \"version\": 1\n}", "json", 1);
-        List<Problem> problems = server.diagnostics(doc);
+        TextSnapshot doc = new TextSnapshot("/test.json", 1, "json", "{\n  \"name\": \"vcode\",\n  \"version\": 1\n}");
+        List<Diagnostic> problems = server.diagnostics(doc);
         assertNotNull(problems);
         assertEquals(0, problems.size());
     }
@@ -157,7 +157,7 @@ public class JsonLspServerTest {
         // Hover over "name" key on line 1, column 5
         Hover hover = server.hover(new HoverParams(uri, 1, 5), null);
         assertNotNull("Hover should return schema documentation for package.json 'name'", hover);
-        assertNotNull(hover.contents);
+        assertNotNull(hover.getMarkdownContent());
         assertTrue(hover.contents.value.contains("name"));
         assertNotNull(hover.range);
 

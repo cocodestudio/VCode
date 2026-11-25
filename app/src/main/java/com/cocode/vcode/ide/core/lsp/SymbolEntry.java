@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
+
 /**
  * An entry in the {@link ProjectIndex} symbol table.
  * <p>

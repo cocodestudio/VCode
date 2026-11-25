@@ -1,15 +1,20 @@
 package com.cocode.vcode.ide.core.lsp.model;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
+import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.quickfix.QuickFix;
+
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Represents a diagnostic, such as a compiler error or warning.
- * Matches LSP 3.17 Diagnostic specification.
+ * Canonical LSP 3.17 diagnostic model with zero-copy conversion support to and from {@link Problem}.
  */
 public final class Diagnostic {
 
@@ -20,6 +25,7 @@ public final class Diagnostic {
     public final String message;
     public final List<DiagnosticTag> tags;
     public final Object data;
+    public final List<QuickFix> customQuickFixes;
 
     public Diagnostic(LspRange range,
                       DiagnosticSeverity severity,
@@ -28,6 +34,17 @@ public final class Diagnostic {
                       String message,
                       List<DiagnosticTag> tags,
                       Object data) {
+        this(range, severity, code, source, message, tags, data, null);
+    }
+
+    public Diagnostic(LspRange range,
+                      DiagnosticSeverity severity,
+                      String code,
+                      String source,
+                      String message,
+                      List<DiagnosticTag> tags,
+                      Object data,
+                      List<QuickFix> customQuickFixes) {
         this.range = range;
         this.severity = severity != null ? severity : DiagnosticSeverity.ERROR;
         this.code = code != null ? code : "";
@@ -35,14 +52,116 @@ public final class Diagnostic {
         this.message = message != null ? message : "";
         this.tags = tags != null ? Collections.unmodifiableList(new ArrayList<>(tags)) : Collections.emptyList();
         this.data = data;
+        this.customQuickFixes = customQuickFixes != null
+                ? Collections.unmodifiableList(new ArrayList<>(customQuickFixes))
+                : Collections.emptyList();
     }
 
     public Diagnostic(LspRange range, DiagnosticSeverity severity, String code, String source, String message) {
-        this(range, severity, code, source, message, null, null);
+        this(range, severity, code, source, message, null, null, null);
     }
 
     public Diagnostic(LspRange range, DiagnosticSeverity severity, String message) {
-        this(range, severity, null, null, message, null, null);
+        this(range, severity, null, null, message, null, null, null);
+    }
+
+    /**
+     * Converts this LSP diagnostic to the UI {@link Problem} model using 1-based line and column
+     * coordinates.
+     */
+    @NonNull
+    public Problem toProblem(@Nullable File file, @Nullable OffsetIndexCache cache) {
+        int line = 1;
+        int column = 1;
+        int length = 1;
+        if (range != null && range.start != null) {
+            line = Math.max(1, range.start.line + 1);
+            column = Math.max(1, range.start.character + 1);
+            if (range.end != null) {
+                if (cache != null) {
+                    int startOff = cache.toOffset(range.start);
+                    int endOff = cache.toOffset(range.end);
+                    if (startOff >= 0 && endOff >= startOff) {
+                        length = Math.max(1, endOff - startOff);
+                    }
+                } else if (range.end.line == range.start.line) {
+                    length = Math.max(1, range.end.character - range.start.character);
+                }
+            }
+        }
+        String problemCode = code.isEmpty() ? null : code;
+        Problem problem = new Problem(file, line, column, length, message, toProblemSeverity(severity), problemCode, data);
+        if (!customQuickFixes.isEmpty()) {
+            problem.setCustomQuickFixes(new ArrayList<>(customQuickFixes));
+        }
+        return problem;
+    }
+
+    @NonNull
+    public Problem toProblem(@Nullable File file) {
+        return toProblem(file, null);
+    }
+
+    /**
+     * Converts a legacy UI {@link Problem} back into a canonical {@link Diagnostic}.
+     */
+    @NonNull
+    public static Diagnostic fromProblem(@NonNull Problem problem, @Nullable OffsetIndexCache cache) {
+        int zeroLine = Math.max(0, problem.getLine() - 1);
+        int zeroCol = Math.max(0, problem.getColumn() - 1);
+        int span = Math.max(1, problem.getLength());
+        LspPosition start = new LspPosition(zeroLine, zeroCol);
+        LspPosition end;
+        if (cache != null) {
+            int startOff = cache.toOffset(start);
+            end = startOff >= 0 ? cache.toPosition(startOff + span) : new LspPosition(zeroLine, zeroCol + span);
+        } else {
+            end = new LspPosition(zeroLine, zeroCol + span);
+        }
+        return new Diagnostic(
+                new LspRange(start, end),
+                fromProblemSeverity(problem.getSeverity()),
+                problem.getCode(),
+                null,
+                problem.getMessage(),
+                null,
+                problem.getData(),
+                problem.getCustomQuickFixes()
+        );
+    }
+
+    @NonNull
+    public static Diagnostic fromProblem(@NonNull Problem problem) {
+        return fromProblem(problem, null);
+    }
+
+    @NonNull
+    public static Problem.Severity toProblemSeverity(@Nullable DiagnosticSeverity severity) {
+        if (severity == null) return Problem.Severity.ERROR;
+        switch (severity) {
+            case ERROR:
+                return Problem.Severity.ERROR;
+            case WARNING:
+                return Problem.Severity.WARNING;
+            case INFORMATION:
+            case HINT:
+            default:
+                return Problem.Severity.INFO;
+        }
+    }
+
+    @NonNull
+    public static DiagnosticSeverity fromProblemSeverity(@Nullable Problem.Severity severity) {
+        if (severity == null) return DiagnosticSeverity.ERROR;
+        switch (severity) {
+            case ERROR:
+                return DiagnosticSeverity.ERROR;
+            case WARNING:
+                return DiagnosticSeverity.WARNING;
+            case INFO:
+            default:
+                return DiagnosticSeverity.INFORMATION;
+        }
     }
 
     @NonNull

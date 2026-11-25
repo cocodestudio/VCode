@@ -2,24 +2,25 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
+import com.cocode.vcode.ide.core.language.css.CssDocumentationProvider;
 import com.cocode.vcode.ide.core.language.css.CssFormatter;
 import com.cocode.vcode.ide.core.language.css.CssLexer;
 import com.cocode.vcode.ide.core.language.css.CssLinter;
 import com.cocode.vcode.ide.core.language.css.CssParser;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
 import com.cocode.vcode.ide.core.language.css.CssTokenStream;
+import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -37,7 +38,6 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
-import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentColorParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
@@ -45,11 +45,10 @@ import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbolParams;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
-import com.cocode.vcode.ide.core.lsp.model.MarkupKind;
 import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
@@ -59,6 +58,9 @@ import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
@@ -73,20 +75,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * In-process Language Server for CSS / SCSS files implementing full LSP 3.17 capabilities.
- *
- * <h3>Capabilities</h3>
- * <ul>
- *   <li><b>Document Synchronization</b>: didOpen, didChange, didSave, didClose with AST index updates.</li>
- *   <li><b>Completions</b>: Standard properties/values + workspace CSS variables (var(--*)) across :root.</li>
- *   <li><b>Diagnostics</b>: Linting with strict hexadecimal color validation and problem codes.</li>
- *   <li><b>Code Actions</b>: Margin auto shorthand, media query px-to-rem/em, empty rule deletion.</li>
- *   <li><b>Go to Definition</b>: Jump to @import targets, HTML class/id definitions, and :root CSS variable declarations.</li>
- *   <li><b>Find References</b>: Find all usages of CSS classes, IDs, and custom properties across stylesheets and HTML.</li>
- *   <li><b>Document Symbols</b>: Hierarchical outline for at-rules, rule sets, and declarations.</li>
- *   <li><b>Document Color & Presentation</b>: In-editor color swatch extraction and hex/rgb/hsl conversion.</li>
- *   <li><b>Formatting</b>: Full-document atomic TextEdit formatting.</li>
- * </ul>
+ * In-process Language Server for CSS and SCSS files implementing full LSP 3.17 capabilities.
  */
 public final class CssLspServer implements LspServer {
 
@@ -111,7 +100,7 @@ public final class CssLspServer implements LspServer {
     private static final Pattern HSL_COLOR_PAT = Pattern.compile("\\bhsla?\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)%\\s*,\\s*(\\d+)%(?:\\s*,\\s*([\\d\\.]+))?\\s*\\)");
 
     private final CssAutoCompleteEngine completeEngine;
-    private final ConcurrentHashMap<String, LspDocument> openDocs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private ProjectIndex projectIndex;
 
@@ -151,7 +140,7 @@ public final class CssLspServer implements LspServer {
 
     @Override
     public String getTriggerCharacters() {
-        return ".#:@-(!&/\"'";
+        return ".#:@-(!&/\"'$";
     }
 
     @Override
@@ -165,8 +154,9 @@ public final class CssLspServer implements LspServer {
 
     @Override
     public void didOpen(TextDocumentItem document) {
-        if (document == null) return;
-        LspDocument doc = new LspDocument(document.uri, document.text, document.languageId, document.version);
+        if (document == null || document.uri == null) return;
+        String langId = document.languageId != null ? document.languageId : "css";
+        TextSnapshot doc = new TextSnapshot(document.uri, document.version, langId, document.text);
         openDocs.put(document.uri, doc);
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
@@ -176,17 +166,37 @@ public final class CssLspServer implements LspServer {
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> changes) {
-        if (document == null) return;
-        LspDocument existing = LspDocumentManager.getInstance().getDocument(document.uri);
-        if (existing != null) {
-            openDocs.put(document.uri, existing);
+        if (document == null || document.uri == null || changes == null) return;
+        TextSnapshot existing = getDocument(document.uri);
+        String currentText = existing != null ? existing.getText() : "";
+
+        for (TextDocumentContentChangeEvent change : changes) {
+            if (change.range != null && existing != null) {
+                int startOffset = existing.toOffset(change.range.start);
+                int endOffset = existing.toOffset(change.range.end);
+                if (startOffset >= 0 && endOffset >= startOffset && endOffset <= currentText.length()) {
+                    currentText = currentText.substring(0, startOffset)
+                            + (change.text != null ? change.text : "")
+                            + currentText.substring(endOffset);
+                }
+            } else if (change.text != null) {
+                currentText = change.text;
+            }
+        }
+
+        String langId = existing != null ? existing.getLanguageId() : "css";
+        TextSnapshot updated = new TextSnapshot(document.uri, document.version, langId, currentText);
+        openDocs.put(document.uri, updated);
+        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
+        if (wis != null) {
+            wis.updateDocument(updated);
         }
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
-        if (document == null) return;
-        LspDocument doc = getDocument(document.uri);
+        if (document == null || document.uri == null) return;
+        TextSnapshot doc = getDocument(document.uri);
         if (doc != null) {
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
             if (wis != null) {
@@ -197,12 +207,12 @@ public final class CssLspServer implements LspServer {
 
     @Override
     public void didClose(TextDocumentIdentifier document) {
-        if (document == null) return;
+        if (document == null || document.uri == null) return;
         openDocs.remove(document.uri);
     }
 
     // -------------------------------------------------------------------------
-    // Completions (LSP 3.17 & Legacy)
+    // Completions (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
@@ -210,21 +220,32 @@ public final class CssLspServer implements LspServer {
         if (params == null || params.textDocument == null || params.position == null) {
             return Collections.emptyList();
         }
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
+        return completionInternal(doc, params.position, token);
+    }
 
-        int flatOffset = doc.toOffset(params.position);
-        if (flatOffset < 0) flatOffset = doc.text.length();
+    @Override
+    public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return Collections.emptyList();
+        return completionInternal(doc, pos, null);
+    }
+
+    private List<CompletionItem> completionInternal(TextSnapshot doc, LspPosition pos, CancellationToken token) {
+        String text = doc.getText();
+        String uri = doc.getUri();
+        int flatOffset = doc.toOffset(pos);
+        if (flatOffset < 0) flatOffset = text.length();
 
         List<CompletionItem> items = new ArrayList<>();
         Set<String> seenLabels = new HashSet<>();
 
         // 1. CSS Variable Completion (var(--custom-prop) across :root)
-        boolean insideVarFirstArg = CssContextScanner.isInsideVarFirstArg(doc.text, flatOffset);
-        boolean isVarPrefix = isTypingCssVariablePrefix(doc.text, flatOffset);
+        boolean insideVarFirstArg = CssContextScanner.isInsideVarFirstArg(text, flatOffset);
+        boolean isVarPrefix = isTypingCssVariablePrefix(text, flatOffset);
 
         if (insideVarFirstArg || isVarPrefix) {
-            String word = getWordBeforeCursor(doc.text, flatOffset);
+            String word = getWordBeforeCursor(text, flatOffset);
             int replaceLen = word.length();
             List<SymbolEntry> allVars = collectAllWorkspaceCssVariables(doc);
             List<SymbolEntry> filteredVars = filterAndRankVariables(allVars, word);
@@ -232,116 +253,43 @@ public final class CssLspServer implements LspServer {
             for (SymbolEntry sym : filteredVars) {
                 if (token != null && token.isCancelled()) return Collections.emptyList();
                 if (seenLabels.add(sym.name)) {
-                    String insert = insideVarFirstArg || isVarPrefix ? sym.name : "var(" + sym.name + ")";
                     String detail = sym.detail != null && !sym.detail.isEmpty() ? sym.detail : "CSS Variable";
-                    MarkupContent docContent = new MarkupContent(MarkupKind.MARKDOWN,
+                    MarkupContent docContent = MarkupContent.markdown(
                             "Custom property: `" + sym.name + ": " + (sym.detail != null ? sym.detail : "") + "`");
                     CompletionItem.Builder vb = CompletionItem.builder(sym.name)
-                            .setInsertText(insert)
+                            .setInsertText(sym.name)
                             .setKind(CompletionItemKind.VARIABLE)
                             .setDetail(detail)
                             .setDocumentation(docContent)
-                            .setData(new LspCompletionConverter.CompletionMetadata(
-                                    0, replaceLen, 0, 100, 0, null, null, false));
+                            .setReplaceLength(replaceLen)
+                            .setProximityBoost(100);
                     if (replaceLen > 0) {
                         int startOff = Math.max(0, flatOffset - replaceLen);
-                        vb.setTextEdit(new TextEdit(new LspRange(doc.toModelPosition(startOff), doc.toModelPosition(flatOffset)), insert));
+                        vb.setTextEdit(new TextEdit(doc.toRange(startOff, flatOffset), sym.name));
                     }
                     items.add(vb.build());
                 }
             }
 
-            // Inside the first argument of var(), only custom properties are valid.
-            // Return immediately so non-matching queries (e.g. var(--hshsd)) yield an empty list
-            // and dismiss the autocomplete popup.
+            // Inside var() first argument, only custom properties are valid.
             if (insideVarFirstArg) {
                 return items;
             }
         }
 
         // 2. Standard CSS suggestions from engine
-        completeEngine.setCurrentFile(new File(doc.uri));
-        List<com.cocode.vcode.ide.core.model.CompletionItem> legacy = completeEngine.getSuggestions(doc.text, flatOffset);
-        if (legacy != null) {
-            for (com.cocode.vcode.ide.core.model.CompletionItem leg : legacy) {
+        completeEngine.setCurrentFile(new File(uri));
+        List<CompletionItem> engineItems = completeEngine.getSuggestions(text, flatOffset);
+        if (engineItems != null) {
+            for (CompletionItem leg : engineItems) {
                 if (token != null && token.isCancelled()) return Collections.emptyList();
-                if (leg != null && leg.getLabel() != null && seenLabels.add(leg.getLabel())) {
-                    items.add(LspCompletionConverter.toModelItem(
-                            leg, doc, flatOffset, mapLegacyCompletionKind(leg.getType())));
+                if (leg != null && seenLabels.add(leg.getLabel())) {
+                    items.add(leg.withResolvedTextEdit(doc, flatOffset, CompletionItem.mapKind(leg.getType()), null, null));
                 }
             }
         }
 
         return items;
-    }
-
-    @Override
-    public List<LspCompletionItem> completion(LspDocument doc, com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        if (doc == null || doc.text == null) return Collections.emptyList();
-
-        int flatOffset = doc.toOffset(pos);
-        if (flatOffset < 0) flatOffset = doc.text.length();
-
-        boolean insideVarFirstArg = CssContextScanner.isInsideVarFirstArg(doc.text, flatOffset);
-        boolean isVarPrefix = isTypingCssVariablePrefix(doc.text, flatOffset);
-
-        if (insideVarFirstArg || isVarPrefix) {
-            String word = getWordBeforeCursor(doc.text, flatOffset);
-            int replaceLen = word.length();
-            List<SymbolEntry> allVars = collectAllWorkspaceCssVariables(doc);
-            List<SymbolEntry> filteredVars = filterAndRankVariables(allVars, word);
-            List<LspCompletionItem> varItems = new ArrayList<>(filteredVars.size());
-            Set<String> seen = new HashSet<>();
-            for (SymbolEntry sym : filteredVars) {
-                if (seen.add(sym.name)) {
-                    varItems.add(new LspCompletionItem(
-                            sym.name,
-                            sym.name,
-                            LspCompletionItem.KIND_VARIABLE,
-                            sym.detail != null ? sym.detail : "CSS Variable",
-                            null,
-                            sym.name,
-                            replaceLen,
-                            0,
-                            0,
-                            100,
-                            0,
-                            sym.name,
-                            null,
-                            null,
-                            null,
-                            null,
-                            false
-                    ));
-                }
-            }
-
-            // Inside the first argument of var(), only custom properties are valid.
-            // Return immediately so non-matching queries (e.g. var(--hshsd)) yield an empty list
-            // and dismiss the autocomplete popup.
-            if (insideVarFirstArg) {
-                return varItems;
-            }
-
-            completeEngine.setCurrentFile(new File(doc.uri));
-            List<com.cocode.vcode.ide.core.model.CompletionItem> legacy = completeEngine.getSuggestions(doc.text, flatOffset);
-            List<LspCompletionItem> converted = convertCompletions(legacy);
-            List<LspCompletionItem> augmented = new ArrayList<>(converted);
-            Set<String> existing = new HashSet<>();
-            for (LspCompletionItem item : converted) {
-                existing.add(item.label);
-            }
-            for (LspCompletionItem vItem : varItems) {
-                if (existing.add(vItem.label)) {
-                    augmented.add(vItem);
-                }
-            }
-            return augmented;
-        }
-
-        completeEngine.setCurrentFile(new File(doc.uri));
-        List<com.cocode.vcode.ide.core.model.CompletionItem> legacy = completeEngine.getSuggestions(doc.text, flatOffset);
-        return convertCompletions(legacy);
     }
 
     private static String getWordBeforeCursor(String text, int offset) {
@@ -353,82 +301,63 @@ public final class CssLspServer implements LspServer {
         return text.substring(start, offset);
     }
 
-    public static List<LspCompletionItem> convertCompletions(List<com.cocode.vcode.ide.core.model.CompletionItem> legacy) {
-        return LspCompletionConverter.convert(legacy);
-    }
-
     // -------------------------------------------------------------------------
-    // Diagnostics (LSP 3.17 & Legacy)
+    // Diagnostics (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<Diagnostic> diagnostics(DocumentDiagnosticParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) {
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) {
             return Collections.emptyList();
         }
-        List<Problem> problems = diagnostics(doc);
-        if (problems == null || problems.isEmpty()) return Collections.emptyList();
-
-        List<Diagnostic> diags = new ArrayList<>(problems.size());
-        for (Problem p : problems) {
-            if (token != null && token.isCancelled()) return Collections.emptyList();
-            if (p == null) continue;
-            int line = Math.max(0, p.getLine() - 1);
-            int col = Math.max(0, p.getColumn() - 1);
-            int len = Math.max(1, p.getLength());
-            LspRange range = new LspRange(new LspPosition(line, col), new LspPosition(line, col + len));
-
-            DiagnosticSeverity sev = DiagnosticSeverity.ERROR;
-            if (p.getSeverity() == Problem.Severity.WARNING) {
-                sev = DiagnosticSeverity.WARNING;
-            } else if (p.getSeverity() == Problem.Severity.INFO) {
-                sev = DiagnosticSeverity.INFORMATION;
-            }
-            String code = p.getCode();
-            diags.add(new Diagnostic(range, sev, code, "css", p.getMessage()));
-        }
-        return diags;
+        if (token != null && token.isCancelled()) return Collections.emptyList();
+        return diagnostics(doc);
     }
 
     @Override
-    public List<Problem> diagnostics(LspDocument doc) {
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) {
+    public List<Diagnostic> diagnostics(TextSnapshot doc) {
+        if (doc == null || doc.getText().trim().isEmpty()) {
             return Collections.emptyList();
         }
 
         try {
-            File file = new File(doc.uri);
+            String uri = doc.getUri();
+            String text = doc.getText();
+            File file = new File(uri);
             List<Problem> problems = new ArrayList<>();
-            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            if (NativeTreeSitterBridge.isAvailable()) {
                 try {
-                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "css", doc.text);
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                                    .getOrComputeParseResult(doc.uri, snapshot, null);
-                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
-                            .getProblems(file, pr, doc.text);
+                    ParseResult pr = LanguageServiceFacade.getInstance()
+                            .getOrComputeParseResult(uri, doc, null);
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            List<Problem> lintProblems = CssLinter.analyze(file, doc.text);
+            List<Problem> lintProblems = CssLinter.analyze(file, text);
             if (lintProblems != null) {
                 problems.addAll(lintProblems);
             }
 
             List<Problem> filtered = new ArrayList<>();
-            if (problems != null) {
-                for (Problem p : problems) {
-                    if (p != null && p.getLine() > 0) {
-                        filtered.add(p);
-                    }
+            for (Problem p : problems) {
+                if (p != null && p.getLine() > 0) {
+                    filtered.add(p);
                 }
             }
-            return com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine.deduplicateAndSort(file, filtered);
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(file, filtered);
+            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
+
+            List<Diagnostic> diags = new ArrayList<>(deduped.size());
+            for (Problem p : deduped) {
+                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
+                diags.add(new Diagnostic(d.range, d.severity, d.code, "css", d.message, d.tags, d.data, d.customQuickFixes));
+            }
+            return diags;
         } catch (Throwable t) {
             return Collections.emptyList();
         }
@@ -441,25 +370,19 @@ public final class CssLspServer implements LspServer {
     @Override
     public List<CodeAction> codeAction(CodeActionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
 
         List<CodeAction> actions = new ArrayList<>();
-
-        // 1. Margin auto shorthand
         addMarginAutoShorthandActions(doc, params, actions);
-
-        // 2. Media query px to em/rem conversion
         addMediaQueryUnitConversionActions(doc, params, actions);
-
-        // 3. Empty rule block deletion
         addEmptyRuleDeleteActions(doc, params, actions);
-
         return actions;
     }
 
-    private void addMarginAutoShorthandActions(LspDocument doc, CodeActionParams params, List<CodeAction> actions) {
-        String text = doc.text;
+    private void addMarginAutoShorthandActions(TextSnapshot doc, CodeActionParams params, List<CodeAction> actions) {
+        String text = doc.getText();
+        String uri = doc.getUri();
         int cursorOffset = doc.toOffset(params.range.start);
         if (cursorOffset < 0 || cursorOffset > text.length()) return;
 
@@ -511,15 +434,16 @@ public final class CssLspServer implements LspServer {
             }
 
             WorkspaceEdit edit = new WorkspaceEdit();
-            edit.addEdit(doc.uri, new TextEdit(doc.toModelRange(firstStart, firstEnd), "margin: 0 auto;"));
-            edit.addEdit(doc.uri, new TextEdit(doc.toModelRange(deleteStart, deleteEnd), ""));
+            edit.addEdit(uri, new TextEdit(doc.toRange(firstStart, firstEnd), "margin: 0 auto;"));
+            edit.addEdit(uri, new TextEdit(doc.toRange(deleteStart, deleteEnd), ""));
 
             actions.add(new CodeAction("Replace with 'margin: 0 auto;' shorthand", CodeActionKind.QUICKFIX, edit));
         }
     }
 
-    private void addMediaQueryUnitConversionActions(LspDocument doc, CodeActionParams params, List<CodeAction> actions) {
-        String text = doc.text;
+    private void addMediaQueryUnitConversionActions(TextSnapshot doc, CodeActionParams params, List<CodeAction> actions) {
+        String text = doc.getText();
+        String uri = doc.getUri();
         int cursorOffset = doc.toOffset(params.range.start);
         if (cursorOffset < 0 || cursorOffset > text.length()) return;
 
@@ -542,14 +466,14 @@ public final class CssLspServer implements LspServer {
             String remStr = formatMediaVal(remVal) + "rem";
             String emStr = formatMediaVal(remVal) + "em";
 
-            LspRange range = doc.toModelRange(matchStart, matchEnd);
+            LspRange range = doc.toRange(matchStart, matchEnd);
 
             WorkspaceEdit editRem = new WorkspaceEdit();
-            editRem.addEdit(doc.uri, new TextEdit(range, remStr));
+            editRem.addEdit(uri, new TextEdit(range, remStr));
             actions.add(new CodeAction("Convert breakpoint to '" + remStr + "'", CodeActionKind.QUICKFIX, editRem));
 
             WorkspaceEdit editEm = new WorkspaceEdit();
-            editEm.addEdit(doc.uri, new TextEdit(range, emStr));
+            editEm.addEdit(uri, new TextEdit(range, emStr));
             actions.add(new CodeAction("Convert breakpoint to '" + emStr + "'", CodeActionKind.QUICKFIX, editEm));
         }
     }
@@ -561,8 +485,9 @@ public final class CssLspServer implements LspServer {
         return String.format(Locale.US, "%.3f", val).replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 
-    private void addEmptyRuleDeleteActions(LspDocument doc, CodeActionParams params, List<CodeAction> actions) {
-        String text = doc.text;
+    private void addEmptyRuleDeleteActions(TextSnapshot doc, CodeActionParams params, List<CodeAction> actions) {
+        String text = doc.getText();
+        String uri = doc.getUri();
         int cursorOffset = doc.toOffset(params.range.start);
         if (cursorOffset < 0 || cursorOffset > text.length()) return;
 
@@ -589,7 +514,7 @@ public final class CssLspServer implements LspServer {
                             deleteEnd++;
                         }
                         WorkspaceEdit edit = new WorkspaceEdit();
-                        edit.addEdit(doc.uri, new TextEdit(doc.toModelRange(start, deleteEnd), ""));
+                        edit.addEdit(uri, new TextEdit(doc.toRange(start, deleteEnd), ""));
                         actions.add(new CodeAction("Remove empty rule block", CodeActionKind.QUICKFIX, edit));
                         break;
                     }
@@ -599,7 +524,7 @@ public final class CssLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Go to Definition (LSP 3.17 & Legacy)
+    // Go to Definition (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
@@ -607,50 +532,51 @@ public final class CssLspServer implements LspServer {
         if (params == null || params.textDocument == null || params.position == null) {
             return Collections.emptyList();
         }
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        if (token != null && token.isCancelled()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
 
-        com.cocode.vcode.ide.core.lsp.LspPosition legacyPos =
-                new com.cocode.vcode.ide.core.lsp.LspPosition(params.position.line, params.position.character);
-        com.cocode.vcode.ide.core.lsp.LspLocation loc = definition(doc, legacyPos);
+        LspLocation loc = definition(doc, params.position);
         return loc != null ? Collections.singletonList(loc) : Collections.emptyList();
     }
 
     @Override
-    public com.cocode.vcode.ide.core.lsp.LspLocation definition(LspDocument doc, com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public LspLocation definition(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
 
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
         // 1. CSS Variable definition: var(--custom-prop) or --custom-prop across :root
-        String varName = extractCssVariableAtOffset(doc.text, offset);
+        String varName = extractCssVariableAtOffset(text, offset);
         if (varName != null) {
-            com.cocode.vcode.ide.core.lsp.LspLocation localDef = findCssVariableDeclarationInDoc(doc, varName);
+            LspLocation localDef = findCssVariableDeclarationInDoc(doc, varName);
             if (localDef != null) return localDef;
 
             if (projectIndex != null) {
-                List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = projectIndex.findDefinitions(varName);
+                List<LspLocation> defs = projectIndex.findDefinitions(varName);
                 if (!defs.isEmpty()) return defs.get(0);
             }
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
             if (wis != null) {
-                List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = wis.findDefinitions(varName);
+                List<LspLocation> defs = wis.findDefinitions(varName);
                 if (!defs.isEmpty()) return defs.get(0);
             }
-            for (String uri : getAllIndexedCssUris()) {
-                if (uri.equals(doc.uri)) continue;
-                LspDocument otherDoc = getDocument(uri);
-                if (otherDoc != null && otherDoc.text != null && otherDoc.text.contains(varName)) {
-                    com.cocode.vcode.ide.core.lsp.LspLocation crossDef = findCssVariableDeclarationInDoc(otherDoc, varName);
+            for (String otherUri : getAllIndexedCssUris()) {
+                if (otherUri.equals(uri)) continue;
+                TextSnapshot otherDoc = getDocument(otherUri);
+                if (otherDoc != null && otherDoc.getText().contains(varName)) {
+                    LspLocation crossDef = findCssVariableDeclarationInDoc(otherDoc, varName);
                     if (crossDef != null) return crossDef;
                 }
             }
         }
 
         // 2. Check for @import via AST
-        CssTokenStream stream = CssLexer.tokenize(doc.text);
-        CssSyntaxTree tree = CssParser.parse(stream, doc.text);
+        CssTokenStream stream = CssLexer.tokenize(text);
+        CssSyntaxTree tree = CssParser.parse(stream, text);
 
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == CssSyntaxTree.N_AT_RULE) {
@@ -662,10 +588,10 @@ public final class CssLspServer implements LspServer {
                             if (selText != null && selText.startsWith("@import")) {
                                 String importPath = extractQuotedString(selText);
                                 if (importPath != null) {
-                                    File base = new File(doc.uri).getParentFile();
+                                    File base = new File(uri).getParentFile();
                                     File target = new File(base, importPath);
                                     if (target.exists()) {
-                                        return new com.cocode.vcode.ide.core.lsp.LspLocation(target.getAbsolutePath(), new com.cocode.vcode.ide.core.lsp.LspRange(0, 0, 0, 0));
+                                        return new LspLocation(target.getAbsolutePath(), new LspRange(0, 0, 0, 0));
                                     }
                                 }
                             }
@@ -677,15 +603,15 @@ public final class CssLspServer implements LspServer {
         }
 
         // 3. Look up class or ID selector definition in HTML documents
-        String selector = extractSelectorAtOffset(doc.text, offset);
+        String selector = extractSelectorAtOffset(text, offset);
         if (selector != null) {
             if (projectIndex != null) {
-                List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = projectIndex.findDefinitions(selector);
+                List<LspLocation> defs = projectIndex.findDefinitions(selector);
                 if (!defs.isEmpty()) return defs.get(0);
             }
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
             if (wis != null) {
-                List<com.cocode.vcode.ide.core.lsp.LspLocation> defs = wis.findDefinitions(selector);
+                List<LspLocation> defs = wis.findDefinitions(selector);
                 if (!defs.isEmpty()) return defs.get(0);
             }
         }
@@ -694,7 +620,7 @@ public final class CssLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Find References (LSP 3.17 & Legacy)
+    // Find References (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
@@ -702,91 +628,89 @@ public final class CssLspServer implements LspServer {
         if (params == null || params.textDocument == null || params.position == null) {
             return Collections.emptyList();
         }
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
-
-        com.cocode.vcode.ide.core.lsp.LspPosition legacyPos =
-                new com.cocode.vcode.ide.core.lsp.LspPosition(params.position.line, params.position.character);
-        List<com.cocode.vcode.ide.core.lsp.LspLocation> legacyLocs = references(doc, legacyPos);
-        return new ArrayList<>(legacyLocs);
+        if (token != null && token.isCancelled()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        return doc != null ? references(doc, params.position) : Collections.emptyList();
     }
 
     @Override
-    public List<com.cocode.vcode.ide.core.lsp.LspLocation> references(LspDocument doc, com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return Collections.emptyList();
+    public List<LspLocation> references(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return Collections.emptyList();
 
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return Collections.emptyList();
+        if (offset < 0 || offset > text.length()) return Collections.emptyList();
 
         // 1. CSS Variable references: --custom-prop
-        String varName = extractCssVariableAtOffset(doc.text, offset);
+        String varName = extractCssVariableAtOffset(text, offset);
         if (varName != null) {
             return findCssVariableReferences(varName);
         }
 
         // 2. Class / ID selector references in HTML/JS/TS
-        String selector = extractSelectorAtOffset(doc.text, offset);
+        String selector = extractSelectorAtOffset(text, offset);
         if (selector == null) return Collections.emptyList();
 
-        String plainName = selector.startsWith(".") || selector.startsWith("#")
-                ? selector.substring(1) : selector;
-        plainName = plainName.trim();
+        String plainName = (selector.startsWith(".") || selector.startsWith("#"))
+                ? selector.substring(1).trim()
+                : selector.trim();
         if (plainName.isEmpty()) return Collections.emptyList();
         boolean isId = selector.startsWith("#");
 
-        final int MAX_REFS = 100;
-        List<com.cocode.vcode.ide.core.lsp.LspLocation> result = new ArrayList<>();
+        final int maxRefs = 100;
+        List<LspLocation> result = new ArrayList<>();
         Set<String> allUris = getAllIndexedCssAndHtmlUris();
 
         for (String uri : allUris) {
-            if (result.size() >= MAX_REFS) break;
-            LspDocument otherDoc = getDocument(uri);
-            if (otherDoc == null || otherDoc.text == null) continue;
+            if (result.size() >= maxRefs) break;
+            TextSnapshot otherDoc = getDocument(uri);
+            if (otherDoc == null) continue;
+            String otherText = otherDoc.getText();
 
             if (uri.endsWith(".html") || uri.endsWith(".htm")) {
                 String searchTerm = isId ? "id=\"" + plainName + "\"" : plainName;
                 if (searchTerm.isEmpty()) continue;
                 int step = Math.max(1, searchTerm.length());
-                int idx = otherDoc.text.indexOf(searchTerm);
-                while (idx >= 0 && result.size() < MAX_REFS) {
-                    com.cocode.vcode.ide.core.lsp.LspPosition refPos = SymbolExtractor.offsetToPosition(otherDoc.text, idx);
-                    result.add(new com.cocode.vcode.ide.core.lsp.LspLocation(uri, new com.cocode.vcode.ide.core.lsp.LspRange(refPos, new com.cocode.vcode.ide.core.lsp.LspPosition(refPos.line, refPos.character + searchTerm.length()))));
-                    idx = otherDoc.text.indexOf(searchTerm, idx + step);
+                int idx = otherText.indexOf(searchTerm);
+                while (idx >= 0 && result.size() < maxRefs) {
+                    LspPosition refPos = SymbolExtractor.offsetToPosition(otherText, idx);
+                    result.add(new LspLocation(uri, new LspRange(refPos, new LspPosition(refPos.line, refPos.character + searchTerm.length()))));
+                    idx = otherText.indexOf(searchTerm, idx + step);
                 }
             } else if (uri.endsWith(".js") || uri.endsWith(".ts")) {
                 String searchTerm = isId ? plainName : "." + plainName;
                 if (searchTerm.isEmpty()) continue;
                 int step = Math.max(1, searchTerm.length());
-                int idx = otherDoc.text.indexOf(searchTerm);
-                while (idx >= 0 && result.size() < MAX_REFS) {
-                    com.cocode.vcode.ide.core.lsp.LspPosition refPos = SymbolExtractor.offsetToPosition(otherDoc.text, idx);
-                    result.add(new com.cocode.vcode.ide.core.lsp.LspLocation(uri, new com.cocode.vcode.ide.core.lsp.LspRange(refPos, new com.cocode.vcode.ide.core.lsp.LspPosition(refPos.line, refPos.character + searchTerm.length()))));
-                    idx = otherDoc.text.indexOf(searchTerm, idx + step);
+                int idx = otherText.indexOf(searchTerm);
+                while (idx >= 0 && result.size() < maxRefs) {
+                    LspPosition refPos = SymbolExtractor.offsetToPosition(otherText, idx);
+                    result.add(new LspLocation(uri, new LspRange(refPos, new LspPosition(refPos.line, refPos.character + searchTerm.length()))));
+                    idx = otherText.indexOf(searchTerm, idx + step);
                 }
             }
         }
         return result;
     }
 
-    private List<com.cocode.vcode.ide.core.lsp.LspLocation> findCssVariableReferences(String varName) {
-        List<com.cocode.vcode.ide.core.lsp.LspLocation> results = new ArrayList<>();
-        final int MAX_REFS = 150;
+    private List<LspLocation> findCssVariableReferences(String varName) {
+        List<LspLocation> results = new ArrayList<>();
+        final int maxRefs = 150;
         Set<String> allUris = getAllIndexedCssAndHtmlUris();
 
         for (String uri : allUris) {
-            if (results.size() >= MAX_REFS) break;
-            LspDocument d = getDocument(uri);
-            if (d == null || d.text == null || !d.text.contains(varName)) continue;
+            if (results.size() >= maxRefs) break;
+            TextSnapshot d = getDocument(uri);
+            if (d == null) continue;
+            String text = d.getText();
+            if (!text.contains(varName)) continue;
 
-            String text = d.text;
             int step = Math.max(1, varName.length());
             int idx = text.indexOf(varName);
-            while (idx >= 0 && results.size() < MAX_REFS) {
+            while (idx >= 0 && results.size() < maxRefs) {
                 boolean validStart = (idx == 0) || !isCssVarChar(text.charAt(idx - 1));
                 boolean validEnd = (idx + varName.length() >= text.length()) || !isCssVarChar(text.charAt(idx + varName.length()));
                 if (validStart && validEnd) {
-                    com.cocode.vcode.ide.core.lsp.LspPosition pos = d.toPosition(idx);
-                    results.add(new com.cocode.vcode.ide.core.lsp.LspLocation(uri, new com.cocode.vcode.ide.core.lsp.LspRange(pos, new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character + varName.length()))));
+                    results.add(new LspLocation(uri, d.toRange(idx, idx + varName.length())));
                 }
                 idx = text.indexOf(varName, idx + step);
             }
@@ -795,31 +719,25 @@ public final class CssLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Hover (LSP 3.17 & Legacy)
+    // Hover (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public Hover hover(HoverParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
-
-        com.cocode.vcode.ide.core.lsp.LspPosition legacyPos =
-                new com.cocode.vcode.ide.core.lsp.LspPosition(params.position.line, params.position.character);
-        HoverInfo info = hover(doc, legacyPos);
-        if (info == null || info.getMarkdownContent() == null || info.getMarkdownContent().isEmpty()) return null;
-
-        return new Hover(new MarkupContent(MarkupKind.MARKDOWN, info.getMarkdownContent()), toModelRange(info.getRange()));
+        if (token != null && token.isCancelled()) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        return doc != null ? hover(doc, params.position) : null;
     }
 
     @Override
-    public HoverInfo hover(LspDocument doc, com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
-        int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
-
-        String text = doc.text;
+    public Hover hover(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
         int len = text.length();
+        int offset = doc.toOffset(pos);
+        if (offset < 0 || offset > len) return null;
+
         if (offset >= len && offset > 0) offset = len - 1;
         if (len == 0) return null;
 
@@ -835,8 +753,7 @@ public final class CssLspServer implements LspServer {
             }
             int varStart = text.lastIndexOf(varName, offset);
             if (varStart == -1) varStart = offset;
-            com.cocode.vcode.ide.core.lsp.LspRange range = new com.cocode.vcode.ide.core.lsp.LspRange(doc.toPosition(varStart), doc.toPosition(varStart + varName.length()));
-            return new HoverInfo(range, md);
+            return new Hover(doc.toRange(varStart, varStart + varName.length()), md);
         }
 
         // Standard symbol boundary extraction
@@ -868,11 +785,11 @@ public final class CssLspServer implements LspServer {
         String md = null;
 
         if (word.startsWith("@")) {
-            md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getAtRuleMarkdown(word);
+            md = CssDocumentationProvider.getAtRuleMarkdown(word);
         } else if (word.startsWith("::")) {
-            md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPseudoElementMarkdown(word);
+            md = CssDocumentationProvider.getPseudoElementMarkdown(word);
         } else if (word.startsWith(":")) {
-            md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPseudoClassMarkdown(word);
+            md = CssDocumentationProvider.getPseudoClassMarkdown(word);
         } else {
             boolean isFunction = false;
             int next = e;
@@ -882,17 +799,16 @@ public final class CssLspServer implements LspServer {
             }
 
             if (isFunction) {
-                md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(word);
+                md = CssDocumentationProvider.getFunctionMarkdown(word);
             }
             if (md == null) {
-                md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getDocForToken(word);
+                md = CssDocumentationProvider.getDocForToken(word);
             }
             if (md == null) {
-                md = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getElementMarkdown(word);
+                md = HtmlDocumentationProvider.getElementMarkdown(word);
             }
             if (md == null) {
-                com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem item =
-                        com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getCssProperty(word);
+                StaticCompletionItem item = StaticCompletionLoader.getCssProperty(word);
                 if (item != null) {
                     String detail = item.detail != null ? item.detail : "CSS Property";
                     StringBuilder sb = new StringBuilder("### `").append(item.label).append("`\n\n").append(detail);
@@ -905,17 +821,17 @@ public final class CssLspServer implements LspServer {
         }
 
         if (md != null) {
-            com.cocode.vcode.ide.core.lsp.LspRange range = new com.cocode.vcode.ide.core.lsp.LspRange(doc.toPosition(s), doc.toPosition(e));
-            return new HoverInfo(range, md);
+            return new Hover(doc.toRange(s, e), md);
         }
 
         return null;
     }
 
-    private String resolveCssVariableValue(String varName, LspDocument currentDoc) {
-        if (currentDoc != null && currentDoc.text != null) {
-            CssTokenStream stream = CssLexer.tokenize(currentDoc.text);
-            CssSyntaxTree tree = CssParser.parse(stream, currentDoc.text);
+    private String resolveCssVariableValue(String varName, TextSnapshot currentDoc) {
+        if (currentDoc != null) {
+            String text = currentDoc.getText();
+            CssTokenStream stream = CssLexer.tokenize(text);
+            CssSyntaxTree tree = CssParser.parse(stream, text);
             for (int i = 1; i < tree.nodeCount; i++) {
                 if (tree.nodeType[i] == CssSyntaxTree.N_PROPERTY && varName.equals(tree.nodeName[i])) {
                     int sib = tree.nodeSibling[i];
@@ -945,11 +861,12 @@ public final class CssLspServer implements LspServer {
     @Override
     public List<DocumentSymbol> documentSymbol(DocumentSymbolParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
 
-        CssTokenStream stream = CssLexer.tokenize(doc.text);
-        CssSyntaxTree tree = CssParser.parse(stream, doc.text);
+        String text = doc.getText();
+        CssTokenStream stream = CssLexer.tokenize(text);
+        CssSyntaxTree tree = CssParser.parse(stream, text);
         List<DocumentSymbol> result = new ArrayList<>();
 
         for (int i = 1; i < tree.nodeCount; i++) {
@@ -957,13 +874,13 @@ public final class CssLspServer implements LspServer {
             if (tree.nodeParent[i] != 0) continue;
 
             if (tree.nodeType[i] == CssSyntaxTree.N_AT_RULE) {
-                String atName = getAtRuleHeader(tree, i, doc.text);
-                LspRange range = doc.toModelRange(tree.nodeStart[i], tree.nodeEnd[i]);
+                String atName = getAtRuleHeader(tree, i, text);
+                LspRange range = doc.toRange(tree.nodeStart[i], tree.nodeEnd[i]);
                 List<DocumentSymbol> children = extractAtRuleChildren(tree, i, doc);
                 result.add(new DocumentSymbol(atName, "", SymbolKind.NAMESPACE, null, range, range, children));
             } else if (tree.nodeType[i] == CssSyntaxTree.N_RULE) {
-                String selector = getRuleSelector(tree, i, doc.text);
-                LspRange range = doc.toModelRange(tree.nodeStart[i], tree.nodeEnd[i]);
+                String selector = getRuleSelector(tree, i, text);
+                LspRange range = doc.toRange(tree.nodeStart[i], tree.nodeEnd[i]);
                 List<DocumentSymbol> children = extractRuleDeclarations(tree, i, doc);
                 result.add(new DocumentSymbol(selector, "", SymbolKind.CLASS, null, range, range, children));
             }
@@ -1007,13 +924,14 @@ public final class CssLspServer implements LspServer {
         return "rule";
     }
 
-    private static List<DocumentSymbol> extractAtRuleChildren(CssSyntaxTree tree, int atNode, LspDocument doc) {
+    private static List<DocumentSymbol> extractAtRuleChildren(CssSyntaxTree tree, int atNode, TextSnapshot doc) {
+        String text = doc.getText();
         List<DocumentSymbol> children = new ArrayList<>();
         int child = tree.nodeChild[atNode];
         while (child != 0) {
             if (tree.nodeType[child] == CssSyntaxTree.N_RULE) {
-                String selector = getRuleSelector(tree, child, doc.text);
-                LspRange range = doc.toModelRange(tree.nodeStart[child], tree.nodeEnd[child]);
+                String selector = getRuleSelector(tree, child, text);
+                LspRange range = doc.toRange(tree.nodeStart[child], tree.nodeEnd[child]);
                 List<DocumentSymbol> decls = extractRuleDeclarations(tree, child, doc);
                 children.add(new DocumentSymbol(selector, "", SymbolKind.CLASS, null, range, range, decls));
             }
@@ -1022,7 +940,7 @@ public final class CssLspServer implements LspServer {
         return children;
     }
 
-    private static List<DocumentSymbol> extractRuleDeclarations(CssSyntaxTree tree, int ruleNode, LspDocument doc) {
+    private static List<DocumentSymbol> extractRuleDeclarations(CssSyntaxTree tree, int ruleNode, TextSnapshot doc) {
         List<DocumentSymbol> decls = new ArrayList<>();
         int child = tree.nodeChild[ruleNode];
         while (child != 0) {
@@ -1039,7 +957,7 @@ public final class CssLspServer implements LspServer {
                     propNode = tree.nodeSibling[propNode];
                 }
                 if (propName != null) {
-                    LspRange range = doc.toModelRange(tree.nodeStart[child], tree.nodeEnd[child]);
+                    LspRange range = doc.toRange(tree.nodeStart[child], tree.nodeEnd[child]);
                     decls.add(new DocumentSymbol(propName, propVal != null ? propVal : "", SymbolKind.PROPERTY, null, range, range, Collections.emptyList()));
                 }
             }
@@ -1055,12 +973,13 @@ public final class CssLspServer implements LspServer {
     @Override
     public List<ColorInformation> documentColor(DocumentColorParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
 
+        String text = doc.getText();
         List<ColorInformation> result = new ArrayList<>();
-        CssTokenStream stream = CssLexer.tokenize(doc.text);
-        CssSyntaxTree tree = CssParser.parse(stream, doc.text);
+        CssTokenStream stream = CssLexer.tokenize(text);
+        CssSyntaxTree tree = CssParser.parse(stream, text);
 
         for (int i = 1; i < tree.nodeCount; i++) {
             if (token != null && token.isCancelled()) return Collections.emptyList();
@@ -1069,21 +988,17 @@ public final class CssLspServer implements LspServer {
                 if (val == null || val.isEmpty()) continue;
                 int valStart = tree.nodeStart[i];
 
-                // 1. Hex matches
                 Matcher hexMatcher = HEX_COLOR_PAT.matcher(val);
                 while (hexMatcher.find()) {
                     String hex = hexMatcher.group();
                     if (CssLinter.isValidHexColor(hex)) {
                         Color c = parseHexColor(hex);
                         if (c != null) {
-                            int absStart = valStart + hexMatcher.start();
-                            int absEnd = valStart + hexMatcher.end();
-                            result.add(new ColorInformation(doc.toModelRange(absStart, absEnd), c));
+                            result.add(new ColorInformation(doc.toRange(valStart + hexMatcher.start(), valStart + hexMatcher.end()), c));
                         }
                     }
                 }
 
-                // 2. RGB/RGBA matches
                 Matcher rgbMatcher = RGB_COLOR_PAT.matcher(val);
                 while (rgbMatcher.find()) {
                     try {
@@ -1091,14 +1006,11 @@ public final class CssLspServer implements LspServer {
                         float g = clamp01(Integer.parseInt(rgbMatcher.group(2)) / 255.0f);
                         float b = clamp01(Integer.parseInt(rgbMatcher.group(3)) / 255.0f);
                         float a = rgbMatcher.group(4) != null ? clamp01(Float.parseFloat(rgbMatcher.group(4))) : 1.0f;
-                        int absStart = valStart + rgbMatcher.start();
-                        int absEnd = valStart + rgbMatcher.end();
-                        result.add(new ColorInformation(doc.toModelRange(absStart, absEnd), new Color(r, g, b, a)));
+                        result.add(new ColorInformation(doc.toRange(valStart + rgbMatcher.start(), valStart + rgbMatcher.end()), new Color(r, g, b, a)));
                     } catch (Throwable ignored) {
                     }
                 }
 
-                // 3. HSL/HSLA matches
                 Matcher hslMatcher = HSL_COLOR_PAT.matcher(val);
                 while (hslMatcher.find()) {
                     try {
@@ -1107,9 +1019,7 @@ public final class CssLspServer implements LspServer {
                         float l = clamp01(Float.parseFloat(hslMatcher.group(3)) / 100.0f);
                         float a = hslMatcher.group(4) != null ? clamp01(Float.parseFloat(hslMatcher.group(4))) : 1.0f;
                         float[] rgb = hslToRgb(h, s, l);
-                        int absStart = valStart + hslMatcher.start();
-                        int absEnd = valStart + hslMatcher.end();
-                        result.add(new ColorInformation(doc.toModelRange(absStart, absEnd), new Color(rgb[0], rgb[1], rgb[2], a)));
+                        result.add(new ColorInformation(doc.toRange(valStart + hslMatcher.start(), valStart + hslMatcher.end()), new Color(rgb[0], rgb[1], rgb[2], a)));
                     } catch (Throwable ignored) {
                     }
                 }
@@ -1162,35 +1072,23 @@ public final class CssLspServer implements LspServer {
         int b = Math.round(clamp01(c.blue) * 255.0f);
         int a = Math.round(clamp01(c.alpha) * 255.0f);
 
-        // 1. Hex presentation
-        String hex;
-        if (a == 255) {
-            hex = String.format(Locale.US, "#%02x%02x%02x", r, g, b);
-        } else {
-            hex = String.format(Locale.US, "#%02x%02x%02x%02x", r, g, b, a);
-        }
+        String hex = (a == 255)
+                ? String.format(Locale.US, "#%02x%02x%02x", r, g, b)
+                : String.format(Locale.US, "#%02x%02x%02x%02x", r, g, b, a);
         presentations.add(new ColorPresentation(hex, new TextEdit(range, hex)));
 
-        // 2. RGB presentation
-        String rgb;
-        if (c.alpha >= 0.999f) {
-            rgb = String.format(Locale.US, "rgb(%d, %d, %d)", r, g, b);
-        } else {
-            rgb = String.format(Locale.US, "rgba(%d, %d, %d, %.2f)", r, g, b, c.alpha);
-        }
+        String rgb = (c.alpha >= 0.999f)
+                ? String.format(Locale.US, "rgb(%d, %d, %d)", r, g, b)
+                : String.format(Locale.US, "rgba(%d, %d, %d, %.2f)", r, g, b, c.alpha);
         presentations.add(new ColorPresentation(rgb, new TextEdit(range, rgb)));
 
-        // 3. HSL presentation
         float[] hsl = rgbToHsl(c.red, c.green, c.blue);
         int h = Math.round(hsl[0]);
         int s = Math.round(hsl[1] * 100.0f);
         int l = Math.round(hsl[2] * 100.0f);
-        String hslStr;
-        if (c.alpha >= 0.999f) {
-            hslStr = String.format(Locale.US, "hsl(%d, %d%%, %d%%)", h, s, l);
-        } else {
-            hslStr = String.format(Locale.US, "hsla(%d, %d%%, %d%%, %.2f)", h, s, l, c.alpha);
-        }
+        String hslStr = (c.alpha >= 0.999f)
+                ? String.format(Locale.US, "hsl(%d, %d%%, %d%%)", h, s, l)
+                : String.format(Locale.US, "hsla(%d, %d%%, %d%%, %.2f)", h, s, l, c.alpha);
         presentations.add(new ColorPresentation(hslStr, new TextEdit(range, hslStr)));
 
         return presentations;
@@ -1203,8 +1101,7 @@ public final class CssLspServer implements LspServer {
     private static float[] rgbToHsl(float r, float g, float b) {
         float max = Math.max(r, Math.max(g, b));
         float min = Math.min(r, Math.min(g, b));
-        float h, s, l;
-        l = (max + min) / 2.0f;
+        float h, s, l = (max + min) / 2.0f;
         if (max == min) {
             h = 0.0f;
             s = 0.0f;
@@ -1253,42 +1150,28 @@ public final class CssLspServer implements LspServer {
     @Override
     public List<TextEdit> formatting(DocumentFormattingParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
 
-        String formatted = new CssFormatter().format(doc.text);
-        if (formatted != null && !doc.text.endsWith("\n") && formatted.endsWith("\n")) {
+        String text = doc.getText();
+        String formatted = new CssFormatter().format(text);
+        if (formatted != null && !text.endsWith("\n") && formatted.endsWith("\n")) {
             formatted = formatted.substring(0, formatted.length() - 1);
         }
-        if (formatted == null || formatted.equals(doc.text)) {
+        if (formatted == null || formatted.equals(text)) {
             return Collections.emptyList();
         }
 
-        LspRange fullRange = doc.toModelRange(0, doc.text.length());
-        return Collections.singletonList(new TextEdit(fullRange, formatted));
-    }
-
-    // -------------------------------------------------------------------------
-    // Unused / Stubs
-    // -------------------------------------------------------------------------
-
-    @Override
-    public LspSignatureHelp signatureHelp(LspDocument doc, com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        return null;
-    }
-
-    @Override
-    public List<com.cocode.vcode.ide.core.lsp.LspLocation> rename(LspDocument doc, com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        return Collections.emptyList();
+        return Collections.singletonList(new TextEdit(doc.toRange(0, text.length()), formatted));
     }
 
     // -------------------------------------------------------------------------
     // Document / Index Helpers
     // -------------------------------------------------------------------------
 
-    private LspDocument getDocument(String uri) {
+    private TextSnapshot getDocument(String uri) {
         if (uri == null) return null;
-        LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
+        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
         if (doc != null) return doc;
         doc = openDocs.get(uri);
         if (doc != null) return doc;
@@ -1305,7 +1188,7 @@ public final class CssLspServer implements LspServer {
             File f = new File(uri);
             if (f.exists() && f.isFile()) {
                 String text = FileUtils.readFile(f);
-                return new LspDocument(uri, text, "css", 1);
+                return new TextSnapshot(uri, 1, "css", text);
             }
         } catch (Throwable ignored) {
         }
@@ -1346,6 +1229,7 @@ public final class CssLspServer implements LspServer {
     private static final class ScoredVarSymbol {
         final SymbolEntry entry;
         final int score;
+
         ScoredVarSymbol(SymbolEntry entry, int score) {
             this.entry = entry;
             this.score = score;
@@ -1354,9 +1238,8 @@ public final class CssLspServer implements LspServer {
 
     private List<SymbolEntry> filterAndRankVariables(List<SymbolEntry> allSymbols, String word) {
         if (allSymbols == null || allSymbols.isEmpty()) return Collections.emptyList();
-        String query = word != null ? word.trim().toLowerCase() : "";
+        String query = word != null ? word.trim().toLowerCase(Locale.ROOT) : "";
 
-        // When cursor is at var(--, var(-, or var(, show all variables
         if (query.isEmpty() || query.equals("-") || query.equals("--")) {
             return allSymbols;
         }
@@ -1370,8 +1253,7 @@ public final class CssLspServer implements LspServer {
             }
         }
 
-        // Sort descending by match score
-        Collections.sort(scored, (a, b) -> Integer.compare(b.score, a.score));
+        scored.sort((a, b) -> Integer.compare(b.score, a.score));
 
         List<SymbolEntry> results = new ArrayList<>(scored.size());
         for (ScoredVarSymbol s : scored) {
@@ -1389,14 +1271,15 @@ public final class CssLspServer implements LspServer {
         return text.substring(s, offset).startsWith("--");
     }
 
-    private List<SymbolEntry> collectAllWorkspaceCssVariables(LspDocument currentDoc) {
+    private List<SymbolEntry> collectAllWorkspaceCssVariables(TextSnapshot currentDoc) {
         List<SymbolEntry> results = new ArrayList<>();
         Set<String> seenNames = new HashSet<>();
 
-        // 1. Current document scan
-        if (currentDoc != null && currentDoc.text != null) {
-            CssTokenStream stream = CssLexer.tokenize(currentDoc.text);
-            CssSyntaxTree tree = CssParser.parse(stream, currentDoc.text);
+        if (currentDoc != null) {
+            String text = currentDoc.getText();
+            String uri = currentDoc.getUri();
+            CssTokenStream stream = CssLexer.tokenize(text);
+            CssSyntaxTree tree = CssParser.parse(stream, text);
             for (int i = 1; i < tree.nodeCount; i++) {
                 if (tree.nodeType[i] == CssSyntaxTree.N_PROPERTY) {
                     String name = tree.nodeName[i];
@@ -1406,15 +1289,13 @@ public final class CssLspServer implements LspServer {
                         if (sib > 0 && sib < tree.nodeCount && tree.nodeType[sib] == CssSyntaxTree.N_VALUE) {
                             val = tree.nodeValue[sib];
                         }
-                        com.cocode.vcode.ide.core.lsp.LspRange range =
-                                new com.cocode.vcode.ide.core.lsp.LspRange(currentDoc.toPosition(tree.nodeStart[i]), currentDoc.toPosition(tree.nodeEnd[i]));
-                        results.add(new SymbolEntry(name, currentDoc.uri, range, SymbolEntry.KIND_CSS_VARIABLE, val));
+                        LspRange range = currentDoc.toRange(tree.nodeStart[i], tree.nodeEnd[i]);
+                        results.add(new SymbolEntry(name, uri, range, SymbolEntry.KIND_CSS_VARIABLE, val));
                     }
                 }
             }
         }
 
-        // 2. WorkspaceIndexService
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
             List<SymbolEntry> entries = wis.findSymbolsByPrefix("--");
@@ -1425,7 +1306,6 @@ public final class CssLspServer implements LspServer {
             }
         }
 
-        // 3. ProjectIndex
         if (projectIndex != null) {
             for (String uri : projectIndex.getAllUris()) {
                 if (uri.endsWith(".css") || uri.endsWith(".scss") || uri.endsWith(".less")) {
@@ -1444,17 +1324,17 @@ public final class CssLspServer implements LspServer {
         return results;
     }
 
-    private static com.cocode.vcode.ide.core.lsp.LspLocation findCssVariableDeclarationInDoc(LspDocument doc, String varName) {
-        if (doc == null || doc.text == null) return null;
-        CssTokenStream stream = CssLexer.tokenize(doc.text);
-        CssSyntaxTree tree = CssParser.parse(stream, doc.text);
+    private static LspLocation findCssVariableDeclarationInDoc(TextSnapshot doc, String varName) {
+        if (doc == null) return null;
+        String text = doc.getText();
+        CssTokenStream stream = CssLexer.tokenize(text);
+        CssSyntaxTree tree = CssParser.parse(stream, text);
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == CssSyntaxTree.N_PROPERTY) {
                 String pName = tree.nodeName[i];
                 if (varName.equals(pName)) {
                     int start = tree.nodeStart[i];
-                    com.cocode.vcode.ide.core.lsp.LspPosition pos = doc.toPosition(start);
-                    return new com.cocode.vcode.ide.core.lsp.LspLocation(doc.uri, new com.cocode.vcode.ide.core.lsp.LspRange(pos, new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character + varName.length())));
+                    return new LspLocation(doc.getUri(), doc.toRange(start, start + varName.length()));
                 }
             }
         }
@@ -1552,31 +1432,5 @@ public final class CssLspServer implements LspServer {
             }
         }
         return null;
-    }
-
-    private static CompletionItemKind mapLegacyCompletionKind(com.cocode.vcode.ide.core.model.CompletionItem.Type type) {
-        if (type == null) return CompletionItemKind.TEXT;
-        switch (type) {
-            case CSS_PROPERTY:
-                return CompletionItemKind.PROPERTY;
-            case CSS_VALUE:
-            case VALUE:
-                return CompletionItemKind.VALUE;
-            case TAG:
-                return CompletionItemKind.CLASS;
-            case FUNCTION:
-                return CompletionItemKind.FUNCTION;
-            case KEYWORD:
-                return CompletionItemKind.KEYWORD;
-            case SNIPPET:
-                return CompletionItemKind.SNIPPET;
-            default:
-                return CompletionItemKind.TEXT;
-        }
-    }
-
-    private static LspRange toModelRange(com.cocode.vcode.ide.core.lsp.LspRange r) {
-        if (r == null) return null;
-        return new LspRange(new LspPosition(r.start.line, r.start.character), new LspPosition(r.end.line, r.end.character));
     }
 }

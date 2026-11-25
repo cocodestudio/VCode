@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.ui.editor;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
@@ -96,15 +96,21 @@ public class FileWatcherAndFileOpsIndexingTest {
         String content = "function calculateTotal(items) { return items.length; }\nconst TAX_RATE = 0.05;";
 
         viewModel.createFile(projectDir, fileName, content);
+        File createdFile = new File(projectDir, fileName);
+        for (int i = 0; i < 60 && !createdFile.exists(); i++) {
+            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException ignored) {}
+        }
         pumpEvents();
 
-        File createdFile = new File(projectDir, fileName);
         assertTrue("Created file must exist on disk", createdFile.exists());
 
         // Verify WorkspaceIndexService in-memory document snapshot was updated
-        LspDocument doc = WorkspaceIndexService.getInstance().getDocument(createdFile.getAbsolutePath());
-        assertNotNull("WorkspaceIndexService must hold live LspDocument for newly created file", doc);
-        assertEquals(content, doc.text);
+        TextSnapshot doc = WorkspaceIndexService.getInstance().getDocument(createdFile.getAbsolutePath());
+        assertNotNull("WorkspaceIndexService must hold live TextSnapshot for newly created file", doc);
+        assertEquals(content, doc.getText());
 
         // Verify ProjectSymbolIndex has parsed JS symbols
         assertTrue("ProjectSymbolIndex must contain symbols for newly created file",

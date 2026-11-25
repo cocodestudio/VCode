@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.lsp.index;
 
 import com.cocode.vcode.ide.core.autocomplete.SymbolScope;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.After;
 import org.junit.Before;

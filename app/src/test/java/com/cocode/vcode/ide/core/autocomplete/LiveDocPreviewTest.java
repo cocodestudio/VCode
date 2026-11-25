@@ -9,7 +9,7 @@ import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatc
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import org.junit.Before;

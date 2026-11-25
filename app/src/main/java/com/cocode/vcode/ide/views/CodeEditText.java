@@ -71,8 +71,12 @@ import com.cocode.vcode.ide.core.language.json.JsonSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.md.MarkdownSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.ts.TsSyntaxHighlighter;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.model.SearchResult;
@@ -149,7 +153,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     private List<com.cocode.vcode.ide.core.lsp.model.FoldingRange> foldingRanges = Collections.emptyList();
     private final java.util.Set<Integer> collapsedStartLines = new java.util.HashSet<>();
     private boolean[] lineCollapsedMask;
-    private com.cocode.vcode.ide.core.lsp.LspSignatureHelp pendingSignatureHelp = null;
+    private SignatureHelp pendingSignatureHelp = null;
     private static final int CURSOR_IDLE_DELAY_MS = 800;
     // Pre-allocated wave path and paints to keep onDraw() free of allocations
     private static final float WAVE_SEGMENT_WIDTH = 40f;
@@ -2927,7 +2931,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         return isTypingText;
     }
 
-    public com.cocode.vcode.ide.core.lsp.LspSignatureHelp getPendingSignatureHelp() {
+    public SignatureHelp getPendingSignatureHelp() {
         return pendingSignatureHelp;
     }
 
@@ -2976,13 +2980,13 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
             autoCompletePopup.dismiss();
         }
         if (pendingSignatureHelp != null) {
-            com.cocode.vcode.ide.core.lsp.LspSignatureHelp help = pendingSignatureHelp;
+            SignatureHelp help = pendingSignatureHelp;
             pendingSignatureHelp = null;
             showSignatureHint(help);
         }
     }
 
-    public void showSignatureHint(LspSignatureHelp help) {
+    public void showSignatureHint(SignatureHelp help) {
         int flatCursor = (content != null && cursor != null) ? content.flatOffset(cursor) : -1;
         if (help == null || (flatCursor >= 0 && isInsideImportStatement(flatCursor))) {
             dismissSignatureHint();
@@ -3016,7 +3020,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         return signatureHintPopup != null && signatureHintPopup.isShowing();
     }
 
-    public void showHoverDoc(com.cocode.vcode.ide.core.lsp.HoverInfo info) {
+    public void showHoverDoc(Hover info) {
         if (info == null || hoverDocPopup == null) {
             dismissHoverDoc();
             return;
@@ -4720,9 +4724,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         SyntaxHighlighter nextHighlighter = null;
         if (fileType != null) {
             Context ctx = getContext();
-            com.cocode.vcode.ide.core.language.base.LanguageBackend backend =
-                    com.cocode.vcode.ide.core.language.base.LanguageRegistry.getInstance().getBackend(fileType);
-            nextHighlighter = (backend != null) ? backend.createHighlighter(ctx) : null;
+            nextHighlighter = LanguageHub.getInstance().createHighlighter(ctx, fileType);
         }
         applySyntaxHighlighter(nextHighlighter);
     }
@@ -7351,7 +7353,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
                             String updatedContent = applyEditsToString(originalContent, edits);
                             com.cocode.vcode.ide.utils.FileUtils.writeFile(targetFile, updatedContent);
                             com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().updateDocument(
-                                    new com.cocode.vcode.ide.core.lsp.LspDocument(targetFile.getAbsolutePath(), updatedContent, languageId, 0)
+                                    new TextSnapshot(targetFile.getAbsolutePath(), 0, languageId, updatedContent)
                             );
                         }
                     } else {
@@ -7366,7 +7368,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
                         String newContent = sb.toString();
                         com.cocode.vcode.ide.utils.FileUtils.writeFile(targetFile, newContent);
                         com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().updateDocument(
-                                new com.cocode.vcode.ide.core.lsp.LspDocument(targetFile.getAbsolutePath(), newContent, languageId, 0)
+                                new TextSnapshot(targetFile.getAbsolutePath(), 0, languageId, newContent)
                         );
                     }
                 } catch (Exception ignored) {
@@ -7457,12 +7459,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         }
     }
 
-    public int toOffset(com.cocode.vcode.ide.core.lsp.LspPosition pos) {
-        if (pos == null) return -1;
-        return content.flatOffset(new ContentPosition(pos.line, pos.character));
-    }
-
-    public int toOffset(com.cocode.vcode.ide.core.lsp.model.LspPosition pos) {
+    public int toOffset(LspPosition pos) {
         if (pos == null) return -1;
         return content.flatOffset(new ContentPosition(pos.line, pos.character));
     }

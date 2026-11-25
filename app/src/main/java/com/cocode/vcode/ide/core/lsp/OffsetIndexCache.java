@@ -211,21 +211,21 @@ public final class OffsetIndexCache {
     }
 
     /**
-     * Converts a flat character offset into an {@link com.cocode.vcode.ide.core.lsp.LspPosition}.
+     * Converts a flat character offset into a canonical {@link LspPosition}.
      */
-    public com.cocode.vcode.ide.core.lsp.LspPosition toPosition(int offset) {
+    public LspPosition toPosition(int offset) {
         if (offset <= 0 || textLength == 0) {
-            return new com.cocode.vcode.ide.core.lsp.LspPosition(0, 0);
+            return new LspPosition(0, 0);
         }
         int target = Math.min(offset, textLength);
         int idx = Arrays.binarySearch(lineStarts, target);
         if (idx >= 0) {
-            return new com.cocode.vcode.ide.core.lsp.LspPosition(idx, 0);
+            return new LspPosition(idx, 0);
         }
         int line = (-idx - 1) - 1;
         if (line < 0) line = 0;
         int col = target - lineStarts[line];
-        return new com.cocode.vcode.ide.core.lsp.LspPosition(line, col);
+        return new LspPosition(line, col);
     }
 
     /**

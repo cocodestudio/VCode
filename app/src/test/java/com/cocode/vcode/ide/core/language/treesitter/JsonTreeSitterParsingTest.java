@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.cocode.vcode.ide.core.extension.JsonLanguageModule;
+import com.cocode.vcode.ide.core.language.json.JsonLanguagePlugin;
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.SyntaxParser;
 import com.cocode.vcode.ide.core.language.TextSource;
@@ -46,12 +46,12 @@ public class JsonTreeSitterParsingTest {
     }
 
     @Test
-    public void testJsonLanguageModuleFactory() {
-        JsonLanguageModule module = new JsonLanguageModule();
-        assertEquals("json", module.getLanguageId());
+    public void testJsonLanguagePluginFactory() {
+        JsonLanguagePlugin plugin = new JsonLanguagePlugin();
+        assertEquals("json", plugin.getLanguageId());
 
-        SyntaxParser parser = module.createParser();
-        assertNotNull("Module parser factory must return non-null parser", parser);
+        SyntaxParser parser = plugin.createParser();
+        assertNotNull("Plugin parser factory must return non-null parser", parser);
         assertEquals("json", parser.getLanguageId());
         parser.close();
     }

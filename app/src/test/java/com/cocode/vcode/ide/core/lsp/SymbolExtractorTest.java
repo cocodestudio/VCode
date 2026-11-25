@@ -11,6 +11,7 @@ import java.util.Set;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 public class SymbolExtractorTest {
 
@@ -21,7 +22,7 @@ public class SymbolExtractorTest {
                     "const myVar = 10;\n" +
                     "const myArrow = async (c) => {}";
                     
-        LspDocument doc = new LspDocument("/test.js", js, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", js);
         List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
         
         // We expect at least: myFunc, MyClass, myMethod, myVar, myArrow
@@ -49,7 +50,7 @@ public class SymbolExtractorTest {
     @Test
     public void testExtractCssSymbols() {
         String css = ".my-class { color: red; }\n#my-id { width: 100px; }";
-        LspDocument doc = new LspDocument("/test.css", css, "css", 1);
+        TextSnapshot doc = new TextSnapshot("/test.css", 1, "css", css);
         List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
         
         boolean foundClass = false;
@@ -67,7 +68,7 @@ public class SymbolExtractorTest {
     @Test
     public void testExtractHtmlSymbols() {
         String html = "<div id=\"container\" class=\"wrapper main\"></div>";
-        LspDocument doc = new LspDocument("/test.html", html, "html", 1);
+        TextSnapshot doc = new TextSnapshot("/test.html", 1, "html", html);
         List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
         
         boolean foundId = false;
@@ -147,7 +148,7 @@ public class SymbolExtractorTest {
         assertTrue(htmlKeys.contains("js:sym:initpage#index.html"));
         assertTrue(htmlKeys.contains("js:sym:page_ready#index.html"));
 
-        List<SymbolEntry> htmlDocSymbols = SymbolExtractor.extractSymbols(new LspDocument("file:///index.html", html, "html", 1));
+        List<SymbolEntry> htmlDocSymbols = SymbolExtractor.extractSymbols(new TextSnapshot("file:///index.html", 1, "html", html));
         boolean foundInlineScriptFn = false;
         for (SymbolEntry s : htmlDocSymbols) {
             if ("initPage".equals(s.name)) {

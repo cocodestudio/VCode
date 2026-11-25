@@ -7,7 +7,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.TextSource;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.servers.CssLspServer;
@@ -137,24 +137,24 @@ public class TreeSitterSyntaxDiagnosticsTest {
         JsonLspServer jsonServer = new JsonLspServer();
         MarkdownLspServer mdServer = new MarkdownLspServer();
 
-        LspDocument jsDoc = new LspDocument("file:///test.js", "const a = 1;", "javascript", 1);
-        List<Problem> jsProblems = jsServer.diagnostics(jsDoc);
+        TextSnapshot jsDoc = new TextSnapshot("file:///test.js", 1, "javascript", "const a = 1;");
+        List<Diagnostic> jsProblems = jsServer.diagnostics(jsDoc);
         assertNotNull(jsProblems);
 
-        LspDocument htmlDoc = new LspDocument("file:///test.html", "<div><p>Hello</p></div>", "html", 1);
-        List<Problem> htmlProblems = htmlServer.diagnostics(htmlDoc);
+        TextSnapshot htmlDoc = new TextSnapshot("file:///test.html", 1, "html", "<div><p>Hello</p></div>");
+        List<Diagnostic> htmlProblems = htmlServer.diagnostics(htmlDoc);
         assertNotNull(htmlProblems);
 
-        LspDocument cssDoc = new LspDocument("file:///test.css", ".btn { display: flex; }", "css", 1);
-        List<Problem> cssProblems = cssServer.diagnostics(cssDoc);
+        TextSnapshot cssDoc = new TextSnapshot("file:///test.css", 1, "css", ".btn { display: flex; }");
+        List<Diagnostic> cssProblems = cssServer.diagnostics(cssDoc);
         assertNotNull(cssProblems);
 
-        LspDocument jsonDoc = new LspDocument("file:///test.json", "{\"key\": \"value\"}", "json", 1);
-        List<Problem> jsonProblems = jsonServer.diagnostics(jsonDoc);
+        TextSnapshot jsonDoc = new TextSnapshot("file:///test.json", 1, "json", "{\"key\": \"value\"}");
+        List<Diagnostic> jsonProblems = jsonServer.diagnostics(jsonDoc);
         assertNotNull(jsonProblems);
 
-        LspDocument mdDoc = new LspDocument("file:///test.md", "# Title\n\nContent here.", "markdown", 1);
-        List<Problem> mdProblems = mdServer.diagnostics(mdDoc);
+        TextSnapshot mdDoc = new TextSnapshot("file:///test.md", 1, "markdown", "# Title\n\nContent here.");
+        List<Diagnostic> mdProblems = mdServer.diagnostics(mdDoc);
         assertNotNull(mdProblems);
     }
 }

@@ -2,16 +2,15 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionContext;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
-import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
@@ -91,18 +90,18 @@ public class MarkdownLspServerTest {
         TextDocumentItem item = new TextDocumentItem(uri, "markdown", 1, "# Title\n\nInitial content");
         server.didOpen(item);
 
-        LspDocument doc = server.getDocument(uri);
+        TextSnapshot doc = server.getDocument(uri);
         assertNotNull(doc);
-        assertEquals(1, doc.version);
-        assertTrue(doc.text.contains("Initial"));
+        assertEquals(1, doc.getVersion());
+        assertTrue(doc.getText().contains("Initial"));
 
         TextDocumentContentChangeEvent change = new TextDocumentContentChangeEvent("# Title\n\nUpdated content");
         server.didChange(new VersionedTextDocumentIdentifier(uri, 2), Collections.singletonList(change));
 
-        LspDocument updated = server.getDocument(uri);
+        TextSnapshot updated = server.getDocument(uri);
         assertNotNull(updated);
-        assertEquals(2, updated.version);
-        assertTrue(updated.text.contains("Updated"));
+        assertEquals(2, updated.getVersion());
+        assertTrue(updated.getText().contains("Updated"));
 
         server.didSave(new TextDocumentIdentifier(uri));
         assertNotNull(server.getDocument(uri));
@@ -400,7 +399,7 @@ public class MarkdownLspServerTest {
         // Hover over [link](#architecture) on line 2, character 15
         Hover hover = server.hover(new HoverParams(uri, 2, 15), null);
         assertNotNull(hover);
-        assertNotNull(hover.contents);
+        assertNotNull(hover.getMarkdownContent());
         assertTrue(hover.contents.value.contains("Heading Anchor"));
         assertTrue(hover.contents.value.contains("Architecture"));
     }
@@ -446,15 +445,15 @@ public class MarkdownLspServerTest {
         File mdFile = new File(projectRoot, "README.md");
         mdFile.createNewFile();
 
-        LspDocument doc = new LspDocument(mdFile.getAbsolutePath(), "Check out this [link](./", "markdown", 1);
+        TextSnapshot doc = new TextSnapshot(mdFile.getAbsolutePath(), 1, "markdown", "Check out this [link](./");
         LspPosition pos = new LspPosition(0, "Check out this [link](./".length());
 
-        List<LspCompletionItem> completions = server.completion(doc, pos);
+        List<CompletionItem> completions = server.completion(doc, pos);
         assertNotNull(completions);
 
         boolean foundImage = false;
         boolean foundFolder = false;
-        for (LspCompletionItem item : completions) {
+        for (CompletionItem item : completions) {
             if (item.label.equals("image.png")) foundImage = true;
             if (item.label.equals("folder/")) foundFolder = true;
         }

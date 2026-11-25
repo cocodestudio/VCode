@@ -5,6 +5,7 @@ import android.net.Uri;
 import android.widget.Toast;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
@@ -79,7 +80,7 @@ public class EditorPreviewHelper {
 
         EditorFile activeFile = files.get(activeIndex);
         FileType type = activeFile.getFileType();
-        if (type != FileType.SVG && type != FileType.CSV && type != FileType.MARKDOWN) return;
+        if (!LanguageHub.getInstance().supportsInlinePreview(type)) return;
 
         String relPath = activeFile.getRelativePath(viewModel.getProjectRoot());
         boolean isPreviewMode = viewModel.getPreviewState(relPath);

@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.provider;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
@@ -14,7 +15,7 @@ import java.util.List;
  * Identifies block, class, element, and comment spans for folding and unfolding.
  */
 @FunctionalInterface
-public interface FoldingRangeProvider {
+public interface FoldingRangeProvider extends LanguagePlugin.FoldingRangeProvider {
 
     /**
      * Resolves folding ranges for the provided document snapshot.

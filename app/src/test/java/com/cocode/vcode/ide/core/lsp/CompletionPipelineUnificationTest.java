@@ -4,15 +4,13 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
-import com.cocode.vcode.ide.core.extension.LanguageExtensionRegistry;
-import com.cocode.vcode.ide.core.extension.LanguageModule;
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.MarkupKind;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
-import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -157,7 +155,6 @@ public class CompletionPipelineUnificationTest {
         context = RuntimeEnvironment.getApplication();
         context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         LanguageServiceFacade.getInstance().setApplicationContext(context);
-        LspClientManager.getInstance().setApplicationContext(context);
 
         editor = new RecordingCodeEditText(context);
         realContent = editor.getContent();
@@ -180,7 +177,7 @@ public class CompletionPipelineUnificationTest {
         if (jsFile != null) {
             String uri = jsFile.getAbsolutePath();
             LanguageServiceFacade.getInstance().didClose(uri);
-            LspDocumentManager.getInstance().closeDocument(uri);
+            DocumentStore.getInstance().closeDocument(uri);
         }
     }
 
@@ -320,10 +317,10 @@ public class CompletionPipelineUnificationTest {
         editor.getTextCalled.set(false);
 
         CountDownLatch callbackLatch = new CountDownLatch(1);
-        AtomicReference<List<LspCompletionItem>> callbackItems = new AtomicReference<>();
-        bridge.requestCompletion(new LspCallback<List<LspCompletionItem>>() {
+        AtomicReference<List<CompletionItem>> callbackItems = new AtomicReference<>();
+        bridge.requestCompletion(new LspCallback<List<CompletionItem>>() {
             @Override
-            public void onResult(List<LspCompletionItem> result) {
+            public void onResult(List<CompletionItem> result) {
                 callbackItems.set(result);
                 callbackLatch.countDown();
             }
@@ -354,11 +351,10 @@ public class CompletionPipelineUnificationTest {
     }
 
     @Test
-    public void testLosslessMetadataRoundTrip_acrossConverterAndBridgeConvertToLegacy() {
-        LspDocument doc = new LspDocument("/tmp/sample.js", "con", "javascript", 1);
-        com.cocode.vcode.ide.core.lsp.LspPosition pos = new com.cocode.vcode.ide.core.lsp.LspPosition(0, 3);
+    public void testLosslessMetadataRoundTrip_canonicalCompletionItemAndResolvedTextEdit() {
+        TextSnapshot snapshot = new TextSnapshot("/tmp/sample.js", 1, "javascript", "con");
 
-        CompletionItem richLegacy = new CompletionItem(
+        CompletionItem richItem = new CompletionItem(
                 "console.log",
                 "console.log()",
                 "Built-in",
@@ -366,78 +362,45 @@ public class CompletionPipelineUnificationTest {
                 -1,
                 "/tmp/lib.js"
         );
-        richLegacy.setReplaceLength(3);
-        richLegacy.setReplaceAfterLength(2);
-        richLegacy.setProximityBoost(140);
-        richLegacy.setSortScore(950);
-        richLegacy.setFilterText("console.log");
-        richLegacy.setAutoImportPath("./lib");
-        richLegacy.setDocumentation("Logs output to stdout.");
-        richLegacy.setAdditionalTextEdits(Collections.singletonList(
+        richItem.setReplaceLength(3);
+        richItem.setReplaceAfterLength(2);
+        richItem.setProximityBoost(140);
+        richItem.setSortScore(950);
+        richItem.setFilterText("console.log");
+        richItem.setAutoImportPath("./lib");
+        richItem.setDocumentation("Logs output to stdout.");
+        richItem.setAdditionalTextEdits(Collections.singletonList(
                 new TextEdit(new LspRange(0, 0, 0, 0), "// header\n")
         ));
 
-        com.cocode.vcode.ide.core.lsp.model.CompletionItem modelItem =
-                LspCompletionConverter.toModelItem(richLegacy, doc, 3, CompletionItemKind.FUNCTION);
+        CompletionItem resolved = richItem.withResolvedTextEdit(snapshot, 3, CompletionItemKind.FUNCTION, null, null);
 
-        assertEquals(CompletionItemKind.FUNCTION, modelItem.kind);
-        assertEquals(InsertTextFormat.PLAIN_TEXT, modelItem.insertTextFormat);
-        assertEquals("console.log()", modelItem.insertText);
-        assertFalse("Modern model insertText must not inject legacy '|' cursor markers",
-                modelItem.insertText != null && modelItem.insertText.contains("|"));
-        assertNotNull(modelItem.documentation);
-        assertEquals(MarkupKind.MARKDOWN, modelItem.documentation.kind);
-        assertEquals("Logs output to stdout.", modelItem.documentation.value);
-        assertNotNull(modelItem.additionalTextEdits);
-        assertEquals(1, modelItem.additionalTextEdits.size());
-
-        List<LspCompletionItem> lspItems = LspCompletionConverter.fromModelItems(
-                Collections.singletonList(modelItem), doc, pos, false);
-        assertEquals(1, lspItems.size());
-
-        LspCompletionItem roundTrippedLsp = lspItems.get(0);
-        assertEquals(-1, roundTrippedLsp.cursorOffset);
-        assertEquals(3, roundTrippedLsp.replaceLength);
-        assertEquals(2, roundTrippedLsp.replaceAfterLength);
-        assertEquals(140, roundTrippedLsp.proximityBoost);
-        assertEquals(950, roundTrippedLsp.sortScore);
-        assertEquals("console.log", roundTrippedLsp.filterText);
-        assertEquals("./lib", roundTrippedLsp.autoImportPath);
-        assertEquals("/tmp/lib.js", roundTrippedLsp.sourceUri);
-        assertEquals("Logs output to stdout.", roundTrippedLsp.documentation);
-        assertNotNull(roundTrippedLsp.additionalTextEdits);
-        assertEquals(1, roundTrippedLsp.additionalTextEdits.size());
-
-        List<CompletionItem> backToLegacy = bridge.convertToLegacy(lspItems);
-        assertEquals(1, backToLegacy.size());
-        CompletionItem finalLegacy = backToLegacy.get(0);
-        assertEquals(-1, finalLegacy.getCursorOffset());
-        assertEquals(3, finalLegacy.getReplaceLength());
-        assertEquals(2, finalLegacy.getReplaceAfterLength());
-        assertEquals(140, finalLegacy.getProximityBoost());
-        assertEquals(950, finalLegacy.getSortScore());
-        assertEquals("console.log", finalLegacy.getFilterText());
-        assertEquals("./lib", finalLegacy.getAutoImportPath());
-        assertEquals("/tmp/lib.js", finalLegacy.getSourceUri());
-        assertEquals("Logs output to stdout.", finalLegacy.getDocumentation());
-        assertNotNull(finalLegacy.getAdditionalTextEdits());
-        assertEquals(1, finalLegacy.getAdditionalTextEdits().size());
-        assertEquals(CompletionItem.Type.FUNCTION, finalLegacy.getType());
-
-        // Legacy convert() still preserves PIPE cursor marker behavior for CursorPlacementTest compatibility
-        CompletionItem pipeSrc = new CompletionItem(
-                "warn", "console.warn()", "warn detail", CompletionItem.Type.FUNCTION, -1);
-        pipeSrc.setDocumentation("Logs a warning message.");
-        LspCompletionItem pipeLsp =
-                LspCompletionConverter.convert(Collections.singletonList(pipeSrc)).get(0);
-        assertEquals("console.warn(|)", pipeLsp.insertText);
-        assertEquals(-1, pipeLsp.cursorOffset);
-        assertEquals("warn detail", pipeLsp.detail);
-        assertEquals("Logs a warning message.", pipeLsp.documentation);
+        assertEquals(CompletionItemKind.FUNCTION, resolved.kind);
+        assertEquals(InsertTextFormat.PLAIN_TEXT, resolved.insertTextFormat);
+        assertEquals("console.log()", resolved.insertText);
+        assertFalse("Canonical model insertText must not inject legacy '|' cursor markers",
+                resolved.insertText != null && resolved.insertText.contains("|"));
+        assertNotNull(resolved.documentation);
+        assertEquals(MarkupKind.MARKDOWN, resolved.documentation.kind);
+        assertEquals("Logs output to stdout.", resolved.documentation.value);
+        assertNotNull(resolved.textEdit);
+        assertEquals("console.log()", resolved.textEdit.newText);
+        assertEquals(-1, resolved.getCursorOffset());
+        assertEquals(3, resolved.getReplaceLength());
+        assertEquals(2, resolved.getReplaceAfterLength());
+        assertEquals(140, resolved.getProximityBoost());
+        assertEquals(950, resolved.getSortScore());
+        assertEquals("console.log", resolved.getFilterText());
+        assertEquals("./lib", resolved.getAutoImportPath());
+        assertEquals("/tmp/lib.js", resolved.getSourceUri());
+        assertEquals("Logs output to stdout.", resolved.getDocumentation());
+        assertNotNull(resolved.additionalTextEdits);
+        assertEquals(1, resolved.additionalTextEdits.size());
+        assertEquals(CompletionItem.Type.FUNCTION, resolved.getType());
     }
 
     @Test
-    public void testLazyTextSnapshot_resolveSnapshotAndLegacyModuleUpgradePlaintext() throws IOException {
+    public void testLazyTextSnapshot_resolveSnapshotAndLanguageHubCompletion() throws IOException {
         AtomicInteger supplierCalls = new AtomicInteger(0);
         TextSnapshot lazy = new TextSnapshot("/tmp/lazy.js", 3, "javascript", () -> {
             supplierCalls.incrementAndGet();
@@ -465,39 +428,29 @@ public class CompletionPipelineUnificationTest {
         assertEquals(0, diskFallback.getVersion());
         assertEquals("javascript", diskFallback.getLanguageId());
 
-        // Simulate plaintext DocumentStore / LspDocumentManager entry upgraded by concrete JS languageId
+        // Simulate plaintext DocumentStore entry upgraded by concrete JS languageId
         DocumentStore.getInstance().openDocument(uri, "plaintext", 1, "const msg = 'hi';\nmsg.");
-        LspDocumentManager.getInstance().openDocument(uri, "const msg = 'hi';\nmsg.", "plaintext", 1);
+        TextSnapshot initialSnap = facade.resolveSnapshot(uri);
+        assertNotNull(initialSnap);
+        assertEquals("plaintext", initialSnap.getLanguageId());
 
-        TextSnapshot upgraded = facade.resolveSnapshot(uri);
-        assertNotNull(upgraded);
-        assertEquals("plaintext", upgraded.getLanguageId());
+        DocumentStore.getInstance().openDocument(uri, "javascript", 2, "const msg = 'hi';\nmsg.");
+        TextSnapshot resolvedAfterOpen = facade.resolveSnapshot(uri);
+        assertNotNull(resolvedAfterOpen);
+        assertEquals("javascript", resolvedAfterOpen.getLanguageId());
+        assertEquals("const msg = 'hi';\nmsg.", resolvedAfterOpen.getText());
 
-        LspDocumentManager.getInstance().openDocument(uri, "const msg = 'hi';\nmsg.", "javascript", 2);
-        TextSnapshot resolvedAfterLspOpen = facade.resolveSnapshot(uri);
-        assertNotNull(resolvedAfterLspOpen);
-        assertEquals("javascript", resolvedAfterLspOpen.getLanguageId());
-        assertEquals("const msg = 'hi';\nmsg.", resolvedAfterLspOpen.getText());
-
-        // Verify LegacyLspLanguageModule upgrades plaintext LspDocumentManager state during completion
-        LspDocumentManager.getInstance().openDocument(uri, "const msg = 'hi';\nmsg.", "plaintext", 3);
-        LanguageModule jsModule = LanguageExtensionRegistry.getInstance().getModule("javascript");
-        assertNotNull(jsModule);
-        LanguageServiceProviderRegistry.CompletionProvider provider =
-                LanguageExtensionRegistry.getInstance().getProviderRegistry().getCompletionProvider("javascript");
-        assertNotNull(provider);
-        List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> items = provider.provideCompletion(
+        // Verify LanguageHub routes javascript completion using TextSnapshot
+        LspServer server = LanguageHub.getInstance().getOrStartServer("javascript");
+        assertNotNull(server);
+        List<CompletionItem> items = server.completion(
                 new TextSnapshot(uri, 4, "javascript", "const msg = 'hi';\nmsg."),
-                new com.cocode.vcode.ide.core.lsp.model.LspPosition(1, 4),
-                new CancellationToken()
+                new com.cocode.vcode.ide.core.lsp.model.LspPosition(1, 4)
         );
         assertNotNull(items);
-        assertFalse("LegacyLspLanguageModule should complete after upgrading plaintext doc", items.isEmpty());
-        LspDocument upgradedDoc = LspDocumentManager.getInstance().getDocument(uri);
-        assertNotNull(upgradedDoc);
-        assertEquals("javascript", upgradedDoc.languageId);
+        assertFalse("LanguageHub JS server should return String prototype completions", items.isEmpty());
 
         facade.didClose(uri);
-        LspDocumentManager.getInstance().closeDocument(uri);
+        DocumentStore.getInstance().closeDocument(uri);
     }
 }

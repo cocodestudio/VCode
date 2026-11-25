@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.databinding.ItemAutocompleteSuggestionBinding;
 import com.cocode.vcode.ide.databinding.PopupAutocompleteBinding;
 import com.cocode.vcode.ide.views.util.ViewIconHelper;
@@ -637,16 +637,7 @@ public class AutoCompletePopup {
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             CompletionItem item = items.get(position);
 
-            if (item.getIconDrawable() != null) {
-                holder.binding.tvTypeBadge.setVisibility(View.GONE);
-                holder.binding.ivTypeIcon.setVisibility(View.VISIBLE);
-                holder.binding.ivTypeIcon.setImageDrawable(item.getIconDrawable());
-                if (item.getCustomColor() != 0) {
-                    holder.binding.ivTypeIcon.setColorFilter(item.getCustomColor(), PorterDuff.Mode.SRC_IN);
-                } else {
-                    holder.binding.ivTypeIcon.clearColorFilter();
-                }
-            } else if (item.getType() == CompletionItem.Type.FILE || item.getType() == CompletionItem.Type.FOLDER) {
+            if (item.getType() == CompletionItem.Type.FILE || item.getType() == CompletionItem.Type.FOLDER) {
                 holder.binding.tvTypeBadge.setVisibility(View.GONE);
                 holder.binding.ivTypeIcon.setVisibility(View.VISIBLE);
 

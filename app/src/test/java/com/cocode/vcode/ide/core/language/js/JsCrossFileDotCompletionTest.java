@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.language.js;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;

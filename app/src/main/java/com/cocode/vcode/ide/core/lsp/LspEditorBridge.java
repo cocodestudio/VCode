@@ -12,20 +12,25 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
-import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.TextEdit;
+import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
+import com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
-import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
-import com.cocode.vcode.ide.core.lsp.model.TextEdit;
-import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.service.Callback;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -46,7 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <ul>
  *   <li>Listens to text changes via {@link ContentChangeListener}.</li>
  *   <li>Debounces rapid keystrokes across fast (100 ms) and slow (300 ms) diagnostic lanes.</li>
- *   <li>Builds an {@link LspDocument} snapshot from the editor's current text on every change.</li>
+ *   <li>Builds a {@link TextSnapshot} snapshot from the editor's current text on every change.</li>
  *   <li>Feeds merged diagnostic results to {@link EditorHost#applyDiagnostics(List)}.</li>
  *   <li>Exposes async methods for completion, definition, references, and signature help
  *       that callers can invoke directly (e.g., from a long-press context menu).</li>
@@ -127,7 +132,7 @@ public class LspEditorBridge {
 
     // Cached snapshot of the active document to eliminate redundant String allocations
     private final Object snapshotCacheLock = new Object();
-    private volatile LspDocument cachedSnapshotDoc = null;
+    private volatile TextSnapshot cachedSnapshotDoc = null;
     private volatile int lastSnapshotVersion = -1;
     private volatile long lastSnapshotContentVersion = -1L;
     private volatile String lastSnapshotUri = null;
@@ -190,34 +195,7 @@ public class LspEditorBridge {
         }
     }
 
-    /**
-     * Maps an LSP completion kind integer to the editor's {@link CompletionItem.Type} enum.
-     */
-    private static CompletionItem.Type mapKindToLegacy(int kind) {
-        switch (kind) {
-            case LspCompletionItem.KIND_METHOD:
-            case LspCompletionItem.KIND_FUNCTION:
-                return CompletionItem.Type.FUNCTION;
-            case LspCompletionItem.KIND_CLASS:
-                return CompletionItem.Type.TAG;
-            case LspCompletionItem.KIND_PROPERTY:
-                return CompletionItem.Type.CSS_PROPERTY;
-            case LspCompletionItem.KIND_VALUE:
-                return CompletionItem.Type.CSS_VALUE;
-            case LspCompletionItem.KIND_KEYWORD:
-                return CompletionItem.Type.KEYWORD;
-            case LspCompletionItem.KIND_SNIPPET:
-                return CompletionItem.Type.SNIPPET;
-            case LspCompletionItem.KIND_FILE:
-                return CompletionItem.Type.FILE;
-            case LspCompletionItem.KIND_FOLDER:
-                return CompletionItem.Type.FOLDER;
-            case LspCompletionItem.KIND_TEXT:
-                return CompletionItem.Type.VALUE;
-            default:
-                return CompletionItem.Type.BUILTIN;
-        }
-    }
+
 
     /**
      * Called only when the entire project session is closed (different from tab close).
@@ -540,18 +518,20 @@ public class LspEditorBridge {
     // ContentChangeListener wired to the editor
     // -------------------------------------------------------------------------
 
-    private static List<LspCompletionItem> filterForArgumentContext(List<LspCompletionItem> items) {
-        List<LspCompletionItem> filtered = new ArrayList<>();
-        for (LspCompletionItem item : items) {
-            int k = item.kind;
-            if (k == LspCompletionItem.KIND_FUNCTION
-                    || k == LspCompletionItem.KIND_VARIABLE
-                    || k == LspCompletionItem.KIND_VALUE
-                    || k == LspCompletionItem.KIND_TEXT
-                    || k == LspCompletionItem.KIND_PROPERTY
-                    || k == LspCompletionItem.KIND_FILE
-                    || k == LspCompletionItem.KIND_FOLDER
-                    || k == LspCompletionItem.KIND_REFERENCE) {
+    private static List<CompletionItem> filterForArgumentContext(List<CompletionItem> items) {
+        List<CompletionItem> filtered = new ArrayList<>();
+        for (CompletionItem item : items) {
+            if (item == null) continue;
+            CompletionItemKind k = item.getKind();
+            if (k == CompletionItemKind.FUNCTION
+                    || k == CompletionItemKind.METHOD
+                    || k == CompletionItemKind.VARIABLE
+                    || k == CompletionItemKind.VALUE
+                    || k == CompletionItemKind.TEXT
+                    || k == CompletionItemKind.PROPERTY
+                    || k == CompletionItemKind.FILE
+                    || k == CompletionItemKind.FOLDER
+                    || k == CompletionItemKind.REFERENCE) {
                 filtered.add(item);
             }
         }
@@ -832,20 +812,8 @@ public class LspEditorBridge {
      * Language-aware prefix continuation check. Supports digits, underscores, hyphens,
      * colons (for HTML/XML), and currency symbols where appropriate.
      */
-    public static boolean isPrefixContinuationChar(char c, @androidx.annotation.Nullable String languageId) {
-        if (Character.isLetterOrDigit(c) || c == '_' || c == '$') {
-            return true;
-        }
-        if (languageId != null) {
-            String lower = languageId.toLowerCase(java.util.Locale.ROOT);
-            if ("html".equals(lower) || "xml".equals(lower)) {
-                return c == '-' || c == '_' || c == ':';
-            }
-            if ("css".equals(lower) || "scss".equals(lower)) {
-                return c == '-' || c == '_';
-            }
-        }
-        return false;
+    public static boolean isPrefixContinuationChar(char c, @Nullable String languageId) {
+        return LanguageHub.getInstance().isIdentifierContinuationChar(languageId, c);
     }
 
     /**
@@ -932,9 +900,8 @@ public class LspEditorBridge {
             if (prevSnap != null || isSwitchingFile) {
                 ExecutorProvider.getInstance().runOnCpu(() -> {
                     if (prevSnap != null) {
-                        LspDocument doc = buildSnapshotFromContent(prevSnap, prevVersion, prevFile.getAbsolutePath(), prevFileType, false);
+                        TextSnapshot doc = buildSnapshotFromContent(prevSnap, prevVersion, prevFile.getAbsolutePath(), prevFileType, false);
                         if (doc != null) {
-                            LspDocumentManager.getInstance().updateDocument(doc.uri, doc.text, doc.version);
                             ProjectIndex.getInstance().updateDocument(doc);
                         }
                     }
@@ -1111,7 +1078,7 @@ public class LspEditorBridge {
      *
      * @param callback optional external callback; may be null
      */
-    public void requestCompletion(LspCallback<List<LspCompletionItem>> callback) {
+    public void requestCompletion(LspCallback<List<CompletionItem>> callback) {
         if (editor == null || currentFile == null) {
             if (callback != null) callback.onResult(Collections.emptyList());
             return;
@@ -1131,7 +1098,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1140,9 +1107,9 @@ public class LspEditorBridge {
                 return;
             }
             ensureDocumentOpen(doc);
-            LanguageServiceFacade.getInstance().requestCompletionItems(doc.uri, pos, token, new Callback<List<LspCompletionItem>>() {
+            LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
-                public void onResult(List<LspCompletionItem> result) {
+                public void onResult(List<CompletionItem> result) {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onResult(result != null ? result : Collections.emptyList());
                 }
@@ -1160,22 +1127,22 @@ public class LspEditorBridge {
      * Resolves the target virtual projected document if the cursor is within an embedded
      * script or style block inside an HTML document.
      */
-    private LspDocument resolveProjectedDocument(LspDocument doc, LspPosition pos) {
-        if ((fileType == FileType.HTML || "html".equalsIgnoreCase(doc != null ? doc.languageId : ""))
-                && doc != null && doc.text != null) {
+    private TextSnapshot resolveProjectedDocument(TextSnapshot doc, LspPosition pos) {
+        if ((fileType == FileType.HTML || "html".equalsIgnoreCase(doc != null ? doc.getLanguageId() : ""))
+                && doc != null) {
             List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
-                    HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+                    HtmlEmbeddedProjector.findEmbeddedRegions(doc.getText());
             int cursorOffset = doc.toOffset(pos != null ? pos : new LspPosition(0, 0));
             HtmlEmbeddedProjector.EmbeddedRegion region =
                     HtmlEmbeddedProjector.getRegionAt(regions, cursorOffset);
             if (region != null) {
                 if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
-                    LspDocument virtualCssDoc = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                    TextSnapshot virtualCssDoc = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                     if (virtualCssDoc != null) {
                         return virtualCssDoc;
                     }
                 } else if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                    LspDocument virtualJsDoc = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                    TextSnapshot virtualJsDoc = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                     if (virtualJsDoc != null) {
                         return virtualJsDoc;
                     }
@@ -1218,7 +1185,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1227,7 +1194,7 @@ public class LspEditorBridge {
                 return;
             }
             ensureDocumentOpen(doc);
-            LspDocument targetDoc = resolveProjectedDocument(doc, pos);
+            TextSnapshot targetDoc = resolveProjectedDocument(doc, pos);
             LanguageServiceFacade.getInstance().requestDefinition(targetDoc, pos, token, new Callback<LspLocation>() {
                 @Override
                 public void onResult(LspLocation result) {
@@ -1270,7 +1237,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1279,7 +1246,7 @@ public class LspEditorBridge {
                 return;
             }
             ensureDocumentOpen(doc);
-            LspDocument targetDoc = resolveProjectedDocument(doc, pos);
+            TextSnapshot targetDoc = resolveProjectedDocument(doc, pos);
             LanguageServiceFacade.getInstance().requestReferences(targetDoc, pos, token, new Callback<List<LspLocation>>() {
                 @Override
                 public void onResult(List<LspLocation> result) {
@@ -1326,7 +1293,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1335,7 +1302,7 @@ public class LspEditorBridge {
                 return;
             }
             ensureDocumentOpen(doc);
-            LanguageServiceFacade.getInstance().requestRename(doc.uri, pos, token, new Callback<List<LspLocation>>() {
+            LanguageServiceFacade.getInstance().requestRename(doc.getUri(), pos, token, new Callback<List<LspLocation>>() {
                 @Override
                 public void onResult(List<LspLocation> result) {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1355,7 +1322,7 @@ public class LspEditorBridge {
     /**
      * Performs a rich hover documentation lookup for the symbol under the caret.
      */
-    public void performHover(LspCallback<HoverInfo> callback) {
+    public void performHover(LspCallback<Hover> callback) {
         requestHover(callback);
     }
 
@@ -1365,7 +1332,7 @@ public class LspEditorBridge {
      *
      * @param callback delivers the result on the main thread
      */
-    public void requestHover(LspCallback<HoverInfo> callback) {
+    public void requestHover(LspCallback<Hover> callback) {
         if (editor == null || currentFile == null) {
             if (callback != null) callback.onError("No document");
             return;
@@ -1385,7 +1352,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1394,10 +1361,10 @@ public class LspEditorBridge {
                 return;
             }
             ensureDocumentOpen(doc);
-            LspDocument targetDoc = resolveProjectedDocument(doc, pos);
-            LanguageServiceFacade.getInstance().requestHover(targetDoc, pos, token, new Callback<HoverInfo>() {
+            TextSnapshot targetDoc = resolveProjectedDocument(doc, pos);
+            LanguageServiceFacade.getInstance().requestHover(targetDoc, pos, token, new Callback<Hover>() {
                 @Override
-                public void onResult(HoverInfo result) {
+                public void onResult(Hover result) {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onResult(result);
                 }
@@ -1417,7 +1384,7 @@ public class LspEditorBridge {
      *
      * @param callback delivers the result on the main thread
      */
-    public void requestSignatureHelp(LspCallback<LspSignatureHelp> callback) {
+    public void requestSignatureHelp(LspCallback<SignatureHelp> callback) {
         if (editor == null || currentFile == null) {
             if (callback != null) callback.onResult(null);
             return;
@@ -1437,7 +1404,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1446,9 +1413,9 @@ public class LspEditorBridge {
                 return;
             }
             ensureDocumentOpen(doc);
-            LanguageServiceFacade.getInstance().requestSignatureHelp(doc.uri, pos, token, new Callback<LspSignatureHelp>() {
+            LanguageServiceFacade.getInstance().requestSignatureHelp(doc.getUri(), pos, token, new Callback<SignatureHelp>() {
                 @Override
-                public void onResult(LspSignatureHelp result) {
+                public void onResult(SignatureHelp result) {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onResult(result);
                 }
@@ -1485,7 +1452,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1495,7 +1462,7 @@ public class LspEditorBridge {
             }
             ensureDocumentOpen(doc);
             FormattingOptions options = new FormattingOptions(tabSize, true);
-            LanguageServiceFacade.getInstance().requestFormatting(doc.uri, options, new Callback<List<TextEdit>>() {
+            LanguageServiceFacade.getInstance().requestFormatting(doc.getUri(), options, new Callback<List<TextEdit>>() {
                 @Override
                 public void onResult(List<TextEdit> edits) {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
@@ -1633,15 +1600,15 @@ public class LspEditorBridge {
      * Ensures {@link DocumentStore} holds an active entry with the resolved non-plaintext
      * {@code languageId} and version for {@code doc}.
      */
-    private void ensureDocumentOpen(LspDocument doc) {
-        if (doc == null || doc.uri == null) return;
-        TextSnapshot existingSnap = DocumentStore.getInstance().getSnapshot(doc.uri);
+    private void ensureDocumentOpen(TextSnapshot doc) {
+        if (doc == null) return;
+        TextSnapshot existingSnap = DocumentStore.getInstance().getSnapshot(doc.getUri());
         boolean needsOpen = existingSnap == null
-                || ("plaintext".equals(existingSnap.getLanguageId()) && !"plaintext".equals(doc.languageId));
+                || ("plaintext".equals(existingSnap.getLanguageId()) && !"plaintext".equals(doc.getLanguageId()));
         if (needsOpen) {
-            LanguageServiceFacade.getInstance().didOpen(doc.uri, doc.languageId, doc.version, doc.text);
-        } else if (existingSnap.getVersion() < doc.version) {
-            LspDocumentManager.getInstance().updateDocument(doc.uri, doc.text, doc.version);
+            LanguageServiceFacade.getInstance().didOpen(doc.getUri(), doc.getLanguageId(), doc.getVersion(), doc.getText());
+        } else if (existingSnap.getVersion() < doc.getVersion()) {
+            LanguageServiceFacade.getInstance().didChange(doc.getUri(), doc.getText(), doc.getVersion());
         }
     }
 
@@ -1667,11 +1634,11 @@ public class LspEditorBridge {
                 });
                 return;
             }
-            LspDocument doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
             if (doc == null) return;
 
-            LanguageServiceFacade.getInstance().didOpen(doc.uri, doc.languageId, doc.version, doc.text);
-            LanguageServiceFacade.getInstance().requestFoldingRanges(doc.uri, new Callback<List<FoldingRange>>() {
+            LanguageServiceFacade.getInstance().didOpen(doc.getUri(), doc.getLanguageId(), doc.getVersion(), doc.getText());
+            LanguageServiceFacade.getInstance().requestFoldingRanges(doc.getUri(), new Callback<List<FoldingRange>>() {
                 @Override
                 public void onResult(List<FoldingRange> ranges) {
                     mainHandler.post(() -> {
@@ -1688,9 +1655,7 @@ public class LspEditorBridge {
         });
     }
 
-    // -------------------------------------------------------------------------
-    // Private — LSP → legacy CompletionItem conversion
-    // -------------------------------------------------------------------------
+
 
     private void cancelPendingDiagnostics() {
         mainHandler.removeCallbacks(fastDiagnosticRunnable);
@@ -1773,7 +1738,7 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (!attached || token.isCancelled()) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
             if (doc == null) {
                 mainHandler.post(() -> {
                     if (editorCallback != null && currentFile != null && currentUri.equals(currentFile.getAbsolutePath())) {
@@ -1822,9 +1787,9 @@ public class LspEditorBridge {
             };
 
             if (lane == DiagnosticLane.FAST) {
-                LanguageServiceFacade.getInstance().requestFastProblems(doc.uri, token, laneCallback);
+                LanguageServiceFacade.getInstance().requestFastProblems(doc.getUri(), token, laneCallback);
             } else {
-                LanguageServiceFacade.getInstance().requestSlowProblems(doc.uri, token, laneCallback);
+                LanguageServiceFacade.getInstance().requestSlowProblems(doc.getUri(), token, laneCallback);
             }
         });
     }
@@ -1862,15 +1827,16 @@ public class LspEditorBridge {
         activeCompletionToken = new CancellationToken();
         final CancellationToken token = activeCompletionToken;
 
-        com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnCpu(() -> {
+        ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token != null && token.isCancelled()) return;
             if (capturedVersion != docVersion.get() || !attached) return;
 
-            LspDocument doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, fileType);
-            if (doc == null || doc.text == null) return;
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, fileType);
+            if (doc == null) return;
+            String text = doc.getText();
 
             int flatCursor = contentSnap.flatOffset(cursorLine, cursorCol);
-            if (flatCursor <= 0 || flatCursor > doc.text.length()) {
+            if (flatCursor <= 0 || flatCursor > text.length()) {
                 mainHandler.post(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
@@ -1879,7 +1845,7 @@ public class LspEditorBridge {
                 return;
             }
 
-            char lastChar = doc.text.charAt(flatCursor - 1);
+            char lastChar = text.charAt(flatCursor - 1);
             if (Character.isWhitespace(lastChar)) {
                 mainHandler.post(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
@@ -1901,9 +1867,9 @@ public class LspEditorBridge {
                 return;
             }
 
-            int lineStart = doc.text.lastIndexOf('\n', flatCursor - 1);
+            int lineStart = text.lastIndexOf('\n', flatCursor - 1);
             lineStart = (lineStart == -1) ? 0 : lineStart + 1;
-            String lineBefore = doc.text.substring(lineStart, flatCursor);
+            String lineBefore = text.substring(lineStart, flatCursor);
             if (lineBefore.trim().startsWith("#")) {
                 mainHandler.post(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
@@ -1913,11 +1879,11 @@ public class LspEditorBridge {
                 return;
             }
 
-            LanguageServiceFacade.getInstance().didOpen(doc.uri, "gitignore", doc.version, doc.text);
+            LanguageServiceFacade.getInstance().didOpen(doc.getUri(), "gitignore", doc.getVersion(), text);
             LspPosition pos = new LspPosition(cursorLine, cursorCol);
-            LanguageServiceFacade.getInstance().requestCompletion(doc.uri, pos, token, new Callback<List<com.cocode.vcode.ide.core.lsp.model.CompletionItem>>() {
+            LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
-                public void onResult(List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> result) {
+                public void onResult(List<CompletionItem> result) {
                     mainHandler.post(() -> {
                         if (token != null && token.isCancelled()) return;
                         if (!attached || editor == null) return;
@@ -1927,24 +1893,6 @@ public class LspEditorBridge {
                         if (result == null || result.isEmpty()) {
                             editor.dismissAutoCompletePopup();
                             return;
-                        }
-
-                        List<CompletionItem> items = new ArrayList<>(result.size());
-                        for (com.cocode.vcode.ide.core.lsp.model.CompletionItem ci : result) {
-                            CompletionItem.Type type = (ci.kind == com.cocode.vcode.ide.core.lsp.model.CompletionItemKind.FOLDER)
-                                    ? CompletionItem.Type.FOLDER
-                                    : CompletionItem.Type.FILE;
-                            CompletionItem item = new CompletionItem(
-                                    ci.label,
-                                    ci.insertText != null ? ci.insertText : ci.label,
-                                    ci.detail,
-                                    type,
-                                    0
-                            );
-                            if (ci.documentation != null && ci.documentation.value != null) {
-                                item.setDocumentation(ci.documentation.value);
-                            }
-                            items.add(item);
                         }
 
                         if (curContent.getVersion() != capturedContentVersion) {
@@ -1965,7 +1913,7 @@ public class LspEditorBridge {
                                     return;
                                 }
                             }
-                            editor.showLspCompletions(items);
+                            editor.showLspCompletions(result);
                             editor.refilterAutoCompletePopup();
                             return;
                         }
@@ -1974,7 +1922,7 @@ public class LspEditorBridge {
                             return;
                         }
 
-                        editor.showLspCompletions(items);
+                        editor.showLspCompletions(result);
                     });
                 }
 
@@ -2078,14 +2026,15 @@ public class LspEditorBridge {
             if (token != null && token.isCancelled()) return;
             if (requestVersion != docVersion.get() || !attached) return;
 
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, ft);
-            if (doc == null || doc.text == null) return;
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, ft);
+            if (doc == null) return;
+            String text = doc.getText();
 
             ensureDocumentOpen(doc);
-            WorkspaceIndexService.getInstance().updateDocumentSnapshot(doc.uri, doc.text, doc.languageId);
+            WorkspaceIndexService.getInstance().updateDocumentSnapshot(doc.getUri(), text, doc.getLanguageId());
 
             int flatCursor = contentSnap.flatOffset(pos.line, pos.character);
-            if (flatCursor <= 0 || flatCursor > doc.text.length()) {
+            if (flatCursor <= 0 || flatCursor > text.length()) {
                 mainHandler.post(() -> {
                     if (attached && editor != null && requestVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
@@ -2094,8 +2043,8 @@ public class LspEditorBridge {
                 return;
             }
 
-            final boolean isInsideCallArgs = isJsOrTs && isInsideCallArguments(doc.text, flatCursor);
-            final boolean isInsideFuncDef = isJsOrTs && isInsideFunctionDefinition(doc.text, flatCursor);
+            final boolean isInsideCallArgs = isJsOrTs && isInsideCallArguments(text, flatCursor);
+            final boolean isInsideFuncDef = isJsOrTs && isInsideFunctionDefinition(text, flatCursor);
 
             if (isInsideFuncDef) {
                 mainHandler.post(() -> {
@@ -2106,16 +2055,16 @@ public class LspEditorBridge {
                 return;
             }
 
-            LanguageServiceFacade.getInstance().requestCompletionItems(doc.uri, pos, token, new Callback<List<LspCompletionItem>>() {
+            LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
-                public void onResult(List<LspCompletionItem> result) {
+                public void onResult(List<CompletionItem> result) {
                     mainHandler.post(() -> {
                         if (token != null && token.isCancelled()) return;
                         if (!attached || editor == null) return;
                         Content curContent = editor.getContent();
                         if (curContent == null) return;
 
-                        List<LspCompletionItem> items = result;
+                        List<CompletionItem> items = result;
                         if (items != null && isInsideCallArgs) {
                             items = filterForArgumentContext(items);
                         }
@@ -2143,7 +2092,7 @@ public class LspEditorBridge {
                                     return;
                                 }
                             }
-                            editor.showLspCompletions(convertToLegacy(items));
+                            editor.showLspCompletions(items);
                             editor.refilterAutoCompletePopup();
                             return;
                         }
@@ -2152,7 +2101,7 @@ public class LspEditorBridge {
                             return;
                         }
 
-                        editor.showLspCompletions(convertToLegacy(items));
+                        editor.showLspCompletions(items);
                     });
                 }
 
@@ -2188,17 +2137,17 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get() || !attached) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
-            if (doc == null || doc.text == null) return;
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
+            if (doc == null) return;
             ensureDocumentOpen(doc);
 
-            LanguageServiceFacade.getInstance().requestSignatureHelp(doc.uri, pos, token, new Callback<LspSignatureHelp>() {
+            LanguageServiceFacade.getInstance().requestSignatureHelp(doc.getUri(), pos, token, new Callback<SignatureHelp>() {
                 @Override
-                public void onResult(LspSignatureHelp result) {
+                public void onResult(SignatureHelp result) {
                     if (requestVersion != docVersion.get() || !attached || editor == null || token.isCancelled()) return;
                     if (result != null) {
-                        if (com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser.shouldTriggerSignatureHelp(
-                                doc.text, result.openParenOffset, flatOffset, isTextChange, isAlreadyVisible)) {
+                        if (JsSignatureParser.shouldTriggerSignatureHelp(
+                                doc.getText(), result.openParenOffset, flatOffset, isTextChange, isAlreadyVisible)) {
                             editor.showSignatureHint(result);
                             return;
                         }
@@ -2217,48 +2166,7 @@ public class LspEditorBridge {
         });
     }
 
-    /**
-     * Converts a list of {@link LspCompletionItem} objects returned by the LSP server
-     * into the editor's native {@link CompletionItem} format expected by
-     * {@link com.cocode.vcode.ide.views.AutoCompletePopup}.
-     */
-    List<CompletionItem> convertToLegacy(List<LspCompletionItem> lspItems) {
-        if (lspItems == null || lspItems.isEmpty()) return Collections.emptyList();
-        List<CompletionItem> out = new ArrayList<>(lspItems.size());
-        for (LspCompletionItem li : lspItems) {
-            if (li == null || li.label == null) continue;
-            String insert = (li.insertText != null && !li.insertText.isEmpty())
-                    ? li.insertText : li.label;
-            CompletionItem.Type type = mapKindToLegacy(li.kind);
-            if (li.kind == LspCompletionItem.KIND_SNIPPET) {
-                type = CompletionItem.Type.SNIPPET;
-            }
-            CompletionItem ci = new CompletionItem(
-                    li.label, insert, li.detail, type, li.cursorOffset, li.sourceUri);
-            if (li.isSnippet() || li.insertTextFormat == InsertTextFormat.SNIPPET) {
-                ci.setSnippet(true);
-                ci.setInsertTextFormat(InsertTextFormat.SNIPPET);
-            }
-            ci.setReplaceLength(li.replaceLength);
-            ci.setReplaceAfterLength(li.replaceAfterLength);
-            if (li.proximityBoost > 0) {
-                ci.setProximityBoost(li.proximityBoost);
-            }
-            ci.setSortScore(li.sortScore);
-            if (li.filterText != null && !li.filterText.isEmpty()) {
-                ci.setFilterText(li.filterText);
-            }
-            if (li.additionalTextEdits != null && !li.additionalTextEdits.isEmpty()) {
-                ci.setAdditionalTextEdits(new ArrayList<>(li.additionalTextEdits));
-            }
-            ci.setAutoImportPath(li.autoImportPath);
-            if (li.documentation != null && !li.documentation.isEmpty()) {
-                ci.setDocumentation(li.documentation);
-            }
-            out.add(ci);
-        }
-        return out;
-    }
+
 
     CancellationToken getActiveCompletionToken() {
         return activeCompletionToken;
@@ -2274,11 +2182,11 @@ public class LspEditorBridge {
     }
 
     /**
-     * Builds an immutable {@link LspDocument} on a background thread from a captured
+     * Builds an immutable {@link TextSnapshot} on a background thread from a captured
      * {@link Content.ContentSnapshot}, reusing the cached snapshot when both {@code docVersion}
      * and the underlying {@link Content} version plus URI match.
      */
-    private LspDocument buildSnapshotFromContent(
+    private TextSnapshot buildSnapshotFromContent(
             Content.ContentSnapshot snap,
             int capturedVersion,
             String currentUri,
@@ -2286,7 +2194,7 @@ public class LspEditorBridge {
         return buildSnapshotFromContent(snap, capturedVersion, currentUri, effectiveType, true);
     }
 
-    private LspDocument buildSnapshotFromContent(
+    private TextSnapshot buildSnapshotFromContent(
             Content.ContentSnapshot snap,
             int capturedVersion,
             String currentUri,
@@ -2307,7 +2215,7 @@ public class LspEditorBridge {
         String text = snap.toText();
         FileType resolvedType = (effectiveType != null) ? effectiveType : fileType;
         String languageId = resolvedType != null ? resolvedType.getLspLanguageId() : "plaintext";
-        LspDocument doc = new LspDocument(currentUri, text, languageId, capturedVersion, snap.toOffsetIndexCache());
+        TextSnapshot doc = new TextSnapshot(currentUri, capturedVersion, languageId, text, snap.toOffsetIndexCache());
         if (updateCache) {
             synchronized (snapshotCacheLock) {
                 if (capturedVersion > lastSnapshotVersion
@@ -2325,12 +2233,9 @@ public class LspEditorBridge {
     }
 
     /**
-     * Builds an immutable {@link LspDocument} snapshot from the editor's current content.
-     * Reuses the existing cached snapshot if the document version, buffer version, and URI have not
-     * changed, avoiding expensive full-text String allocations on cursor moves or selection changes.
-     * Returns null if the editor or file is not available.
+     * Builds an immutable {@link TextSnapshot} from the editor's current content.
      */
-    LspDocument buildSnapshot() {
+    TextSnapshot buildSnapshot() {
         if (editor == null || currentFile == null) return null;
         int currentVersion = docVersion.get();
         Content content = editor.getContent();
@@ -2351,14 +2256,14 @@ public class LspEditorBridge {
                 ? LanguageServiceFacade.getInstance().resolveSnapshot(currentUri)
                 : null;
         if (facadeSnap != null && facadeSnap.getVersion() == currentVersion) {
-            text = facadeSnap.getText().toString();
+            text = facadeSnap.getText();
         } else if (content != null) {
             text = content.snapshot().toText();
         } else {
             text = editor.getText() != null ? editor.getText().toString() : "";
         }
         String languageId = fileType != null ? fileType.getLspLanguageId() : "plaintext";
-        LspDocument doc = new LspDocument(currentUri, text, languageId, currentVersion);
+        TextSnapshot doc = new TextSnapshot(currentUri, currentVersion, languageId, text);
 
         synchronized (snapshotCacheLock) {
             cachedSnapshotDoc = doc;
@@ -2370,7 +2275,7 @@ public class LspEditorBridge {
         return doc;
     }
 
-    LspDocument getCachedSnapshotDoc() {
+    TextSnapshot getCachedSnapshotDoc() {
         return cachedSnapshotDoc;
     }
 
@@ -2422,9 +2327,8 @@ public class LspEditorBridge {
 
         ExecutorProvider.getInstance().runOnCpu(() -> {
             if (capturedVersion != docVersion.get() || !attached) return;
-            LspDocument doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
+            TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
             if (doc != null) {
-                LspDocumentManager.getInstance().updateDocument(doc.uri, doc.text, doc.version);
                 ProjectIndex.getInstance().updateDocument(doc);
             }
         });

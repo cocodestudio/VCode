@@ -1,9 +1,10 @@
 package com.cocode.vcode.ide.core.language;
 
-import com.cocode.vcode.ide.core.language.base.LanguageDefinition;
-import com.cocode.vcode.ide.core.language.base.LanguageRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 
+import org.junit.After;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -11,16 +12,21 @@ import static org.junit.Assert.assertNotNull;
 
 public class LanguageRegistryTest {
 
+    @After
+    public void tearDown() {
+        LanguageHub.getInstance().unregisterPlugin("python");
+    }
+
     @Test
     public void testBuiltInLanguageDefinitions() {
-        LanguageRegistry registry = LanguageRegistry.getInstance();
+        LanguageHub hub = LanguageHub.getInstance();
 
-        LanguageDefinition jsDef = registry.getDefinition("javascript");
+        LanguageDescriptor jsDef = hub.getDescriptor("javascript");
         assertNotNull(jsDef);
         assertEquals("JavaScript", jsDef.getDisplayName());
         assertEquals("//", jsDef.getLineCommentPrefix());
 
-        LanguageDefinition htmlDef = registry.getDefinitionForExtension("html");
+        LanguageDescriptor htmlDef = hub.getDescriptorForExtension("html");
         assertNotNull(htmlDef);
         assertEquals("HTML", htmlDef.getDisplayName());
         assertEquals("<!--", htmlDef.getBlockCommentStart());
@@ -28,27 +34,26 @@ public class LanguageRegistryTest {
 
     @Test
     public void testCustomLanguageDefinitionRegistration() {
-        LanguageRegistry registry = LanguageRegistry.getInstance();
+        LanguageHub hub = LanguageHub.getInstance();
 
-        LanguageDefinition pythonDef = new LanguageDefinition.Builder("python")
+        LanguageDescriptor pythonDef = LanguageDescriptor.builder("python")
                 .displayName("Python")
                 .addExtension("py")
                 .lineComment("#")
-                .fallbackFileType(FileType.TEXT)
+                .fileType(FileType.TEXT)
                 .build();
 
-        registry.registerDefinition(pythonDef);
+        hub.registerDescriptor(pythonDef);
 
-        LanguageDefinition retrieved = registry.getDefinition("python");
+        LanguageDescriptor retrieved = hub.getDescriptor("python");
         assertNotNull(retrieved);
         assertEquals("Python", retrieved.getDisplayName());
         assertEquals("#", retrieved.getLineCommentPrefix());
 
-        LanguageDefinition byExt = registry.getDefinitionForExtension("py");
+        LanguageDescriptor byExt = hub.getDescriptorForExtension("py");
         assertNotNull(byExt);
         assertEquals("Python", byExt.getDisplayName());
 
-        // Test FileType fallback resolution
         FileType resolvedType = FileType.fromExtension("py");
         assertEquals(FileType.TEXT, resolvedType);
     }

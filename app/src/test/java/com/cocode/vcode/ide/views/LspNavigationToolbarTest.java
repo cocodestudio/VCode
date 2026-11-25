@@ -9,10 +9,10 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -94,7 +94,7 @@ public class LspNavigationToolbarTest {
         final List<LspCallback<LspLocation>> defCallbacks = new ArrayList<>();
         final List<LspCallback<List<LspLocation>>> refCallbacks = new ArrayList<>();
         final List<LspCallback<List<LspLocation>>> renameCallbacks = new ArrayList<>();
-        final List<LspCallback<HoverInfo>> hoverCallbacks = new ArrayList<>();
+        final List<LspCallback<Hover>> hoverCallbacks = new ArrayList<>();
 
         @Override
         public boolean isLspActive() {
@@ -117,7 +117,7 @@ public class LspNavigationToolbarTest {
         }
 
         @Override
-        public void requestHover(LspCallback<HoverInfo> callback) {
+        public void requestHover(LspCallback<Hover> callback) {
             hoverCallbacks.add(callback);
         }
     }
@@ -250,7 +250,7 @@ public class LspNavigationToolbarTest {
         bridge.defCallbacks.get(0).onResult(null);
         bridge.refCallbacks.get(0).onResult(new ArrayList<>());
         bridge.renameCallbacks.get(0).onResult(null);
-        bridge.hoverCallbacks.get(0).onResult(new com.cocode.vcode.ide.core.lsp.HoverInfo("### `test`\n\nDoc"));
+        bridge.hoverCallbacks.get(0).onResult(new Hover("### `test`\n\nDoc"));
 
         assertTrue("Toolbar should be visible when hover documentation is available", toolbar.isVisible());
     }

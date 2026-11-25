@@ -1,17 +1,12 @@
 package com.cocode.vcode.ide.core.completion;
 
 import com.cocode.vcode.ide.core.autocomplete.EmmetParser;
-import com.cocode.vcode.ide.core.completion.staticdata.CssStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.servers.CssLspServer;
-import com.cocode.vcode.ide.core.lsp.servers.HtmlLspServer;
-import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
-import com.cocode.vcode.ide.core.lsp.servers.JsonLspServer;
-import com.cocode.vcode.ide.core.lsp.servers.MarkdownLspServer;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -62,48 +57,27 @@ public class CursorPlacementTest {
     }
 
     @Test
-    public void htmlLspServerReconstructsPipeForPositiveCursorOffset() {
-        CompletionItem item = new CompletionItem("div", "<div></div>", "tag", CompletionItem.Type.TAG, 5);
-        List<LspCompletionItem> lspItems = HtmlLspServer.convertCompletions(Collections.singletonList(item));
-        assertNotNull(lspItems);
-        assertEquals(1, lspItems.size());
-        assertEquals("<div>|</div>", lspItems.get(0).insertText);
-    }
+    public void completionItemPreservesCursorOffsetAcrossResolvedTextEdits() {
+        TextSnapshot htmlSnap = new TextSnapshot("file:///index.html", 1, "html", "div");
+        CompletionItem htmlItem = new CompletionItem("div", "<div></div>", "tag", CompletionItem.Type.TAG, 5);
+        htmlItem.setReplaceLength(3);
+        CompletionItem resolvedHtml = htmlItem.withResolvedTextEdit(htmlSnap, 3, null, null, null);
+        assertEquals(5, resolvedHtml.getCursorOffset());
+        assertNotNull(resolvedHtml.textEdit);
+        assertEquals("<div></div>", resolvedHtml.textEdit.newText);
 
-    @Test
-    public void jsLspServerReconstructsPipeForPositiveCursorOffset() {
-        CompletionItem item = new CompletionItem("if", "if () {\n  \n}", "keyword", CompletionItem.Type.KEYWORD, 4);
-        List<LspCompletionItem> lspItems = JsLspServer.convertCompletions(Collections.singletonList(item));
-        assertNotNull(lspItems);
-        assertEquals(1, lspItems.size());
-        assertEquals("if (|) {\n  \n}", lspItems.get(0).insertText);
-    }
+        TextSnapshot cssSnap = new TextSnapshot("file:///styles.css", 1, "css", "color");
+        CompletionItem cssItem = new CompletionItem("color", "color: ;", "prop", CompletionItem.Type.CSS_PROPERTY, -1);
+        cssItem.setReplaceLength(5);
+        CompletionItem resolvedCss = cssItem.withResolvedTextEdit(cssSnap, 5, null, null, null);
+        assertEquals(-1, resolvedCss.getCursorOffset());
+        assertNotNull(resolvedCss.textEdit);
+        assertEquals("color: ;", resolvedCss.textEdit.newText);
 
-    @Test
-    public void jsonLspServerReconstructsPipeForPositiveCursorOffset() {
-        CompletionItem item = new CompletionItem("{}", "{\n  \n}", "snippet", CompletionItem.Type.SNIPPET, 4);
-        List<LspCompletionItem> lspItems = JsonLspServer.convertCompletions(Collections.singletonList(item));
-        assertNotNull(lspItems);
-        assertEquals(1, lspItems.size());
-        assertEquals("{\n  |\n}", lspItems.get(0).insertText);
-    }
-
-    @Test
-    public void cssLspServerReconstructsPipeForNegativeCursorOffset() {
-        CompletionItem item = new CompletionItem("color", "color: ;", "prop", CompletionItem.Type.CSS_PROPERTY, -1);
-        List<LspCompletionItem> lspItems = CssLspServer.convertCompletions(Collections.singletonList(item));
-        assertNotNull(lspItems);
-        assertEquals(1, lspItems.size());
-        assertEquals("color: |;", lspItems.get(0).insertText);
-    }
-
-    @Test
-    public void markdownLspServerPreservesExistingPipe() {
-        CompletionItem item = new CompletionItem("bold", "**|**", "snippet", CompletionItem.Type.SNIPPET, 0);
-        List<LspCompletionItem> lspItems = MarkdownLspServer.convertCompletions(Collections.singletonList(item));
-        assertNotNull(lspItems);
-        assertEquals(1, lspItems.size());
-        assertEquals("**|**", lspItems.get(0).insertText);
+        CompletionItem mdItem = new CompletionItem("bold", "**$0**", "snippet", CompletionItem.Type.SNIPPET, 0);
+        mdItem.setSnippet(true);
+        assertTrue(mdItem.isSnippet());
+        assertEquals("**$0**", mdItem.getEffectiveInsertText());
     }
 
     @Test

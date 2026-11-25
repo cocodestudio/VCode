@@ -4,20 +4,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.extension.LanguageExtensionRegistry;
-import com.cocode.vcode.ide.core.extension.LanguageModule;
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspCallback;
-import com.cocode.vcode.ide.core.lsp.LspClientManager;
-import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.editor.text.Content;
@@ -25,13 +16,15 @@ import com.cocode.vcode.ide.core.lsp.model.ClientCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
+import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
-import com.cocode.vcode.ide.core.provider.DocumentSymbolProvider;
-import com.cocode.vcode.ide.core.provider.FoldingRangeProvider;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
@@ -87,7 +80,7 @@ public final class LanguageServiceFacade {
 
     private final DocumentStore documentStore;
     private final Scheduler scheduler;
-    private final LanguageExtensionRegistry extensionRegistry;
+    private final LanguageHub languageHub;
     private final Map<String, List<Diagnostic>> activeDiagnostics = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, VersionedParseResult> astCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DocumentStore.EditDiff> lastEditDiffs = new ConcurrentHashMap<>();
@@ -96,15 +89,15 @@ public final class LanguageServiceFacade {
     private volatile ClientCapabilities capabilities;
 
     private LanguageServiceFacade() {
-        this(DocumentStore.getInstance(), Scheduler.getInstance(), LanguageExtensionRegistry.getInstance());
+        this(DocumentStore.getInstance(), Scheduler.getInstance(), LanguageHub.getInstance());
     }
 
     LanguageServiceFacade(@NonNull DocumentStore documentStore,
                           @NonNull Scheduler scheduler,
-                          @NonNull LanguageExtensionRegistry extensionRegistry) {
+                          @NonNull LanguageHub languageHub) {
         this.documentStore = documentStore;
         this.scheduler = scheduler;
-        this.extensionRegistry = extensionRegistry;
+        this.languageHub = languageHub;
     }
 
     @NonNull
@@ -156,23 +149,22 @@ public final class LanguageServiceFacade {
             }
         }
         activeParsers.clear();
-        LspClientManager.getInstance().shutdownAll();
+        languageHub.shutdownAllServers();
     }
 
     /**
      * Sets the Android application context for underlying language and VFS services.
      */
     public void setApplicationContext(@NonNull Context context) {
-        LspClientManager.getInstance().setApplicationContext(context);
-        com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setApplicationContext(context);
+        languageHub.initialize(context);
+        DefaultVirtualFileSystem.getInstance().setApplicationContext(context);
     }
 
     /**
      * Checks if language services are registered or available for the specified language.
      */
     public boolean hasLanguageSupport(@NonNull String languageId) {
-        return extensionRegistry.getModule(languageId) != null
-                || LspClientManager.getInstance().hasServerForLanguage(languageId);
+        return languageHub.hasLspServer(languageId);
     }
 
     /**
@@ -180,8 +172,7 @@ public final class LanguageServiceFacade {
      */
     @Nullable
     public String getTriggerCharacters(@NonNull String languageId) {
-        LspServer server = LspClientManager.getInstance().getServer(languageId);
-        return (server != null) ? server.getTriggerCharacters() : null;
+        return languageHub.getTriggerCharacters(languageId);
     }
 
     /**
@@ -195,17 +186,10 @@ public final class LanguageServiceFacade {
 
         scheduler.runOnCpu(() -> {
             try {
-                LanguageServiceProviderRegistry.DocumentSyncProvider sync =
-                        extensionRegistry.getProviderRegistry().getDocumentSyncProvider(snapshot.getLanguageId());
+                LanguagePlugin.DocumentSyncProvider sync =
+                        languageHub.getDocumentSyncProvider(snapshot.getLanguageId());
                 if (sync != null) {
                     sync.didOpen(snapshot);
-                } else {
-                    LspClientManager.getInstance().didOpen(new TextDocumentItem(
-                            snapshot.getUri(),
-                            snapshot.getLanguageId(),
-                            snapshot.getVersion(),
-                            snapshot.getText()
-                    ));
                 }
             } catch (Throwable ignored) {
             }
@@ -230,17 +214,10 @@ public final class LanguageServiceFacade {
 
         scheduler.runOnCpu(() -> {
             try {
-                LanguageServiceProviderRegistry.DocumentSyncProvider sync =
-                        extensionRegistry.getProviderRegistry().getDocumentSyncProvider(snapshot.getLanguageId());
+                LanguagePlugin.DocumentSyncProvider sync =
+                        languageHub.getDocumentSyncProvider(snapshot.getLanguageId());
                 if (sync != null) {
                     sync.didChange(snapshot, diff);
-                } else {
-                    VersionedTextDocumentIdentifier docId =
-                            new VersionedTextDocumentIdentifier(snapshot.getUri(), snapshot.getVersion());
-                    List<TextDocumentContentChangeEvent> changes = Collections.singletonList(
-                            new TextDocumentContentChangeEvent(snapshot.getText())
-                    );
-                    LspClientManager.getInstance().didChange(docId, changes, snapshot.getLanguageId(), snapshot.getText());
                 }
             } catch (Throwable ignored) {
             }
@@ -287,9 +264,8 @@ public final class LanguageServiceFacade {
             try {
                 TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
                 if (currentSnapshot != null) {
-                    LspDocument doc = currentSnapshot.toLspDocument();
-                    doc.getText(); // Materialize text on background CPU worker for indexer
-                    WorkspaceIndexService.getInstance().updateDocument(doc);
+                    currentSnapshot.getText(); // Materialize text on background CPU worker for indexer
+                    WorkspaceIndexService.getInstance().updateDocument(currentSnapshot);
                 }
             } catch (Throwable ignored) {
             }
@@ -326,9 +302,8 @@ public final class LanguageServiceFacade {
             try {
                 TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
                 if (currentSnapshot != null) {
-                    LspDocument doc = currentSnapshot.toLspDocument();
-                    doc.getText(); // Materialize text on background CPU worker for indexer
-                    WorkspaceIndexService.getInstance().updateDocument(doc);
+                    currentSnapshot.getText(); // Materialize text on background CPU worker for indexer
+                    WorkspaceIndexService.getInstance().updateDocument(currentSnapshot);
                 }
             } catch (Throwable ignored) {
             }
@@ -362,12 +337,10 @@ public final class LanguageServiceFacade {
         scheduler.runOnCpu(() -> {
             try {
                 String langId = resolveLanguageId(uri);
-                LanguageServiceProviderRegistry.DocumentSyncProvider sync =
-                        extensionRegistry.getProviderRegistry().getDocumentSyncProvider(langId);
+                LanguagePlugin.DocumentSyncProvider sync =
+                        languageHub.getDocumentSyncProvider(langId);
                 if (sync != null) {
                     sync.didClose(uri);
-                } else {
-                    LspClientManager.getInstance().didClose(new TextDocumentIdentifier(uri), langId);
                 }
             } catch (Throwable ignored) {
             }
@@ -382,16 +355,14 @@ public final class LanguageServiceFacade {
      */
     public void didSave(@NonNull String uri, @Nullable String languageId) {
         final String langId = (languageId != null && !languageId.isEmpty()) ? languageId : resolveLanguageId(uri);
-        com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onFileSaved(uri);
+        WorkspaceIndexService.getInstance().onFileSaved(uri);
         scheduler.runOnCpu(() -> {
             try {
                 TextSnapshot snapshot = resolveSnapshot(uri);
-                LanguageServiceProviderRegistry.DocumentSyncProvider sync =
-                        extensionRegistry.getProviderRegistry().getDocumentSyncProvider(langId);
+                LanguagePlugin.DocumentSyncProvider sync =
+                        languageHub.getDocumentSyncProvider(langId);
                 if (sync != null && snapshot != null) {
                     sync.didSave(snapshot);
-                } else {
-                    LspClientManager.getInstance().didSave(new TextDocumentIdentifier(uri), langId);
                 }
             } catch (Throwable ignored) {
             }
@@ -399,8 +370,7 @@ public final class LanguageServiceFacade {
     }
 
     private String resolveLanguageId(@NonNull String uri) {
-        LanguageModule mod = extensionRegistry.getModuleForUri(uri);
-        return mod != null ? mod.getLanguageId() : "plaintext";
+        return languageHub.resolveLanguageId(uri);
     }
 
     // -------------------------------------------------------------------------
@@ -414,13 +384,27 @@ public final class LanguageServiceFacade {
         public final int version;
         public final com.cocode.vcode.ide.core.language.ParseResult parseResult;
         public final long timestamp;
+        public final int textLength;
+        public final int textHash;
 
         public VersionedParseResult(int version,
                                     @NonNull com.cocode.vcode.ide.core.language.ParseResult parseResult,
-                                    long timestamp) {
+                                    long timestamp,
+                                    int textLength,
+                                    int textHash) {
             this.version = version;
             this.parseResult = parseResult;
             this.timestamp = timestamp;
+            this.textLength = textLength;
+            this.textHash = textHash;
+        }
+
+        public boolean matchesSnapshot(@NonNull TextSnapshot snapshot) {
+            if (version != snapshot.getVersion() || parseResult.isClosed()) {
+                return false;
+            }
+            String text = snapshot.getText();
+            return text.length() == textLength && text.hashCode() == textHash;
         }
 
         public int getVersion() {
@@ -452,13 +436,13 @@ public final class LanguageServiceFacade {
         }
 
         VersionedParseResult cached = astCache.get(canonicalUri);
-        if (cached != null && cached.version == snapshot.getVersion() && !cached.parseResult.isClosed()) {
+        if (cached != null && cached.matchesSnapshot(snapshot)) {
             return cached.parseResult;
         }
 
         synchronized (getAstLock(canonicalUri)) {
             cached = astCache.get(canonicalUri);
-            if (cached != null && cached.version == snapshot.getVersion() && !cached.parseResult.isClosed()) {
+            if (cached != null && cached.matchesSnapshot(snapshot)) {
                 return cached.parseResult;
             }
 
@@ -476,6 +460,7 @@ public final class LanguageServiceFacade {
                     (cached != null && !cached.parseResult.isClosed()) ? cached.parseResult : null;
             DocumentStore.EditDiff editDiff = lastEditDiffs.remove(canonicalUri);
 
+            String snapshotText = snapshot.getText();
             TextSource source = TextSource.from(snapshot);
             com.cocode.vcode.ide.core.language.ParseResult newResult;
 
@@ -499,7 +484,9 @@ public final class LanguageServiceFacade {
             }
 
             if (newResult != null) {
-                VersionedParseResult newEntry = new VersionedParseResult(snapshot.getVersion(), newResult, System.currentTimeMillis());
+                VersionedParseResult newEntry = new VersionedParseResult(
+                        snapshot.getVersion(), newResult, System.currentTimeMillis(),
+                        snapshotText.length(), snapshotText.hashCode());
                 VersionedParseResult prev = astCache.put(canonicalUri, newEntry);
                 if (prev != null && prev.parseResult != newResult && prev.parseResult != oldResult) {
                     try {
@@ -543,17 +530,7 @@ public final class LanguageServiceFacade {
 
     private SyntaxParser getOrCreateParser(@NonNull String languageId) {
         String key = languageId.toLowerCase(Locale.ROOT).trim();
-        return activeParsers.computeIfAbsent(key, k -> {
-            LanguageServiceProviderRegistry.ParserProvider provider =
-                    extensionRegistry.getProviderRegistry().getParserProvider(k);
-            if (provider == null) {
-                LanguageModule mod = extensionRegistry.getModule(k);
-                if (mod != null) {
-                    provider = mod::createParser;
-                }
-            }
-            return (provider != null) ? provider.createParser() : new com.cocode.vcode.ide.core.language.JavaSyntaxParser(k);
-        });
+        return activeParsers.computeIfAbsent(key, languageHub::createParser);
     }
 
     /**
@@ -600,11 +577,11 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                LanguageServiceProviderRegistry.CompletionProvider provider =
+                LanguagePlugin.CompletionProvider provider =
                         resolveCompletionProvider(snapshot, uri);
 
                 if (provider != null) {
-                    List<CompletionItem> items = provider.provideCompletion(snapshot, pos, token);
+                    List<CompletionItem> items = provider.provideCompletions(snapshot, pos, token);
                     if (token != null && token.isCancelled()) return;
                     deliverResult(cb, items != null ? items : Collections.emptyList());
                 } else {
@@ -612,34 +589,6 @@ public final class LanguageServiceFacade {
                 }
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
-            }
-        });
-    }
-
-    /**
-     * Requests autocomplete items adapted to {@link LspCompletionItem} for backward compatibility.
-     */
-    public void requestCompletionItems(@NonNull String uri,
-                                       @NonNull LspPosition pos,
-                                       @Nullable CancellationToken token,
-                                       @NonNull Callback<List<LspCompletionItem>> cb) {
-        requestCompletion(uri, pos, token, new Callback<List<CompletionItem>>() {
-            @Override
-            public void onResult(@Nullable List<CompletionItem> result) {
-                if (result == null || result.isEmpty()) {
-                    cb.onResult(Collections.emptyList());
-                    return;
-                }
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                LspDocument doc = snapshot != null ? snapshot.toLspDocument() : null;
-                com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                        new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                cb.onResult(LspCompletionConverter.fromModelItems(result, doc, legPos, false));
-            }
-
-            @Override
-            public void onError(@Nullable String errorMessage) {
-                cb.onError(errorMessage);
             }
         });
     }
@@ -904,8 +853,8 @@ public final class LanguageServiceFacade {
             return Collections.emptyList();
         }
 
-        LanguageServiceProviderRegistry.DiagnosticProvider diagProvider =
-                extensionRegistry.getProviderRegistry().getDiagnosticProvider(snapshot.getLanguageId());
+        LanguagePlugin.DiagnosticProvider diagProvider =
+                languageHub.getDiagnosticProvider(snapshot.getLanguageId());
         if (diagProvider != null) {
             List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
             if (serverDiags != null && !serverDiags.isEmpty()) {
@@ -929,24 +878,8 @@ public final class LanguageServiceFacade {
         if (languageId == null) {
             return FileType.TEXT;
         }
-        switch (languageId.toLowerCase(Locale.ROOT)) {
-            case "javascript":
-                return FileType.JAVASCRIPT;
-            case "typescript":
-                return FileType.TYPESCRIPT;
-            case "html":
-                return FileType.HTML;
-            case "css":
-                return FileType.CSS;
-            case "scss":
-                return FileType.SCSS;
-            case "json":
-                return FileType.JSON;
-            case "markdown":
-                return FileType.MARKDOWN;
-            default:
-                return FileType.TEXT;
-        }
+        LanguageDescriptor descriptor = languageHub.getDescriptor(languageId);
+        return descriptor != null ? descriptor.getFileType() : FileType.TEXT;
     }
 
     /**
@@ -957,7 +890,7 @@ public final class LanguageServiceFacade {
     public void requestHover(@NonNull String uri,
                              @NonNull LspPosition pos,
                              @Nullable CancellationToken token,
-                             @NonNull Callback<HoverInfo> cb) {
+                             @NonNull Callback<Hover> cb) {
         scheduler.runOnCpu(() -> {
             TextSnapshot snapshot = resolveSnapshot(uri);
             if (snapshot == null) {
@@ -974,53 +907,44 @@ public final class LanguageServiceFacade {
     public void requestHover(@NonNull TextSnapshot snapshot,
                              @NonNull LspPosition pos,
                              @Nullable CancellationToken token,
-                             @NonNull Callback<HoverInfo> cb) {
+                             @NonNull Callback<Hover> cb) {
         scheduler.runOnCpu(() -> requestHoverInternal(snapshot, pos, token, cb));
-    }
-
-    /**
-     * Overload requesting hover info directly from an LSP document projection.
-     */
-    public void requestHover(@NonNull LspDocument doc,
-                             @NonNull LspPosition pos,
-                             @Nullable CancellationToken token,
-                             @NonNull Callback<HoverInfo> cb) {
-        TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, doc.languageId, doc.text, doc.getOffsetIndexCache());
-        requestHover(snapshot, pos, token, cb);
     }
 
     private void requestHoverInternal(@NonNull TextSnapshot snapshot,
                                       @NonNull LspPosition pos,
                                       @Nullable CancellationToken token,
-                                      @NonNull Callback<HoverInfo> cb) {
+                                      @NonNull Callback<Hover> cb) {
         try {
             if (token != null && token.isCancelled()) return;
 
             String langId = snapshot.getLanguageId();
-            if ("html".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
-                HoverInfo hover = new HtmlHoverProvider().provideHover(snapshot, pos, token);
+            if ("plaintext".equalsIgnoreCase(langId) && !snapshot.getUri().isEmpty()) {
+                langId = languageHub.resolveLanguageId(snapshot.getUri());
+            }
+            if ("html".equalsIgnoreCase(langId)) {
+                Hover hover = new HtmlHoverProvider().provideHover(snapshot, pos, token);
                 if (hover != null) {
                     deliverResult(cb, hover);
                     return;
                 }
-            } else if ("css".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".css") || snapshot.getUri().endsWith(".scss")) {
-                HoverInfo hover = new CssHoverProvider().provideHover(snapshot, pos, token);
+            } else if ("css".equalsIgnoreCase(langId)) {
+                Hover hover = new CssHoverProvider().provideHover(snapshot, pos, token);
                 if (hover != null) {
                     deliverResult(cb, hover);
                     return;
                 }
-            } else if ("json".equalsIgnoreCase(langId) || snapshot.getUri().endsWith(".json") || snapshot.getUri().endsWith(".jsonc")) {
-                HoverInfo hover = new JsonHoverProvider().provideHover(snapshot, pos, token);
+            } else if ("json".equalsIgnoreCase(langId)) {
+                Hover hover = new JsonHoverProvider().provideHover(snapshot, pos, token);
                 if (hover != null) {
                     deliverResult(cb, hover);
                     return;
                 }
             }
 
-            LanguageServiceProviderRegistry.HoverProvider provider =
-                    extensionRegistry.getProviderRegistry().getHoverProvider(snapshot.getLanguageId());
+            LanguagePlugin.HoverProvider provider = languageHub.getHoverProvider(langId);
             if (provider != null) {
-                HoverInfo hover = provider.provideHover(snapshot, pos, token);
+                Hover hover = provider.provideHover(snapshot, pos, token);
                 if (token != null && token.isCancelled()) return;
                 deliverResult(cb, hover);
             } else {
@@ -1060,17 +984,6 @@ public final class LanguageServiceFacade {
         scheduler.runOnCpu(() -> requestDefinitionInternal(snapshot, pos, token, cb));
     }
 
-    /**
-     * Overload requesting symbol definition directly from an LSP document projection.
-     */
-    public void requestDefinition(@NonNull LspDocument doc,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<LspLocation> cb) {
-        TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, doc.languageId, doc.text, doc.getOffsetIndexCache());
-        requestDefinition(snapshot, pos, token, cb);
-    }
-
     private void requestDefinitionInternal(@NonNull TextSnapshot snapshot,
                                            @NonNull LspPosition pos,
                                            @Nullable CancellationToken token,
@@ -1090,10 +1003,10 @@ public final class LanguageServiceFacade {
                 return;
             }
 
-            LanguageServiceProviderRegistry.DefinitionProvider provider =
-                    extensionRegistry.getProviderRegistry().getDefinitionProvider(snapshot.getLanguageId());
+            LanguagePlugin.DefinitionProvider provider =
+                    languageHub.getDefinitionProvider(snapshot.getLanguageId());
             if (provider != null) {
-                LspLocation loc = provider.provideDefinition(snapshot, pos, token);
+                LspLocation loc = firstLocation(provider.provideDefinition(snapshot, pos, token));
                 if (token != null && token.isCancelled()) return;
                 deliverResult(cb, loc);
             } else {
@@ -1132,17 +1045,6 @@ public final class LanguageServiceFacade {
         scheduler.runOnCpu(() -> requestReferencesInternal(snapshot, pos, token, cb));
     }
 
-    /**
-     * Overload requesting references directly from an LSP document projection.
-     */
-    public void requestReferences(@NonNull LspDocument doc,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<List<LspLocation>> cb) {
-        TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, doc.languageId, doc.text, doc.getOffsetIndexCache());
-        requestReferences(snapshot, pos, token, cb);
-    }
-
     private void requestReferencesInternal(@NonNull TextSnapshot snapshot,
                                            @NonNull LspPosition pos,
                                            @Nullable CancellationToken token,
@@ -1156,8 +1058,8 @@ public final class LanguageServiceFacade {
                 return;
             }
 
-            LanguageServiceProviderRegistry.ReferencesProvider provider =
-                    extensionRegistry.getProviderRegistry().getReferencesProvider(snapshot.getLanguageId());
+            LanguagePlugin.ReferencesProvider provider =
+                    languageHub.getReferencesProvider(snapshot.getLanguageId());
             if (provider != null) {
                 List<LspLocation> refs = provider.provideReferences(snapshot, pos, token);
                 if (token != null && token.isCancelled()) return;
@@ -1178,7 +1080,7 @@ public final class LanguageServiceFacade {
     public void requestSignatureHelp(@NonNull String uri,
                                      @NonNull LspPosition pos,
                                      @Nullable CancellationToken token,
-                                     @NonNull Callback<LspSignatureHelp> cb) {
+                                     @NonNull Callback<SignatureHelp> cb) {
         scheduler.runOnCpu(() -> {
             try {
                 if (token != null && token.isCancelled()) return;
@@ -1197,26 +1099,20 @@ public final class LanguageServiceFacade {
                     if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
                         TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
                         if (vJs != null) {
-                            com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                                    new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                            LspSignatureHelp help = JsSignatureParser.parse(vJs.toLspDocument(), legPos);
-                            deliverResult(cb, help);
+                            deliverResult(cb, JsSignatureParser.parse(vJs, pos));
                             return;
                         }
                     }
                 } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
                         uri.endsWith(".js") || uri.endsWith(".ts")) {
-                    com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                            new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                    LspSignatureHelp help = JsSignatureParser.parse(snapshot.toLspDocument(), legPos);
-                    deliverResult(cb, help);
+                    deliverResult(cb, JsSignatureParser.parse(snapshot, pos));
                     return;
                 }
 
-                LanguageServiceProviderRegistry.SignatureHelpProvider provider =
-                        extensionRegistry.getProviderRegistry().getSignatureHelpProvider(snapshot.getLanguageId());
+                LanguagePlugin.SignatureHelpProvider provider =
+                        languageHub.getSignatureHelpProvider(snapshot.getLanguageId());
                 if (provider != null) {
-                    LspSignatureHelp help = provider.provideSignatureHelp(snapshot, pos, token);
+                    SignatureHelp help = provider.provideSignatureHelp(snapshot, pos, token);
                     if (token != null && token.isCancelled()) return;
                     deliverResult(cb, help);
                 } else {
@@ -1254,9 +1150,7 @@ public final class LanguageServiceFacade {
                     if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
                         TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
                         if (vJs != null) {
-                            com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                                    new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                            List<LspLocation> renames = JsSymbolRenamer.rename(vJs.toLspDocument(), legPos);
+                            List<LspLocation> renames = JsSymbolRenamer.rename(vJs, pos);
                             deliverResult(cb, renames != null ? renames : Collections.emptyList());
                             return;
                         }
@@ -1268,9 +1162,7 @@ public final class LanguageServiceFacade {
                     }
                 } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
                         uri.endsWith(".js") || uri.endsWith(".ts")) {
-                    com.cocode.vcode.ide.core.lsp.LspPosition legPos =
-                            new com.cocode.vcode.ide.core.lsp.LspPosition(pos.line, pos.character);
-                    List<LspLocation> renames = JsSymbolRenamer.rename(snapshot.toLspDocument(), legPos);
+                    List<LspLocation> renames = JsSymbolRenamer.rename(snapshot, pos);
                     deliverResult(cb, renames != null ? renames : Collections.emptyList());
                     return;
                 } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css")) {
@@ -1281,8 +1173,8 @@ public final class LanguageServiceFacade {
                     }
                 }
 
-                LanguageServiceProviderRegistry.RenameProvider provider =
-                        extensionRegistry.getProviderRegistry().getRenameProvider(snapshot.getLanguageId());
+                LanguagePlugin.RenameProvider provider =
+                        languageHub.getRenameProvider(snapshot.getLanguageId());
                 if (provider != null) {
                     List<LspLocation> locs = provider.provideRename(snapshot, pos, token);
                     if (token != null && token.isCancelled()) return;
@@ -1315,6 +1207,11 @@ public final class LanguageServiceFacade {
     }
 
     @Nullable
+    private static LspLocation firstLocation(@Nullable List<LspLocation> locations) {
+        return (locations != null && !locations.isEmpty()) ? locations.get(0) : null;
+    }
+
+    @Nullable
     public LspLocation resolveCrossLanguageDefinition(@NonNull TextSnapshot snapshot,
                                                       @NonNull LspPosition pos,
                                                       @Nullable CancellationToken token) {
@@ -1331,16 +1228,14 @@ public final class LanguageServiceFacade {
                 if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
                     TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(snapshot, regions);
                     if (vCss != null) {
-                        LanguageServiceProviderRegistry.DefinitionProvider cssDef =
-                                extensionRegistry.getProviderRegistry().getDefinitionProvider("css");
-                        if (cssDef != null) return cssDef.provideDefinition(vCss, pos, token);
+                        LanguagePlugin.DefinitionProvider cssDef = languageHub.getDefinitionProvider("css");
+                        if (cssDef != null) return firstLocation(cssDef.provideDefinition(vCss, pos, token));
                     }
                 } else if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
                     TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
                     if (vJs != null) {
-                        LanguageServiceProviderRegistry.DefinitionProvider jsDef =
-                                extensionRegistry.getProviderRegistry().getDefinitionProvider("javascript");
-                        if (jsDef != null) return jsDef.provideDefinition(vJs, pos, token);
+                        LanguagePlugin.DefinitionProvider jsDef = languageHub.getDefinitionProvider("javascript");
+                        if (jsDef != null) return firstLocation(jsDef.provideDefinition(vJs, pos, token));
                     }
                 }
             }
@@ -1395,9 +1290,9 @@ public final class LanguageServiceFacade {
         }
 
         // 3. Search all cached documents in WorkspaceIndexService
-        for (LspDocument doc : wis.getDocuments()) {
-            if (doc != null && doc.uri != null && doc.uri.endsWith(".css")) {
-                LspLocation loc = findSelectorInDocument(doc.uri, doc.text, "." + cleanClass);
+        for (TextSnapshot doc : wis.getDocuments()) {
+            if (doc != null && doc.getUri().endsWith(".css")) {
+                LspLocation loc = findSelectorInDocument(doc.getUri(), doc.getText(), "." + cleanClass);
                 if (loc != null) return loc;
             }
         }
@@ -1428,9 +1323,10 @@ public final class LanguageServiceFacade {
         }
 
         // 2. Search workspace documents
-        for (LspDocument doc : wis.getDocuments()) {
-            if (doc != null && doc.uri != null && (doc.uri.endsWith(".js") || doc.uri.endsWith(".ts"))) {
-                LspLocation loc = findPatternsInText(doc.uri, doc.text, patterns);
+        for (TextSnapshot doc : wis.getDocuments()) {
+            String dUri = doc != null ? doc.getUri() : null;
+            if (dUri != null && (dUri.endsWith(".js") || dUri.endsWith(".ts"))) {
+                LspLocation loc = findPatternsInText(dUri, doc.getText(), patterns);
                 if (loc != null) return loc;
             }
         }
@@ -1462,9 +1358,9 @@ public final class LanguageServiceFacade {
             }
         }
 
-        for (LspDocument doc : wis.getDocuments()) {
-            if (doc != null && doc.uri != null && doc.uri.endsWith(".css")) {
-                LspLocation loc = findSelectorInDocument(doc.uri, doc.text, "#" + cleanId);
+        for (TextSnapshot doc : wis.getDocuments()) {
+            if (doc != null && doc.getUri().endsWith(".css")) {
+                LspLocation loc = findSelectorInDocument(doc.getUri(), doc.getText(), "#" + cleanId);
                 if (loc != null) return loc;
             }
         }
@@ -1490,15 +1386,13 @@ public final class LanguageServiceFacade {
                 if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
                     TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(snapshot, regions);
                     if (vCss != null) {
-                        LanguageServiceProviderRegistry.ReferencesProvider cssRefs =
-                                extensionRegistry.getProviderRegistry().getReferencesProvider("css");
+                        LanguagePlugin.ReferencesProvider cssRefs = languageHub.getReferencesProvider("css");
                         if (cssRefs != null) return cssRefs.provideReferences(vCss, pos, token);
                     }
                 } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
                     TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
                     if (vJs != null) {
-                        LanguageServiceProviderRegistry.ReferencesProvider jsRefs =
-                                extensionRegistry.getProviderRegistry().getReferencesProvider("javascript");
+                        LanguagePlugin.ReferencesProvider jsRefs = languageHub.getReferencesProvider("javascript");
                         if (jsRefs != null) return jsRefs.provideReferences(vJs, pos, token);
                     }
                 }
@@ -1551,10 +1445,11 @@ public final class LanguageServiceFacade {
         }
 
         // 2. Scan workspace documents
-        for (LspDocument doc : wis.getDocuments()) {
-            if (doc != null && doc.uri != null && !scannedUris.contains(doc.uri)) {
-                collectReferencesInText(doc.uri, doc.text, cleanName, isId, locations);
-                scannedUris.add(doc.uri);
+        for (TextSnapshot doc : wis.getDocuments()) {
+            String dUri = doc != null ? doc.getUri() : null;
+            if (dUri != null && !scannedUris.contains(dUri)) {
+                collectReferencesInText(dUri, doc.getText(), cleanName, isId, locations);
+                scannedUris.add(dUri);
             }
         }
 
@@ -1903,9 +1798,9 @@ public final class LanguageServiceFacade {
         // 1. Generate code-keyed quick fixes from diagnostic payloads without re-parsing
         actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, enrichedDiagnostics));
 
-        // 2. Query language extension providers for refactoring intentions and edits
-        LanguageServiceProviderRegistry.CodeActionProvider provider =
-                extensionRegistry.getProviderRegistry().getCodeActionProvider(snapshot.getLanguageId());
+        // 2. Query language plugin providers for refactoring intentions and edits
+        LanguagePlugin.CodeActionProvider provider =
+                languageHub.getCodeActionProvider(snapshot.getLanguageId());
         if (provider != null) {
             try {
                 List<CodeAction> providerActions = provider.provideCodeActions(snapshot, range, enrichedDiagnostics, null);
@@ -2155,14 +2050,14 @@ public final class LanguageServiceFacade {
     }
 
     @Nullable
-    private LanguageServiceProviderRegistry.CompletionProvider resolveCompletionProvider(@NonNull TextSnapshot snapshot,
-                                                                                          @NonNull String uri) {
-        LanguageServiceProviderRegistry.CompletionProvider provider =
-                extensionRegistry.getProviderRegistry().getCompletionProvider(snapshot.getLanguageId());
+    private LanguagePlugin.CompletionProvider resolveCompletionProvider(@NonNull TextSnapshot snapshot,
+                                                                        @NonNull String uri) {
+        LanguagePlugin.CompletionProvider provider =
+                languageHub.getCompletionProvider(snapshot.getLanguageId());
         if (provider == null) {
-            LanguageModule mod = extensionRegistry.getModuleForUri(uri);
-            if (mod != null) {
-                provider = extensionRegistry.getProviderRegistry().getCompletionProvider(mod.getLanguageId());
+            LanguagePlugin plugin = languageHub.getPluginForUri(uri);
+            if (plugin != null) {
+                provider = languageHub.getCompletionProvider(plugin.getLanguageId());
             }
         }
         return provider;
@@ -2184,12 +2079,12 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                DocumentSymbolProvider provider =
-                        extensionRegistry.getProviderRegistry().getDocumentSymbolProvider(snapshot.getLanguageId());
+                LanguagePlugin.DocumentSymbolProvider provider =
+                        languageHub.getDocumentSymbolProvider(snapshot.getLanguageId());
                 if (provider == null) {
-                    LanguageModule mod = extensionRegistry.getModuleForUri(uri);
-                    if (mod != null) {
-                        provider = extensionRegistry.getProviderRegistry().getDocumentSymbolProvider(mod.getLanguageId());
+                    LanguagePlugin plugin = languageHub.getPluginForUri(uri);
+                    if (plugin != null) {
+                        provider = languageHub.getDocumentSymbolProvider(plugin.getLanguageId());
                     }
                 }
 
@@ -2232,12 +2127,12 @@ public final class LanguageServiceFacade {
                     return;
                 }
 
-                FoldingRangeProvider provider =
-                        extensionRegistry.getProviderRegistry().getFoldingRangeProvider(snapshot.getLanguageId());
+                LanguagePlugin.FoldingRangeProvider provider =
+                        languageHub.getFoldingRangeProvider(snapshot.getLanguageId());
                 if (provider == null) {
-                    LanguageModule mod = extensionRegistry.getModuleForUri(uri);
-                    if (mod != null) {
-                        provider = extensionRegistry.getProviderRegistry().getFoldingRangeProvider(mod.getLanguageId());
+                    LanguagePlugin plugin = languageHub.getPluginForUri(uri);
+                    if (plugin != null) {
+                        provider = languageHub.getFoldingRangeProvider(plugin.getLanguageId());
                     }
                 }
 
@@ -2267,17 +2162,20 @@ public final class LanguageServiceFacade {
                     deliverResult(cb, Collections.emptyList());
                     return;
                 }
-                LspDocument doc = snapshot.toLspDocument();
-                LspClientManager.getInstance().requestFormatting(doc, options, new LspCallback<List<TextEdit>>() {
-                    @Override
-                    public void onResult(List<TextEdit> result) {
-                        deliverResult(cb, result != null ? result : Collections.emptyList());
-                    }
-                    @Override
-                    public void onError(String errorMessage) {
-                        deliverError(cb, errorMessage);
-                    }
-                });
+                String langId = snapshot.getLanguageId();
+                if ("plaintext".equalsIgnoreCase(langId)) {
+                    langId = languageHub.resolveLanguageId(uri);
+                }
+                LspServer server = languageHub.getOrStartServer(langId);
+                if (server != null && server.isReady()) {
+                    List<TextEdit> edits = server.formatting(
+                            new DocumentFormattingParams(new TextDocumentIdentifier(snapshot.getUri()), options),
+                            null
+                    );
+                    deliverResult(cb, edits != null ? edits : Collections.emptyList());
+                } else {
+                    deliverResult(cb, Collections.emptyList());
+                }
             } catch (Throwable t) {
                 deliverError(cb, t.getMessage());
             }

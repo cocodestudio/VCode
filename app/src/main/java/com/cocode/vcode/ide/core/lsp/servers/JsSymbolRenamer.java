@@ -5,15 +5,14 @@ import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -44,23 +43,20 @@ public final class JsSymbolRenamer {
      * @param pos caret position
      * @return deduplicated list of locations targeting the identifier token
      */
-    public static List<LspLocation> rename(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return Collections.emptyList();
+    public static List<LspLocation> rename(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return Collections.emptyList();
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return Collections.emptyList();
+        if (offset < 0 || offset > text.length()) return Collections.emptyList();
 
-        String text = doc.text;
         String word = extractWord(text, offset);
         if (word.isEmpty() || isNonRenamableKeyword(word)) return Collections.emptyList();
 
         JsSyntaxTree tree = null;
-        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.uri);
-        if (snapshot != null) {
-            com.cocode.vcode.ide.core.language.ParseResult pr =
-                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, null);
-            if (pr != null && !pr.isClosed()) {
-                tree = pr.getSyntaxTree();
-            }
+        com.cocode.vcode.ide.core.language.ParseResult pr =
+                LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.getUri(), doc, null);
+        if (pr != null && !pr.isClosed()) {
+            tree = pr.getSyntaxTree();
         }
         TokenStream tokens = JsLexer.tokenize(text);
         if (tree == null) {
@@ -144,10 +140,13 @@ public final class JsSymbolRenamer {
      * Resolves all edits across the workspace when renaming a symbol, including
      * updating cross-file import statements when the symbol is exported.
      */
-    public static WorkspaceEdit renameWorkspace(LspDocument doc, LspPosition pos, String newName) {
-        if (doc == null || doc.text == null || pos == null || newName == null) return null;
+    public static WorkspaceEdit renameWorkspace(TextSnapshot doc, LspPosition pos, String newName) {
+        if (doc == null || pos == null || newName == null) return null;
         List<LspLocation> localLocs = rename(doc, pos);
         if (localLocs == null || localLocs.isEmpty()) return null;
+
+        String docUri = doc.getUri();
+        String docText = doc.getText();
 
         Map<String, List<TextEdit>> changes = new HashMap<>();
         List<TextEdit> originEdits = new ArrayList<>();
@@ -157,33 +156,30 @@ public final class JsSymbolRenamer {
             }
         }
         if (!originEdits.isEmpty()) {
-            changes.put(doc.uri, originEdits);
+            changes.put(docUri, originEdits);
         }
 
         int offset = doc.toOffset(pos);
-        String word = extractWord(doc.text, offset >= 0 ? offset : 0);
+        String word = extractWord(docText, offset >= 0 ? offset : 0);
         if (word.isEmpty() || isNonRenamableKeyword(word)) {
             return new WorkspaceEdit(changes);
         }
 
         // Check if the symbol is exported from doc
         JsSyntaxTree tree = null;
-        TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.uri);
-        if (snapshot != null) {
-            com.cocode.vcode.ide.core.language.ParseResult pr =
-                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.uri, snapshot, null);
-            if (pr != null && !pr.isClosed()) {
-                tree = pr.getSyntaxTree();
-            }
+        com.cocode.vcode.ide.core.language.ParseResult pr =
+                LanguageServiceFacade.getInstance().getOrComputeParseResult(docUri, doc, null);
+        if (pr != null && !pr.isClosed()) {
+            tree = pr.getSyntaxTree();
         }
         if (tree == null) {
-            TokenStream tokens = JsLexer.tokenize(doc.text);
-            tree = JsParser.parseFull(doc.text, tokens);
+            TokenStream tokens = JsLexer.tokenize(docText);
+            tree = JsParser.parseFull(docText, tokens);
         }
 
         boolean isExported = false;
         if (tree != null) {
-            JsExportTable exportTable = JsExportTable.build(tree, doc.uri);
+            JsExportTable exportTable = JsExportTable.build(tree, docUri);
             if (exportTable != null && exportTable.exportName != null) {
                 for (int i = 0; i < exportTable.count; i++) {
                     if (word.equals(exportTable.exportName[i])) {
@@ -198,34 +194,35 @@ public final class JsSymbolRenamer {
             return new WorkspaceEdit(changes);
         }
 
-        // Cross-file renaming: search project for files importing from doc.uri
+        // Cross-file renaming: search project for files importing from docUri
         ProjectIndex pIndex = ProjectIndex.getInstance();
         List<String> uris = pIndex != null ? pIndex.getAllUris() : Collections.emptyList();
 
         for (String uri : uris) {
-            if (uri == null || uri.equals(doc.uri)) continue;
+            if (uri == null || uri.equals(docUri)) continue;
             if (!uri.endsWith(".js") && !uri.endsWith(".ts") && !uri.endsWith(".jsx") && !uri.endsWith(".tsx")) {
                 continue;
             }
 
-            LspDocument targetDoc = ProjectIndex.getInstance() != null
+            TextSnapshot targetDoc = ProjectIndex.getInstance() != null
                     ? ProjectIndex.getInstance().getDocument(uri)
-                    : com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().getDocument(uri);
-            if (targetDoc == null || targetDoc.text == null) continue;
-            if (!targetDoc.text.contains(word)) continue;
+                    : WorkspaceIndexService.getInstance().getDocument(uri);
+            if (targetDoc == null) continue;
+            String targetText = targetDoc.getText();
+            if (!targetText.contains(word)) continue;
 
             JsSyntaxTree targetTree = null;
             TextSnapshot targetSnap = LanguageServiceFacade.getInstance().resolveSnapshot(uri);
             if (targetSnap != null) {
-                com.cocode.vcode.ide.core.language.ParseResult pr =
+                com.cocode.vcode.ide.core.language.ParseResult targetPr =
                         LanguageServiceFacade.getInstance().getOrComputeParseResult(uri, targetSnap, null);
-                if (pr != null && !pr.isClosed()) {
-                    targetTree = pr.getSyntaxTree();
+                if (targetPr != null && !targetPr.isClosed()) {
+                    targetTree = targetPr.getSyntaxTree();
                 }
             }
             if (targetTree == null) {
-                TokenStream targetTokens = JsLexer.tokenize(targetDoc.text);
-                targetTree = JsParser.parseFull(targetDoc.text, targetTokens);
+                TokenStream targetTokens = JsLexer.tokenize(targetText);
+                targetTree = JsParser.parseFull(targetText, targetTokens);
             }
             if (targetTree == null) continue;
 
@@ -235,7 +232,7 @@ public final class JsSymbolRenamer {
                     String modPath = targetTree.nodeName[k];
                     if (modPath == null) continue;
                     LspLocation resolvedLoc = ModuleResolver.resolveModulePath(uri, modPath);
-                    if (resolvedLoc != null && doc.uri.equals(resolvedLoc.uri)) {
+                    if (resolvedLoc != null && docUri.equals(resolvedLoc.uri)) {
                         for (int ch = targetTree.nodeChild[k]; ch > 0; ch = targetTree.nodeSibling[ch]) {
                             if (targetTree.nodeType[ch] == JsSyntaxTree.N_VAR_DECL) {
                                 String typeAnn = targetTree.nodeTypeAnn[ch];
@@ -252,16 +249,16 @@ public final class JsSymbolRenamer {
 
                                 if (word.equals(importedSymbol)) {
                                     int impStart = targetTree.nodeStart[k];
-                                    int impEnd = targetTree.nodeEnd[k] > impStart ? targetTree.nodeEnd[k] : targetDoc.text.length();
-                                    int matchOffset = findExactWord(targetDoc.text, word, impStart, impEnd);
+                                    int impEnd = targetTree.nodeEnd[k] > impStart ? targetTree.nodeEnd[k] : targetText.length();
+                                    int matchOffset = findExactWord(targetText, word, impStart, impEnd);
                                     if (matchOffset >= 0) {
-                                        LspPosition pStart = SymbolExtractor.offsetToPosition(targetDoc.text, matchOffset);
-                                        LspPosition pEnd = SymbolExtractor.offsetToPosition(targetDoc.text, matchOffset + word.length());
+                                        LspPosition pStart = SymbolExtractor.offsetToPosition(targetText, matchOffset);
+                                        LspPosition pEnd = SymbolExtractor.offsetToPosition(targetText, matchOffset + word.length());
                                         targetEdits.add(new TextEdit(new LspRange(pStart, pEnd), newName));
                                     }
 
                                     if (word.equals(targetTree.nodeName[ch])) {
-                                        LspPosition declPos = SymbolExtractor.offsetToPosition(targetDoc.text, targetTree.nodeStart[ch]);
+                                        LspPosition declPos = SymbolExtractor.offsetToPosition(targetText, targetTree.nodeStart[ch]);
                                         List<LspLocation> depLocs = rename(targetDoc, declPos);
                                         if (depLocs != null) {
                                             for (LspLocation depLoc : depLocs) {
@@ -296,7 +293,7 @@ public final class JsSymbolRenamer {
         return new WorkspaceEdit(changes);
     }
 
-    private static void renameThisProperty(LspDocument doc, String text, String word, int wordStart,
+    private static void renameThisProperty(TextSnapshot doc, String text, String word, int wordStart,
                                            JsSyntaxTree tree, ScopeTree scopeTree, TokenStream tokens,
                                            List<LspLocation> locations) {
         int scopeId = scopeTree != null ? scopeTree.findScopeAt(wordStart, tree) : 0;
@@ -348,7 +345,7 @@ public final class JsSymbolRenamer {
         }
     }
 
-    private static void renameClassMember(LspDocument doc, String text, String word,
+    private static void renameClassMember(TextSnapshot doc, String text, String word,
                                           int declaringClassNodeId, int classMemberNodeId,
                                           JsSyntaxTree tree, ScopeTree scopeTree, TokenStream tokens,
                                           List<LspLocation> locations) {
@@ -379,7 +376,7 @@ public final class JsSymbolRenamer {
         }
     }
 
-    private static void renameMemberInvocation(LspDocument doc, String text, String word,
+    private static void renameMemberInvocation(TextSnapshot doc, String text, String word,
                                                String receiver, int receiverStart, int wordStart,
                                                JsSyntaxTree tree, ScopeTree scopeTree, TokenStream tokens,
                                                List<LspLocation> locations) {
@@ -425,7 +422,7 @@ public final class JsSymbolRenamer {
         scanMemberOccurrences(doc, text, word, receiver, 0, text.length(), tokens, locations);
     }
 
-    private static void renameLexicalSymbol(LspDocument doc, String text, String word, int wordStart,
+    private static void renameLexicalSymbol(TextSnapshot doc, String text, String word, int wordStart,
                                             JsSyntaxTree tree, ScopeTree scopeTree, TokenStream tokens,
                                             List<LspLocation> locations) {
         if (scopeTree == null || tree == null) return;
@@ -478,7 +475,7 @@ public final class JsSymbolRenamer {
         }
     }
 
-    private static boolean renameGenericTypeParameter(LspDocument doc, String text, String word, int wordStart,
+    private static boolean renameGenericTypeParameter(TextSnapshot doc, String text, String word, int wordStart,
                                                       JsSyntaxTree tree, ScopeTree scopeTree, TokenStream tokens,
                                                       List<LspLocation> locations) {
         if (tree == null || text == null || word == null) return false;
@@ -543,7 +540,7 @@ public final class JsSymbolRenamer {
         return true;
     }
 
-    private static void scanTypeOccurrences(LspDocument doc, String text, String word,
+    private static void scanTypeOccurrences(TextSnapshot doc, String text, String word,
                                             int startOffset, int endOffset,
                                             TokenStream tokens, List<LspLocation> locations) {
         int wLen = word.length();
@@ -565,7 +562,7 @@ public final class JsSymbolRenamer {
     // Token scanning helpers
     // -------------------------------------------------------------------------
 
-    private static void scanThisMemberOccurrences(LspDocument doc, String text, String word,
+    private static void scanThisMemberOccurrences(TextSnapshot doc, String text, String word,
                                                   int startOffset, int endOffset,
                                                   TokenStream tokens, List<LspLocation> locations) {
         int len = Math.min(endOffset, text.length());
@@ -607,7 +604,7 @@ public final class JsSymbolRenamer {
         }
     }
 
-    private static void scanMemberOccurrences(LspDocument doc, String text, String word,
+    private static void scanMemberOccurrences(TextSnapshot doc, String text, String word,
                                               String targetReceiver,
                                               int startOffset, int endOffset,
                                               TokenStream tokens, List<LspLocation> locations) {
@@ -814,7 +811,7 @@ public final class JsSymbolRenamer {
         return idx == wordStart && (end <= 0 || idx < end);
     }
 
-    private static void addDeclarationLocation(LspDocument doc, String text, String word,
+    private static void addDeclarationLocation(TextSnapshot doc, String text, String word,
                                                JsSyntaxTree tree, int memberNodeId,
                                                List<LspLocation> locations) {
         int start = tree.nodeStart[memberNodeId];
@@ -825,11 +822,11 @@ public final class JsSymbolRenamer {
         }
     }
 
-    private static void addLocation(LspDocument doc, String text, int charOffset, int length, List<LspLocation> locations) {
+    private static void addLocation(TextSnapshot doc, String text, int charOffset, int length, List<LspLocation> locations) {
         if (charOffset < 0 || charOffset + length > text.length()) return;
         LspPosition start = SymbolExtractor.offsetToPosition(text, charOffset);
         LspPosition end = SymbolExtractor.offsetToPosition(text, charOffset + length);
-        locations.add(new LspLocation(doc.uri, new LspRange(start, end)));
+        locations.add(new LspLocation(doc.getUri(), new LspRange(start, end)));
     }
 
     private static List<LspLocation> deduplicateLocations(List<LspLocation> locations) {

@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.views;
 import android.content.Context;
 import android.view.View;
 
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
 
 /**
  * Adapter and backward-compatible wrapper for {@link DocumentationPopup} operating in Hover mode.
@@ -20,13 +20,13 @@ public class HoverDocPopup {
         this.delegate = delegate;
     }
 
-    public void show(HoverInfo info, View anchor, int screenX, int screenY) {
+    public void show(Hover info, View anchor, int screenX, int screenY) {
         if (delegate != null) {
             delegate.showHover(info, anchor, screenX, screenY);
         }
     }
 
-    public void show(HoverInfo info, View editorView, int cursorOffset) {
+    public void show(Hover info, View editorView, int cursorOffset) {
         if (delegate != null) {
             delegate.showHover(info, editorView, cursorOffset);
         }

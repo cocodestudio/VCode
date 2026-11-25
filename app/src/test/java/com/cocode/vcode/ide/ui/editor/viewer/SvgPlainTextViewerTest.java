@@ -4,9 +4,9 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
-import com.cocode.vcode.ide.core.language.base.LanguageBackend;
-import com.cocode.vcode.ide.core.language.base.LanguageDefinition;
-import com.cocode.vcode.ide.core.language.base.LanguageRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.views.CodeEditText;
@@ -50,16 +50,17 @@ public class SvgPlainTextViewerTest {
     }
 
     @Test
-    public void testSvgHasNoLanguageBackendOrSyntaxHighlighter() {
-        LanguageBackend backend = LanguageRegistry.getInstance().getBackend(FileType.SVG);
-        assertNull("SVG must not have an active LanguageBackend", backend);
+    public void testSvgHasNoLanguageServerOrSyntaxHighlighter() {
+        LanguageHub hub = LanguageHub.getInstance();
+        assertFalse("SVG must not expose an active LSP server", hub.hasLspServer("svg"));
 
-        LanguageBackend extBackend = LanguageRegistry.getInstance().getBackendForExtension("svg");
-        assertNull("SVG extension must not resolve to any LanguageBackend", extBackend);
+        LanguagePlugin plugin = hub.getPluginForFileType(FileType.SVG);
+        assertNotNull("SVG metadata plugin must be registered", plugin);
+        assertNull("SVG must not provide a SyntaxHighlighter", plugin.createHighlighter(context));
+        assertNull("SVG must not provide an AutoCompleteEngine", plugin.createAutoCompleteEngine(context));
 
-        // Language definition must still be present for UI display metadata and icons
-        LanguageDefinition def = LanguageRegistry.getInstance().getDefinitionForExtension("svg");
-        assertNotNull("SVG language definition must be registered for file tree presentation", def);
+        LanguageDescriptor def = hub.getDescriptorForExtension("svg");
+        assertNotNull("SVG language descriptor must be registered for file tree presentation", def);
         assertEquals("SVG", def.getDisplayName());
     }
 

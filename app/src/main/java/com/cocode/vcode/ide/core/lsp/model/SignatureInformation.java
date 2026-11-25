@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.model;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -8,8 +9,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Represents the signature of something callable.
- * Matches LSP 3.17 SignatureInformation.
+ * Canonical LSP 3.17 callable overload signature.
  */
 public final class SignatureInformation {
 
@@ -34,8 +34,22 @@ public final class SignatureInformation {
         this(label, documentation, parameters, -1);
     }
 
+    public SignatureInformation(String label, @Nullable String documentationMarkdown, List<ParameterInformation> parameters) {
+        this(label,
+                (documentationMarkdown != null && !documentationMarkdown.isEmpty())
+                        ? MarkupContent.markdown(documentationMarkdown)
+                        : null,
+                parameters,
+                -1);
+    }
+
     public SignatureInformation(String label, List<ParameterInformation> parameters) {
-        this(label, null, parameters, -1);
+        this(label, (MarkupContent) null, parameters, -1);
+    }
+
+    @Nullable
+    public String getDocumentationText() {
+        return documentation != null ? documentation.value : null;
     }
 
     @NonNull

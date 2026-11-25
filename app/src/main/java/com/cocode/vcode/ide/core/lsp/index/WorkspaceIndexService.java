@@ -30,14 +30,13 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.service.DocumentStore;
@@ -92,7 +91,7 @@ public class WorkspaceIndexService {
     public static final long LIVE_BUFFER_DEBOUNCE_MS = 150L;
 
     // Full text of every indexed file, keyed by canonical absolute file path.
-    final ConcurrentHashMap<String, LspDocument> documents = new ConcurrentHashMap<>();
+    final ConcurrentHashMap<String, TextSnapshot> documents = new ConcurrentHashMap<>();
 
     // Symbols declared in each file, keyed by canonical absolute file path.
     private final ConcurrentHashMap<String, List<SymbolEntry>> fileSymbols = new ConcurrentHashMap<>();
@@ -560,12 +559,12 @@ public class WorkspaceIndexService {
 
     private boolean hasLiveModifiedDocument(File file) {
         if (file == null) return false;
-        LspDocument doc = documents.get(file.getAbsolutePath());
+        TextSnapshot doc = documents.get(file.getAbsolutePath());
         if (doc == null) {
             String canon = canonicalizeFilePath(file);
             if (canon != null) doc = documents.get(canon);
         }
-        return doc != null && doc.version > 0;
+        return doc != null && doc.getVersion() > 0;
     }
 
     /**
@@ -606,9 +605,11 @@ public class WorkspaceIndexService {
         Set<String> checkedHtmlPaths = new HashSet<>();
 
         // Inspect open HTML buffers first so unsaved edits take precedence over disk.
-        for (LspDocument doc : new ArrayList<>(documents.values())) {
-            if (doc == null || doc.uri == null || doc.text == null) continue;
-            String cleanPath = doc.uri.startsWith("file://") ? doc.uri.substring(7) : doc.uri;
+        for (TextSnapshot doc : new ArrayList<>(documents.values())) {
+            if (doc == null) continue;
+            String uri = doc.getUri();
+            String text = doc.getText();
+            String cleanPath = uri.startsWith("file://") ? uri.substring(7) : uri;
             if (!isHtmlFileName(cleanPath)) continue;
             if (!belongsToProject(cleanPath, root, canonRoot)) continue;
 
@@ -616,7 +617,7 @@ public class WorkspaceIndexService {
             String htmlCanon = canonicalizeFilePath(htmlFile);
             if (htmlCanon != null && !checkedHtmlPaths.add(htmlCanon)) continue;
 
-            flags |= inspectHtmlScriptRefs(doc.text, htmlFile, targetCanon);
+            flags |= inspectHtmlScriptRefs(text, htmlFile, targetCanon);
             if ((flags & 2) != 0) return flags;
         }
 
@@ -847,16 +848,18 @@ public class WorkspaceIndexService {
         Set<String> visitedInPass = new HashSet<>();
         boolean selectorChanged = false;
 
-        for (LspDocument doc : new ArrayList<>(documents.values())) {
-            if (doc == null || doc.uri == null || doc.text == null) continue;
-            String cleanPath = doc.uri.startsWith("file://") ? doc.uri.substring(7) : doc.uri;
+        for (TextSnapshot doc : new ArrayList<>(documents.values())) {
+            if (doc == null) continue;
+            String uri = doc.getUri();
+            String docText = doc.getText();
+            String cleanPath = uri.startsWith("file://") ? uri.substring(7) : uri;
             if (!belongsToProject(cleanPath, root, canonRoot)) continue;
 
             File file = new File(cleanPath);
             String pathKey = canonicalizeFilePath(file);
             if (pathKey == null || !visitedInPass.add(pathKey)) continue;
 
-            int contentHash = doc.text.hashCode();
+            int contentHash = docText.hashCode();
             Integer prevHash = docExtractedHashes.get(pathKey);
             if (prevHash != null && prevHash == contentHash) {
                 continue;
@@ -865,17 +868,17 @@ public class WorkspaceIndexService {
 
             String lower = file.getName().toLowerCase(Locale.US);
             if (lower.endsWith(".html") || lower.endsWith(".htm")) {
-                indexHtmlText(file, doc.text, new HashSet<>(), new HashSet<>(), null, 0);
+                indexHtmlText(file, docText, new HashSet<>(), new HashSet<>(), null, 0);
                 selectorChanged = true;
             } else if (lower.endsWith(".css") || lower.endsWith(".scss")) {
-                indexCssText(file, doc.text, new HashSet<>(), new HashSet<>(), null, 0);
+                indexCssText(file, docText, new HashSet<>(), new HashSet<>(), null, 0);
                 selectorChanged = true;
             } else if (lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".jsx")
                     || lower.endsWith(".tsx") || lower.endsWith(".mjs")) {
                 String rel = (root != null && !root.isEmpty())
                         ? SegmentedSymbolStore.getRelativePath(new File(root), file).replace('\\', '/')
                         : null;
-                indexJsText(file, doc.text, rel, null, 0);
+                indexJsText(file, docText, rel, null, 0);
             }
         }
 
@@ -957,12 +960,12 @@ public class WorkspaceIndexService {
         } catch (Exception ignored) {
         }
 
-        LspDocument doc = documents.get(queryPath);
+        TextSnapshot doc = documents.get(queryPath);
         if (doc == null && !queryPath.equals(file.getAbsolutePath())) {
             doc = documents.get(file.getAbsolutePath());
         }
-        if (doc != null && doc.text != null) {
-            return doc.text;
+        if (doc != null) {
+            return doc.getText();
         }
 
         IVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
@@ -1354,8 +1357,8 @@ public class WorkspaceIndexService {
 
     private void pruneDeletedFiles(File rootDir, List<File> candidateFiles) {
         for (String uri : new ArrayList<>(documents.keySet())) {
-            LspDocument doc = documents.get(uri);
-            if (doc != null && doc.version > 0) {
+            TextSnapshot doc = documents.get(uri);
+            if (doc != null && doc.getVersion() > 0) {
                 continue;
             }
             File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
@@ -1364,8 +1367,8 @@ public class WorkspaceIndexService {
             }
         }
         for (String uri : new ArrayList<>(fileSymbols.keySet())) {
-            LspDocument doc = documents.get(uri);
-            if (doc != null && doc.version > 0) {
+            TextSnapshot doc = documents.get(uri);
+            if (doc != null && doc.getVersion() > 0) {
                 continue;
             }
             File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
@@ -1374,8 +1377,8 @@ public class WorkspaceIndexService {
             }
         }
         for (String uri : new ArrayList<>(persistentRecords.keySet())) {
-            LspDocument doc = documents.get(uri);
-            if (doc != null && doc.version > 0) {
+            TextSnapshot doc = documents.get(uri);
+            if (doc != null && doc.getVersion() > 0) {
                 continue;
             }
             File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
@@ -1475,22 +1478,24 @@ public class WorkspaceIndexService {
     // Document Management
     // -------------------------------------------------------------------------
 
-    public void updateDocument(LspDocument doc) {
-        if (doc == null || doc.uri == null) return;
-        String canon = canonicalize(doc.uri);
-        LspDocument prev = documents.get(doc.uri);
+    public void updateDocument(TextSnapshot doc) {
+        if (doc == null) return;
+        String docUri = doc.getUri();
+        String docText = doc.getText();
+        String canon = canonicalize(docUri);
+        TextSnapshot prev = documents.get(docUri);
         if (prev == null && canon != null) {
             prev = documents.get(canon);
         }
-        boolean textChanged = (prev != null && doc.text != null && !doc.text.equals(prev.text));
-        documents.put(doc.uri, doc);
-        if (canon != null && !canon.equals(doc.uri)) {
+        boolean textChanged = (prev != null && !docText.equals(prev.getText()));
+        documents.put(docUri, doc);
+        if (canon != null && !canon.equals(docUri)) {
             documents.put(canon, doc);
         }
         if (textChanged || prev == null) {
             // Keep existing symbols in fileJsSymbols, jsFileExports, fileSymbols, and invertedIndex
             // until the background live-buffer parser atomically swaps them with the new extraction.
-            markDocumentHashesStale(doc.uri, canon);
+            markDocumentHashesStale(docUri, canon);
             scheduleLiveBufferSymbolUpdate(doc);
         }
     }
@@ -1499,21 +1504,21 @@ public class WorkspaceIndexService {
         if (file == null) return;
         String text = readFile(file);
         if (text != null) {
-            updateDocument(new LspDocument(file.getAbsolutePath(), text, getLanguageId(file.getName()), 0));
+            updateDocument(new TextSnapshot(file.getAbsolutePath(), 0, getLanguageId(file.getName()), text));
         }
     }
 
     public void updateDocumentSnapshot(String uri, String text, String languageId) {
         if (uri == null || text == null) return;
-        LspDocument oldDoc = getDocument(uri);
-        int version = (oldDoc != null) ? oldDoc.version + 1 : 1;
-        LspDocument doc = new LspDocument(uri, text, languageId != null ? languageId : "javascript", version);
+        TextSnapshot oldDoc = getDocument(uri);
+        int version = (oldDoc != null) ? oldDoc.getVersion() + 1 : 1;
+        TextSnapshot doc = new TextSnapshot(uri, version, languageId != null ? languageId : "javascript", text);
         documents.put(uri, doc);
         String canon = canonicalize(uri);
         if (canon != null && !canon.equals(uri)) {
             documents.put(canon, doc);
         }
-        boolean changed = (oldDoc == null || !text.equals(oldDoc.text));
+        boolean changed = (oldDoc == null || !text.equals(oldDoc.getText()));
         if (changed) {
             markDocumentHashesStale(uri, canon);
             scheduleLiveBufferSymbolUpdate(doc);
@@ -1549,9 +1554,10 @@ public class WorkspaceIndexService {
      * without touching on-disk {@code .bin} segments. When extraction completes, the previous
      * symbols for the file are atomically swapped under the index write lock.
      */
-    private void scheduleLiveBufferSymbolUpdate(@NonNull LspDocument doc) {
-        String canon = canonicalize(doc.uri);
-        String taskKey = (canon != null && !canon.isEmpty()) ? canon : doc.uri;
+    private void scheduleLiveBufferSymbolUpdate(@NonNull TextSnapshot doc) {
+        String docUri = doc.getUri();
+        String canon = canonicalize(docUri);
+        String taskKey = (canon != null && !canon.isEmpty()) ? canon : docUri;
         ScheduledFuture<?> prev = pendingLiveBufferTasks.remove(taskKey);
         if (prev != null) {
             prev.cancel(false);
@@ -1568,18 +1574,20 @@ public class WorkspaceIndexService {
      * the file's symbol entries across {@code fileSymbols}, {@code invertedIndex}, {@code fileJsSymbols},
      * {@code jsFileExports}, {@code fileJsGlobals}, and selector maps without disk segment writes.
      */
-    private void extractAndSwapLiveDocumentSymbols(@NonNull LspDocument doc) {
-        if (doc.uri == null || doc.text == null) return;
-        String canon = canonicalize(doc.uri);
-        LspDocument latest = documents.get(doc.uri);
+    private void extractAndSwapLiveDocumentSymbols(@NonNull TextSnapshot doc) {
+        String docUri = doc.getUri();
+        String docText = doc.getText();
+        String docLangId = doc.getLanguageId();
+        String canon = canonicalize(docUri);
+        TextSnapshot latest = documents.get(docUri);
         if (latest == null && canon != null) {
             latest = documents.get(canon);
         }
-        if (latest != null && latest.text != null && !latest.text.equals(doc.text)) {
+        if (latest != null && !latest.getText().equals(docText)) {
             return; // Superseded by a newer keystroke
         }
 
-        String cleanPath = doc.uri.startsWith("file://") ? doc.uri.substring(7) : doc.uri;
+        String cleanPath = docUri.startsWith("file://") ? docUri.substring(7) : docUri;
         File file = new File(cleanPath);
         String pathKey = canonicalizeFilePath(file);
         String lowerName = file.getName().toLowerCase(Locale.US);
@@ -1596,7 +1604,7 @@ public class WorkspaceIndexService {
                 fileId = fp.fileId;
             }
         }
-        List<IndexSymbolEntry> liveEntries = SymbolExtractor.extractIndexEntries(file.getName(), doc.text, relPath, fileId);
+        List<IndexSymbolEntry> liveEntries = SymbolExtractor.extractIndexEntries(file.getName(), docText, relPath, fileId);
 
         Map<String, CompletionItem> newJsSymbols = null;
         List<CompletionItem> newExports = null;
@@ -1611,14 +1619,14 @@ public class WorkspaceIndexService {
 
         if (lowerName.endsWith(".js") || lowerName.endsWith(".ts") || lowerName.endsWith(".jsx")
                 || lowerName.endsWith(".tsx") || lowerName.endsWith(".mjs")
-                || "javascript".equals(doc.languageId) || "typescript".equals(doc.languageId)) {
-            JsLiveExtractionResult jsRes = extractJsLiveInMemory(file, doc.text);
+                || "javascript".equals(docLangId) || "typescript".equals(docLangId)) {
+            JsLiveExtractionResult jsRes = extractJsLiveInMemory(file, docText);
             newJsSymbols = jsRes.symbols;
             newExports = jsRes.exports;
             newGlobals = jsRes.globals;
             newClassMembers = jsRes.classMembers;
-        } else if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(doc.languageId)) {
-            HtmlLiveExtractionResult htmlRes = extractHtmlLiveInMemory(file, doc.text);
+        } else if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(docLangId)) {
+            HtmlLiveExtractionResult htmlRes = extractHtmlLiveInMemory(file, docText);
             newCssClasses = htmlRes.styleClasses;
             newCssIds = htmlRes.styleIds;
             newHtmlClasses = htmlRes.htmlClasses;
@@ -1627,16 +1635,16 @@ public class WorkspaceIndexService {
             newJsSymbols = htmlRes.scriptSymbols;
             newGlobals = htmlRes.scriptGlobals;
         } else if (lowerName.endsWith(".css") || lowerName.endsWith(".scss")
-                || "css".equals(doc.languageId) || "scss".equals(doc.languageId)) {
+                || "css".equals(docLangId) || "scss".equals(docLangId)) {
             newCssClasses = new HashSet<>();
             newCssIds = new HashSet<>();
             newCssVars = new HashMap<>();
-            extractSelectorsFromCssText(doc.text, newCssClasses, newCssIds, newCssVars);
+            extractSelectorsFromCssText(docText, newCssClasses, newCssIds, newCssVars);
         }
 
         if (liveEntries != null && !liveEntries.isEmpty()) {
-            boolean isHtml = lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(doc.languageId);
-            boolean isCss = lowerName.endsWith(".css") || lowerName.endsWith(".scss") || "css".equals(doc.languageId) || "scss".equals(doc.languageId);
+            boolean isHtml = lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(docLangId);
+            boolean isCss = lowerName.endsWith(".css") || lowerName.endsWith(".scss") || "css".equals(docLangId) || "scss".equals(docLangId);
             if (isHtml) {
                 if (newHtmlClasses == null) newHtmlClasses = new HashSet<>();
                 if (newHtmlIds == null) newHtmlIds = new HashSet<>();
@@ -1684,7 +1692,7 @@ public class WorkspaceIndexService {
                     else if (ie.getKind() == IndexSymbolEntry.KIND_CSS_ID) symKind = SymbolEntry.KIND_CSS_ID;
                     else if (ie.getKind() == IndexSymbolEntry.KIND_JS_EXPORT) symKind = SymbolEntry.KIND_FUNCTION;
                     else if (ie.getKind() == IndexSymbolEntry.KIND_JS_GLOBAL) symKind = SymbolEntry.KIND_VARIABLE;
-                    extractedSymbols.add(new SymbolEntry(ie.getName(), doc.uri, range, symKind, ie.getDetail()));
+                    extractedSymbols.add(new SymbolEntry(ie.getName(), docUri, range, symKind, ie.getDetail()));
                 }
             }
         }
@@ -1694,22 +1702,22 @@ public class WorkspaceIndexService {
         }
         indexLock.writeLock().lock();
         try {
-            LspDocument currentDoc = documents.get(doc.uri);
+            TextSnapshot currentDoc = documents.get(docUri);
             if (currentDoc == null && canon != null) {
                 currentDoc = documents.get(canon);
             }
-            if (currentDoc != null && currentDoc.text != null && !currentDoc.text.equals(doc.text)) {
+            if (currentDoc != null && !currentDoc.getText().equals(docText)) {
                 return; // Newer edit arrived while parsing; keep current symbols until newer parse finishes
             }
 
             // Atomic swap of fileSymbols and invertedIndex
-            fileSymbols.put(doc.uri, extractedSymbols);
-            invertedIndex.indexFile(doc.uri, extractedSymbols);
-            if (canon != null && !canon.equals(doc.uri)) {
+            fileSymbols.put(docUri, extractedSymbols);
+            invertedIndex.indexFile(docUri, extractedSymbols);
+            if (canon != null && !canon.equals(docUri)) {
                 fileSymbols.put(canon, extractedSymbols);
                 invertedIndex.indexFile(canon, extractedSymbols);
             }
-            if (pathKey != null && !pathKey.equals(doc.uri) && !pathKey.equals(canon)) {
+            if (pathKey != null && !pathKey.equals(docUri) && !pathKey.equals(canon)) {
                 fileSymbols.put(pathKey, extractedSymbols);
                 invertedIndex.indexFile(pathKey, extractedSymbols);
             }
@@ -1723,21 +1731,21 @@ public class WorkspaceIndexService {
                         segId = fp.segmentId;
                     }
                 }
-                persistentRecords.put(doc.uri, new FileSymbolRecord(file.lastModified(), file.length(), extractedSymbols, segId));
+                persistentRecords.put(docUri, new FileSymbolRecord(file.lastModified(), file.length(), extractedSymbols, segId));
             }
 
             // Atomic swap of JS/TS symbols, exports, globals, and class members
             if (newJsSymbols != null) {
-                putForAllPathKeys(fileJsSymbols, newJsSymbols, doc.uri, canon, cleanPath, pathKey);
+                putForAllPathKeys(fileJsSymbols, newJsSymbols, docUri, canon, cleanPath, pathKey);
             }
             if (newExports != null) {
-                putForAllPathKeys(jsFileExports, newExports, doc.uri, canon, cleanPath, pathKey);
+                putForAllPathKeys(jsFileExports, newExports, docUri, canon, cleanPath, pathKey);
             }
             if (newGlobals != null) {
                 List<IndexSymbolEntry> immutableGlobals = newGlobals.isEmpty()
                         ? Collections.emptyList()
                         : Collections.unmodifiableList(newGlobals);
-                putForAllPathKeys(fileJsGlobals, immutableGlobals, doc.uri, canon, cleanPath, pathKey);
+                putForAllPathKeys(fileJsGlobals, immutableGlobals, docUri, canon, cleanPath, pathKey);
             }
             if (newClassMembers != null && pathKey != null) {
                 fileClassMembers.put(pathKey, newClassMembers);
@@ -1747,7 +1755,7 @@ public class WorkspaceIndexService {
                 List<IndexSymbolEntry> immutableLiveEntries = liveEntries.isEmpty()
                         ? Collections.emptyList()
                         : Collections.unmodifiableList(liveEntries);
-                putForAllPathKeys(fileLiveIndexEntries, immutableLiveEntries, doc.uri, canon, cleanPath, pathKey);
+                putForAllPathKeys(fileLiveIndexEntries, immutableLiveEntries, docUri, canon, cleanPath, pathKey);
             }
 
             // Atomic swap of CSS/HTML selector caches
@@ -1776,8 +1784,8 @@ public class WorkspaceIndexService {
                 rebuildInMemorySelectorLists();
             }
 
-            int hash = doc.text.hashCode();
-            docExtractedHashes.put(doc.uri, hash);
+            int hash = docText.hashCode();
+            docExtractedHashes.put(docUri, hash);
             if (canon != null) docExtractedHashes.put(canon, hash);
             if (pathKey != null) docExtractedHashes.put(pathKey, hash);
         } finally {
@@ -2051,9 +2059,9 @@ public class WorkspaceIndexService {
         updateFileSilently(file);
     }
 
-    public LspDocument getDocument(String uri) {
+    public TextSnapshot getDocument(String uri) {
         if (uri == null) return null;
-        LspDocument doc = documents.get(uri);
+        TextSnapshot doc = documents.get(uri);
         if (doc == null) {
             doc = documents.get(canonicalize(uri));
         }
@@ -2070,7 +2078,7 @@ public class WorkspaceIndexService {
                 try {
                     String text = readFile(f);
                     String lang = getLanguageId(f.getName());
-                    doc = new LspDocument(f.getAbsolutePath(), text, lang, 0);
+                    doc = new TextSnapshot(f.getAbsolutePath(), 0, lang, text);
 
                 } catch (Exception ignored) {
                 }
@@ -2100,11 +2108,11 @@ public class WorkspaceIndexService {
         markDocumentHashesStale(uri, canon);
     }
 
-    ConcurrentHashMap<String, LspDocument> getDocumentsMap() {
+    ConcurrentHashMap<String, TextSnapshot> getDocumentsMap() {
         return documents;
     }
 
-    public Collection<LspDocument> getDocuments() {
+    public Collection<TextSnapshot> getDocuments() {
         return Collections.unmodifiableCollection(documents.values());
     }
 
@@ -2146,7 +2154,7 @@ public class WorkspaceIndexService {
     public void reindexFile(File file) {
         if (file == null) return;
         String uri = file.getAbsolutePath();
-        LspDocument existing = documents.get(uri);
+        TextSnapshot existing = documents.get(uri);
         if (existing != null) {
             ExecutorProvider.getInstance().runOnCpu(() -> {
                 List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(existing);
@@ -2159,7 +2167,7 @@ public class WorkspaceIndexService {
 
     public void reindexFile(File file, String content) {
         if (file == null || content == null) return;
-        updateDocument(new LspDocument(file.getAbsolutePath(), content, getLanguageId(file.getName()), 1));
+        updateDocument(new TextSnapshot(file.getAbsolutePath(), 1, getLanguageId(file.getName()), content));
         updateFileSilently(file);
     }
 
@@ -2478,24 +2486,22 @@ public class WorkspaceIndexService {
                     matchedDocKeys.add(key);
                 }
             }
-            Map<String, LspDocument> migratedDocs = new LinkedHashMap<>();
+            Map<String, TextSnapshot> migratedDocs = new LinkedHashMap<>();
             for (String oldKey : matchedDocKeys) {
-                LspDocument oldDoc = documents.remove(oldKey);
+                TextSnapshot oldDoc = documents.remove(oldKey);
                 if (oldDoc != null) {
                     String newKey = remapKey(oldKey, oldAbs, newAbs, oldCanon, newCanon);
                     if (newKey != null) {
                         TextSnapshot snapshot = DocumentStore.getInstance().getSnapshot(newKey);
-                        LspDocument newDoc;
-                        if (snapshot != null) {
-                            newDoc = new LspDocument(snapshot);
-                        } else {
-                            newDoc = new LspDocument(newKey, oldDoc.getText(), oldDoc.languageId, oldDoc.version, oldDoc.getOffsetIndexCache());
-                        }
+                        TextSnapshot newDoc = snapshot != null
+                                ? snapshot
+                                : new TextSnapshot(newKey, oldDoc.getVersion(), oldDoc.getLanguageId(),
+                                        oldDoc.getText(), oldDoc.getOffsetIndexCache());
                         migratedDocs.put(newKey, newDoc);
                     }
                 }
             }
-            for (Map.Entry<String, LspDocument> entry : migratedDocs.entrySet()) {
+            for (Map.Entry<String, TextSnapshot> entry : migratedDocs.entrySet()) {
                 documents.put(entry.getKey(), entry.getValue());
             }
 
@@ -3090,11 +3096,11 @@ public class WorkspaceIndexService {
         if (file.exists() && file.length() > 500 * 1024) return null;
         String uri = file.getAbsolutePath();
         ParseResult cached = getParseResult(uri);
-        LspDocument doc = documents.get(uri);
+        TextSnapshot doc = documents.get(uri);
         if (doc == null) {
             doc = documents.get(canonicalize(uri));
         }
-        String currentContent = (doc != null && doc.text != null) ? doc.text : null;
+        String currentContent = (doc != null) ? doc.getText() : null;
 
         if (cached != null && cached.tree != null) {
             if (currentContent != null) {
@@ -3258,15 +3264,16 @@ public class WorkspaceIndexService {
             return locations;
         }
 
-        for (LspDocument doc : documents.values()) {
-            if (doc.text != null && doc.text.contains(filename)) {
-                List<SearchResult> results = searchEngine.find(filename, doc.text, false, false, false);
+        for (TextSnapshot doc : documents.values()) {
+            String docText = doc.getText();
+            if (docText.contains(filename)) {
+                List<SearchResult> results = searchEngine.find(filename, docText, false, false, false);
                 for (SearchResult r : results) {
                     LspRange range = new LspRange(
                             new LspPosition(r.lineNumber - 1, r.columnStart - 1),
                             new LspPosition(r.lineNumber - 1, r.columnStart - 1 + filename.length())
                     );
-                    locations.add(new LspLocation(doc.uri, range));
+                    locations.add(new LspLocation(doc.getUri(), range));
                 }
             }
         }
@@ -3698,11 +3705,11 @@ public class WorkspaceIndexService {
         try {
             String uri = file.getAbsolutePath();
             String canon = canonicalize(uri);
-            LspDocument existing = documents.get(uri);
+            TextSnapshot existing = documents.get(uri);
             if (existing == null && canon != null) {
                 existing = documents.get(canon);
             }
-            if (existing != null && existing.version > 0) {
+            if (existing != null && existing.getVersion() > 0) {
                 List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(existing);
                 fileSymbols.put(uri, symbols);
                 if (canon != null && !canon.equals(uri)) {
@@ -3726,7 +3733,7 @@ public class WorkspaceIndexService {
             String text = readFile(file);
             if (text == null) return;
             String languageId = getLanguageId(file.getName());
-            LspDocument doc = new LspDocument(uri, text, languageId, 0);
+            TextSnapshot doc = new TextSnapshot(uri, 0, languageId, text);
 
             List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(doc);
             fileSymbols.put(uri, symbols);

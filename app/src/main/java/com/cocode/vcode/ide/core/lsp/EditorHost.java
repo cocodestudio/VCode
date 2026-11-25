@@ -3,8 +3,9 @@ package com.cocode.vcode.ide.core.lsp;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 
@@ -60,7 +61,7 @@ public interface EditorHost {
 
     boolean refilterAutoCompletePopup();
 
-    void showSignatureHint(LspSignatureHelp help);
+    void showSignatureHint(SignatureHelp help);
 
     void dismissSignatureHint();
 

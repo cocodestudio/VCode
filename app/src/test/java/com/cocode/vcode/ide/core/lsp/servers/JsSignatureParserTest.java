@@ -1,9 +1,9 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -16,6 +16,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
 
 @RunWith(RobolectricTestRunner.class)
 public class JsSignatureParserTest {
@@ -29,33 +30,33 @@ public class JsSignatureParserTest {
     @Test
     public void testGlobalFetch_activeParam() {
         String code = "fetch(\"https://api.com\", ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should not be null for fetch()", help);
         assertEquals(1, help.signatures.size());
         assertEquals(1, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("fetch("));
         assertEquals(2, sig.parameters.size());
         assertEquals("url", sig.parameters.get(0).label);
         assertEquals("options", sig.parameters.get(1).label);
-        assertNotNull(sig.documentation);
+        assertNotNull(sig.getDocumentationText());
     }
 
     @Test
     public void testConsoleLog_varargs() {
         String code = "console.log(\"hello\", 123, ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should not be null for console.log()", help);
         assertEquals(2, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("log("));
         assertTrue(sig.parameters.get(0).label.startsWith("..."));
     }
@@ -63,28 +64,28 @@ public class JsSignatureParserTest {
     @Test
     public void testMathMax() {
         String code = "Math.max(1, 2, 3, ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(3, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("max("));
     }
 
     @Test
     public void testJsonStringify() {
         String code = "JSON.stringify(obj, replacer, ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(2, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("stringify("));
         assertEquals(3, sig.parameters.size());
         assertEquals("value", sig.parameters.get(0).label);
@@ -95,14 +96,14 @@ public class JsSignatureParserTest {
     @Test
     public void testConstructor_Promise() {
         String code = "new Promise((resolve, reject) => {";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, 15); // right after "new Promise("
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should support new Promise()", help);
         assertEquals(0, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.contains("Promise("));
         assertEquals(1, sig.parameters.size());
         assertEquals("executor", sig.parameters.get(0).label);
@@ -111,14 +112,14 @@ public class JsSignatureParserTest {
     @Test
     public void testConstructor_URL() {
         String code = "new URL(\"/path\", ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(1, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.contains("URL("));
         assertEquals(2, sig.parameters.size());
         assertEquals("url", sig.parameters.get(0).label);
@@ -128,14 +129,14 @@ public class JsSignatureParserTest {
     @Test
     public void testPrototypeMethod_ArrayPush() {
         String code = "items.push(1, 2, ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(2, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.contains("push("));
         assertTrue(sig.parameters.get(0).label.contains("items"));
     }
@@ -143,14 +144,14 @@ public class JsSignatureParserTest {
     @Test
     public void testPrototypeMethod_StringIndexOf() {
         String code = "str.indexOf(\"foo\", ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(1, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.contains("indexOf("));
         assertEquals(2, sig.parameters.size());
         assertEquals("searchString", sig.parameters.get(0).label);
@@ -161,10 +162,10 @@ public class JsSignatureParserTest {
     public void testCommasInsideStringsAndNestedCalls() {
         // String literal contains commas and nested function call contains commas
         String code = "fetch(\"https://api.com/search?a=1,2,3\", Math.min(10, 20), ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         // Depth-0 commas: one after the URL string, one after the Math.min(...) call -> index 2
         assertEquals(2, help.activeParameter);
@@ -173,7 +174,7 @@ public class JsSignatureParserTest {
     @Test
     public void testOutsideParentheses_returnsNull() {
         String code = "fetch(\"https://api.com\")\nconsole.log(1);";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
 
         // Before '('
         LspPosition beforeParen = new LspPosition(0, 5);
@@ -187,12 +188,12 @@ public class JsSignatureParserTest {
     @Test
     public void testLocalFunctionOverridesBuiltin() {
         String code = "function fetch(customUrl) {\n  return customUrl;\n}\nfetch(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(3, 6);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         // Should show local parameter `customUrl` instead of built-in fetch's `input`
         assertEquals(1, sig.parameters.size());
         assertEquals("customUrl", sig.parameters.get(0).label);
@@ -201,28 +202,28 @@ public class JsSignatureParserTest {
     @Test
     public void testClassConstructor_explicitConstructor() {
         String code = "class Student {\n  constructor(name, rollNo) {\n    this.name = name;\n  }\n}\nnew Student(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(5, 12);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should not be null for new Student(", help);
         assertEquals(0, help.activeParameter);
 
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("Student("));
         assertEquals(2, sig.parameters.size());
         assertEquals("name", sig.parameters.get(0).label);
         assertEquals("rollNo", sig.parameters.get(1).label);
-        assertEquals("Class constructor", sig.documentation);
+        assertEquals("Class constructor", sig.getDocumentationText());
     }
 
     @Test
     public void testClassConstructor_secondArgument() {
         String code = "class Student {\n  constructor(name, rollNo) {}\n}\nnew Student(\"Alice\", ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(3, 21);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(1, help.activeParameter);
         assertEquals("rollNo", help.signatures.get(0).parameters.get(1).label);
@@ -231,12 +232,12 @@ public class JsSignatureParserTest {
     @Test
     public void testClassConstructor_defaultZeroArg() {
         String code = "class App {}\nnew App(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(1, 8);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertEquals("App()", sig.label);
         assertEquals(0, sig.parameters.size());
     }
@@ -244,12 +245,12 @@ public class JsSignatureParserTest {
     @Test
     public void testSuperConstructorCall() {
         String code = "class Person {\n  constructor(name) {}\n}\nclass Student extends Person {\n  constructor(name, rollNo) {\n    super(\n  }\n}";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(5, 10);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("super() signature help should resolve Person constructor", help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("super("));
         assertEquals(1, sig.parameters.size());
         assertEquals("name", sig.parameters.get(0).label);
@@ -258,12 +259,12 @@ public class JsSignatureParserTest {
     @Test
     public void testSubclassInheritedConstructor() {
         String code = "class Animal {\n  constructor(species, age) {}\n}\nclass Dog extends Animal {}\nnew Dog(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(4, 8);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertEquals(2, sig.parameters.size());
         assertEquals("species", sig.parameters.get(0).label);
         assertEquals("age", sig.parameters.get(1).label);
@@ -272,13 +273,13 @@ public class JsSignatureParserTest {
     @Test
     public void testVariableAssignedArrowFunction() {
         String code = "const calculate = (x, y, z) => x + y + z;\ncalculate(10, ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(1, 14);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertEquals(1, help.activeParameter);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertEquals(3, sig.parameters.size());
         assertEquals("x", sig.parameters.get(0).label);
         assertEquals("y", sig.parameters.get(1).label);
@@ -288,12 +289,12 @@ public class JsSignatureParserTest {
     @Test
     public void testVariableAssignedFunctionExpr() {
         String code = "const greet = function(greeting, recipient) {};\ngreet(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(1, 6);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertEquals(2, sig.parameters.size());
         assertEquals("greeting", sig.parameters.get(0).label);
         assertEquals("recipient", sig.parameters.get(1).label);
@@ -302,10 +303,10 @@ public class JsSignatureParserTest {
     @Test
     public void testGenericTypeScriptConstructorCall() {
         String code = "new Map<string, number>(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Generic constructor new Map<K, V>( should resolve Map built-in", help);
         assertTrue(help.signatures.get(0).label.startsWith("Map("));
     }
@@ -313,25 +314,25 @@ public class JsSignatureParserTest {
     @Test
     public void testChainedCall_addEventListener() {
         String code = "document.getElementById(\"btn\").addEventListener(\"click\", ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Chained addEventListener call should resolve signature help", help);
         assertEquals(1, help.activeParameter);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Signature label should be method name only without chain", sig.label.startsWith("addEventListener("));
     }
 
     @Test
     public void testChainedCall_mapAfterFilter() {
         String code = "items.filter(x => x > 0).map(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(0, code.length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Signature label should be method name only", sig.label.startsWith("map("));
     }
 
@@ -363,30 +364,30 @@ public class JsSignatureParserTest {
                 "        this.fetch(\n" +
                 "    }\n" +
                 "}\n";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(5, 19);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should resolve this.fetch", help);
         assertEquals(1, help.signatures.size());
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Signature should contain customEndpoint parameter: " + sig.label, sig.label.contains("customEndpoint"));
-        assertEquals("Method", sig.documentation);
-        assertFalse("Doc must not be global fetch doc", sig.documentation != null && sig.documentation.contains("Fetches a resource from the network"));
+        assertEquals("Method", sig.getDocumentationText());
+        assertFalse("Doc must not be global fetch doc", sig.getDocumentationText() != null && sig.getDocumentationText().contains("Fetches a resource from the network"));
     }
 
     @Test
     public void testSameFileFunction_labeledLocalFunctionNotCrossFile() {
         String code = "function localWorker(jobId, priority) {}\n" +
                 "localWorker(\n";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(1, 12);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.contains("jobId"));
-        assertFalse("Same-file function must not be labeled Cross-file", "Cross-file function".equals(sig.documentation));
+        assertFalse("Same-file function must not be labeled Cross-file", "Cross-file function".equals(sig.getDocumentationText()));
     }
 
     @Test
@@ -395,15 +396,15 @@ public class JsSignatureParserTest {
                 "    constructor(config, env) {}\n" +
                 "}\n" +
                 "new MyService(\n";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(3, 14);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.contains("config"));
-        assertFalse("Same-file class must not be labeled Cross-file", "Cross-file class".equals(sig.documentation));
-        assertEquals("Class constructor", sig.documentation);
+        assertFalse("Same-file class must not be labeled Cross-file", "Cross-file class".equals(sig.getDocumentationText()));
+        assertEquals("Class constructor", sig.getDocumentationText());
     }
 
     @Test
@@ -415,27 +416,27 @@ public class JsSignatureParserTest {
                 "}\n" +
                 "const p = new Person();\n" +
                 "p.getName(\n";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(6, 10);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should resolve p.getName", help);
         assertEquals(1, help.signatures.size());
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Signature should contain 'prefix': " + sig.label, sig.label.contains("prefix"));
-        assertEquals("Method", sig.documentation);
+        assertEquals("Method", sig.getDocumentationText());
     }
 
     @Test
     public void testNestedCall_innerTakesPrecedenceOverConsoleLog() {
         String code = "function getUser(id) {}\nconsole.log(getUser(id))";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         // Position inside getUser(id|) -> line 1, column 22
         LspPosition pos = new LspPosition(1, 22);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help must resolve the innermost call getUser", help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Expected getUser signature, got: " + sig.label, sig.label.startsWith("getUser("));
         assertTrue("Signature should contain 'id' param", sig.label.contains("id"));
         assertEquals("openParenOffset must point to getUser's open paren", code.lastIndexOf("getUser(") + "getUser".length(), help.openParenOffset);
@@ -444,26 +445,26 @@ public class JsSignatureParserTest {
     @Test
     public void testNestedUnclosedCall_innerTakesPrecedenceOverOuter() {
         String code = "function getUser(id) {}\nconsole.log(getUser(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         // Position right after getUser( -> line 1, column 20
         LspPosition pos = new LspPosition(1, 20);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help must resolve unclosed inner call getUser", help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Expected getUser signature, got: " + sig.label, sig.label.startsWith("getUser("));
     }
 
     @Test
     public void testNestedCallInsideTemplateLiteralInterpolation() {
         String code = "function format(val) {}\nconsole.log(`${key}: ${format(x)}`)";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         // Position at format(x|) -> line 1, column 31
         LspPosition pos = new LspPosition(1, 31);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help must resolve format inside template string interpolation", help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Expected format signature, got: " + sig.label, sig.label.startsWith("format("));
         assertEquals("openParenOffset must point to format's open paren", code.lastIndexOf("format(") + "format".length(), help.openParenOffset);
     }
@@ -471,26 +472,26 @@ public class JsSignatureParserTest {
     @Test
     public void testUnclosedCallInsideTemplateLiteralInterpolation() {
         String code = "function format(val) {}\nconsole.log(`${key}: ${format(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         // Position right after format( -> line 1, column 30
         LspPosition pos = new LspPosition(1, 30);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help must resolve unclosed format inside template string", help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Expected format signature, got: " + sig.label, sig.label.startsWith("format("));
     }
 
     @Test
     public void testChainedMethodCallInsideConsoleLog() {
         String code = "console.log(items.filter(x => x).map(item => item.id))";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         // Position inside map(...) -> column 45
         LspPosition pos = new LspPosition(0, 45);
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should resolve innermost method map", help);
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue("Expected map signature, got: " + sig.label, sig.label.startsWith("map("));
     }
 
@@ -602,28 +603,28 @@ public class JsSignatureParserTest {
                 "    return amount * rate;\n" +
                 "}\n" +
                 "calculateTax(100, ";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(8, "calculateTax(100, ".length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull(help);
         assertFalse(help.signatures.isEmpty());
-        LspSignatureHelp.LspSignatureInformation sig = help.signatures.get(0);
+        SignatureInformation sig = help.signatures.get(0);
         assertTrue(sig.label.startsWith("calculateTax("));
-        assertEquals("Computes tax amount for an order.", sig.documentation);
+        assertEquals("Computes tax amount for an order.", sig.getDocumentationText());
         assertEquals(2, sig.parameters.size());
-        assertEquals("Total order amount in cents", sig.parameters.get(0).documentation);
-        assertEquals("Percentage tax rate", sig.parameters.get(1).documentation);
+        assertEquals("Total order amount in cents", sig.parameters.get(0).getDocumentationText());
+        assertEquals("Percentage tax rate", sig.parameters.get(1).getDocumentationText());
         assertEquals(1, help.activeParameter);
     }
 
     @Test
     public void testMultilineDotChaining_SignatureHelp() {
         String code = "let result = 10;\nresult\n    .toFixed(";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         LspPosition pos = new LspPosition(2, "    .toFixed(".length());
 
-        LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+        SignatureHelp help = JsSignatureParser.parse(doc, pos);
         assertNotNull("Signature help should not be null for multiline result.toFixed()", help);
         assertFalse(help.signatures.isEmpty());
         assertTrue("Signature should contain toFixed", help.signatures.get(0).label.contains("toFixed"));
@@ -650,10 +651,10 @@ public class JsSignatureParserTest {
             }
             int lastNewline = code.lastIndexOf('\n');
             int col = code.length() - lastNewline - 1;
-            LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+            TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
             LspPosition pos = new LspPosition(line, col);
 
-            LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+            SignatureHelp help = JsSignatureParser.parse(doc, pos);
             assertNotNull("Expected signature help for: " + code, help);
             assertEquals("Expected activeParameter == 1 (not 2) for: " + code, 1, help.activeParameter);
         }
@@ -691,10 +692,10 @@ public class JsSignatureParserTest {
             int lastNewline = code.lastIndexOf('\n');
             int col = code.length() - lastNewline - 1;
 
-            LspDocument doc = new LspDocument("/test_parens.js", code, "javascript", 1);
+            TextSnapshot doc = new TextSnapshot("/test_parens.js", 1, "javascript", code);
             LspPosition pos = new LspPosition(line, col);
 
-            LspSignatureHelp help = JsSignatureParser.parse(doc, pos);
+            SignatureHelp help = JsSignatureParser.parse(doc, pos);
             assertNotNull("Signature help must be resolved for: " + code, help);
             assertEquals("Parentheses and commas inside strings/comments must not skew active parameter index: " + code,
                     1, help.activeParameter);

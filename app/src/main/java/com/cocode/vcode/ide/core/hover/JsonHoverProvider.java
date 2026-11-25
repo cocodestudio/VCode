@@ -5,13 +5,13 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.language.json.JsonDocumentationProvider;
 import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
 import com.cocode.vcode.ide.core.language.json.JsonSchemaManager;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
@@ -28,7 +28,7 @@ import java.util.Map;
  * Rich documentation hover provider for JSON configuration files (package.json, tsconfig.json).
  * Reads schema descriptions, parameter types, and code snippets from schema catalogs.
  */
-public final class JsonHoverProvider implements LanguageServiceProviderRegistry.HoverProvider {
+public final class JsonHoverProvider implements LanguagePlugin.HoverProvider {
 
     private static volatile Map<String, Map<String, SchemaDoc>> sSchemaDocCache;
     private static final Object LOCK = new Object();
@@ -58,9 +58,9 @@ public final class JsonHoverProvider implements LanguageServiceProviderRegistry.
 
     @Nullable
     @Override
-    public HoverInfo provideHover(@NonNull TextSnapshot snapshot,
-                                  @NonNull LspPosition position,
-                                  @Nullable CancellationToken token) {
+    public Hover provideHover(@NonNull TextSnapshot snapshot,
+                              @NonNull LspPosition position,
+                              @Nullable CancellationToken token) {
         if (token != null && token.isCancelled()) return null;
         int offset = snapshot.toOffset(position);
         if (offset < 0 || offset > snapshot.length()) return null;
@@ -127,7 +127,7 @@ public final class JsonHoverProvider implements LanguageServiceProviderRegistry.
 
         if (md != null) {
             LspRange range = snapshot.toRange(start - 1, end + 1);
-            return new HoverInfo(range, md);
+            return new Hover(range, md);
         }
 
         return null;

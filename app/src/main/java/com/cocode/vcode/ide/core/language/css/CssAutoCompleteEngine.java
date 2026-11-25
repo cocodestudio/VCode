@@ -11,7 +11,7 @@ import com.cocode.vcode.ide.core.completion.staticdata.CssStaticCompletionDispat
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

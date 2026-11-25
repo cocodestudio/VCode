@@ -1,8 +1,8 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -49,7 +49,7 @@ public class ProjectSymbolIndexTest {
         } catch (Exception e) {
             mockFile = new File("src/Car.js").getAbsoluteFile();
         }
-        LspDocument doc = new LspDocument(mockFile.getAbsolutePath(), js, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot(mockFile.getAbsolutePath(), 1, "javascript", js);
         ProjectIndex.getInstance().updateDocument(doc);
 
         index.invalidateFile(mockFile.getAbsolutePath());
@@ -117,7 +117,7 @@ public class ProjectSymbolIndexTest {
                      "}\n";
 
         File mockFile = new File("src/styles.css").getAbsoluteFile();
-        LspDocument doc = new LspDocument(mockFile.getAbsolutePath(), css, "css", 1);
+        TextSnapshot doc = new TextSnapshot(mockFile.getAbsolutePath(), 1, "css", css);
         ProjectIndex.getInstance().updateDocument(doc);
 
         Set<String> classes = new HashSet<>();

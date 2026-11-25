@@ -1,12 +1,12 @@
 package com.cocode.vcode.ide.core.lsp.model;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.Objects;
 
 /**
- * Represents a parameter of a callable-signature.
- * Matches LSP 3.17 ParameterInformation.
+ * Canonical LSP 3.17 parameter entry inside a {@link SignatureInformation}.
  */
 public final class ParameterInformation {
 
@@ -18,12 +18,19 @@ public final class ParameterInformation {
         this.documentation = documentation;
     }
 
-    public ParameterInformation(String label, String documentationMarkdown) {
-        this(label, documentationMarkdown != null ? MarkupContent.markdown(documentationMarkdown) : null);
+    public ParameterInformation(String label, @Nullable String documentationMarkdown) {
+        this(label, (documentationMarkdown != null && !documentationMarkdown.isEmpty())
+                ? MarkupContent.markdown(documentationMarkdown)
+                : null);
     }
 
     public ParameterInformation(String label) {
         this(label, (MarkupContent) null);
+    }
+
+    @Nullable
+    public String getDocumentationText() {
+        return documentation != null ? documentation.value : null;
     }
 
     @NonNull

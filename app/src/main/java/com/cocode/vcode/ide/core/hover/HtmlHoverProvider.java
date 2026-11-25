@@ -3,16 +3,16 @@ package com.cocode.vcode.ide.core.hover;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.language.html.HtmlLexer;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
-import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
@@ -29,15 +29,15 @@ import java.util.Locale;
  * Rich documentation hover provider for HTML documents.
  * Resolves element tags, attributes, and embedded CSS and JavaScript regions with 1:1 coordinates.
  */
-public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.HoverProvider {
+public final class HtmlHoverProvider implements LanguagePlugin.HoverProvider {
 
     private final CssHoverProvider cssHoverProvider = new CssHoverProvider();
 
     @Nullable
     @Override
-    public HoverInfo provideHover(@NonNull TextSnapshot snapshot,
-                                  @NonNull LspPosition position,
-                                  @Nullable CancellationToken token) {
+    public Hover provideHover(@NonNull TextSnapshot snapshot,
+                              @NonNull LspPosition position,
+                              @Nullable CancellationToken token) {
         if (token != null && token.isCancelled()) return null;
         int offset = snapshot.toOffset(position);
         if (offset < 0 || offset > snapshot.length()) return null;
@@ -58,9 +58,7 @@ public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.
                 TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
                 if (vJs != null) {
                     JsLspServer jsServer = new JsLspServer(null);
-                    com.cocode.vcode.ide.core.lsp.LspPosition legacyPos =
-                            new com.cocode.vcode.ide.core.lsp.LspPosition(position.line, position.character);
-                    return jsServer.hover(vJs.toLspDocument(), legacyPos);
+                    return jsServer.hover(vJs, position);
                 }
             }
         }
@@ -68,12 +66,12 @@ public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.
         // 2. Fast-path: query cached native Tree-sitter CST
         if (NativeTreeSitterBridge.isAvailable()) {
             try {
-                com.cocode.vcode.ide.core.language.ParseResult pr = LanguageServiceFacade.getInstance().getCachedParseResult(snapshot.getUri());
+                ParseResult pr = LanguageServiceFacade.getInstance().getCachedParseResult(snapshot.getUri());
                 if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
                     TreeSitterCursor cursor = TreeSitterCursor.from(pr);
                     CstNode node = cursor.getNodeAt(offset);
                     if (node != null) {
-                        HoverInfo hover = resolveCstHtmlHover(snapshot, text, offset, cursor, node);
+                        Hover hover = resolveCstHtmlHover(snapshot, text, offset, cursor, node);
                         if (hover != null) {
                             return hover;
                         }
@@ -86,7 +84,7 @@ public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.
         // Fallback: Parse HTML syntax tree to resolve tags and attributes under caret
         try {
             HtmlTokenStream stream = HtmlLexer.tokenize(text);
-            ParseResult result = HtmlParser.parse(text, stream);
+            com.cocode.vcode.ide.core.language.js.ParseResult result = HtmlParser.parse(text, stream);
             HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
             if (tree != null) {
                 for (int i = 1; i < tree.nodeCount; i++) {
@@ -122,132 +120,136 @@ public final class HtmlHoverProvider implements LanguageServiceProviderRegistry.
                             String attrVal = tree.nodeValue[i];
                             if (attrVal != null && valStart > 0 && offset >= valStart) {
                                 String valMd = HtmlDocumentationProvider.getAttributeValueMarkdown(parentTag, attrName, attrVal);
-                                if (valMd != null) {
-                                    LspRange range = snapshot.toRange(valStart, end);
-                                    return new HoverInfo(range, valMd);
-                                }
+                            if (valAttrCheck(valMd)) {
+                                LspRange range = snapshot.toRange(valStart, end);
+                                return new Hover(range, valMd);
                             }
+                        }
 
-                            String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
-                            if (md != null) {
-                                LspRange range = snapshot.toRange(start, start + attrName.length());
-                                return new HoverInfo(range, md);
-                            }
+                        String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
+                        if (md != null) {
+                            LspRange range = snapshot.toRange(start, start + attrName.length());
+                            return new Hover(range, md);
                         }
                     }
                 }
             }
-        } catch (Throwable ignored) {
         }
-
-        // 3. Fallback scanner for resilient word extraction under cursor
-        return fallbackHoverScan(snapshot, text, offset);
+    } catch (Throwable ignored) {
     }
 
-    private static HoverInfo createElementHover(TextSnapshot snapshot, String tagName, int start, int end) {
-        String md = HtmlDocumentationProvider.getElementMarkdown(tagName);
-        if (md == null) {
-            md = "### `<" + tagName + ">`\n\nHTML Element\n\n" +
-                    "[MDN Reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/" + tagName.toLowerCase(Locale.ROOT) + ")";
+    // 3. Fallback scanner for resilient word extraction under cursor
+    return fallbackHoverScan(snapshot, text, offset);
+}
+
+private static boolean valAttrCheck(String valMd) {
+    return valMd != null;
+}
+
+private static Hover createElementHover(TextSnapshot snapshot, String tagName, int start, int end) {
+    String md = HtmlDocumentationProvider.getElementMarkdown(tagName);
+    if (md == null) {
+        md = "### `<" + tagName + ">`\n\nHTML Element\n\n" +
+                "[MDN Reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/" + tagName.toLowerCase(Locale.ROOT) + ")";
+    }
+    LspRange range = snapshot.toRange(start, end);
+    return new Hover(range, md);
+}
+
+private static Hover fallbackHoverScan(TextSnapshot snapshot, String text, int offset) {
+    int len = text.length();
+    int safeOffset = Math.min(offset, len - 1);
+    if (safeOffset < 0) return null;
+
+    // Scan backwards for word boundary
+    int s = safeOffset;
+    while (s > 0 && Character.isLetterOrDigit(text.charAt(s - 1))) {
+        s--;
+    }
+    // Scan forwards for word boundary
+    int e = safeOffset;
+    while (e < len && Character.isLetterOrDigit(text.charAt(e))) {
+        e++;
+    }
+    if (s >= e) return null;
+
+    String word = text.substring(s, e).toLowerCase(Locale.ROOT);
+    // Check if preceding character is '<' or '</'
+    boolean isTag = (s > 0 && text.charAt(s - 1) == '<') ||
+            (s > 1 && text.charAt(s - 2) == '<' && text.charAt(s - 1) == '/');
+
+    if (isTag) {
+        String md = HtmlDocumentationProvider.getElementMarkdown(word);
+        if (md != null) {
+            int start = (s > 1 && text.charAt(s - 1) == '/') ? s - 2 : s - 1;
+            return new Hover(snapshot.toRange(start, e + 1 <= len && text.charAt(e) == '>' ? e + 1 : e), md);
         }
-        LspRange range = snapshot.toRange(start, end);
-        return new HoverInfo(range, md);
     }
 
-    private static HoverInfo fallbackHoverScan(TextSnapshot snapshot, String text, int offset) {
-        int len = text.length();
-        int safeOffset = Math.min(offset, len - 1);
-        if (safeOffset < 0) return null;
+    return null;
+}
 
-        // Scan backwards for word boundary
-        int s = safeOffset;
-        while (s > 0 && Character.isLetterOrDigit(text.charAt(s - 1))) {
-            s--;
+private static Hover resolveCstHtmlHover(TextSnapshot snapshot,
+                                         String text,
+                                         int offset,
+                                         TreeSitterCursor cursor,
+                                         CstNode node) {
+    String nodeType = node.getType();
+
+    // 1. Tag name hovered directly
+    if ("tag_name".equals(nodeType)) {
+        String tagName = cursor.getNodeText(node);
+        if (tagName == null || tagName.isEmpty()) {
+            tagName = text.substring(node.getStartByte(), node.getEndByte());
         }
-        // Scan forwards for word boundary
-        int e = safeOffset;
-        while (e < len && Character.isLetterOrDigit(text.charAt(e))) {
-            e++;
-        }
-        if (s >= e) return null;
-
-        String word = text.substring(s, e).toLowerCase(Locale.ROOT);
-        // Check if preceding character is '<' or '</'
-        boolean isTag = (s > 0 && text.charAt(s - 1) == '<') ||
-                (s > 1 && text.charAt(s - 2) == '<' && text.charAt(s - 1) == '/');
-
-        if (isTag) {
-            String md = HtmlDocumentationProvider.getElementMarkdown(word);
-            if (md != null) {
-                int start = (s > 1 && text.charAt(s - 1) == '/') ? s - 2 : s - 1;
-                return new HoverInfo(snapshot.toRange(start, e + 1 <= len && text.charAt(e) == '>' ? e + 1 : e), md);
-            }
-        }
-
-        return null;
+        return createElementHover(snapshot, tagName, node.getStartByte(), node.getEndByte());
     }
 
-    private static HoverInfo resolveCstHtmlHover(TextSnapshot snapshot,
-                                                 String text,
-                                                 int offset,
-                                                 TreeSitterCursor cursor,
-                                                 CstNode node) {
-        String nodeType = node.getType();
-
-        // 1. Tag name hovered directly
-        if ("tag_name".equals(nodeType)) {
-            String tagName = cursor.getNodeText(node);
-            if (tagName == null || tagName.isEmpty()) {
-                tagName = text.substring(node.getStartByte(), node.getEndByte());
-            }
-            return createElementHover(snapshot, tagName, node.getStartByte(), node.getEndByte());
+    // 2. Attribute name hovered
+    if ("attribute_name".equals(nodeType)) {
+        String attrName = cursor.getNodeText(node);
+        if (attrName == null || attrName.isEmpty()) {
+            attrName = text.substring(node.getStartByte(), node.getEndByte());
         }
+        String parentTag = findParentTagFromText(text, node.getStartByte());
+        String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
+        if (md != null) {
+            LspRange range = snapshot.toRange(node.getStartByte(), node.getEndByte());
+            return new Hover(range, md);
+        }
+    }
 
-        // 2. Attribute name hovered
-        if ("attribute_name".equals(nodeType)) {
-            String attrName = cursor.getNodeText(node);
-            if (attrName == null || attrName.isEmpty()) {
-                attrName = text.substring(node.getStartByte(), node.getEndByte());
+    // 3. Attribute value hovered
+    if ("attribute_value".equals(nodeType) || "quoted_attribute_value".equals(nodeType)) {
+        int s = node.getStartByte();
+        int e = node.getEndByte();
+        String rawVal = cursor.getNodeText(node);
+        if (rawVal == null || rawVal.isEmpty()) {
+            rawVal = text.substring(s, e);
+        }
+        String attrVal = rawVal;
+        if ((rawVal.startsWith("\"") && rawVal.endsWith("\"")) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
+            if (rawVal.length() >= 2) {
+                attrVal = rawVal.substring(1, rawVal.length() - 1);
+                s++;
+                e--;
             }
-            String parentTag = findParentTagFromText(text, node.getStartByte());
+        }
+        String parentTag = findParentTagFromText(text, node.getStartByte());
+        String attrName = findAttributeNameBeforeOffset(text, node.getStartByte());
+        String valMd = HtmlDocumentationProvider.getAttributeValueMarkdown(parentTag, attrName, attrVal);
+        if (valMd != null) {
+            LspRange range = snapshot.toRange(s, e);
+            return new Hover(range, valMd);
+        }
+        if (attrName != null) {
             String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
             if (md != null) {
-                LspRange range = snapshot.toRange(node.getStartByte(), node.getEndByte());
-                return new HoverInfo(range, md);
-            }
-        }
-
-        // 3. Attribute value hovered
-        if ("attribute_value".equals(nodeType) || "quoted_attribute_value".equals(nodeType)) {
-            int s = node.getStartByte();
-            int e = node.getEndByte();
-            String rawVal = cursor.getNodeText(node);
-            if (rawVal == null || rawVal.isEmpty()) {
-                rawVal = text.substring(s, e);
-            }
-            String attrVal = rawVal;
-            if ((rawVal.startsWith("\"") && rawVal.endsWith("\"")) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
-                if (rawVal.length() >= 2) {
-                    attrVal = rawVal.substring(1, rawVal.length() - 1);
-                    s++;
-                    e--;
-                }
-            }
-            String parentTag = findParentTagFromText(text, node.getStartByte());
-            String attrName = findAttributeNameBeforeOffset(text, node.getStartByte());
-            String valMd = HtmlDocumentationProvider.getAttributeValueMarkdown(parentTag, attrName, attrVal);
-            if (valMd != null) {
                 LspRange range = snapshot.toRange(s, e);
-                return new HoverInfo(range, valMd);
-            }
-            if (attrName != null) {
-                String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
-                if (md != null) {
-                    LspRange range = snapshot.toRange(s, e);
-                    return new HoverInfo(range, md);
-                }
+                return new Hover(range, md);
             }
         }
+    }
 
         // 4. Cursor on start_tag or end_tag boundary containing tag name
         if ("start_tag".equals(nodeType) || "self_closing_tag".equals(nodeType) || "end_tag".equals(nodeType)) {

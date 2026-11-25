@@ -5,7 +5,6 @@ import android.view.View;
 import androidx.fragment.app.FragmentActivity;
 
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.service.DocumentStore;
@@ -248,8 +247,8 @@ public class GitConflictBottomSheetTest {
             threw = true;
         }
         assertTrue("Stash pop conflict expected", threw);
-        LspDocumentManager.getInstance().openDocument(
-                stashApp.getAbsolutePath(), FileUtils.readFile(stashApp), "javascript", 1);
+        DocumentStore.getInstance().openDocument(
+                stashApp.getAbsolutePath(), "javascript", 1, FileUtils.readFile(stashApp));
         activeEditor.setCurrentFile(stashApp);
         setEditorTextBlocking(activeEditor, FileUtils.readFile(stashApp));
 
@@ -297,7 +296,7 @@ public class GitConflictBottomSheetTest {
 
     private void openConflictInEditor(File file) throws Exception {
         String conflictedDisk = FileUtils.readFile(file);
-        LspDocumentManager.getInstance().openDocument(file.getAbsolutePath(), conflictedDisk, "javascript", 1);
+        DocumentStore.getInstance().openDocument(file.getAbsolutePath(), "javascript", 1, conflictedDisk);
         activeEditor = new CodeEditText(RuntimeEnvironment.getApplication());
         activeEditor.setCurrentFile(file);
         setEditorTextBlocking(activeEditor, conflictedDisk);

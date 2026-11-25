@@ -4,10 +4,9 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -376,7 +375,7 @@ public class NpmDependencyResolutionTest {
 
         DocumentStore store = DocumentStore.getInstance();
         store.openDocument(pkgKey, "json", 1, initialPkg);
-        LspDocumentManager.getInstance().openDocument(lockKey, initialLock, "json", 1);
+        store.openDocument(lockKey, "json", 1, initialLock);
 
         activeEditor = new CodeEditText(RuntimeEnvironment.getApplication());
         activeEditor.setCurrentFile(pkgJsonFile);

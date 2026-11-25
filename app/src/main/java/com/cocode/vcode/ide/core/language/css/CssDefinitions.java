@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.language.css;
 
 import com.cocode.vcode.ide.core.completion.staticdata.CssSpecification;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.ArrayList;
 import java.util.List;

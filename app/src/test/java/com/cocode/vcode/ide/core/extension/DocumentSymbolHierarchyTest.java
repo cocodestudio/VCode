@@ -3,6 +3,9 @@ package com.cocode.vcode.ide.core.extension;
 import androidx.annotation.NonNull;
 
 import com.cocode.vcode.ide.core.language.SyntaxParser;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -189,28 +192,26 @@ public class DocumentSymbolHierarchyTest {
 
     @Test
     public void testPluggableReactJsxLanguageModuleExtension() {
-        LanguageExtensionRegistry registry = LanguageExtensionRegistry.getInstance();
+        LanguageHub hub = LanguageHub.getInstance();
 
-        // 1. Define external pluggable JsxLanguageModule
-        LanguageModule jsxModule = new LanguageModule() {
+        LanguageDescriptor jsxDescriptor = LanguageDescriptor.builder("javascriptreact")
+                .displayName("React JSX")
+                .extensions("jsx", "tsx")
+                .build();
+
+        LanguagePlugin jsxPlugin = new LanguagePlugin() {
             @NonNull
             @Override
-            public String getLanguageId() {
-                return "javascriptreact";
-            }
-
-            @NonNull
-            @Override
-            public List<String> getFileExtensions() {
-                return Arrays.asList("jsx", "tsx");
+            public LanguageDescriptor getDescriptor() {
+                return jsxDescriptor;
             }
 
             @Override
-            public void registerProviders(@NonNull LanguageServiceProviderRegistry providerRegistry) {
-                providerRegistry.registerCompletionProvider("javascriptreact", (snapshot, position, token) -> {
+            public CompletionProvider createCompletionProvider() {
+                return (snapshot, position, token) -> {
                     CompletionItem reactItem = new CompletionItem("useState", CompletionItemKind.FUNCTION);
                     return Collections.singletonList(reactItem);
-                });
+                };
             }
 
             @NonNull
@@ -220,32 +221,31 @@ public class DocumentSymbolHierarchyTest {
             }
         };
 
-        // 2. Register module dynamically into extension registry
-        registry.registerModule(jsxModule);
+        try {
+            hub.registerPlugin(jsxPlugin);
 
-        // 3. Verify extension resolution without modifying core facade
-        assertEquals(jsxModule, registry.getModule("javascriptreact"));
-        assertEquals(jsxModule, registry.getModuleForExtension("jsx"));
-        assertEquals(jsxModule, registry.getModuleForExtension("tsx"));
-        assertEquals(jsxModule, registry.getModuleForUri("/home/project/src/App.jsx"));
-        assertEquals(jsxModule, registry.getModuleForUri("file:///home/project/src/Component.tsx"));
+            assertEquals(jsxPlugin, hub.getPlugin("javascriptreact"));
+            assertEquals(jsxPlugin, hub.getPluginForExtension("jsx"));
+            assertEquals(jsxPlugin, hub.getPluginForExtension("tsx"));
+            assertEquals(jsxPlugin, hub.getPluginForUri("/home/project/src/App.jsx"));
+            assertEquals(jsxPlugin, hub.getPluginForUri("file:///home/project/src/Component.tsx"));
 
-        // 4. Verify custom completion provider is reachable
-        LanguageServiceProviderRegistry.CompletionProvider completionProvider =
-                registry.getProviderRegistry().getCompletionProvider("javascriptreact");
-        assertNotNull(completionProvider);
+            LanguagePlugin.CompletionProvider completionProvider = hub.getCompletionProvider("javascriptreact");
+            assertNotNull(completionProvider);
 
-        TextSnapshot snapshot = new TextSnapshot("file:///src/App.jsx", 1, "javascriptreact", "const [state, setState] = ");
-        List<CompletionItem> items = completionProvider.provideCompletion(
-                snapshot,
-                new com.cocode.vcode.ide.core.lsp.model.LspPosition(0, 24),
-                null
-        );
-        assertNotNull(items);
-        assertEquals(1, items.size());
-        assertEquals("useState", items.get(0).label);
+            TextSnapshot snapshot = new TextSnapshot("file:///src/App.jsx", 1, "javascriptreact", "const [state, setState] = ");
+            List<CompletionItem> items = completionProvider.provideCompletions(
+                    snapshot,
+                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(0, 24),
+                    null
+            );
+            assertNotNull(items);
+            assertEquals(1, items.size());
+            assertEquals("useState", items.get(0).label);
+        } finally {
+            hub.reset();
+        }
 
-        // 5. Confirm TSX grammar remains excluded from core release
         boolean tsxGrammarInCore = false;
         try {
             Class.forName("com.cocode.vcode.ide.core.language.treesitter.TsxNativeParser");

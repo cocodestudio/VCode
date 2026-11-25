@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.navigation;
 import com.cocode.vcode.ide.core.hover.CssHoverProvider;
 import com.cocode.vcode.ide.core.hover.HtmlHoverProvider;
 import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -50,7 +50,7 @@ public class HoverDocumentationTest {
         int buttonOffset = html.indexOf("button");
         com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(buttonOffset + 2);
 
-        HoverInfo hover = htmlHoverProvider.provideHover(snapshot, pos, null);
+        Hover hover = htmlHoverProvider.provideHover(snapshot, pos, null);
 
         assertNotNull("HTML button hover info must not be null", hover);
         assertNotNull(hover.getMarkdownContent());
@@ -70,7 +70,7 @@ public class HoverDocumentationTest {
         int requiredOffset = html.indexOf("required");
         com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(requiredOffset + 2);
 
-        HoverInfo hover = htmlHoverProvider.provideHover(snapshot, pos, null);
+        Hover hover = htmlHoverProvider.provideHover(snapshot, pos, null);
 
         assertNotNull("HTML attribute hover info must not be null", hover);
         assertNotNull(hover.getMarkdownContent());
@@ -89,7 +89,7 @@ public class HoverDocumentationTest {
         int flexOffset = css.indexOf("display");
         com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(flexOffset + 2);
 
-        HoverInfo hover = cssHoverProvider.provideHover(snapshot, pos, null);
+        Hover hover = cssHoverProvider.provideHover(snapshot, pos, null);
 
         assertNotNull("CSS display hover info must not be null", hover);
         assertNotNull(hover.getMarkdownContent());
@@ -112,7 +112,7 @@ public class HoverDocumentationTest {
         int varOffset = css.lastIndexOf("--primary-color");
         com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(varOffset + 4);
 
-        HoverInfo hover = cssHoverProvider.provideHover(snapshot, pos, null);
+        Hover hover = cssHoverProvider.provideHover(snapshot, pos, null);
 
         assertNotNull("CSS custom property hover must not be null", hover);
         assertNotNull(hover.getMarkdownContent());
@@ -135,7 +135,7 @@ public class HoverDocumentationTest {
         int depOffset = json.indexOf("\"dependencies\"");
         com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(depOffset + 2);
 
-        HoverInfo hover = jsonHoverProvider.provideHover(snapshot, pos, null);
+        Hover hover = jsonHoverProvider.provideHover(snapshot, pos, null);
 
         assertNotNull("package.json hover must not be null", hover);
         assertNotNull(hover.getMarkdownContent());
@@ -156,7 +156,7 @@ public class HoverDocumentationTest {
         int targetOffset = json.indexOf("\"target\"");
         com.cocode.vcode.ide.core.lsp.model.LspPosition pos = snapshot.toPosition(targetOffset + 2);
 
-        HoverInfo hover = jsonHoverProvider.provideHover(snapshot, pos, null);
+        Hover hover = jsonHoverProvider.provideHover(snapshot, pos, null);
 
         assertNotNull("tsconfig.json target hover must not be null", hover);
         assertNotNull(hover.getMarkdownContent());

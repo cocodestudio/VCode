@@ -137,17 +137,17 @@ public class CodeFileViewer implements IFileViewer {
                 editorLayout.getLspNavigationToolbar().bindBridge(lspBridge);
                 editorLayout.getLspNavigationToolbar().setNavigationListener(new com.cocode.vcode.ide.views.LspNavigationToolbar.NavigationListener() {
                     @Override
-                    public void onNavigate(com.cocode.vcode.ide.core.lsp.LspLocation loc) {
+                    public void onNavigate(com.cocode.vcode.ide.core.lsp.model.LspLocation loc) {
                         if (editorCallback != null) editorCallback.navigateToLocation(loc);
                     }
 
                     @Override
-                    public void onShowReferences(java.util.List<com.cocode.vcode.ide.core.lsp.LspLocation> refs) {
+                    public void onShowReferences(java.util.List<com.cocode.vcode.ide.core.lsp.model.LspLocation> refs) {
                         if (editorCallback != null) editorCallback.showReferences(refs);
                     }
 
                     @Override
-                    public void onRenameSymbol(String newName, java.util.List<com.cocode.vcode.ide.core.lsp.LspLocation> locations) {
+                    public void onRenameSymbol(String newName, java.util.List<com.cocode.vcode.ide.core.lsp.model.LspLocation> locations) {
                         editorLayout.onRenameSymbol(newName, locations);
                     }
                 });

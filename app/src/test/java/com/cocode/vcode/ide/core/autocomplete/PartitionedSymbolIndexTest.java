@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.autocomplete;
 
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.events.ProjectEvent;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
 import org.junit.Test;

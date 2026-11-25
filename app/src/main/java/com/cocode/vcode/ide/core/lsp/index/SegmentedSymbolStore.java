@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;

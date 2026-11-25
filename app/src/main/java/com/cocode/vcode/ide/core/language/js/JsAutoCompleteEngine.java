@@ -16,12 +16,15 @@ import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatc
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.autocomplete.AutoImportHelper;
+import com.cocode.vcode.ide.core.lsp.ModuleResolver;
+import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 
 import org.json.JSONArray;
@@ -1527,9 +1530,8 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     private List<CompletionItem> getExportsFromPath(String path) {
         if (currentFile == null || path == null) return null;
 
-        com.cocode.vcode.ide.core.lsp.LspLocation loc =
-                com.cocode.vcode.ide.core.lsp.ModuleResolver.resolveModulePath(
-                        currentFile.getAbsolutePath(), path);
+        LspLocation loc = ModuleResolver.resolveModulePath(
+                currentFile.getAbsolutePath(), path);
         if (loc != null && loc.uri != null) {
             java.io.File targetFile = new java.io.File(loc.uri);
             if (targetFile.exists()) {
@@ -2189,8 +2191,7 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         if (importModulePath == null || importModulePath.isEmpty()) return Collections.emptyList();
 
-        com.cocode.vcode.ide.core.lsp.LspLocation loc =
-                com.cocode.vcode.ide.core.lsp.ModuleResolver.resolveModulePath(currentFile.getAbsolutePath(), importModulePath);
+        LspLocation loc = ModuleResolver.resolveModulePath(currentFile.getAbsolutePath(), importModulePath);
         if (loc == null || loc.uri == null) return Collections.emptyList();
 
         String targetPath = loc.uri;
@@ -4260,13 +4261,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         if (modulePath == null || modulePath.isEmpty()) return null;
 
-        com.cocode.vcode.ide.core.lsp.LspLocation loc =
-                com.cocode.vcode.ide.core.lsp.ModuleResolver.resolveModulePath(
-                        currentFile.getAbsolutePath(), modulePath);
+        LspLocation loc = ModuleResolver.resolveModulePath(
+                currentFile.getAbsolutePath(), modulePath);
         if (loc == null || loc.uri == null) return null;
 
         File targetFile = new File(loc.uri);
-        boolean isCached = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().getParseResult(loc.uri) != null;
+        boolean isCached = ProjectIndex.getInstance().getParseResult(loc.uri) != null;
         if (!targetFile.exists() && !isCached) return null;
 
         if (targetFile.getName().toLowerCase().endsWith(".json")) {

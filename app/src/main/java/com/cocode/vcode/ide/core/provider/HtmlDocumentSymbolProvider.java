@@ -233,12 +233,7 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
     private static LspRange createRange(TextSnapshot snapshot, int startOffset, int endOffset) {
         int safeStart = Math.max(0, Math.min(startOffset, snapshot.length()));
         int safeEnd = Math.max(safeStart, Math.min(endOffset, snapshot.length()));
-        com.cocode.vcode.ide.core.lsp.LspPosition startPos = snapshot.toPosition(safeStart);
-        com.cocode.vcode.ide.core.lsp.LspPosition endPos = snapshot.toPosition(safeEnd);
-        return new LspRange(
-                new LspPosition(startPos.line, startPos.character),
-                new LspPosition(endPos.line, endPos.character)
-        );
+        return snapshot.toRange(safeStart, safeEnd);
     }
 
     private static HtmlOutlineNode findDeepestContainingNode(List<HtmlOutlineNode> nodes,

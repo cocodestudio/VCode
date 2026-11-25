@@ -17,6 +17,8 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.Project;
 import com.cocode.vcode.ide.databinding.ItemProjectCardBinding;
@@ -421,8 +423,9 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             int padY = UiUtils.dpToPx(ctx, 4);
             tv.setPadding(padX, padY, padX, padY);
 
-            // Specialized color contrast for JavaScript-family files
-            boolean isJsLike = text.equalsIgnoreCase("js") || text.equalsIgnoreCase("mjs") || text.equalsIgnoreCase("cjs");
+            LanguageDescriptor desc = LanguageHub.getInstance().getDescriptorForExtension(text);
+            FileType fileType = desc != null ? desc.getFileType() : FileType.fromExtension(text);
+            boolean isJsLike = fileType == FileType.JAVASCRIPT;
             int textColorRes = isJsLike ? R.color.vcode_lang_on_js : R.color.vcode_bg_card;
             tv.setTextColor(ContextCompat.getColor(ctx, textColorRes));
 
@@ -430,9 +433,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             bg.setShape(GradientDrawable.RECTANGLE);
             bg.setCornerRadius(UiUtils.dpToPx(ctx, 6));
 
-            int bgColorRes;
-            FileType fileType = FileType.fromExtension(text);
-            bgColorRes = fileType.getColorResId();
+            int bgColorRes = fileType.getColorResId();
 
             bg.setColor(ContextCompat.getColor(ctx, bgColorRes));
             tv.setBackground(bg);

@@ -3,8 +3,8 @@ package com.cocode.vcode.ide.views;
 import android.content.Context;
 import android.view.View;
 
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -24,6 +24,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
+import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -69,17 +71,17 @@ public class DocumentationPopupTest {
 
     @Test
     public void testSignatureModeTransition() {
-        java.util.List<LspSignatureHelp.LspParameterInformation> params = new java.util.ArrayList<>();
-        params.add(new LspSignatureHelp.LspParameterInformation("a", "first operand"));
-        params.add(new LspSignatureHelp.LspParameterInformation("b", "second operand"));
+        java.util.List<ParameterInformation> params = new java.util.ArrayList<>();
+        params.add(new ParameterInformation("a", "first operand"));
+        params.add(new ParameterInformation("b", "second operand"));
 
-        LspSignatureHelp.LspSignatureInformation sig = new LspSignatureHelp.LspSignatureInformation(
+        SignatureInformation sig = new SignatureInformation(
                 "calculate(a, b)",
                 "Performs arithmetic calculation",
                 params
         );
 
-        LspSignatureHelp help = new LspSignatureHelp(
+        SignatureHelp help = new SignatureHelp(
                 java.util.Collections.singletonList(sig),
                 0,
                 1
@@ -101,7 +103,7 @@ public class DocumentationPopupTest {
     @Test
     public void testHoverModeTransition() {
         String markdown = "```javascript\nfunction greet(name: string): string\n```\n\nGreets someone.\n\n**Parameters:**\n• `name` — User name";
-        HoverInfo info = new HoverInfo(markdown);
+        Hover info = new Hover(markdown);
 
         popup.showHover(info, anchorView, 50, 100);
 
@@ -125,7 +127,7 @@ public class DocumentationPopupTest {
         assertEquals(popup, hoverAdapter.getDelegate());
 
         String markdown = "### Test Symbol\nDescription of symbol";
-        HoverInfo info = new HoverInfo(markdown);
+        Hover info = new Hover(markdown);
 
         hoverAdapter.show(info, anchorView, 50, 100);
         assertTrue(hoverAdapter.isShowing());
@@ -192,7 +194,7 @@ public class DocumentationPopupTest {
     @Test
     public void testHoverHeaderHasSyntaxHighlighting() {
         String markdown = "```typescript\nfunction greet(name: string): string\n```\n\nGreets someone.";
-        HoverInfo info = new HoverInfo(markdown);
+        Hover info = new Hover(markdown);
 
         popup.showHover(info, anchorView, 50, 100);
         CharSequence header = popup.getHeaderText();

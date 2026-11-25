@@ -5,12 +5,12 @@ import androidx.annotation.Nullable;
 
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.language.css.CssDocumentationProvider;
 import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspRange;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.treesitter.CstNode;
@@ -26,13 +26,13 @@ import java.util.Locale;
  * Resolves properties, values, functions, at-rules, pseudo-classes, pseudo-elements,
  * and custom variables with MDN links.
  */
-public final class CssHoverProvider implements LanguageServiceProviderRegistry.HoverProvider {
+public final class CssHoverProvider implements LanguagePlugin.HoverProvider {
 
     @Nullable
     @Override
-    public HoverInfo provideHover(@NonNull TextSnapshot snapshot,
-                                  @NonNull LspPosition position,
-                                  @Nullable CancellationToken token) {
+    public Hover provideHover(@NonNull TextSnapshot snapshot,
+                              @NonNull LspPosition position,
+                              @Nullable CancellationToken token) {
         if (token != null && token.isCancelled()) return null;
         int offset = snapshot.toOffset(position);
         if (offset < 0 || offset > snapshot.length()) return null;
@@ -55,7 +55,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
             int varStart = text.lastIndexOf(varName, safeOffset);
             if (varStart < 0) varStart = safeOffset;
             LspRange range = snapshot.toRange(varStart, varStart + varName.length());
-            return new HoverInfo(range, md);
+            return new Hover(range, md);
         }
 
         // 2. Query cached native Tree-sitter CST for semantic precision
@@ -66,7 +66,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
                     TreeSitterCursor cursor = TreeSitterCursor.from(pr);
                     CstNode node = cursor.getNodeAt(safeOffset);
                     if (node != null) {
-                        HoverInfo hover = resolveCstCssHover(snapshot, text, safeOffset, cursor, node);
+                        Hover hover = resolveCstCssHover(snapshot, text, safeOffset, cursor, node);
                         if (hover != null) {
                             return hover;
                         }
@@ -143,7 +143,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
 
         if (md != null) {
             LspRange range = snapshot.toRange(s, e);
-            return new HoverInfo(range, md);
+            return new Hover(range, md);
         }
 
         return null;
@@ -183,11 +183,11 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
         return null;
     }
 
-    private static HoverInfo resolveCstCssHover(TextSnapshot snapshot,
-                                                String text,
-                                                int offset,
-                                                TreeSitterCursor cursor,
-                                                CstNode node) {
+    private static Hover resolveCstCssHover(TextSnapshot snapshot,
+                                            String text,
+                                            int offset,
+                                            TreeSitterCursor cursor,
+                                            CstNode node) {
         String nodeType = node.getType();
         int s = node.getStartByte();
         int e = node.getEndByte();
@@ -208,7 +208,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
                 }
             }
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 
@@ -217,7 +217,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
             String atRule = word.startsWith("@") ? word : "@" + word;
             String md = CssDocumentationProvider.getAtRuleMarkdown(atRule);
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 
@@ -226,7 +226,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
             String pseudo = word.startsWith(":") ? word : ":" + word;
             String md = CssDocumentationProvider.getPseudoClassMarkdown(pseudo);
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 
@@ -235,7 +235,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
             String pseudo = word.startsWith("::") ? word : "::" + word;
             String md = CssDocumentationProvider.getPseudoElementMarkdown(pseudo);
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 
@@ -243,7 +243,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
         if ("tag_name".equals(nodeType)) {
             String md = HtmlDocumentationProvider.getElementMarkdown(word);
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 
@@ -251,7 +251,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
         if ("function_name".equals(nodeType) || "call_expression".equals(nodeType)) {
             String md = CssDocumentationProvider.getFunctionMarkdown(word);
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 
@@ -259,7 +259,7 @@ public final class CssHoverProvider implements LanguageServiceProviderRegistry.H
         if ("plain_value".equals(nodeType) || "property_value".equals(nodeType)) {
             String md = CssDocumentationProvider.getDocForToken(word);
             if (md != null) {
-                return new HoverInfo(snapshot.toRange(s, e), md);
+                return new Hover(snapshot.toRange(s, e), md);
             }
         }
 

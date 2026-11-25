@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
 import org.junit.Test;

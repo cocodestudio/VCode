@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.completion.staticdata;
 
 import com.cocode.vcode.ide.core.language.css.CssDefinitions;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.json.JSONArray;
 import org.json.JSONException;

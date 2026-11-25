@@ -25,6 +25,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.databinding.DialogUnsavedChangesBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.graphics.Color;
@@ -57,6 +58,7 @@ import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
 import com.cocode.vcode.ide.ui.filetree.FileTreeFragment;
+import com.cocode.vcode.ide.ui.util.FileIconHelper;
 import com.cocode.vcode.ide.ui.sheets.editor.GoToLineBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.editor.ProblemsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.NewFileBottomSheet;
@@ -684,7 +686,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         if (hasOpenFile) {
             EditorFile activeFile = files.get(activeIndex);
-            if (activeFile.getFileType() == FileType.HTML) {
+            if (LanguageHub.getInstance().isEmbeddedHost(activeFile.getFileType())) {
                 isActiveHtml = true;
             }
             binding.btnUndo.setVisibility(View.VISIBLE);
@@ -958,9 +960,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 updateBreadcrumbVisibility();
 
                 FileType fileType = activeFile.getFileType();
-                boolean supportsInlinePreview = (fileType == FileType.SVG
-                        || fileType == FileType.CSV
-                        || fileType == FileType.MARKDOWN);
+                boolean supportsInlinePreview = LanguageHub.getInstance().supportsInlinePreview(fileType);
                 boolean isPreview = supportsInlinePreview && viewModel.getPreviewState(relPath);
                 // Don't default to preview mode for empty files (freshly created)
                 if (isPreview && !viewModel.hasExplicitPreviewState(relPath)) {
@@ -1007,19 +1007,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     }
 
     private boolean isFileDiagnosable(EditorFile file) {
-        if (file == null) return false;
-        switch (file.getFileType()) {
-            case HTML:
-            case CSS:
-            case SCSS:
-            case JAVASCRIPT:
-            case TYPESCRIPT:
-            case JSON:
-            case MARKDOWN:
-                return true;
-            default:
-                return false;
-        }
+        return file != null && LanguageHub.getInstance().supportsDiagnostics(file.getFileType());
     }
 
     private void updateActiveViewer(EditorFile activeFile, boolean isPreview) {
@@ -1059,15 +1047,14 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         // Update toggle button UI
         FileType type = activeFile.getFileType();
-        if (type == FileType.SVG || type == FileType.CSV || type == FileType.MARKDOWN) {
+        if (LanguageHub.getInstance().supportsInlinePreview(type)) {
             binding.ivTogglePreview.setVisibility(View.VISIBLE);
             if (isPreview) {
                 binding.ivTogglePreview.setImageResource(R.drawable.ic_code);
             } else {
-                int iconRes = R.drawable.ic_image_icon;
-                if (type == FileType.CSV) iconRes = R.drawable.ic_csv_icon;
-                else if (type == FileType.MARKDOWN) iconRes = R.drawable.ic_md_icon;
-                binding.ivTogglePreview.setImageResource(iconRes);
+                binding.ivTogglePreview.setImageResource(
+                        FileIconHelper.getPreviewIconResId(
+                                LanguageHub.getInstance().getPreviewKind(type)));
             }
         } else {
             binding.ivTogglePreview.setVisibility(View.GONE);
@@ -1667,7 +1654,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     }
 
     @Override
-    public void navigateToLocation(com.cocode.vcode.ide.core.lsp.LspLocation result) {
+    public void navigateToLocation(com.cocode.vcode.ide.core.lsp.model.LspLocation result) {
         if (result == null || result.uri == null || result.uri.trim().isEmpty()) {
             Toast.makeText(this, R.string.vcode_lsp_no_definition_found, Toast.LENGTH_SHORT).show();
             return;
@@ -1716,7 +1703,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     }
 
     @Override
-    public void showReferences(List<com.cocode.vcode.ide.core.lsp.LspLocation> result) {
+    public void showReferences(List<com.cocode.vcode.ide.core.lsp.model.LspLocation> result) {
         if (result == null || result.isEmpty()) {
             Toast.makeText(this, R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
             return;

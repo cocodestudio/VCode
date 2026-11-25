@@ -9,7 +9,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.views.AutoCompletePopup;
 import com.cocode.vcode.ide.views.CodeEditText;
 

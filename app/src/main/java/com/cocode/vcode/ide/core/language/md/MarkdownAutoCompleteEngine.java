@@ -3,19 +3,21 @@ package com.cocode.vcode.ide.core.language.md;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
-import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
-import com.cocode.vcode.ide.core.language.html.HtmlAutoCompleteEngine;
-import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.language.json.JsonAutoCompleteEngine;
-import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * High-performance, zero-allocation context-aware autocomplete engine for Markdown.
@@ -63,12 +65,8 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
     private TwoTierIndex snippetIndex;
     private final List<CompletionItem> staticSnippets = new ArrayList<>();
 
-    // Lazy sub-engines for code blocks
-    private JsAutoCompleteEngine jsEngine;
-    private TsAutoCompleteEngine tsEngine;
-    private HtmlAutoCompleteEngine htmlEngine;
-    private CssAutoCompleteEngine cssEngine;
-    private JsonAutoCompleteEngine jsonEngine;
+    // Lazy sub-engines keyed by canonical LanguageHub id for embedded fenced code blocks
+    private final Map<String, AutoCompleteEngine> embeddedEngines = new HashMap<>();
 
     public MarkdownAutoCompleteEngine(Context context) {
         super(context);
@@ -97,11 +95,11 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
         if (pathEngine != null) {
             pathEngine.setCurrentFile(file);
         }
-        if (jsEngine != null) jsEngine.setCurrentFile(file);
-        if (tsEngine != null) tsEngine.setCurrentFile(file);
-        if (htmlEngine != null) htmlEngine.setCurrentFile(file);
-        if (cssEngine != null) cssEngine.setCurrentFile(file);
-        if (jsonEngine != null) jsonEngine.setCurrentFile(file);
+        for (AutoCompleteEngine engine : embeddedEngines.values()) {
+            if (engine != null) {
+                engine.setCurrentFile(file);
+            }
+        }
     }
 
     public void setWorkspaceRoot(File root) {
@@ -236,38 +234,24 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private AutoCompleteEngine resolveEmbeddedEngine(String lang) {
-        if (lang.equals("js") || lang.equals("javascript") || lang.equals("jsx") || lang.equals("mjs") || lang.equals("cjs")) {
-            if (jsEngine == null) {
-                jsEngine = new JsAutoCompleteEngine(context);
-                if (currentFile != null) jsEngine.setCurrentFile(currentFile);
+        if (lang == null || lang.isEmpty()) return null;
+        String lookup = "xml".equalsIgnoreCase(lang) ? "html" : lang;
+        LanguageHub hub = LanguageHub.getInstance();
+        String canonicalId = hub.normalizeLanguageId(lookup);
+        AutoCompleteEngine engine = embeddedEngines.get(canonicalId);
+        if (engine == null) {
+            LanguagePlugin plugin = hub.getPlugin(canonicalId);
+            if (plugin != null && !(plugin instanceof MarkdownLanguagePlugin)) {
+                engine = plugin.createAutoCompleteEngine(context);
+                if (engine != null) {
+                    embeddedEngines.put(canonicalId, engine);
+                }
             }
-            return jsEngine;
-        } else if (lang.equals("ts") || lang.equals("typescript") || lang.equals("tsx")) {
-            if (tsEngine == null) {
-                tsEngine = new TsAutoCompleteEngine(context);
-                if (currentFile != null) tsEngine.setCurrentFile(currentFile);
-            }
-            return tsEngine;
-        } else if (lang.equals("html") || lang.equals("xml")) {
-            if (htmlEngine == null) {
-                htmlEngine = new HtmlAutoCompleteEngine(context);
-                if (currentFile != null) htmlEngine.setCurrentFile(currentFile);
-            }
-            return htmlEngine;
-        } else if (lang.equals("css")) {
-            if (cssEngine == null) {
-                cssEngine = new CssAutoCompleteEngine(context);
-                if (currentFile != null) cssEngine.setCurrentFile(currentFile);
-            }
-            return cssEngine;
-        } else if (lang.equals("json")) {
-            if (jsonEngine == null) {
-                jsonEngine = new JsonAutoCompleteEngine(context);
-                if (currentFile != null) jsonEngine.setCurrentFile(currentFile);
-            }
-            return jsonEngine;
         }
-        return null;
+        if (engine != null && currentFile != null) {
+            engine.setCurrentFile(currentFile);
+        }
+        return engine;
     }
 
     private List<CompletionItem> getHeadingAnchorSuggestions(MarkdownContextScanner.MarkdownContext ctx, String fullText) {
@@ -397,16 +381,15 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         try {
-            com.cocode.vcode.ide.core.lsp.LspDocument openDoc =
-                    com.cocode.vcode.ide.core.lsp.LspDocumentManager.getInstance().getDocument(file.getAbsolutePath());
-            if (openDoc != null && openDoc.text != null) {
-                return openDoc.text;
+            TextSnapshot openDoc = DocumentStore.getInstance().getSnapshot(file.getAbsolutePath());
+            if (openDoc != null) {
+                return openDoc.getText();
             }
         } catch (Exception ignored) {
         }
 
         try {
-            return com.cocode.vcode.ide.utils.FileUtils.readFile(file);
+            return FileUtils.readFile(file);
         } catch (Exception e) {
             return null;
         }

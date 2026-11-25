@@ -14,6 +14,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 
 /**
  * Unit tests verifying the space-padded virtual document projection model in {@link HtmlEmbeddedProjector}.
@@ -186,31 +188,31 @@ public class SpacePaddedProjectionTest {
         }
 
         // Verify JsLspServer and CssLspServer resolve exact host line/column/UTF-16 coordinates with zero drift
-        com.cocode.vcode.ide.core.lsp.LspDocument hostDoc =
-                new com.cocode.vcode.ide.core.lsp.LspDocument("file:///workspace/inline.html", html, "html", 1);
-        com.cocode.vcode.ide.core.lsp.LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(hostDoc, regions);
-        com.cocode.vcode.ide.core.lsp.LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(hostDoc, regions);
+        TextSnapshot hostDoc =
+                new TextSnapshot("file:///workspace/inline.html", 1, "html", html);
+        TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(hostDoc, regions);
+        TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(hostDoc, regions);
         assertNotNull(vJs);
         assertNotNull(vCss);
 
         int letOffset = html.indexOf("let");
-        com.cocode.vcode.ide.core.lsp.LspPosition letPos = hostDoc.toPosition(letOffset);
+        LspPosition letPos = hostDoc.toPosition(letOffset);
         assertEquals(0, letPos.line);
         assertEquals(letOffset, letPos.character);
 
         com.cocode.vcode.ide.core.lsp.servers.JsLspServer jsServer = new com.cocode.vcode.ide.core.lsp.servers.JsLspServer();
-        com.cocode.vcode.ide.core.lsp.HoverInfo jsHover = jsServer.hover(vJs, letPos);
+        Hover jsHover = jsServer.hover(vJs, letPos);
         assertNotNull("JsLspServer must resolve keyword hover at exact inline <script> host position", jsHover);
         assertEquals(letPos.line, jsHover.getRange().start.line);
         assertEquals(letPos.character, jsHover.getRange().start.character);
 
         int colorOffset = html.indexOf("color");
-        com.cocode.vcode.ide.core.lsp.LspPosition colorPos = hostDoc.toPosition(colorOffset);
+        LspPosition colorPos = hostDoc.toPosition(colorOffset);
         assertEquals(0, colorPos.line);
         assertEquals(colorOffset, colorPos.character);
 
         com.cocode.vcode.ide.core.lsp.servers.CssLspServer cssServer = new com.cocode.vcode.ide.core.lsp.servers.CssLspServer();
-        com.cocode.vcode.ide.core.lsp.HoverInfo cssHover = cssServer.hover(vCss, colorPos);
+        Hover cssHover = cssServer.hover(vCss, colorPos);
         assertNotNull("CssLspServer must resolve property hover at exact inline <style> host position", cssHover);
         assertEquals(colorPos.line, cssHover.getRange().start.line);
         assertEquals(colorPos.character, cssHover.getRange().start.character);
@@ -261,13 +263,13 @@ public class SpacePaddedProjectionTest {
         assertFalse("HTML tags must be masked", projected.contains("<div>Content</div>"));
 
         // Verify JsLspServer resolves symbols across earlier script tags
-        com.cocode.vcode.ide.core.lsp.LspDocument hostDoc =
-                new com.cocode.vcode.ide.core.lsp.LspDocument("file:///workspace/test.html", projected, "javascript", 1);
+        TextSnapshot hostDoc =
+                new TextSnapshot("file:///workspace/test.html", 1, "javascript", projected);
         int callOffset = html.indexOf("calculateTax(50)");
-        com.cocode.vcode.ide.core.lsp.LspPosition callPos = hostDoc.toPosition(callOffset);
+        LspPosition callPos = hostDoc.toPosition(callOffset);
 
         com.cocode.vcode.ide.core.lsp.servers.JsLspServer jsServer = new com.cocode.vcode.ide.core.lsp.servers.JsLspServer();
-        com.cocode.vcode.ide.core.lsp.HoverInfo hover = jsServer.hover(hostDoc, callPos);
+        Hover hover = jsServer.hover(hostDoc, callPos);
         assertNotNull("JsLspServer must resolve hover for function declared in earlier <script> block", hover);
         assertTrue(hover.getMarkdownContent().contains("calculateTax"));
     }
@@ -288,13 +290,13 @@ public class SpacePaddedProjectionTest {
         assertEquals(';', projected1.charAt(firstScriptEnd));
 
         // Verify that hovering 'a' in the second script resolves properly with JsLspServer
-        com.cocode.vcode.ide.core.lsp.LspDocument doc1 =
-                new com.cocode.vcode.ide.core.lsp.LspDocument("file:///single.html", projected1, "javascript", 1);
+        TextSnapshot doc1 =
+                new TextSnapshot("file:///single.html", 1, "javascript", projected1);
         int aRefOffset = singleLineHtml.lastIndexOf("a");
-        com.cocode.vcode.ide.core.lsp.LspPosition aRefPos = doc1.toPosition(aRefOffset);
+        LspPosition aRefPos = doc1.toPosition(aRefOffset);
 
         com.cocode.vcode.ide.core.lsp.servers.JsLspServer jsServer = new com.cocode.vcode.ide.core.lsp.servers.JsLspServer();
-        com.cocode.vcode.ide.core.lsp.HoverInfo hover1 = jsServer.hover(doc1, aRefPos);
+        Hover hover1 = jsServer.hover(doc1, aRefPos);
         assertNotNull("JsLspServer must resolve 'a' in second script without syntax error", hover1);
         assertTrue(hover1.getMarkdownContent().contains("let a"));
 
@@ -310,12 +312,12 @@ public class SpacePaddedProjectionTest {
         int firstScriptEnd2 = regions2.get(0).endOffset;
         assertEquals(';', projected2.charAt(firstScriptEnd2));
 
-        com.cocode.vcode.ide.core.lsp.LspDocument doc2 =
-                new com.cocode.vcode.ide.core.lsp.LspDocument("file:///asi.html", projected2, "javascript", 1);
+        TextSnapshot doc2 =
+                new TextSnapshot("file:///asi.html", 1, "javascript", projected2);
         int fnRefOffset = multiLineAsiHtml.lastIndexOf("fn");
-        com.cocode.vcode.ide.core.lsp.LspPosition fnRefPos = doc2.toPosition(fnRefOffset);
+        LspPosition fnRefPos = doc2.toPosition(fnRefOffset);
 
-        com.cocode.vcode.ide.core.lsp.HoverInfo hover2 = jsServer.hover(doc2, fnRefPos);
+        Hover hover2 = jsServer.hover(doc2, fnRefPos);
         assertNotNull("JsLspServer must resolve 'fn' in second script without ASI bleed into call expression", hover2);
         assertTrue("Hover content must resolve signature for fn: " + hover2.getMarkdownContent(),
                 hover2.getMarkdownContent().contains("fn("));

@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.vfs;
 
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
 
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 
 import org.junit.After;

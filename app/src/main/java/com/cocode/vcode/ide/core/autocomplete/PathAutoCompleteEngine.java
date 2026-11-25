@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.autocomplete;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 

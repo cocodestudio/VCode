@@ -14,7 +14,9 @@ import androidx.appcompat.widget.TooltipCompat;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
+import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.databinding.ViewLspNavigationToolbarBinding;
 
 import java.util.List;
@@ -35,7 +37,7 @@ public class LspNavigationToolbar {
     private LspLocation cachedDefinition = null;
     private List<LspLocation> cachedReferences = null;
     private List<LspLocation> cachedRename = null;
-    private com.cocode.vcode.ide.core.lsp.HoverInfo cachedHover = null;
+    private Hover cachedHover = null;
     private int probeGeneration = 0;
     // Track the offset that the current popup is displaying for
     private int currentOffset = -1;
@@ -178,9 +180,9 @@ public class LspNavigationToolbar {
             }
         };
 
-        LspCallback<com.cocode.vcode.ide.core.lsp.HoverInfo> hoverCallback = new LspCallback<com.cocode.vcode.ide.core.lsp.HoverInfo>() {
+        LspCallback<Hover> hoverCallback = new LspCallback<Hover>() {
             @Override
-            public void onResult(com.cocode.vcode.ide.core.lsp.HoverInfo result) {
+            public void onResult(Hover result) {
                 if (myGeneration != probeGeneration) return;
                 if (editor.getSelectionStart() != flatOffset) return;
                 cachedHover = result;
@@ -373,7 +375,7 @@ public class LspNavigationToolbar {
         }
 
         binding.btnHover.setOnClickListener(v -> {
-            com.cocode.vcode.ide.core.lsp.HoverInfo hover = cachedHover;
+            Hover hover = cachedHover;
             hide();
             if (editor != null && hover != null) {
                 editor.showHoverDoc(hover);

@@ -2,9 +2,9 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
+import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.html.HtmlAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.language.html.HtmlFormatter;
@@ -13,18 +13,10 @@ import com.cocode.vcode.ide.core.language.html.HtmlLinter;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
-import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -33,18 +25,19 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
-import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
-import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbolParams;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
-import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.ReferenceParams;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelpParams;
@@ -55,8 +48,10 @@ import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
-import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
@@ -69,23 +64,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * In-process Language Server for HTML files implementing full LSP 3.17 capabilities.
- *
- * <h3>Capabilities</h3>
- * <ul>
- *   <li><b>Document Synchronization</b>: didOpen, didChange, didSave, didClose with workspace indexing.</li>
- *   <li><b>Virtual Document Projections</b>: Delegates embedded &lt;style&gt; blocks to {@link CssLspServer}
- *       and &lt;script&gt; blocks to {@link JsLspServer} using 1:1 coordinate masking.</li>
- *   <li><b>Completions</b>: Tags, attributes, scoped class/id completions strictly resolved from linked
- *       stylesheets and embedded style blocks, plus embedded CSS/JS delegation.</li>
- *   <li><b>Diagnostics</b>: HTML structural validation, suppression of raw-HTML bracket mismatch noise,
- *       and seamless merging with projected embedded CSS/JS lint results.</li>
- *   <li><b>Code Actions</b>: Native quick fixes for missing {@code alt=""}, {@code type="button"},
- *       {@code <meta charset="UTF-8">}, and unclosed tags.</li>
- *   <li><b>Document Symbols</b>: Hierarchical DOM outline tree for editor breadcrumbs.</li>
- *   <li><b>Formatting</b>: Full-document atomic TextEdit formatting.</li>
- *   <li><b>Go to Definition & References</b>: Cross-file navigation for src/href, id, and CSS class rules.</li>
- * </ul>
+ * In-process Language Server for HTML files implementing full LSP 3.17 capabilities,
+ * including virtual document projection for embedded {@code <style>} and {@code <script>} blocks.
  */
 public final class HtmlLspServer implements LspServer {
 
@@ -108,7 +88,7 @@ public final class HtmlLspServer implements LspServer {
     private final HtmlAutoCompleteEngine completeEngine;
     private final CssLspServer cssServer;
     private final JsLspServer jsServer;
-    private final ConcurrentHashMap<String, LspDocument> openDocs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private ProjectIndex projectIndex;
 
@@ -169,7 +149,8 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public void didOpen(TextDocumentItem document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = new LspDocument(document.uri, document.text, document.languageId != null ? document.languageId : "html", document.version);
+        String langId = document.languageId != null ? document.languageId : "html";
+        TextSnapshot doc = new TextSnapshot(document.uri, document.version, langId, document.text);
         openDocs.put(document.uri, doc);
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
@@ -180,7 +161,7 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> contentChanges) {
         if (document == null || document.uri == null || contentChanges == null) return;
-        LspDocument existing = LspDocumentManager.getInstance().getDocument(document.uri);
+        TextSnapshot existing = DocumentStore.getInstance().getSnapshot(document.uri);
         if (existing != null) {
             openDocs.put(document.uri, existing);
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
@@ -190,8 +171,8 @@ public final class HtmlLspServer implements LspServer {
             return;
         }
 
-        LspDocument prev = openDocs.get(document.uri);
-        String currentText = prev != null && prev.text != null ? prev.text : "";
+        TextSnapshot prev = openDocs.get(document.uri);
+        String currentText = prev != null ? prev.getText() : "";
 
         for (TextDocumentContentChangeEvent change : contentChanges) {
             if (change.range == null) {
@@ -209,7 +190,7 @@ public final class HtmlLspServer implements LspServer {
             }
         }
 
-        LspDocument updated = new LspDocument(document.uri, currentText, "html", document.version);
+        TextSnapshot updated = new TextSnapshot(document.uri, document.version, "html", currentText);
         openDocs.put(document.uri, updated);
         WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
         if (wis != null) {
@@ -220,7 +201,7 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public void didSave(TextDocumentIdentifier document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = getDocument(document.uri);
+        TextSnapshot doc = getDocument(document.uri);
         if (doc != null) {
             WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
             if (wis != null) {
@@ -235,13 +216,10 @@ public final class HtmlLspServer implements LspServer {
         openDocs.remove(document.uri);
     }
 
-    private LspDocument getDocument(String uri) {
+    private TextSnapshot getDocument(String uri) {
         if (uri == null) return null;
-        LspDocument doc = LspDocumentManager.getInstance().getDocument(uri);
-        if (doc != null) {
-            doc.getText();
-            return doc;
-        }
+        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
+        if (doc != null) return doc;
         doc = openDocs.get(uri);
         if (doc != null) return doc;
         if (projectIndex != null) {
@@ -258,7 +236,7 @@ public final class HtmlLspServer implements LspServer {
             if (f != null && f.exists() && f.isFile()) {
                 String text = FileUtils.readFile(f);
                 if (text != null) {
-                    return new LspDocument(uri, text, "html", 1);
+                    return new TextSnapshot(uri, 1, "html", text);
                 }
             }
         } catch (Throwable ignored) {
@@ -267,48 +245,44 @@ public final class HtmlLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Completions (LSP 3.17 & In-process)
+    // Completions (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
-    public List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> completion(CompletionParams params, CancellationToken token) {
+    public List<CompletionItem> completion(CompletionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        int flatOffset = params.position != null ? doc.toOffset(params.position) : doc.text.length();
-        if (flatOffset < 0) flatOffset = doc.text.length();
-
-        LspPosition legacyPos = params.position != null ?
-                new LspPosition(params.position.line, params.position.character) :
-                doc.toPosition(flatOffset);
-
-        List<LspCompletionItem> items = completion(doc, legacyPos);
-        if (items == null || items.isEmpty()) return Collections.emptyList();
-        if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        return LspCompletionConverter.modelFromLspItems(items, doc, flatOffset);
+        int flatOffset = params.position != null ? doc.toOffset(params.position) : doc.length();
+        if (flatOffset < 0) flatOffset = doc.length();
+        LspPosition pos = params.position != null ? params.position : doc.toPosition(flatOffset);
+        return completionInternal(doc, pos, flatOffset, token);
     }
 
     @Override
-    public List<LspCompletionItem> completion(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null) return Collections.emptyList();
-
+    public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return Collections.emptyList();
         int flatOffset = doc.toOffset(pos);
-        if (flatOffset < 0) flatOffset = doc.text.length();
+        if (flatOffset < 0) flatOffset = doc.length();
+        return completionInternal(doc, pos, flatOffset, null);
+    }
+
+    private List<CompletionItem> completionInternal(TextSnapshot doc, LspPosition pos, int flatOffset, CancellationToken token) {
+        String text = doc.getText();
 
         // 1. Delegate embedded completions if cursor is inside <style> or <script>
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
         HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, flatOffset);
         if (reg != null) {
             if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                 if (vCss != null) {
                     return cssServer.completion(vCss, pos);
                 }
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                 if (vJs != null) {
                     return jsServer.completion(vJs, pos);
                 }
@@ -316,103 +290,78 @@ public final class HtmlLspServer implements LspServer {
         }
 
         // 2. HTML tag, attribute, and scoped class/id completions
-        File file = uriToFile(doc.uri);
+        File file = uriToFile(doc.getUri());
         completeEngine.setCurrentFile(file);
 
-        List<CompletionItem> legacy = completeEngine.getSuggestions(doc.text, flatOffset);
-        List<LspCompletionItem> lspItems = new ArrayList<>(convertCompletions(legacy));
+        List<CompletionItem> engineItems = completeEngine.getSuggestions(text, flatOffset);
+        if (engineItems == null || engineItems.isEmpty()) return Collections.emptyList();
 
-        List<LspCompletionItem> uniqueItems = new ArrayList<>();
+        List<CompletionItem> uniqueItems = new ArrayList<>();
         Set<String> seenLabels = new HashSet<>();
-        for (LspCompletionItem item : lspItems) {
-            if (seenLabels.add(item.label)) {
-                uniqueItems.add(item);
+        for (CompletionItem item : engineItems) {
+            if (token != null && token.isCancelled()) return Collections.emptyList();
+            if (item != null && seenLabels.add(item.getLabel())) {
+                uniqueItems.add(item.withResolvedTextEdit(doc, flatOffset, CompletionItem.mapKind(item.getType()), null, null));
             }
         }
 
         return uniqueItems;
     }
 
-    public static List<LspCompletionItem> convertCompletions(List<CompletionItem> legacyItems) {
-        return LspCompletionConverter.convert(legacyItems);
-    }
-
     // -------------------------------------------------------------------------
-    // Diagnostics (LSP 3.17 & In-process)
+    // Diagnostics (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<Diagnostic> diagnostics(DocumentDiagnosticParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) {
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) {
             return Collections.emptyList();
         }
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        List<Problem> problems = diagnostics(doc);
-        if (problems == null || problems.isEmpty()) return Collections.emptyList();
-
-        List<Diagnostic> diags = new ArrayList<>(problems.size());
-        for (Problem p : problems) {
-            if (token != null && token.isCancelled()) return Collections.emptyList();
-            if (p == null) continue;
-            int line = Math.max(0, p.getLine() - 1);
-            int col = Math.max(0, p.getColumn() - 1);
-            int len = Math.max(1, p.getLength());
-            LspRange range = new LspRange(new LspPosition(line, col), new LspPosition(line, col + len));
-
-            DiagnosticSeverity sev = DiagnosticSeverity.ERROR;
-            if (p.getSeverity() == Problem.Severity.WARNING) {
-                sev = DiagnosticSeverity.WARNING;
-            } else if (p.getSeverity() == Problem.Severity.INFO) {
-                sev = DiagnosticSeverity.INFORMATION;
-            }
-            String code = p.getCode();
-            diags.add(new Diagnostic(range, sev, code, "html", p.getMessage()));
-        }
-        return diags;
+        return diagnostics(doc);
     }
 
     @Override
-    public List<Problem> diagnostics(LspDocument doc) {
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) {
+    public List<Diagnostic> diagnostics(TextSnapshot doc) {
+        if (doc == null || doc.getText().trim().isEmpty()) {
             return Collections.emptyList();
         }
 
         try {
-            File file = uriToFile(doc.uri);
+            String uri = doc.getUri();
+            String text = doc.getText();
+            File file = uriToFile(uri);
             List<Problem> problems = new ArrayList<>();
 
-            // 1. Lint host HTML structure (BracketMatcher is intentionally suppressed on raw HTML
-            // to avoid emitting false-positive errors on valid HTML/JS/CSS brackets)
-            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            // 1. Lint host HTML structure (BracketMatcher is intentionally suppressed on raw HTML)
+            if (NativeTreeSitterBridge.isAvailable()) {
                 try {
-                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, "html", doc.text);
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                                    .getOrComputeParseResult(doc.uri, snapshot, null);
-                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
-                            .getProblems(file, pr, doc.text);
+                    ParseResult pr = LanguageServiceFacade.getInstance()
+                            .getOrComputeParseResult(uri, doc, null);
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            List<Problem> htmlProblems = HtmlLinter.analyze(file, doc.text);
+            List<Problem> htmlProblems = HtmlLinter.analyze(file, text);
             if (htmlProblems != null) {
                 problems.addAll(htmlProblems);
             }
 
             // 2. Lint embedded CSS blocks with 1:1 coordinate projection
-            List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
-            LspDocument virtualCssDoc = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+            List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
+            TextSnapshot virtualCssDoc = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
             if (virtualCssDoc != null && cssServer != null) {
-                List<Problem> cssProblems = cssServer.diagnostics(virtualCssDoc);
-                if (cssProblems != null) {
-                    for (Problem p : cssProblems) {
-                        if (p != null && HtmlEmbeddedProjector.isInsideRegion(p, doc, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS)) {
+                List<Diagnostic> cssDiags = cssServer.diagnostics(virtualCssDoc);
+                if (cssDiags != null) {
+                    for (Diagnostic d : cssDiags) {
+                        if (d == null) continue;
+                        Problem p = d.toProblem(file, doc.getOffsetIndexCache());
+                        if (HtmlEmbeddedProjector.isInsideRegion(p, doc, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS)) {
                             problems.add(p);
                         }
                     }
@@ -420,19 +369,29 @@ public final class HtmlLspServer implements LspServer {
             }
 
             // 3. Lint embedded JS blocks with 1:1 coordinate projection
-            LspDocument virtualJsDoc = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+            TextSnapshot virtualJsDoc = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
             if (virtualJsDoc != null && jsServer != null) {
-                List<Problem> jsProblems = jsServer.diagnostics(virtualJsDoc);
-                if (jsProblems != null) {
-                    for (Problem p : jsProblems) {
-                        if (p != null && HtmlEmbeddedProjector.isInsideRegion(p, doc, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS)) {
+                List<Diagnostic> jsDiags = jsServer.diagnostics(virtualJsDoc);
+                if (jsDiags != null) {
+                    for (Diagnostic d : jsDiags) {
+                        if (d == null) continue;
+                        Problem p = d.toProblem(file, doc.getOffsetIndexCache());
+                        if (HtmlEmbeddedProjector.isInsideRegion(p, doc, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS)) {
                             problems.add(p);
                         }
                     }
                 }
             }
 
-            return DiagnosticEngine.deduplicateAndSort(file, problems);
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(file, problems);
+            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
+
+            List<Diagnostic> diags = new ArrayList<>(deduped.size());
+            for (Problem p : deduped) {
+                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
+                diags.add(new Diagnostic(d.range, d.severity, d.code, "html", d.message, d.tags, d.data, d.customQuickFixes));
+            }
+            return diags;
         } catch (Throwable t) {
             return Collections.emptyList();
         }
@@ -445,25 +404,26 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public List<CodeAction> codeAction(CodeActionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
         List<CodeAction> actions = new ArrayList<>();
 
         // 1. Delegate code action queries inside embedded regions
+        String text = doc.getText();
         int cursorOffset = doc.toOffset(params.range.start);
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
         HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, cursorOffset);
         if (reg != null) {
             if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                 if (vCss != null) {
                     List<CodeAction> cssActions = cssServer.codeAction(params, token);
                     if (cssActions != null) actions.addAll(cssActions);
                 }
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                 if (vJs != null) {
                     List<CodeAction> jsActions = jsServer.codeAction(params, token);
                     if (jsActions != null) actions.addAll(jsActions);
@@ -482,22 +442,24 @@ public final class HtmlLspServer implements LspServer {
         return actions;
     }
 
-    private void addNativeHtmlFixes(LspDocument doc, Diagnostic diag, List<CodeAction> actions) {
-        if (doc == null || doc.text == null || diag == null) return;
+    private void addNativeHtmlFixes(TextSnapshot doc, Diagnostic diag, List<CodeAction> actions) {
+        if (doc == null || diag == null) return;
+        String text = doc.getText();
+        String uri = doc.getUri();
         String code = diag.code != null ? diag.code : "";
         String msg = diag.message != null ? diag.message : "";
 
         // 1. Missing alt="" on <img>
         if ("HTML_MISSING_ALT".equals(code) || msg.contains("missing 'alt'")) {
             int offset = doc.toOffset(diag.range.start);
-            int tagStart = doc.text.lastIndexOf("<img", Math.max(0, offset));
+            int tagStart = text.lastIndexOf("<img", Math.max(0, offset));
             if (tagStart == -1) tagStart = offset;
-            int gt = doc.text.indexOf('>', tagStart);
+            int gt = text.indexOf('>', tagStart);
             if (gt > tagStart) {
-                int insertOffset = (gt > 0 && doc.text.charAt(gt - 1) == '/') ? gt - 1 : gt;
-                com.cocode.vcode.ide.core.lsp.model.LspPosition pos = doc.toModelPosition(insertOffset);
-                TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(pos, pos), " alt=\"\"");
-                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                int insertOffset = (gt > 0 && text.charAt(gt - 1) == '/') ? gt - 1 : gt;
+                LspPosition pos = doc.toPosition(insertOffset);
+                TextEdit edit = new TextEdit(new LspRange(pos, pos), " alt=\"\"");
+                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                 actions.add(new CodeAction("Add alt=\"\" attribute", CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
             }
         }
@@ -505,28 +467,28 @@ public final class HtmlLspServer implements LspServer {
         // 2. Missing type="button" on <button>
         if ("HTML_BUTTON_MISSING_TYPE".equals(code) || (msg.contains("missing 'type'") && msg.contains("button"))) {
             int offset = doc.toOffset(diag.range.start);
-            int tagStart = doc.text.lastIndexOf("<button", Math.max(0, offset));
+            int tagStart = text.lastIndexOf("<button", Math.max(0, offset));
             if (tagStart == -1) tagStart = offset;
-            int gt = doc.text.indexOf('>', tagStart);
+            int gt = text.indexOf('>', tagStart);
             if (gt > tagStart) {
-                int insertOffset = (gt > 0 && doc.text.charAt(gt - 1) == '/') ? gt - 1 : gt;
-                com.cocode.vcode.ide.core.lsp.model.LspPosition pos = doc.toModelPosition(insertOffset);
-                TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(pos, pos), " type=\"button\"");
-                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                int insertOffset = (gt > 0 && text.charAt(gt - 1) == '/') ? gt - 1 : gt;
+                LspPosition pos = doc.toPosition(insertOffset);
+                TextEdit edit = new TextEdit(new LspRange(pos, pos), " type=\"button\"");
+                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                 actions.add(new CodeAction("Add type=\"button\" attribute", CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
             }
         }
 
         // 3. Missing <meta charset="UTF-8">
         if ("HTML_MISSING_CHARSET".equals(code) || msg.contains("charset")) {
-            int headIdx = indexOfIgnoreCase(doc.text, "<head>");
+            int headIdx = indexOfIgnoreCase(text, "<head>");
             int insertOffset;
             String insertText;
             if (headIdx >= 0) {
                 insertOffset = headIdx + 6;
                 insertText = "\n    <meta charset=\"UTF-8\">";
             } else {
-                int htmlIdx = indexOfIgnoreCase(doc.text, "<html>");
+                int htmlIdx = indexOfIgnoreCase(text, "<html>");
                 if (htmlIdx >= 0) {
                     insertOffset = htmlIdx + 6;
                     insertText = "\n<head>\n    <meta charset=\"UTF-8\">\n</head>";
@@ -535,9 +497,9 @@ public final class HtmlLspServer implements LspServer {
                     insertText = "<meta charset=\"UTF-8\">\n";
                 }
             }
-            com.cocode.vcode.ide.core.lsp.model.LspPosition pos = doc.toModelPosition(insertOffset);
-            TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(pos, pos), insertText);
-            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+            LspPosition pos = doc.toPosition(insertOffset);
+            TextEdit edit = new TextEdit(new LspRange(pos, pos), insertText);
+            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
             actions.add(new CodeAction("Add <meta charset=\"UTF-8\">", CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
         }
 
@@ -546,13 +508,13 @@ public final class HtmlLspServer implements LspServer {
             String tagName = extractTagNameFromMsg(msg);
             if (!tagName.isEmpty()) {
                 int offset = doc.toOffset(diag.range.end);
-                if (offset < 0 || offset > doc.text.length()) offset = doc.toOffset(diag.range.start);
-                int lineEnd = doc.text.indexOf('\n', Math.max(0, offset));
-                if (lineEnd == -1) lineEnd = doc.text.length();
+                if (offset < 0 || offset > text.length()) offset = doc.toOffset(diag.range.start);
+                int lineEnd = text.indexOf('\n', Math.max(0, offset));
+                if (lineEnd == -1) lineEnd = text.length();
 
-                com.cocode.vcode.ide.core.lsp.model.LspPosition pos = doc.toModelPosition(lineEnd);
-                TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(pos, pos), "</" + tagName + ">");
-                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                LspPosition pos = doc.toPosition(lineEnd);
+                TextEdit edit = new TextEdit(new LspRange(pos, pos), "</" + tagName + ">");
+                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                 actions.add(new CodeAction("Close tag </" + tagName + ">", CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
             }
         }
@@ -582,12 +544,13 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public List<DocumentSymbol> documentSymbol(DocumentSymbolParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        HtmlTokenStream stream = HtmlLexer.tokenize(doc.text);
-        ParseResult result = HtmlParser.parse(doc.text, stream);
+        String text = doc.getText();
+        HtmlTokenStream stream = HtmlLexer.tokenize(text);
+        com.cocode.vcode.ide.core.language.js.ParseResult result = HtmlParser.parse(text, stream);
         HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
         if (tree == null) return Collections.emptyList();
 
@@ -603,12 +566,12 @@ public final class HtmlLspServer implements LspServer {
         return roots;
     }
 
-    private DocumentSymbol buildDocumentSymbol(int nodeId, HtmlSyntaxTree tree, LspDocument doc) {
+    private DocumentSymbol buildDocumentSymbol(int nodeId, HtmlSyntaxTree tree, TextSnapshot doc) {
         if (nodeId <= 0 || nodeId >= tree.nodeCount) return null;
         int type = tree.nodeType[nodeId];
 
         if (type == HtmlSyntaxTree.N_DOCTYPE) {
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = doc.toModelRange(tree.nodeStart[nodeId], tree.nodeEnd[nodeId]);
+            LspRange range = doc.toRange(tree.nodeStart[nodeId], tree.nodeEnd[nodeId]);
             return new DocumentSymbol("<!DOCTYPE html>", "", SymbolKind.PROPERTY, null, range, range, Collections.emptyList());
         }
 
@@ -646,11 +609,11 @@ public final class HtmlLspServer implements LspServer {
 
             SymbolKind kind = resolveElementSymbolKind(tagName);
             int start = tree.nodeStart[nodeId];
-            int end = Math.min(doc.text.length(), Math.max(start, tree.nodeEnd[nodeId]));
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = doc.toModelRange(start, end);
+            int end = Math.min(doc.length(), Math.max(start, tree.nodeEnd[nodeId]));
+            LspRange range = doc.toRange(start, end);
 
             int tagEnd = Math.min(end, start + tagName.length() + 1);
-            com.cocode.vcode.ide.core.lsp.model.LspRange selRange = doc.toModelRange(start, tagEnd);
+            LspRange selRange = doc.toRange(start, tagEnd);
 
             List<DocumentSymbol> children = new ArrayList<>();
             child = tree.nodeChild[nodeId];
@@ -714,63 +677,61 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public List<TextEdit> formatting(DocumentFormattingParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        String formatted = new HtmlFormatter().format(doc.text);
-        if (formatted != null && !doc.text.endsWith("\n") && formatted.endsWith("\n")) {
+        String text = doc.getText();
+        String formatted = new HtmlFormatter().format(text);
+        if (formatted != null && !text.endsWith("\n") && formatted.endsWith("\n")) {
             formatted = formatted.substring(0, formatted.length() - 1);
         }
-        if (formatted == null || formatted.equals(doc.text)) {
+        if (formatted == null || formatted.equals(text)) {
             return Collections.emptyList();
         }
 
-        com.cocode.vcode.ide.core.lsp.model.LspRange fullRange = doc.toModelRange(0, doc.text.length());
-        return Collections.singletonList(new TextEdit(fullRange, formatted));
+        return Collections.singletonList(new TextEdit(doc.toRange(0, text.length()), formatted));
     }
 
     // -------------------------------------------------------------------------
-    // Go to Definition (LSP 3.17 & In-process)
+    // Go to Definition & References (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<LspLocation> definition(DefinitionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        LspPosition legacyPos = params.position != null ?
-                new LspPosition(params.position.line, params.position.character) :
-                new LspPosition(0, 0);
-
-        LspLocation loc = definition(doc, legacyPos);
+        LspPosition pos = params.position != null ? params.position : new LspPosition(0, 0);
+        LspLocation loc = definition(doc, pos);
         return loc != null ? Collections.singletonList(loc) : Collections.emptyList();
     }
 
     @Override
-    public LspLocation definition(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public LspLocation definition(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
 
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
         // Check if inside embedded region
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
         HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
         if (reg != null) {
             if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                 if (vCss != null) return cssServer.definition(vCss, pos);
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                 if (vJs != null) return jsServer.definition(vJs, pos);
             }
         }
 
-        HtmlTokenStream stream = HtmlLexer.tokenize(doc.text);
-        ParseResult result = HtmlParser.parse(doc.text, stream);
+        HtmlTokenStream stream = HtmlLexer.tokenize(text);
+        com.cocode.vcode.ide.core.language.js.ParseResult result = HtmlParser.parse(text, stream);
         HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
         if (tree == null) return null;
 
@@ -789,7 +750,7 @@ public final class HtmlLspServer implements LspServer {
                         return findIdUsageInJs(val);
                     }
                     if ("class".equalsIgnoreCase(attrName) && projectIndex != null) {
-                        String cls = findClassAtOffset(doc.text, tree.nodeStart[i], tree.nodeEnd[i], rawVal, offset);
+                        String cls = findClassAtOffset(text, tree.nodeStart[i], tree.nodeEnd[i], rawVal, offset);
                         if (cls != null) {
                             return findCssRule(cls);
                         }
@@ -801,46 +762,40 @@ public final class HtmlLspServer implements LspServer {
         return null;
     }
 
-    // -------------------------------------------------------------------------
-    // Find References (LSP 3.17 & In-process)
-    // -------------------------------------------------------------------------
-
     @Override
     public List<LspLocation> references(ReferenceParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        LspPosition legacyPos = params.position != null ?
-                new LspPosition(params.position.line, params.position.character) :
-                new LspPosition(0, 0);
-
-        return references(doc, legacyPos);
+        LspPosition pos = params.position != null ? params.position : new LspPosition(0, 0);
+        return references(doc, pos);
     }
 
     @Override
-    public List<LspLocation> references(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return Collections.emptyList();
+    public List<LspLocation> references(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return Collections.emptyList();
 
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return Collections.emptyList();
+        if (offset < 0 || offset > text.length()) return Collections.emptyList();
 
         // Check embedded region
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
         HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
         if (reg != null) {
             if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                 if (vCss != null) return cssServer.references(vCss, pos);
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                 if (vJs != null) return jsServer.references(vJs, pos);
             }
         }
 
-        HtmlTokenStream stream = HtmlLexer.tokenize(doc.text);
-        ParseResult result = HtmlParser.parse(doc.text, stream);
+        HtmlTokenStream stream = HtmlLexer.tokenize(text);
+        com.cocode.vcode.ide.core.language.js.ParseResult result = HtmlParser.parse(text, stream);
         HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
         if (tree == null) return Collections.emptyList();
 
@@ -856,7 +811,7 @@ public final class HtmlLspServer implements LspServer {
                     if ("id".equalsIgnoreCase(attrName) && projectIndex != null) {
                         refs.addAll(findUsagesInProject(val, true));
                     } else if ("class".equalsIgnoreCase(attrName) && projectIndex != null) {
-                        String cls = findClassAtOffset(doc.text, tree.nodeStart[i], tree.nodeEnd[i], rawVal, offset);
+                        String cls = findClassAtOffset(text, tree.nodeStart[i], tree.nodeEnd[i], rawVal, offset);
                         if (cls != null) {
                             refs.addAll(findUsagesInProject(cls, false));
                         }
@@ -869,56 +824,42 @@ public final class HtmlLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Hover Documentation (LSP 3.17 & In-process)
+    // Hover & Signature Help (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public Hover hover(HoverParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
         if (token != null && token.isCancelled()) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return null;
 
-        LspPosition legacyPos = params.position != null ?
-                new LspPosition(params.position.line, params.position.character) :
-                new LspPosition(0, 0);
-
-        HoverInfo info = hover(doc, legacyPos);
-        if (info == null || info.getMarkdownContent() == null || info.getMarkdownContent().isEmpty()) return null;
-
-        MarkupContent content = MarkupContent.markdown(info.getMarkdownContent());
-        com.cocode.vcode.ide.core.lsp.LspRange lr = info.getRange();
-        com.cocode.vcode.ide.core.lsp.model.LspRange modelRange = null;
-        if (lr != null && lr.start != null && lr.end != null) {
-            modelRange = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(lr.start.line, lr.start.character),
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(lr.end.line, lr.end.character)
-            );
-        }
-        return new Hover(content, modelRange);
+        LspPosition pos = params.position != null ? params.position : new LspPosition(0, 0);
+        return hover(doc, pos);
     }
 
     @Override
-    public HoverInfo hover(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public Hover hover(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
         // Check if inside embedded region
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
         HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
         if (reg != null) {
             if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                 if (vCss != null) return cssServer.hover(vCss, pos);
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                 if (vJs != null) return jsServer.hover(vJs, pos);
             }
         }
 
-        HtmlTokenStream stream = HtmlLexer.tokenize(doc.text);
-        ParseResult result = HtmlParser.parse(doc.text, stream);
+        HtmlTokenStream stream = HtmlLexer.tokenize(text);
+        com.cocode.vcode.ide.core.language.js.ParseResult result = HtmlParser.parse(text, stream);
         HtmlSyntaxTree tree = result != null ? result.htmlTree : null;
         if (tree == null) return null;
 
@@ -935,9 +876,9 @@ public final class HtmlLspServer implements LspServer {
                         int closeTagStart = -1;
                         if (tree.nodeEnd[i] > tagOpenEnd + tagName.length() + 2) {
                             int potentialClose = tree.nodeEnd[i] - tagName.length() - 3;
-                            if (potentialClose >= 0 && potentialClose + 1 < doc.text.length()
-                                    && doc.text.charAt(potentialClose) == '<'
-                                    && doc.text.charAt(potentialClose + 1) == '/') {
+                            if (potentialClose >= 0 && potentialClose + 1 < text.length()
+                                    && text.charAt(potentialClose) == '<'
+                                    && text.charAt(potentialClose + 1) == '/') {
                                 onClosingTag = offset >= potentialClose && offset <= tree.nodeEnd[i];
                                 closeTagStart = potentialClose;
                             }
@@ -946,10 +887,10 @@ public final class HtmlLspServer implements LspServer {
                         if (onOpeningTag || onClosingTag) {
                             String md = HtmlDocumentationProvider.getElementMarkdown(tagName);
                             if (md != null) {
-                                LspRange range = new LspRange(
-                                        doc.toPosition(onOpeningTag ? tagOpenStart : closeTagStart),
-                                        doc.toPosition(onOpeningTag ? tagOpenEnd : tree.nodeEnd[i]));
-                                return new HoverInfo(range, md);
+                                LspRange range = doc.toRange(
+                                        onOpeningTag ? tagOpenStart : closeTagStart,
+                                        onOpeningTag ? tagOpenEnd : tree.nodeEnd[i]);
+                                return new Hover(range, md);
                             }
                         }
                     }
@@ -967,21 +908,16 @@ public final class HtmlLspServer implements LspServer {
                         if (attrVal != null && valStart > 0 && offset >= valStart) {
                             String valMd = HtmlDocumentationProvider.getAttributeValueMarkdown(parentTag, attrName, attrVal);
                             if (valMd != null) {
-                                LspRange range = new LspRange(
-                                        doc.toPosition(valStart),
-                                        doc.toPosition(tree.nodeEnd[i]));
-                                return new HoverInfo(range, valMd);
+                                return new Hover(doc.toRange(valStart, tree.nodeEnd[i]), valMd);
                             }
                         }
 
                         String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
-                        if (KnownElements.DEPRECATED_ATTRIBUTES.containsKey(attrName.toLowerCase())) {
-                            md += "\n\n⚠️ **Deprecated attribute:** " + KnownElements.DEPRECATED_ATTRIBUTES.get(attrName.toLowerCase());
+                        String deprecated = KnownElements.DEPRECATED_ATTRIBUTES.get(attrName.toLowerCase(Locale.ROOT));
+                        if (deprecated != null) {
+                            md += "\n\n⚠️ **Deprecated attribute:** " + deprecated;
                         }
-                        LspRange range = new LspRange(
-                                doc.toPosition(tree.nodeStart[i]),
-                                doc.toPosition(tree.nodeStart[i] + attrName.length()));
-                        return new HoverInfo(range, md);
+                        return new Hover(doc.toRange(tree.nodeStart[i], tree.nodeStart[i] + attrName.length()), md);
                     }
                 }
             }
@@ -992,58 +928,33 @@ public final class HtmlLspServer implements LspServer {
     @Override
     public SignatureHelp signatureHelp(SignatureHelpParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
         if (token != null && token.isCancelled()) return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return null;
 
-        LspPosition legacyPos = params.position != null ?
-                new LspPosition(params.position.line, params.position.character) :
-                new LspPosition(0, 0);
-
-        int offset = doc.toOffset(legacyPos);
-        if (offset < 0 || offset > doc.text.length()) return null;
-
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
-        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-        if (reg != null) {
-            if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
-                if (vJs != null) {
-                    return jsServer.signatureHelp(params, token);
-                }
-            } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
-                if (vCss != null) {
-                    return cssServer.signatureHelp(params, token);
-                }
-            }
-        }
-        return null;
+        LspPosition pos = params.position != null ? params.position : new LspPosition(0, 0);
+        return signatureHelp(doc, pos);
     }
 
     @Override
-    public LspSignatureHelp signatureHelp(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public SignatureHelp signatureHelp(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(doc.text);
+        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
         HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
         if (reg != null) {
             if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                LspDocument vJs = HtmlEmbeddedProjector.createVirtualJsDocument(doc, regions);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
                 if (vJs != null) return jsServer.signatureHelp(vJs, pos);
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                LspDocument vCss = HtmlEmbeddedProjector.createVirtualCssDocument(doc, regions);
+                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
                 if (vCss != null) return cssServer.signatureHelp(vCss, pos);
             }
         }
         return null;
-    }
-
-    @Override
-    public List<LspLocation> rename(LspDocument doc, LspPosition pos) {
-        return Collections.emptyList();
     }
 
     // -------------------------------------------------------------------------
@@ -1098,12 +1009,12 @@ public final class HtmlLspServer implements LspServer {
         return null;
     }
 
-    private LspLocation resolveFileReference(String path, LspDocument doc) {
+    private LspLocation resolveFileReference(String path, TextSnapshot doc) {
         if (path == null || path.trim().isEmpty()) return null;
         String trimmed = path.trim();
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return null;
 
-        File hostFile = uriToFile(doc.uri);
+        File hostFile = uriToFile(doc.getUri());
         File base = hostFile != null ? hostFile.getParentFile() : null;
         if (base == null) return null;
         File target = new File(base, trimmed);
@@ -1121,11 +1032,12 @@ public final class HtmlLspServer implements LspServer {
         for (String uri : projectIndex.getAllUris()) {
             if (!uri.endsWith(".js") && !uri.endsWith(".ts")) continue;
 
-            LspDocument doc = projectIndex.getDocument(uri);
-            if (doc == null || doc.text == null) continue;
-            int idx = doc.text.indexOf(pattern);
+            TextSnapshot doc = projectIndex.getDocument(uri);
+            if (doc == null) continue;
+            String text = doc.getText();
+            int idx = text.indexOf(pattern);
             if (idx >= 0) {
-                LspPosition pos = SymbolExtractor.offsetToPosition(doc.text, idx);
+                LspPosition pos = SymbolExtractor.offsetToPosition(text, idx);
                 return new LspLocation(uri, new LspRange(pos, new LspPosition(pos.line, pos.character + pattern.length())));
             }
         }
@@ -1151,38 +1063,35 @@ public final class HtmlLspServer implements LspServer {
         String trimmedName = name.trim();
         if (trimmedName.isEmpty()) return result;
 
-        final int MAX_REFS = 100;
+        final int maxRefs = 100;
         for (String uri : projectIndex.getAllUris()) {
-            if (result.size() >= MAX_REFS) break;
-            LspDocument d = projectIndex.getDocument(uri);
-            if (d == null || d.text == null) continue;
+            if (result.size() >= maxRefs) break;
+            TextSnapshot d = projectIndex.getDocument(uri);
+            if (d == null) continue;
+            String text = d.getText();
 
             if (uri.endsWith(".html") || uri.endsWith(".htm")) {
                 String searchTerm = isId ? "id=\"" + trimmedName + "\"" : trimmedName;
                 if (searchTerm.isEmpty()) continue;
                 int step = Math.max(1, searchTerm.length());
-                int idx = d.text.indexOf(searchTerm);
-                while (idx >= 0 && result.size() < MAX_REFS) {
-                    LspPosition refPos = SymbolExtractor.offsetToPosition(d.text, idx);
+                int idx = text.indexOf(searchTerm);
+                while (idx >= 0 && result.size() < maxRefs) {
+                    LspPosition refPos = SymbolExtractor.offsetToPosition(text, idx);
                     result.add(new LspLocation(uri, new LspRange(refPos, new LspPosition(refPos.line, refPos.character + searchTerm.length()))));
-                    idx = d.text.indexOf(searchTerm, idx + step);
+                    idx = text.indexOf(searchTerm, idx + step);
                 }
             } else if (uri.endsWith(".js") || uri.endsWith(".ts")) {
                 String searchTerm = isId ? trimmedName : "." + trimmedName;
                 if (searchTerm.isEmpty()) continue;
                 int step = Math.max(1, searchTerm.length());
-                int idx = d.text.indexOf(searchTerm);
-                while (idx >= 0 && result.size() < MAX_REFS) {
-                    LspPosition refPos = SymbolExtractor.offsetToPosition(d.text, idx);
+                int idx = text.indexOf(searchTerm);
+                while (idx >= 0 && result.size() < maxRefs) {
+                    LspPosition refPos = SymbolExtractor.offsetToPosition(text, idx);
                     result.add(new LspLocation(uri, new LspRange(refPos, new LspPosition(refPos.line, refPos.character + searchTerm.length()))));
-                    idx = d.text.indexOf(searchTerm, idx + step);
+                    idx = text.indexOf(searchTerm, idx + step);
                 }
             }
         }
         return result;
-    }
-
-    private static CompletionItemKind mapCompletionKind(int kind) {
-        return CompletionItemKind.fromValue(kind);
     }
 }

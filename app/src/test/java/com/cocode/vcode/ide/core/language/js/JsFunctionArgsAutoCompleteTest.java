@@ -1,10 +1,10 @@
 package com.cocode.vcode.ide.core.language.js;
 
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -81,21 +81,21 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "let user = 'alice';\n"
                 + "var legacy = true;\n";
 
-        LspDocument doc = new LspDocument("file:///test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("file:///test.js", 1, "javascript", code);
 
         // Hover over 'count'
-        HoverInfo constHover = lspServer.hover(doc, new LspPosition(0, 6));
+        Hover constHover = lspServer.hover(doc, new LspPosition(0, 6));
         assertNotNull(constHover);
         assertTrue("Hover for const should show 'const count'", constHover.getMarkdownContent().contains("const count"));
         assertFalse("Hover for const must not say 'let count'", constHover.getMarkdownContent().contains("let count"));
 
         // Hover over 'user'
-        HoverInfo letHover = lspServer.hover(doc, new LspPosition(1, 4));
+        Hover letHover = lspServer.hover(doc, new LspPosition(1, 4));
         assertNotNull(letHover);
         assertTrue("Hover for let should show 'let user'", letHover.getMarkdownContent().contains("let user"));
 
         // Hover over 'legacy'
-        HoverInfo varHover = lspServer.hover(doc, new LspPosition(2, 4));
+        Hover varHover = lspServer.hover(doc, new LspPosition(2, 4));
         assertNotNull(varHover);
         assertTrue("Hover for var should show 'var legacy'", varHover.getMarkdownContent().contains("var legacy"));
     }
@@ -117,10 +117,10 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "  return price + (price * taxRate);\n"
                 + "}\n";
 
-        LspDocument doc = new LspDocument("file:///test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("file:///test.js", 1, "javascript", code);
 
         int calcOffset = code.indexOf("calculateTotal");
-        HoverInfo hover = lspServer.hover(doc, doc.toPosition(calcOffset + 2));
+        Hover hover = lspServer.hover(doc, doc.toPosition(calcOffset + 2));
 
         assertNotNull(hover);
         String md = hover.getMarkdownContent();
@@ -149,11 +149,11 @@ public class JsFunctionArgsAutoCompleteTest {
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import { calculateTotal } from './math';\n\ncalculateTotal(100, 0.05);\n";
-        LspDocument mainDoc = new LspDocument("file:///workspace/main.js", mainCode, "javascript", 1);
+        TextSnapshot mainDoc = new TextSnapshot("file:///workspace/main.js", 1, "javascript", mainCode);
 
         // Hover over 'calculateTotal' inside the import statement
         int importOffset = mainCode.indexOf("calculateTotal");
-        HoverInfo hover = lspServer.hover(mainDoc, mainDoc.toPosition(importOffset + 2));
+        Hover hover = lspServer.hover(mainDoc, mainDoc.toPosition(importOffset + 2));
 
         assertNotNull("Hover on import statement must resolve cross-file", hover);
         String md = hover.getMarkdownContent();
@@ -182,11 +182,11 @@ public class JsFunctionArgsAutoCompleteTest {
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import { calculateTotal } from './math';\n\ncalculateTotal(100, 0.05);\n";
-        LspDocument mainDoc = new LspDocument("file:///workspace/main.js", mainCode, "javascript", 1);
+        TextSnapshot mainDoc = new TextSnapshot("file:///workspace/main.js", 1, "javascript", mainCode);
 
         // Hover over 'calculateTotal' on the function call (line 2)
         int callOffset = mainCode.lastIndexOf("calculateTotal");
-        HoverInfo hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 2));
+        Hover hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 2));
 
         assertNotNull("Hover on function call must resolve cross-file", hover);
         String md = hover.getMarkdownContent();
@@ -211,10 +211,10 @@ public class JsFunctionArgsAutoCompleteTest {
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import { calculateTotal as total } from './math';\n\ntotal(100);\n";
-        LspDocument mainDoc = new LspDocument("file:///workspace/main.js", mainCode, "javascript", 1);
+        TextSnapshot mainDoc = new TextSnapshot("file:///workspace/main.js", 1, "javascript", mainCode);
 
         int callOffset = mainCode.lastIndexOf("total");
-        HoverInfo hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 1));
+        Hover hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 1));
 
         assertNotNull("Hover on aliased import must resolve cross-file", hover);
         String md = hover.getMarkdownContent();
@@ -238,10 +238,10 @@ public class JsFunctionArgsAutoCompleteTest {
         pIndex.updateDocumentSnapshot("file:///workspace/currency.js", currCode, "javascript");
 
         String mainCode = "import formatCurrency from './currency';\n\nformatCurrency(50);\n";
-        LspDocument mainDoc = new LspDocument("file:///workspace/main.js", mainCode, "javascript", 1);
+        TextSnapshot mainDoc = new TextSnapshot("file:///workspace/main.js", 1, "javascript", mainCode);
 
         int callOffset = mainCode.lastIndexOf("formatCurrency");
-        HoverInfo hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 2));
+        Hover hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 2));
 
         assertNotNull("Hover on default export must resolve cross-file", hover);
         String md = hover.getMarkdownContent();
@@ -267,10 +267,10 @@ public class JsFunctionArgsAutoCompleteTest {
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import * as math from './math';\n\nmath.multiply(10, 20);\n";
-        LspDocument mainDoc = new LspDocument("file:///workspace/main.js", mainCode, "javascript", 1);
+        TextSnapshot mainDoc = new TextSnapshot("file:///workspace/main.js", 1, "javascript", mainCode);
 
         int callOffset = mainCode.lastIndexOf("multiply");
-        HoverInfo hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 2));
+        Hover hover = lspServer.hover(mainDoc, mainDoc.toPosition(callOffset + 2));
 
         assertNotNull("Hover on namespace member must resolve cross-file", hover);
         String md = hover.getMarkdownContent();

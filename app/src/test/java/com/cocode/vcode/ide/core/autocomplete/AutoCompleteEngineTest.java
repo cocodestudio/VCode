@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.autocomplete;
 import android.content.Context;
 import org.robolectric.RuntimeEnvironment;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
 import org.junit.Test;

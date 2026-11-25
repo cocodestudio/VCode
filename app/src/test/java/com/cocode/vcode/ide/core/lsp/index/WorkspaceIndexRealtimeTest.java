@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.lsp.index;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.data.model.ProjectState;
@@ -92,27 +92,27 @@ public class WorkspaceIndexRealtimeTest {
         FileUtils.writeFile(scriptFile, "function initialCode() {}");
 
         // 1. Initial document state
-        LspDocument initialDoc = new LspDocument(scriptFile.getAbsolutePath(), "function initialCode() {}", "javascript", 1);
+        TextSnapshot initialDoc = new TextSnapshot(scriptFile.getAbsolutePath(), 1, "javascript", "function initialCode() {}");
         WorkspaceIndexService.getInstance().updateDocument(initialDoc);
 
-        LspDocument retrieved = WorkspaceIndexService.getInstance().getDocument(scriptFile.getAbsolutePath());
+        TextSnapshot retrieved = WorkspaceIndexService.getInstance().getDocument(scriptFile.getAbsolutePath());
         assertNotNull("WorkspaceIndexService must hold live document", retrieved);
-        assertEquals("function initialCode() {}", retrieved.text);
+        assertEquals("function initialCode() {}", retrieved.getText());
 
         // 2. Simulate user keystrokes typing a new function
         String liveKeystrokeText = "function liveTypingFunc(event) { return event.type; }\nconst API_URL = '/api';";
-        LspDocument updatedDoc = new LspDocument(scriptFile.getAbsolutePath(), liveKeystrokeText, "javascript", 2);
+        TextSnapshot updatedDoc = new TextSnapshot(scriptFile.getAbsolutePath(), 2, "javascript", liveKeystrokeText);
         WorkspaceIndexService.getInstance().updateDocument(updatedDoc);
 
-        LspDocument liveRetrieved = WorkspaceIndexService.getInstance().getDocument(scriptFile.getAbsolutePath());
+        TextSnapshot liveRetrieved = WorkspaceIndexService.getInstance().getDocument(scriptFile.getAbsolutePath());
         assertNotNull(liveRetrieved);
         assertEquals("In-memory document must reflect keystrokes immediately without disk save",
-                liveKeystrokeText, liveRetrieved.text);
+                liveKeystrokeText, liveRetrieved.getText());
 
         // 3. Verify ProjectIndex reflects live document text
-        LspDocument projectDoc = ProjectIndex.getInstance().getDocument(scriptFile.getAbsolutePath());
+        TextSnapshot projectDoc = ProjectIndex.getInstance().getDocument(scriptFile.getAbsolutePath());
         assertNotNull(projectDoc);
-        assertTrue(projectDoc.text.contains("liveTypingFunc"));
+        assertTrue(projectDoc.getText().contains("liveTypingFunc"));
     }
 
     @Test
@@ -127,9 +127,9 @@ public class WorkspaceIndexRealtimeTest {
         assertTrue(createdFile.exists());
 
         // Verify WorkspaceIndexService holds the live document snapshot
-        LspDocument doc = WorkspaceIndexService.getInstance().getDocument(createdFile.getAbsolutePath());
-        assertNotNull("WorkspaceIndexService must hold live LspDocument for newly created file", doc);
-        assertEquals(content, doc.text);
+        TextSnapshot doc = WorkspaceIndexService.getInstance().getDocument(createdFile.getAbsolutePath());
+        assertNotNull("WorkspaceIndexService must hold live TextSnapshot for newly created file", doc);
+        assertEquals(content, doc.getText());
 
         // Verify declared symbols are immediately queryable
         List<SymbolEntry> funcSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("trackEvent");
@@ -229,7 +229,7 @@ public class WorkspaceIndexRealtimeTest {
         FileUtils.writeFile(liveFile, v1);
 
         // Save/index initial version so baseline segment is on disk
-        WorkspaceIndexService.getInstance().updateDocument(new LspDocument(liveFile.getAbsolutePath(), v1, "javascript", 1));
+        WorkspaceIndexService.getInstance().updateDocument(new TextSnapshot(liveFile.getAbsolutePath(), 1, "javascript", v1));
         WorkspaceIndexService.getInstance().onFileSaved(liveFile.getAbsolutePath());
         pumpEvents();
 
@@ -242,7 +242,7 @@ public class WorkspaceIndexRealtimeTest {
 
         // Simulate keystroke edit: symbols must NOT disappear synchronously before the 150ms debounce runs
         String v2 = "export function stableAlpha() { return 1; }\nexport function typedBeta() { return 2; }";
-        WorkspaceIndexService.getInstance().updateDocument(new LspDocument(liveFile.getAbsolutePath(), v2, "javascript", 2));
+        WorkspaceIndexService.getInstance().updateDocument(new TextSnapshot(liveFile.getAbsolutePath(), 2, "javascript", v2));
 
         // Immediately at t=0ms, previous symbol must still be intact (no disappearing symbol flash)
         assertTrue("Previous symbol must not be wiped synchronously on keystroke",

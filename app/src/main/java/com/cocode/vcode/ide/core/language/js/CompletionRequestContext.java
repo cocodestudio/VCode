@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.language.js;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.io.File;
 import java.util.ArrayList;

@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.ArrayList;
 import java.util.Arrays;

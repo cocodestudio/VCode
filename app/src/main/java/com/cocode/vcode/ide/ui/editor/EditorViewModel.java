@@ -23,7 +23,7 @@ import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.refactor.FileReferenceUpdater;
@@ -808,7 +808,7 @@ public class EditorViewModel extends ViewModel {
 
                 String langId = FileType.fromFileName(name).getLspLanguageId();
                 WorkspaceIndexService.getInstance().updateDocument(
-                        new LspDocument(newFile.getAbsolutePath(), content, langId, 1)
+                        new TextSnapshot(newFile.getAbsolutePath(), 1, langId, content)
                 );
                 ProjectSymbolIndex.getInstance().updateFileSilently(newFile);
                 if (projectRoot != null) {
@@ -1365,8 +1365,8 @@ public class EditorViewModel extends ViewModel {
             String langId = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
             // Use version 1 so ProjectIndex.indexFile() knows this is a live editor snapshot
             // and will not overwrite it with a disk-read (version 0) document.
-            com.cocode.vcode.ide.core.lsp.LspDocument doc =
-                    new com.cocode.vcode.ide.core.lsp.LspDocument(ef.getFile().getAbsolutePath(), content, langId, 1);
+            TextSnapshot doc =
+                    new TextSnapshot(ef.getFile().getAbsolutePath(), 1, langId, content);
             com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().updateDocument(doc);
         }
     }

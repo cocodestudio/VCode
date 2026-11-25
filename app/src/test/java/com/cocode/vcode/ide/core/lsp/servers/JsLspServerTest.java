@@ -1,9 +1,9 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 
 import org.junit.Before;
@@ -17,6 +17,7 @@ import java.util.List;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
 
 @RunWith(RobolectricTestRunner.class)
 public class JsLspServerTest {
@@ -31,14 +32,14 @@ public class JsLspServerTest {
 
     @Test
     public void testDiagnostics() {
-        LspDocument doc = new LspDocument("/test.js", "const a = 1 / 0;", "javascript", 1);
-        List<Problem> problems = server.diagnostics(doc);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", "const a = 1 / 0;");
+        List<Diagnostic> problems = server.diagnostics(doc);
         
         assertNotNull(problems);
         boolean foundDivZero = false;
-        for (Problem p : problems) {
-            if (p.getMessage().toLowerCase().contains("division by zero") || 
-                p.getMessage().toLowerCase().contains("divide by zero")) {
+        for (Diagnostic d : problems) {
+            if (d.message.toLowerCase().contains("division by zero") || 
+                d.message.toLowerCase().contains("divide by zero")) {
                 foundDivZero = true;
             }
         }
@@ -48,16 +49,16 @@ public class JsLspServerTest {
     @Test
     public void testMemberCompletionConsole() {
         // "console." should suggest "log", "warn", etc.
-        LspDocument doc = new LspDocument("/test.js", "console.", "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", "console.");
         LspPosition pos = new LspPosition(0, 8); // at the dot
         
-        List<LspCompletionItem> items = server.completion(doc, pos);
+        List<CompletionItem> items = server.completion(doc, pos);
         
         assertNotNull(items);
         assertFalse(items.isEmpty());
         
         boolean foundLog = false;
-        for (LspCompletionItem item : items) {
+        for (CompletionItem item : items) {
             if ("log".equals(item.label)) foundLog = true;
         }
         assertTrue("Should suggest console.log", foundLog);
@@ -66,16 +67,16 @@ public class JsLspServerTest {
     @Test
     public void testMemberCompletionInferredArray() {
         // "const arr = []; arr." should suggest array methods
-        LspDocument doc = new LspDocument("/test.js", "const arr = [];\narr.", "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", "const arr = [];\narr.");
         LspPosition pos = new LspPosition(1, 4); // at the dot
         
-        List<LspCompletionItem> items = server.completion(doc, pos);
+        List<CompletionItem> items = server.completion(doc, pos);
         
         assertNotNull(items);
         assertFalse(items.isEmpty());
         
         boolean foundPush = false;
-        for (LspCompletionItem item : items) {
+        for (CompletionItem item : items) {
             if ("push".equals(item.label)) foundPush = true;
         }
         assertTrue("Should suggest array.push", foundPush);
@@ -84,9 +85,9 @@ public class JsLspServerTest {
     @Test
     public void testHoverInferredTypeNumber() {
         String code = "let result = ((10 - 6) * 3);";
-        LspDocument doc = new LspDocument("/test.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/test.js", 1, "javascript", code);
         int offset = code.indexOf("result");
-        com.cocode.vcode.ide.core.lsp.HoverInfo hover = server.hover(doc, new LspPosition(0, offset + 2));
+        Hover hover = server.hover(doc, new LspPosition(0, offset + 2));
         assertNotNull(hover);
         assertNotNull(hover.getMarkdownContent());
         assertTrue("Hover should render 'let result: number', but got: " + hover.getMarkdownContent(),
@@ -103,9 +104,9 @@ public class JsLspServerTest {
                 + "function getAvatar(user) {\n"
                 + "    return user?.profile?.avatar ?? 'default.png';\n"
                 + "}";
-        LspDocument doc = new LspDocument("/user.js", code, "javascript", 1);
+        TextSnapshot doc = new TextSnapshot("/user.js", 1, "javascript", code);
         int offset = code.indexOf("getAvatar");
-        com.cocode.vcode.ide.core.lsp.HoverInfo hover = server.hover(doc, doc.toPosition(offset + 2));
+        Hover hover = server.hover(doc, doc.toPosition(offset + 2));
         assertNotNull(hover);
         String md = hover.getMarkdownContent();
         assertNotNull(md);

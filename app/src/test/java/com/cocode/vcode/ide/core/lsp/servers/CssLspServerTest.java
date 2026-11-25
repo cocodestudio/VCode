@@ -1,15 +1,14 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
+import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
-import com.cocode.vcode.ide.core.model.Problem;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -37,13 +36,13 @@ public class CssLspServerTest {
 
     @Test
     public void testDiagnostics() {
-        LspDocument doc = new LspDocument("/test.css", ".class { color: red; color: blue; }", "css", 1);
-        List<Problem> problems = server.diagnostics(doc);
+        TextSnapshot doc = new TextSnapshot("/test.css", 1, "css", ".class { color: red; color: blue; }");
+        List<Diagnostic> problems = server.diagnostics(doc);
 
         assertNotNull(problems);
         boolean foundDuplicate = false;
-        for (Problem p : problems) {
-            if (p.getMessage().toLowerCase().contains("duplicate")) {
+        for (Diagnostic d : problems) {
+            if (d.message.toLowerCase().contains("duplicate")) {
                 foundDuplicate = true;
             }
         }
@@ -139,18 +138,18 @@ public class CssLspServerTest {
     public void testLegacyCssVariableCompletionFiltering() {
         String css = ":root { --bg-primary: #fff; --bg-secondary: #eee; --card-bg: #ccc; --text-color: #000; }\n"
                 + ".box { color: var(--bg";
-        LspDocument doc = new LspDocument("/workspace/legacy.css", css, "css", 1);
+        TextSnapshot doc = new TextSnapshot("/workspace/legacy.css", 1, "css", css);
         int charIdx = ".box { color: var(--bg".length();
-        List<LspCompletionItem> items = server.completion(doc, new com.cocode.vcode.ide.core.lsp.LspPosition(1, charIdx));
+        List<CompletionItem> items = server.completion(doc, new LspPosition(1, charIdx));
 
         assertNotNull(items);
         assertFalse(items.isEmpty());
         boolean hasBgPrimary = false;
         boolean hasTextColor = false;
-        for (LspCompletionItem item : items) {
+        for (CompletionItem item : items) {
             if ("--bg-primary".equals(item.label)) {
                 hasBgPrimary = true;
-                assertEquals(4, item.replaceLength);
+                assertEquals(4, item.getReplaceLength());
             }
             if ("--text-color".equals(item.label)) hasTextColor = true;
         }
@@ -158,9 +157,9 @@ public class CssLspServerTest {
         assertFalse("--text-color must not appear when typing --bg", hasTextColor);
 
         String nonMatchCss = ":root { --bg-primary: #fff; }\n.box { color: var(--hshsd";
-        LspDocument nonMatchDoc = new LspDocument("/workspace/legacy2.css", nonMatchCss, "css", 1);
+        TextSnapshot nonMatchDoc = new TextSnapshot("/workspace/legacy2.css", 1, "css", nonMatchCss);
         int nonMatchCharIdx = ".box { color: var(--hshsd".length();
-        List<LspCompletionItem> nonMatchItems = server.completion(nonMatchDoc, new com.cocode.vcode.ide.core.lsp.LspPosition(1, nonMatchCharIdx));
+        List<CompletionItem> nonMatchItems = server.completion(nonMatchDoc, new LspPosition(1, nonMatchCharIdx));
         assertNotNull(nonMatchItems);
         assertTrue("Legacy completions must also be empty for non-matching var queries", nonMatchItems.isEmpty());
     }

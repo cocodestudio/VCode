@@ -7,7 +7,7 @@ import com.cocode.vcode.ide.core.language.css.CssDefinitions;
 import com.cocode.vcode.ide.core.language.html.HtmlDefinitions;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.utils.ColorParser;
 
 import org.junit.After;

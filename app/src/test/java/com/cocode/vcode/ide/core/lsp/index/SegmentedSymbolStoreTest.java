@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -8,7 +8,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 
@@ -537,7 +537,7 @@ public class SegmentedSymbolStoreTest {
                 "svg[fill=\"#ffffff\"] { background: #1a2b3c; }\n" +
                 "@media (max-width: 600px) { .responsive-nav { display: block; } }\n" +
                 "#nav-bar { border-color: #000; }";
-        LspDocument cssDoc = new LspDocument("file:///test.css", css, "css", 1);
+        TextSnapshot cssDoc = new TextSnapshot("file:///test.css", 1, "css", css);
         List<SymbolEntry> cssSymbols = SymbolExtractor.extractSymbols(cssDoc);
 
         Set<String> cssNames = new HashSet<>();
@@ -561,7 +561,7 @@ public class SegmentedSymbolStoreTest {
         String html = "<div id=\"main-card\" class=\"card active 5rem .invalid\">\n" +
                 "  <span id=\"#fff\" class=\"btn\"></span>\n" +
                 "</div>";
-        LspDocument htmlDoc = new LspDocument("file:///test.html", html, "html", 1);
+        TextSnapshot htmlDoc = new TextSnapshot("file:///test.html", 1, "html", html);
         List<SymbolEntry> htmlSymbols = SymbolExtractor.extractSymbols(htmlDoc);
 
         Set<String> htmlIds = new HashSet<>();
@@ -588,7 +588,7 @@ public class SegmentedSymbolStoreTest {
         String js = "function calculateTotal(price) { return price; }\n" +
                 "class ShoppingCart {}\n" +
                 "const tax = 0.05;";
-        LspDocument jsDoc = new LspDocument("file:///test.js", js, "javascript", 1);
+        TextSnapshot jsDoc = new TextSnapshot("file:///test.js", 1, "javascript", js);
         List<SymbolEntry> jsSymbols = SymbolExtractor.extractSymbols(jsDoc);
 
         Set<String> jsNames = new HashSet<>();

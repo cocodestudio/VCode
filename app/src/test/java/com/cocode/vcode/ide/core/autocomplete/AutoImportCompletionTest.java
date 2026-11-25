@@ -7,7 +7,7 @@ import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.After;
 import org.junit.Before;
@@ -281,19 +281,21 @@ public class AutoImportCompletionTest {
     }
 
     @Test
-    public void testAutoImportPreservedAcrossLspConversion() {
-        CompletionItem legacy = new CompletionItem("calculateTotal", "calculateTotal", "Auto-import from utils/math.js", CompletionItem.Type.FUNCTION, 0);
-        legacy.setAutoImportPath("./utils/math");
-        legacy.setReplaceLength(4);
+    public void testAutoImportPreservedAcrossTextEditResolution() {
+        CompletionItem item = new CompletionItem("calculateTotal", "calculateTotal", "Auto-import from utils/math.js", CompletionItem.Type.FUNCTION, 0);
+        item.setAutoImportPath("./utils/math");
+        item.setReplaceLength(4);
 
-        java.util.List<com.cocode.vcode.ide.core.lsp.LspCompletionItem> converted =
-                com.cocode.vcode.ide.core.lsp.LspCompletionConverter.convert(Collections.singletonList(legacy));
-        assertEquals(1, converted.size());
-
-        com.cocode.vcode.ide.core.lsp.LspCompletionItem lspItem = converted.get(0);
-        assertEquals("calculateTotal", lspItem.label);
-        assertEquals("./utils/math", lspItem.getAutoImportPath());
-        assertEquals(4, lspItem.replaceLength);
+        CompletionItem resolved = item.withResolvedTextEdit(
+                new com.cocode.vcode.ide.core.service.TextSnapshot("/tmp/app.js", 1, "javascript", "calc"),
+                4,
+                com.cocode.vcode.ide.core.lsp.model.CompletionItemKind.FUNCTION,
+                null,
+                null
+        );
+        assertEquals("calculateTotal", resolved.label);
+        assertEquals("./utils/math", resolved.getAutoImportPath());
+        assertEquals(4, resolved.getReplaceLength());
     }
 
     @Test

@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.views;
 import android.content.Context;
 import android.view.View;
 
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 
 /**
  * Adapter and backward-compatible wrapper for {@link DocumentationPopup} operating in Signature mode.
@@ -32,7 +32,7 @@ public class SignatureHintPopup {
         return DocumentationPopup.extractMethodName(prefix);
     }
 
-    public void show(LspSignatureHelp help, View editorView, int cursorOffset) {
+    public void show(SignatureHelp help, View editorView, int cursorOffset) {
         if (delegate != null) {
             delegate.showSignature(help, editorView, cursorOffset);
         }

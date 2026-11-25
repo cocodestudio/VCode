@@ -6,6 +6,7 @@ import android.widget.Toast;
 import androidx.fragment.app.FragmentManager;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
@@ -34,7 +35,7 @@ public class EditorMenuHelper {
             FileType type = activeFile.getFileType();
             boolean isBinary = activeFile.isBinaryAsset();
 
-            boolean supportsPreview = type == FileType.CSV || type == FileType.SVG || type == FileType.MARKDOWN;
+            boolean supportsPreview = LanguageHub.getInstance().supportsInlinePreview(type);
             String relPath = activeFile.getRelativePath(viewModel.getProjectRoot());
             boolean isPreviewMode = supportsPreview && viewModel.getPreviewState(relPath);
 
@@ -57,7 +58,7 @@ public class EditorMenuHelper {
             if (!isVirtual) {
                 options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_arrow_right, activity.getString(R.string.vcode_go_to_line), callbacks::onGoToLine));
 
-                if (activeFile.getFileType() == FileType.HTML) {
+                if (LanguageHub.getInstance().isEmbeddedHost(activeFile.getFileType())) {
                     options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_scissors, activity.getString(R.string.vcode_cmd_extract_css), () -> callbacks.onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type.STYLE)));
                     options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_scissors, activity.getString(R.string.vcode_cmd_extract_js), () -> callbacks.onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type.SCRIPT)));
                 }

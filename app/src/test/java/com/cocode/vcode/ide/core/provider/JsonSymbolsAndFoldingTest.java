@@ -5,8 +5,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.cocode.vcode.ide.core.extension.JsonLanguageModule;
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
+import com.cocode.vcode.ide.core.language.json.JsonLanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
@@ -173,20 +174,19 @@ public class JsonSymbolsAndFoldingTest {
     }
 
     @Test
-    public void testJsonLanguageModuleRegistration() {
-        JsonLanguageModule module = new JsonLanguageModule();
-        assertEquals("json", module.getLanguageId());
-        assertTrue(module.getFileExtensions().contains("json"));
-        assertTrue(module.getFileExtensions().contains("jsonc"));
+    public void testJsonLanguagePluginRegistration() {
+        JsonLanguagePlugin plugin = new JsonLanguagePlugin();
+        assertEquals("json", plugin.getLanguageId());
+        assertTrue(plugin.getDescriptor().getExtensions().contains("json"));
+        assertTrue(plugin.getDescriptor().getExtensions().contains("jsonc"));
 
-        LanguageServiceProviderRegistry registry = new LanguageServiceProviderRegistry();
-        module.registerProviders(registry);
-
-        DocumentSymbolProvider registeredSymbolProvider = registry.getDocumentSymbolProvider("json");
+        LanguagePlugin.DocumentSymbolProvider registeredSymbolProvider =
+                LanguageHub.getInstance().getDocumentSymbolProvider("json");
         assertNotNull(registeredSymbolProvider);
         assertTrue(registeredSymbolProvider instanceof JsonDocumentSymbolProvider);
 
-        FoldingRangeProvider registeredFoldingProvider = registry.getFoldingRangeProvider("json");
+        LanguagePlugin.FoldingRangeProvider registeredFoldingProvider =
+                LanguageHub.getInstance().getFoldingRangeProvider("json");
         assertNotNull(registeredFoldingProvider);
         assertTrue(registeredFoldingProvider instanceof JsonFoldingRangeProvider);
     }

@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.lsp;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.css.CssLexer;
 import com.cocode.vcode.ide.core.language.css.CssParser;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
@@ -18,7 +19,10 @@ import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,7 +36,7 @@ import java.util.Set;
 /**
  * AST-driven, language-aware symbol extractor.
  * <p>
- * Parses a {@link LspDocument} and returns a list of {@link SymbolEntry} objects
+ * Parses a {@link com.cocode.vcode.ide.core.service.TextSnapshot} and returns a list of {@link SymbolEntry} objects
  * representing the declarations found in the file using AST engines.
  */
 public final class SymbolExtractor {
@@ -57,39 +61,27 @@ public final class SymbolExtractor {
     }
 
     /**
-     * Extracts symbols from the given document based on its language.
+     * Extracts symbols from the given document snapshot via {@link LanguageHub}.
      *
-     * @param doc the document to analyse
+     * @param snapshot the document snapshot to analyse
      * @return list of extracted symbols, never null
      */
-    public static List<SymbolEntry> extractSymbols(LspDocument doc) {
-        if (doc == null || doc.text == null || doc.text.isEmpty()) {
+    public static List<SymbolEntry> extractSymbols(TextSnapshot snapshot) {
+        if (snapshot == null || snapshot.getText().isEmpty()) {
             return new ArrayList<>();
         }
-
-        switch (doc.languageId) {
-            case "javascript":
-            case "typescript":
-                return extractJsSymbols(doc);
-            case "css":
-            case "scss":
-                return extractCssSymbols(doc);
-            case "html":
-                return extractHtmlSymbols(doc);
-            default:
-                return new ArrayList<>();
-        }
+        return LanguageHub.getInstance().extractSymbols(snapshot);
     }
 
     // -------------------------------------------------------------------------
     // JS / TS
     // -------------------------------------------------------------------------
 
-    private static List<SymbolEntry> extractJsSymbols(LspDocument doc) {
-        String text = doc.text;
+    public static List<SymbolEntry> extractJsSymbols(TextSnapshot snapshot) {
+        String text = snapshot.getText();
         TokenStream stream = JsLexer.tokenize(text);
         JsSyntaxTree tree = JsParser.parseTopLevel(text, stream);
-        return extractJsSymbolsFromTree(doc.uri, text, tree);
+        return extractJsSymbolsFromTree(snapshot.getUri(), text, tree);
     }
 
     /**
@@ -207,9 +199,10 @@ public final class SymbolExtractor {
     // CSS / SCSS
     // -------------------------------------------------------------------------
 
-    private static List<SymbolEntry> extractCssSymbols(LspDocument doc) {
+    public static List<SymbolEntry> extractCssSymbols(TextSnapshot snapshot) {
         List<SymbolEntry> results = new ArrayList<>();
-        String text = doc.text;
+        String text = snapshot.getText();
+        String uri = snapshot.getUri();
 
         CssTokenStream stream = CssLexer.tokenize(text);
         CssSyntaxTree tree = CssParser.parse(stream, text);
@@ -283,7 +276,7 @@ public final class SymbolExtractor {
                                 int absStart = selStart + symStartInSel;
                                 LspPosition pos = offsetToPosition(text, absStart);
                                 LspRange range = new LspRange(pos, new LspPosition(pos.line, pos.character + name.length()));
-                                results.add(new SymbolEntry(name, doc.uri, range, isClass ? SymbolEntry.KIND_CSS_CLASS : SymbolEntry.KIND_CSS_ID));
+                                results.add(new SymbolEntry(name, uri, range, isClass ? SymbolEntry.KIND_CSS_CLASS : SymbolEntry.KIND_CSS_ID));
                             }
                         }
                     } else {
@@ -302,7 +295,7 @@ public final class SymbolExtractor {
                     if (sib > 0 && sib < tree.nodeCount && tree.nodeType[sib] == CssSyntaxTree.N_VALUE) {
                         valText = tree.nodeValue[sib];
                     }
-                    results.add(new SymbolEntry(propName, doc.uri, range, SymbolEntry.KIND_CSS_VARIABLE, valText));
+                    results.add(new SymbolEntry(propName, uri, range, SymbolEntry.KIND_CSS_VARIABLE, valText));
                 }
             }
         }
@@ -314,9 +307,10 @@ public final class SymbolExtractor {
     // HTML
     // -------------------------------------------------------------------------
 
-    private static List<SymbolEntry> extractHtmlSymbols(LspDocument doc) {
+    public static List<SymbolEntry> extractHtmlSymbols(TextSnapshot snapshot) {
         List<SymbolEntry> results = new ArrayList<>();
-        String text = doc.text;
+        String text = snapshot.getText();
+        String uri = snapshot.getUri();
 
         HtmlTokenStream stream = HtmlLexer.tokenize(text);
         ParseResult result = HtmlParser.parse(text, stream);
@@ -344,7 +338,7 @@ public final class SymbolExtractor {
                         if (valOffset != -1 && valOffset < attrEnd) {
                             LspPosition pos = offsetToPosition(text, valOffset);
                             LspRange range = new LspRange(pos, new LspPosition(pos.line, pos.character + id.length()));
-                            results.add(new SymbolEntry(id, doc.uri, range, SymbolEntry.KIND_HTML_ID));
+                            results.add(new SymbolEntry(id, uri, range, SymbolEntry.KIND_HTML_ID));
                         }
                     }
                 } else if ("class".equalsIgnoreCase(attrName)) {
@@ -362,7 +356,7 @@ public final class SymbolExtractor {
                                     int clsOffset = quoteOffset + start;
                                     LspPosition pos = offsetToPosition(text, clsOffset);
                                     LspRange range = new LspRange(pos, new LspPosition(pos.line, pos.character + cls.length()));
-                                    results.add(new SymbolEntry(cls, doc.uri, range, SymbolEntry.KIND_CSS_CLASS));
+                                    results.add(new SymbolEntry(cls, uri, range, SymbolEntry.KIND_CSS_CLASS));
                                 }
                             }
                             start = j + 1;
@@ -381,7 +375,7 @@ public final class SymbolExtractor {
                     String scriptSnippet = (emb.startOffset >= 0 && emb.endOffset <= text.length() && emb.endOffset > emb.startOffset)
                             ? text.substring(emb.startOffset, emb.endOffset)
                             : text;
-                    List<SymbolEntry> scriptSyms = extractJsSymbolsFromTree(doc.uri, scriptSnippet, emb.result.tree);
+                    List<SymbolEntry> scriptSyms = extractJsSymbolsFromTree(uri, scriptSnippet, emb.result.tree);
                     for (SymbolEntry s : scriptSyms) {
                         LspPosition start = new LspPosition(s.range.start.line + baseLine, s.range.start.character);
                         LspPosition end = new LspPosition(s.range.end.line + baseLine, s.range.end.character);
@@ -396,7 +390,7 @@ public final class SymbolExtractor {
                 TokenStream jsStream = JsLexer.tokenize(block.content);
                 JsSyntaxTree jsTree = JsParser.parseTopLevel(block.content, jsStream);
                 if (jsTree != null) {
-                    List<SymbolEntry> scriptSyms = extractJsSymbolsFromTree(doc.uri, block.content, jsTree);
+                    List<SymbolEntry> scriptSyms = extractJsSymbolsFromTree(uri, block.content, jsTree);
                     for (SymbolEntry s : scriptSyms) {
                         LspPosition start = new LspPosition(s.range.start.line + block.startLine, s.range.start.character);
                         LspPosition end = new LspPosition(s.range.end.line + block.startLine, s.range.end.character);
@@ -414,30 +408,27 @@ public final class SymbolExtractor {
     // -------------------------------------------------------------------------
 
     /**
-     * Extracts structured {@link IndexSymbolEntry} records from a document for the segmented symbol store.
-     *
-     * @param doc          source document
-     * @param relativePath workspace-relative path (forward-slash normalized)
-     * @param fileId       catalog file identifier
-     * @return extracted index entries, never null
+     * Extracts structured {@link IndexSymbolEntry} records from a document snapshot for the
+     * segmented symbol store.
      */
-    public static List<IndexSymbolEntry> extractIndexEntries(LspDocument doc, String relativePath, int fileId) {
-        if (doc == null || doc.text == null || doc.text.isEmpty()) {
+    public static List<IndexSymbolEntry> extractIndexEntries(TextSnapshot snapshot, String relativePath, int fileId) {
+        if (snapshot == null || snapshot.getText().isEmpty()) {
             return Collections.emptyList();
         }
+        String text = snapshot.getText();
         String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
-        String langId = doc.languageId != null ? doc.languageId : "";
+        String langId = snapshot.getLanguageId();
         switch (langId) {
             case "javascript":
             case "typescript":
-                return extractJsIndexEntries(doc.text, rel, fileId, 0);
+                return extractJsIndexEntries(text, rel, fileId, 0);
             case "html":
-                return extractHtmlIndexEntries(doc.text, rel, fileId);
+                return extractHtmlIndexEntries(text, rel, fileId);
             case "css":
             case "scss":
-                return extractCssIndexEntries(doc.text, rel, fileId);
+                return extractCssIndexEntries(text, rel, fileId);
             default:
-                return extractIndexEntries(doc.uri, doc.text, rel, fileId);
+                return extractIndexEntries(snapshot.getUri(), text, rel, fileId);
         }
     }
 

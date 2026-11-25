@@ -4,8 +4,9 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
-import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -279,29 +280,7 @@ public class TextMateSnippetRegistry {
 
     @NonNull
     public static String normalizeLanguageId(@NonNull String languageId) {
-        String lang = languageId.toLowerCase(Locale.US).trim();
-        switch (lang) {
-            case "js":
-            case "javascript":
-                return "javascript";
-            case "ts":
-            case "typescript":
-                return "typescript";
-            case "html":
-            case "htm":
-                return "html";
-            case "css":
-            case "scss":
-            case "less":
-                return "css";
-            case "json":
-                return "json";
-            case "md":
-            case "markdown":
-                return "markdown";
-            default:
-                return lang;
-        }
+        return LanguageHub.getInstance().normalizeLanguageId(languageId);
     }
 
     /**

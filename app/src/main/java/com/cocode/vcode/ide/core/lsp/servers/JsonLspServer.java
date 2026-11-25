@@ -2,7 +2,8 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.json.JsonAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.json.JsonDocumentationProvider;
 import com.cocode.vcode.ide.core.language.json.JsonFormatter;
@@ -12,27 +13,20 @@ import com.cocode.vcode.ide.core.language.json.JsonParser;
 import com.cocode.vcode.ide.core.language.json.JsonSchemaManager;
 import com.cocode.vcode.ide.core.language.json.JsonSyntaxTree;
 import com.cocode.vcode.ide.core.language.json.JsonTokenStream;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.HoverInfo;
-import com.cocode.vcode.ide.core.lsp.LspCompletionConverter;
-import com.cocode.vcode.ide.core.lsp.LspCompletionItem;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspDocumentManager;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspRange;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
-import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -40,6 +34,9 @@ import com.cocode.vcode.ide.core.lsp.model.DocumentSymbolParams;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.InitializeParams;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
@@ -48,8 +45,10 @@ import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
-import com.cocode.vcode.ide.core.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -59,18 +58,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * In-process Language Server for JSON and JSONC files implementing full LSP 3.17 capabilities.
- *
- * <h3>Capabilities</h3>
- * <ul>
- *   <li><b>Document Synchronization</b>: didOpen, didChange, didSave, didClose with AST index updates.</li>
- *   <li><b>Completions</b>: Schema-driven completions for package.json, tsconfig.json, and general JSON.</li>
- *   <li><b>Diagnostics</b>: RFC 8259 strict vs JSONC linting, single root enforcement, and schema validation.</li>
- *   <li><b>Code Actions</b>: Add missing required schema fields, remove trailing commas, fix quotes, remove duplicate keys.</li>
- *   <li><b>Hover Documentation</b>: Rich schema markdown docs extracted from schemas and documentation providers.</li>
- *   <li><b>Document Symbols</b>: Hierarchical outline for objects, arrays, and properties.</li>
- *   <li><b>Formatting</b>: Full-document atomic TextEdit formatting with configurable indentation.</li>
- *   <li><b>Go to Definition</b>: Resolves file path string values to files in the project.</li>
- * </ul>
  */
 public final class JsonLspServer implements LspServer {
 
@@ -90,7 +77,7 @@ public final class JsonLspServer implements LspServer {
             .build();
 
     private final JsonAutoCompleteEngine completeEngine;
-    private final ConcurrentHashMap<String, LspDocument> openDocs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private ProjectIndex projectIndex;
 
@@ -150,38 +137,37 @@ public final class JsonLspServer implements LspServer {
     @Override
     public void didOpen(TextDocumentItem document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = new LspDocument(document.uri, document.text, document.languageId != null ? document.languageId : "json", document.version);
-        openDocs.put(document.uri, doc);
-        LspDocumentManager.getInstance().openDocument(document);
+        String langId = document.languageId != null ? document.languageId : "json";
+        openDocs.put(document.uri, new TextSnapshot(document.uri, document.version, langId, document.text));
     }
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> changes) {
         if (document == null || document.uri == null || changes == null) return;
-        LspDocument existing = getDocument(document.uri);
-        String currentText = existing != null ? existing.text : "";
+        TextSnapshot existing = getDocument(document.uri);
+        String currentText = existing != null ? existing.getText() : "";
 
         for (TextDocumentContentChangeEvent change : changes) {
             if (change.range != null && existing != null) {
                 int startOffset = existing.toOffset(change.range.start);
                 int endOffset = existing.toOffset(change.range.end);
                 if (startOffset >= 0 && endOffset >= startOffset && endOffset <= currentText.length()) {
-                    currentText = currentText.substring(0, startOffset) + (change.text != null ? change.text : "") + currentText.substring(endOffset);
+                    currentText = currentText.substring(0, startOffset)
+                            + (change.text != null ? change.text : "")
+                            + currentText.substring(endOffset);
                 }
             } else if (change.text != null) {
                 currentText = change.text;
             }
         }
 
-        LspDocument updated = new LspDocument(document.uri, currentText, "json", document.version);
-        openDocs.put(document.uri, updated);
-        LspDocumentManager.getInstance().updateDocument(document.uri, currentText, document.version);
+        openDocs.put(document.uri, new TextSnapshot(document.uri, document.version, "json", currentText));
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
         if (document == null || document.uri == null) return;
-        LspDocument doc = getDocument(document.uri);
+        TextSnapshot doc = getDocument(document.uri);
         if (doc != null) {
             openDocs.put(document.uri, doc);
         }
@@ -191,47 +177,54 @@ public final class JsonLspServer implements LspServer {
     public void didClose(TextDocumentIdentifier document) {
         if (document == null || document.uri == null) return;
         openDocs.remove(document.uri);
-        LspDocumentManager.getInstance().closeDocument(document.uri);
     }
 
-    public LspDocument getDocument(String uri) {
+    public TextSnapshot getDocument(String uri) {
         if (uri == null) return null;
-        LspDocument doc = openDocs.get(uri);
+        TextSnapshot doc = openDocs.get(uri);
         if (doc != null) return doc;
-        return LspDocumentManager.getInstance().getDocument(uri);
+        return DocumentStore.getInstance().getSnapshot(uri);
     }
 
     // -------------------------------------------------------------------------
-    // Completions (LSP 3.17 & Legacy)
+    // Completions (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
-    public List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> completion(CompletionParams params, CancellationToken token) {
+    public List<CompletionItem> completion(CompletionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) {
             return Collections.emptyList();
         }
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        return completionInternal(getDocument(params.textDocument.uri), params.position, token);
+    }
+
+    @Override
+    public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
+        return completionInternal(doc, pos, null);
+    }
+
+    private List<CompletionItem> completionInternal(TextSnapshot doc,
+                                                    LspPosition position,
+                                                    CancellationToken token) {
+        if (doc == null || position == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        int flatOffset = doc.toOffset(params.position);
-        if (flatOffset < 0) flatOffset = doc.text.length();
+        String text = doc.getText();
+        int flatOffset = doc.toOffset(position);
+        if (flatOffset < 0) flatOffset = text.length();
 
-        File docFile = doc.uri != null ? new File(doc.uri) : null;
-        if (docFile != null) {
-            completeEngine.setCurrentFile(docFile);
-        }
+        completeEngine.setCurrentFile(new File(doc.getUri()));
 
-        List<CompletionItem> suggestions = completeEngine.getSuggestions(doc.text, flatOffset);
+        List<CompletionItem> suggestions = completeEngine.getSuggestions(text, flatOffset);
         if (suggestions == null || suggestions.isEmpty()) {
             return Collections.emptyList();
         }
 
-        List<com.cocode.vcode.ide.core.lsp.model.CompletionItem> result = new ArrayList<>(suggestions.size());
+        List<CompletionItem> result = new ArrayList<>(suggestions.size());
         for (CompletionItem ci : suggestions) {
             if (token != null && token.isCancelled()) return Collections.emptyList();
             if (ci == null) continue;
-            result.add(LspCompletionConverter.toModelItem(ci, doc, flatOffset, mapModelKind(ci.getType())));
+            result.add(ci.withResolvedTextEdit(doc, flatOffset, mapModelKind(ci.getType()), null, null));
         }
         return result;
     }
@@ -252,96 +245,60 @@ public final class JsonLspServer implements LspServer {
         }
     }
 
-    @Override
-    public List<LspCompletionItem> completion(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null) return Collections.emptyList();
-
-        int flatOffset = doc.toOffset(pos);
-        if (flatOffset < 0) flatOffset = doc.text.length();
-
-        File docFile = doc.uri != null ? new File(doc.uri) : null;
-        if (docFile != null) {
-            completeEngine.setCurrentFile(docFile);
-        }
-        List<CompletionItem> legacy = completeEngine.getSuggestions(doc.text, flatOffset);
-        return convertCompletions(legacy);
-    }
-
-    public static List<LspCompletionItem> convertCompletions(List<CompletionItem> legacy) {
-        return LspCompletionConverter.convert(legacy);
-    }
-
     // -------------------------------------------------------------------------
-    // Diagnostics (LSP 3.17 & Legacy)
+    // Diagnostics (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<Diagnostic> diagnostics(DocumentDiagnosticParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        List<Problem> raw = diagnostics(doc);
-        if (raw == null || raw.isEmpty()) return Collections.emptyList();
-
-        List<Diagnostic> result = new ArrayList<>(raw.size());
-        for (Problem p : raw) {
-            int line = Math.max(0, p.getLine() - 1);
-            int col = Math.max(0, p.getColumn() - 1);
-            int len = Math.max(1, p.getLength());
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(line, col),
-                    new com.cocode.vcode.ide.core.lsp.model.LspPosition(line, col + len)
-            );
-            DiagnosticSeverity sev = mapSeverity(p.getSeverity());
-            String diagCode = p.getCode() != null ? p.getCode() : "";
-            result.add(new Diagnostic(range, sev, diagCode, "json", p.getMessage()));
-        }
-        return result;
+        return diagnostics(doc);
     }
 
     @Override
-    public List<Problem> diagnostics(LspDocument doc) {
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) {
+    public List<Diagnostic> diagnostics(TextSnapshot doc) {
+        if (doc == null || doc.getText().trim().isEmpty()) {
             return Collections.emptyList();
         }
 
         try {
-            File docFile = doc.uri != null ? new File(doc.uri) : null;
+            String uri = doc.getUri();
+            String text = doc.getText();
+            File docFile = new File(uri);
             List<Problem> problems = new ArrayList<>();
-            if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
+            if (NativeTreeSitterBridge.isAvailable()) {
                 try {
-                    String langId = (doc.uri != null && doc.uri.endsWith(".jsonc")) ? "jsonc" : "json";
-                    TextSnapshot snapshot = new TextSnapshot(doc.uri, doc.version, langId, doc.text);
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                                    .getOrComputeParseResult(doc.uri, snapshot, null);
-                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
-                            .getProblems(docFile, pr, doc.text);
+                    String langId = uri.endsWith(".jsonc") ? "jsonc" : "json";
+                    TextSnapshot parseSnapshot = langId.equals(doc.getLanguageId())
+                            ? doc
+                            : new TextSnapshot(uri, doc.getVersion(), langId, text);
+                    ParseResult pr = LanguageServiceFacade.getInstance()
+                            .getOrComputeParseResult(uri, parseSnapshot, null);
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, pr, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            List<Problem> jsonProblems = JsonLinter.analyze(docFile, doc.text);
+            List<Problem> jsonProblems = JsonLinter.analyze(docFile, text);
             if (jsonProblems != null) {
                 problems.addAll(jsonProblems);
             }
-            return com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine.deduplicateAndSort(docFile, problems);
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(docFile, problems);
+            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
+
+            List<Diagnostic> result = new ArrayList<>(deduped.size());
+            for (Problem p : deduped) {
+                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
+                result.add(new Diagnostic(d.range, d.severity, d.code, "json", d.message, d.tags, d.data, d.customQuickFixes));
+            }
+            return result;
         } catch (Throwable t) {
             return Collections.emptyList();
-        }
-    }
-
-    private DiagnosticSeverity mapSeverity(Problem.Severity severity) {
-        if (severity == null) return DiagnosticSeverity.INFORMATION;
-        switch (severity) {
-            case ERROR: return DiagnosticSeverity.ERROR;
-            case WARNING: return DiagnosticSeverity.WARNING;
-            case INFO: return DiagnosticSeverity.INFORMATION;
-            default: return DiagnosticSeverity.INFORMATION;
         }
     }
 
@@ -352,10 +309,12 @@ public final class JsonLspServer implements LspServer {
     @Override
     public List<CodeAction> codeAction(CodeActionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
+        String uri = doc.getUri();
+        String text = doc.getText();
         List<CodeAction> actions = new ArrayList<>();
         if (params.context != null && params.context.diagnostics != null) {
             for (Diagnostic diag : params.context.diagnostics) {
@@ -365,7 +324,7 @@ public final class JsonLspServer implements LspServer {
                 // 1. Missing required schema properties in package.json
                 if (msg.contains("Missing required property") || msg.contains("missing required property")) {
                     String propName = extractQuotedName(msg);
-                    int braceIdx = doc.text.indexOf('{');
+                    int braceIdx = text.indexOf('{');
                     if (braceIdx >= 0) {
                         String insertText;
                         if ("name".equals(propName)) {
@@ -375,9 +334,9 @@ public final class JsonLspServer implements LspServer {
                         } else {
                             insertText = "\n  \"" + propName + "\": \"\",";
                         }
-                        com.cocode.vcode.ide.core.lsp.model.LspPosition insPos = doc.toModelPosition(braceIdx + 1);
-                        TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(insPos, insPos), insertText);
-                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                        LspPosition insPos = doc.toPosition(braceIdx + 1);
+                        TextEdit edit = new TextEdit(new LspRange(insPos, insPos), insertText);
+                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                         actions.add(new CodeAction("Add missing required property '" + propName + "'",
                                 CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
                     }
@@ -387,17 +346,17 @@ public final class JsonLspServer implements LspServer {
                 if (msg.toLowerCase().contains("trailing comma")) {
                     int startOffset = doc.toOffset(diag.range.start);
                     int endOffset = doc.toOffset(diag.range.end);
-                    if (startOffset >= 0 && startOffset < doc.text.length()) {
+                    if (startOffset >= 0 && startOffset < text.length()) {
                         int commaIdx = -1;
-                        for (int k = startOffset; k <= Math.min(doc.text.length() - 1, endOffset); k++) {
-                            if (doc.text.charAt(k) == ',') {
+                        for (int k = startOffset; k <= Math.min(text.length() - 1, endOffset); k++) {
+                            if (text.charAt(k) == ',') {
                                 commaIdx = k;
                                 break;
                             }
                         }
                         if (commaIdx == -1) {
-                            for (int k = Math.max(0, startOffset - 2); k <= Math.min(doc.text.length() - 1, startOffset + 2); k++) {
-                                if (doc.text.charAt(k) == ',') {
+                            for (int k = Math.max(0, startOffset - 2); k <= Math.min(text.length() - 1, startOffset + 2); k++) {
+                                if (text.charAt(k) == ',') {
                                     commaIdx = k;
                                     break;
                                 }
@@ -405,13 +364,11 @@ public final class JsonLspServer implements LspServer {
                         }
                         if (commaIdx >= 0) {
                             int delEnd = commaIdx + 1;
-                            while (delEnd < doc.text.length() && (doc.text.charAt(delEnd) == ' ' || doc.text.charAt(delEnd) == '\t')) {
+                            while (delEnd < text.length() && (text.charAt(delEnd) == ' ' || text.charAt(delEnd) == '\t')) {
                                 delEnd++;
                             }
-                            com.cocode.vcode.ide.core.lsp.model.LspPosition pStart = doc.toModelPosition(commaIdx);
-                            com.cocode.vcode.ide.core.lsp.model.LspPosition pEnd = doc.toModelPosition(delEnd);
-                            TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(pStart, pEnd), "");
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                            TextEdit edit = new TextEdit(doc.toRange(commaIdx, delEnd), "");
+                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                             actions.add(new CodeAction("Remove trailing comma",
                                     CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
                         }
@@ -422,19 +379,19 @@ public final class JsonLspServer implements LspServer {
                 if (msg.contains("double quotes") || msg.contains("Strings must use double quotes")) {
                     int startOffset = doc.toOffset(diag.range.start);
                     int endOffset = doc.toOffset(diag.range.end);
-                    if (startOffset >= 0 && endOffset > startOffset && endOffset <= doc.text.length()) {
-                        String target = doc.text.substring(startOffset, endOffset);
+                    if (startOffset >= 0 && endOffset > startOffset && endOffset <= text.length()) {
+                        String target = text.substring(startOffset, endOffset);
                         if (target.startsWith("'") && target.endsWith("'") && target.length() >= 2) {
                             String inner = target.substring(1, target.length() - 1);
                             String converted = "\"" + inner.replace("\"", "\\\"") + "\"";
                             TextEdit edit = new TextEdit(diag.range, converted);
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                             actions.add(new CodeAction("Convert single quotes to valid double quotes",
                                     CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
                         } else if (!target.startsWith("\"")) {
                             String converted = "\"" + target + "\"";
                             TextEdit edit = new TextEdit(diag.range, converted);
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                             actions.add(new CodeAction("Enclose key in double quotes",
                                     CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
                         }
@@ -444,15 +401,13 @@ public final class JsonLspServer implements LspServer {
                 // 4. Remove duplicate key
                 if (msg.contains("Duplicate object key")) {
                     int startOffset = doc.toOffset(diag.range.start);
-                    int lineStart = doc.text.lastIndexOf('\n', startOffset);
+                    int lineStart = text.lastIndexOf('\n', startOffset);
                     lineStart = (lineStart == -1) ? 0 : lineStart + 1;
-                    int lineEnd = doc.text.indexOf('\n', startOffset);
-                    lineEnd = (lineEnd == -1) ? doc.text.length() : lineEnd + 1;
+                    int lineEnd = text.indexOf('\n', startOffset);
+                    lineEnd = (lineEnd == -1) ? text.length() : lineEnd + 1;
 
-                    com.cocode.vcode.ide.core.lsp.model.LspPosition pStart = doc.toModelPosition(lineStart);
-                    com.cocode.vcode.ide.core.lsp.model.LspPosition pEnd = doc.toModelPosition(lineEnd);
-                    TextEdit edit = new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(pStart, pEnd), "");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.uri, Collections.singletonList(edit)));
+                    TextEdit edit = new TextEdit(doc.toRange(lineStart, lineEnd), "");
+                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
                     String keyName = extractQuotedName(msg);
                     actions.add(new CodeAction("Remove duplicate key" + (!keyName.isEmpty() ? " '" + keyName + "'" : ""),
                             CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
@@ -478,81 +433,49 @@ public final class JsonLspServer implements LspServer {
     }
 
     // -------------------------------------------------------------------------
-    // Hover Documentation (LSP 3.17 & Legacy)
+    // Hover Documentation (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public Hover hover(HoverParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return null;
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return null;
         if (token != null && token.isCancelled()) return null;
-
-        int offset = doc.toOffset(params.position);
-        if (offset < 0 || offset > doc.text.length()) return null;
-
-        // Walk backward to find opening quote
-        int start = offset;
-        while (start > 0 && doc.text.charAt(start - 1) != '"' && doc.text.charAt(start - 1) != '\'' && doc.text.charAt(start - 1) != '\n') {
-            start--;
-        }
-        if (start <= 0 || (doc.text.charAt(start - 1) != '"' && doc.text.charAt(start - 1) != '\'')) return null;
-
-        // Walk forward to find closing quote
-        char openQuote = doc.text.charAt(start - 1);
-        int end = offset;
-        while (end < doc.text.length() && doc.text.charAt(end) != openQuote && doc.text.charAt(end) != '\n') {
-            end++;
-        }
-        if (end >= doc.text.length() || doc.text.charAt(end) != openQuote) return null;
-
-        String key = doc.text.substring(start, end);
-        File docFile = doc.uri != null ? new File(doc.uri) : null;
-
-        // Check schema documentation first
-        String md = JsonSchemaManager.getHoverDocumentation(docFile, doc.uri, key, null);
-        if (md == null) {
-            md = JsonDocumentationProvider.getPropertyDoc(doc.uri, key);
-        }
-
-        if (md != null) {
-            com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                    doc.toModelPosition(start - 1),
-                    doc.toModelPosition(end + 1)
-            );
-            return new Hover(new MarkupContent("markdown", md), range);
-        }
-        return null;
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        return doc != null ? hover(doc, params.position) : null;
     }
 
     @Override
-    public HoverInfo hover(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public Hover hover(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
+        String text = doc.getText();
+        String uri = doc.getUri();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > doc.text.length()) return null;
+        if (offset < 0 || offset > text.length()) return null;
 
         int start = offset;
-        while (start > 0 && doc.text.charAt(start - 1) != '"' && doc.text.charAt(start - 1) != '\n') {
+        while (start > 0 && text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\'' && text.charAt(start - 1) != '\n') {
             start--;
         }
-        if (start <= 0 || doc.text.charAt(start - 1) != '"') return null;
+        if (start <= 0 || (text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\'')) return null;
 
+        char openQuote = text.charAt(start - 1);
         int end = offset;
-        while (end < doc.text.length() && doc.text.charAt(end) != '"' && doc.text.charAt(end) != '\n') {
+        while (end < text.length() && text.charAt(end) != openQuote && text.charAt(end) != '\n') {
             end++;
         }
-        if (end >= doc.text.length() || doc.text.charAt(end) != '"') return null;
+        if (end >= text.length() || text.charAt(end) != openQuote) return null;
 
-        String key = doc.text.substring(start, end);
-        File docFile = doc.uri != null ? new File(doc.uri) : null;
-        String md = JsonSchemaManager.getHoverDocumentation(docFile, doc.uri, key, null);
+        String key = text.substring(start, end);
+        File docFile = new File(uri);
+
+        String md = JsonSchemaManager.getHoverDocumentation(docFile, uri, key, null);
         if (md == null) {
-            md = JsonDocumentationProvider.getPropertyDoc(doc.uri, key);
+            md = JsonDocumentationProvider.getPropertyDoc(uri, key);
         }
 
         if (md != null) {
-            LspRange range = new LspRange(doc.toPosition(start - 1), doc.toPosition(end + 1));
-            return new HoverInfo(range, md);
+            LspRange range = doc.toRange(start - 1, end + 1);
+            return new Hover(MarkupContent.markdown(md), range);
         }
         return null;
     }
@@ -564,14 +487,15 @@ public final class JsonLspServer implements LspServer {
     @Override
     public List<DocumentSymbol> documentSymbol(DocumentSymbolParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.trim().isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().trim().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        File docFile = doc.uri != null ? new File(doc.uri) : null;
+        String text = doc.getText();
+        File docFile = new File(doc.getUri());
         boolean isJsonc = JsonLinter.isJsoncMode(docFile);
-        JsonTokenStream stream = JsonLexer.tokenize(doc.text);
-        JsonSyntaxTree tree = JsonParser.parse(stream, doc.text, isJsonc);
+        JsonTokenStream stream = JsonLexer.tokenize(text);
+        JsonSyntaxTree tree = JsonParser.parse(stream, text, isJsonc);
         if (tree == null) return Collections.emptyList();
 
         List<DocumentSymbol> symbols = new ArrayList<>();
@@ -598,7 +522,7 @@ public final class JsonLspServer implements LspServer {
         return symbols;
     }
 
-    private DocumentSymbol buildDocumentSymbol(JsonSyntaxTree tree, int node, LspDocument doc) {
+    private DocumentSymbol buildDocumentSymbol(JsonSyntaxTree tree, int node, TextSnapshot doc) {
         if (node <= 0 || node >= tree.nodeCount) return null;
         byte type = tree.nodeType[node];
         String rawName = tree.nodeName[node];
@@ -657,16 +581,11 @@ public final class JsonLspServer implements LspServer {
             name = "element";
         }
 
-        int start = Math.max(0, Math.min(tree.nodeStart[node], doc.text.length()));
-        int end = Math.max(start, Math.min(tree.nodeEnd[node], doc.text.length()));
-        com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                doc.toModelPosition(start),
-                doc.toModelPosition(end)
-        );
-        com.cocode.vcode.ide.core.lsp.model.LspRange selRange = new com.cocode.vcode.ide.core.lsp.model.LspRange(
-                doc.toModelPosition(start),
-                doc.toModelPosition(Math.min(start + name.length(), end))
-        );
+        int len = doc.length();
+        int start = Math.max(0, Math.min(tree.nodeStart[node], len));
+        int end = Math.max(start, Math.min(tree.nodeEnd[node], len));
+        LspRange range = doc.toRange(start, end);
+        LspRange selRange = doc.toRange(start, Math.min(start + name.length(), end));
 
         List<DocumentSymbol> children = new ArrayList<>();
         if (type == JsonSyntaxTree.N_KEY) {
@@ -702,60 +621,55 @@ public final class JsonLspServer implements LspServer {
     @Override
     public List<TextEdit> formatting(DocumentFormattingParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null || doc.text.isEmpty()) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        String formatted = new JsonFormatter().format(doc.text);
-        if (formatted != null && !doc.text.endsWith("\n") && formatted.endsWith("\n")) {
+        String text = doc.getText();
+        String formatted = new JsonFormatter().format(text);
+        if (formatted != null && !text.endsWith("\n") && formatted.endsWith("\n")) {
             formatted = formatted.substring(0, formatted.length() - 1);
         }
-        if (formatted == null || formatted.equals(doc.text)) return Collections.emptyList();
+        if (formatted == null || formatted.equals(text)) return Collections.emptyList();
 
-        com.cocode.vcode.ide.core.lsp.model.LspPosition start = new com.cocode.vcode.ide.core.lsp.model.LspPosition(0, 0);
-        com.cocode.vcode.ide.core.lsp.model.LspPosition end = doc.toModelPosition(doc.text.length());
-        return Collections.singletonList(new TextEdit(new com.cocode.vcode.ide.core.lsp.model.LspRange(start, end), formatted));
+        return Collections.singletonList(new TextEdit(doc.toRange(0, text.length()), formatted));
     }
 
     // -------------------------------------------------------------------------
-    // Go to Definition (LSP 3.17 & Legacy)
+    // Go to Definition (LSP 3.17)
     // -------------------------------------------------------------------------
 
     @Override
     public List<LspLocation> definition(DefinitionParams params, CancellationToken token) {
         if (params == null || params.textDocument == null || params.position == null) return Collections.emptyList();
-        LspDocument doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.text == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
-        LspLocation loc = definition(doc, new LspPosition(params.position.line, params.position.character));
+        LspLocation loc = definition(doc, params.position);
         return loc != null ? Collections.singletonList(loc) : Collections.emptyList();
     }
 
     @Override
-    public LspLocation definition(LspDocument doc, LspPosition pos) {
-        if (doc == null || doc.text == null || pos == null) return null;
+    public LspLocation definition(TextSnapshot doc, LspPosition pos) {
+        if (doc == null || pos == null) return null;
 
-        String value = extractStringValueAtCursor(doc.text, doc.toOffset(pos));
+        String value = extractStringValueAtCursor(doc.getText(), doc.toOffset(pos));
         if (value == null || value.isEmpty()) return null;
 
-        // Path-based definition
         if (!value.startsWith("./") && !value.startsWith("../") && !value.startsWith("/")) {
             return null;
         }
 
-        String projectRoot = ProjectIndex.getInstance() != null ? ProjectIndex.getInstance().getProjectRoot() : null;
-        if (doc.uri == null) return null;
-
-        java.io.File base = new java.io.File(doc.uri).getParentFile();
+        File base = new File(doc.getUri()).getParentFile();
         if (base == null) return null;
-        java.io.File target = new java.io.File(base, value);
+        File target = new File(base, value);
 
         if (target.exists() && target.isFile()) {
             return new LspLocation(target.getAbsolutePath(), new LspRange(0, 0, 0, 0));
         }
         for (String ext : new String[]{".js", ".ts", ".json", ".html", ".css", ".d.ts"}) {
-            java.io.File withExt = new java.io.File(target.getAbsolutePath() + ext);
+            File withExt = new File(target.getAbsolutePath() + ext);
             if (withExt.exists()) {
                 return new LspLocation(withExt.getAbsolutePath(), new LspRange(0, 0, 0, 0));
             }
@@ -778,20 +692,5 @@ public final class JsonLspServer implements LspServer {
         }
         if (end >= text.length() || text.charAt(end) != quote) return null;
         return text.substring(start + 1, end);
-    }
-
-    @Override
-    public List<LspLocation> references(LspDocument doc, LspPosition pos) {
-        return Collections.emptyList();
-    }
-
-    @Override
-    public LspSignatureHelp signatureHelp(LspDocument doc, LspPosition pos) {
-        return null;
-    }
-
-    @Override
-    public List<LspLocation> rename(LspDocument doc, LspPosition pos) {
-        return Collections.emptyList();
     }
 }

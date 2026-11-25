@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
 
-import com.cocode.vcode.ide.core.lsp.LspDocument;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 
 import org.junit.After;
@@ -74,10 +74,10 @@ public class WorkspaceIndexMemoryEvictionTest {
         assertFalse(symbols.isEmpty());
 
         // Fallback check: lazy reading from disk on demand
-        LspDocument readDoc = indexService.getDocument(firstFile.getAbsolutePath());
+        TextSnapshot readDoc = indexService.getDocument(firstFile.getAbsolutePath());
         assertNotNull(readDoc);
-        assertNotNull(readDoc.text);
-        assertTrue(readDoc.text.contains("func0"));
+        assertNotNull(readDoc.getText());
+        assertTrue(readDoc.getText().contains("func0"));
 
         // Confirm lazy read does not re-pollute the resident documents map
         assertEquals(0, indexService.documents.size());
@@ -96,9 +96,9 @@ public class WorkspaceIndexMemoryEvictionTest {
         assertFalse(indexService.documents.containsKey(uri));
 
         // Verify fallback reader accurately returns disk content
-        LspDocument diskDoc = indexService.getDocument(uri);
+        TextSnapshot diskDoc = indexService.getDocument(uri);
         assertNotNull(diskDoc);
-        assertTrue(diskDoc.text.contains("func0"));
+        assertTrue(diskDoc.getText().contains("func0"));
     }
 
     @Test

@@ -2,9 +2,9 @@ package com.cocode.vcode.ide.core.service;
 
 import android.os.Looper;
 
-import com.cocode.vcode.ide.core.extension.LanguageExtensionRegistry;
-import com.cocode.vcode.ide.core.extension.LanguageModule;
-import com.cocode.vcode.ide.core.extension.LanguageServiceProviderRegistry;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
@@ -52,40 +52,29 @@ public class LanguageServiceFacadeDispatchTest {
         documentStore.clear();
         facade = LanguageServiceFacade.getInstance();
 
-        // Register a mock module for custom test assertions
-        LanguageExtensionRegistry.getInstance().registerModule(new LanguageModule() {
-            @Override
-            public String getLanguageId() {
-                return "testlang";
-            }
+        LanguageHub hub = LanguageHub.getInstance();
+        hub.registerDescriptor(LanguageDescriptor.builder("testlang")
+                .addExtension("testlang")
+                .build());
 
-            @Override
-            public List<String> getFileExtensions() {
-                return Collections.singletonList("testlang");
-            }
+        hub.registerCompletionProvider("testlang", (snapshot, position, token) -> {
+            if (token != null && token.isCancelled()) return Collections.emptyList();
+            List<CompletionItem> items = new ArrayList<>();
+            items.add(new CompletionItem("testSymbol", "testSymbol()", CompletionItemKind.FUNCTION, "test symbol"));
+            return items;
+        });
 
-            @Override
-            public void registerProviders(LanguageServiceProviderRegistry registry) {
-                registry.registerCompletionProvider("testlang", (snapshot, position, token) -> {
-                    if (token != null && token.isCancelled()) return Collections.emptyList();
-                    List<CompletionItem> items = new ArrayList<>();
-                    items.add(new CompletionItem("testSymbol", "testSymbol()", CompletionItemKind.FUNCTION, "test symbol"));
-                    return items;
-                });
-
-                registry.registerDiagnosticProvider("testlang", (snapshot, token) -> {
-                    if (token != null && token.isCancelled()) return Collections.emptyList();
-                    List<Diagnostic> diags = new ArrayList<>();
-                    diags.add(new Diagnostic(
-                            new LspRange(new LspPosition(0, 0), new LspPosition(0, 4)),
-                            DiagnosticSeverity.WARNING,
-                            "TEST_WARN",
-                            "testlang",
-                            "Sample warning"
-                    ));
-                    return diags;
-                });
-            }
+        hub.registerDiagnosticProvider("testlang", (snapshot, token) -> {
+            if (token != null && token.isCancelled()) return Collections.emptyList();
+            List<Diagnostic> diags = new ArrayList<>();
+            diags.add(new Diagnostic(
+                    new LspRange(new LspPosition(0, 0), new LspPosition(0, 4)),
+                    DiagnosticSeverity.WARNING,
+                    "TEST_WARN",
+                    "testlang",
+                    "Sample warning"
+            ));
+            return diags;
         });
     }
 
@@ -94,6 +83,7 @@ public class LanguageServiceFacadeDispatchTest {
         if (facade != null) {
             facade.shutdown();
         }
+        LanguageHub.getInstance().reset();
     }
 
     @Test

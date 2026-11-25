@@ -12,7 +12,7 @@ import androidx.annotation.NonNull;
  * {@code json_snippets.json}). The JSON entry's {@code snippet} or
  * {@code insertText} field is stored as {@link #insertText}; the
  * {@code detail} is a human-readable short description; {@code type}
- * is the {@link com.cocode.vcode.ide.core.model.CompletionItem.Type}
+ * is the {@link com.cocode.vcode.ide.core.lsp.model.CompletionItem.Type}
  * that this entry should be rendered as.
  *
  * <p>The instance is intentionally immutable and intentionally NOT
