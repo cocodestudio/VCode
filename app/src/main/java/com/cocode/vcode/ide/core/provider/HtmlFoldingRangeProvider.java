@@ -8,8 +8,11 @@ import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
@@ -37,32 +40,31 @@ public final class HtmlFoldingRangeProvider implements FoldingRangeProvider {
         }
 
         try {
-            com.cocode.vcode.ide.core.language.ParseResult pr = null;
-            try {
-                pr = com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
-
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-                int[] nativeRanges = com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeGetFoldingRanges(pr.getNativeTreeHandle());
-                if (nativeRanges != null && nativeRanges.length > 0) {
-                    List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
-                    Set<Long> seenRanges = new HashSet<>();
-                    for (int i = 0; i < nativeRanges.length; i += 2) {
-                        int startLine = nativeRanges[i];
-                        int endLine = nativeRanges[i + 1];
-                        if (endLine > startLine) {
-                            long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
-                            if (seenRanges.add(key)) {
-                                ranges.add(new FoldingRange(startLine, endLine));
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        int[] nativeRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(lease.nativeTreePtr());
+                        if (nativeRanges != null && nativeRanges.length > 0) {
+                            List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
+                            Set<Long> seenRanges = new HashSet<>();
+                            for (int i = 0; i < nativeRanges.length; i += 2) {
+                                int startLine = nativeRanges[i];
+                                int endLine = nativeRanges[i + 1];
+                                if (endLine > startLine) {
+                                    long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
+                                    if (seenRanges.add(key)) {
+                                        ranges.add(new FoldingRange(startLine, endLine));
+                                    }
+                                }
                             }
+                            if (text.contains("<!--")) {
+                                extractHtmlComments(text, snapshot, ranges, seenRanges, token);
+                            }
+                            return ranges;
                         }
                     }
-                    if (text.contains("<!--")) {
-                        extractHtmlComments(text, snapshot, ranges, seenRanges, token);
-                    }
-                    return ranges;
+                } catch (Throwable ignored) {
                 }
             }
 

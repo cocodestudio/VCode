@@ -3,7 +3,8 @@ package com.cocode.vcode.ide.core.provider;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -37,72 +38,58 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
         }
 
         try {
-            ParseResult pr = null;
-            try {
-                pr = LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                        NativeTreeSitterBridge.nativeExtractSymbols(lease.nativeTreePtr(), (descriptors, names) -> {
+                            reconstructMarkdownSymbols(descriptors, names, nativeSymbols);
+                        });
 
-            // Zero-copy direct native Tree-sitter query path
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
-                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
-                NativeTreeSitterBridge.nativeExtractSymbols(pr.getNativeTreeHandle(), (descriptors, names) -> {
-                    reconstructMarkdownSymbols(descriptors, names, nativeSymbols);
-                });
-
-                // Extract embedded injection symbols from fenced code blocks
-                try {
-                    com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor[] injections =
-                            NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
-                    if (injections != null && injections.length > 0) {
-                        for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
-                            try {
-                                if (inj != null && inj.getNativeTreeHandle() != 0L) {
-                                    NativeTreeSitterBridge.nativeExtractSymbols(inj.getNativeTreeHandle(), (subDesc, subNames) -> {
-                                        if (subDesc == null || subNames == null) return;
-                                        int subCount = Math.min(subDesc.length / 8, subNames.length);
-                                        for (int s = 0; s < subCount; s++) {
-                                            int base = s * 8;
-                                            int sKind = subDesc[base + 0];
-                                            int sRow = subDesc[base + 1];
-                                            int sCol = subDesc[base + 2];
-                                            int eRow = subDesc[base + 3];
-                                            int eCol = subDesc[base + 4];
-                                            String sName = subNames[s];
-                                            if (sName == null || sName.isEmpty()) sName = "embedded";
-                                            SymbolKind kind = SymbolKind.fromValue(sKind);
-                                            LspRange r = new LspRange(new LspPosition(sRow, sCol), new LspPosition(eRow, eCol));
-                                            DocumentSymbol childSymbol = new DocumentSymbol(
-                                                    sName + " [" + inj.getLanguageId() + "]",
-                                                    "[" + inj.getLanguageId() + "]",
-                                                    kind,
-                                                    null,
-                                                    r,
-                                                    r,
-                                                    new ArrayList<>()
-                                            );
-                                            DocumentSymbol targetParent = findDeepestContainingSymbol(nativeSymbols, sRow, sCol, eRow, eCol);
-                                            if (targetParent != null && targetParent.children != null) {
-                                                targetParent.children.add(childSymbol);
-                                            } else {
-                                                nativeSymbols.add(childSymbol);
-                                            }
-                                        }
-                                    });
-                                }
-                            } finally {
-                                if (inj != null) {
-                                    inj.close();
-                                }
+                        // Reuse cached embedded sub-trees from fenced code blocks
+                        for (EmbeddedSubTree inj : lease.embeddedTrees()) {
+                            if (inj == null || inj.getNativeTreePtr() == 0L) {
+                                continue;
                             }
+                            NativeTreeSitterBridge.nativeExtractSymbols(inj.getNativeTreePtr(), (subDesc, subNames) -> {
+                                if (subDesc == null || subNames == null) return;
+                                int subCount = Math.min(subDesc.length / 8, subNames.length);
+                                for (int s = 0; s < subCount; s++) {
+                                    int base = s * 8;
+                                    int sKind = subDesc[base + 0];
+                                    int sRow = subDesc[base + 1];
+                                    int sCol = subDesc[base + 2];
+                                    int eRow = subDesc[base + 3];
+                                    int eCol = subDesc[base + 4];
+                                    String sName = subNames[s];
+                                    if (sName == null || sName.isEmpty()) sName = "embedded";
+                                    SymbolKind kind = SymbolKind.fromValue(sKind);
+                                    LspRange r = new LspRange(new LspPosition(sRow, sCol), new LspPosition(eRow, eCol));
+                                    DocumentSymbol childSymbol = new DocumentSymbol(
+                                            sName + " [" + inj.getLanguageId() + "]",
+                                            "[" + inj.getLanguageId() + "]",
+                                            kind,
+                                            null,
+                                            r,
+                                            r,
+                                            new ArrayList<>()
+                                    );
+                                    DocumentSymbol targetParent = findDeepestContainingSymbol(nativeSymbols, sRow, sCol, eRow, eCol);
+                                    if (targetParent != null && targetParent.children != null) {
+                                        targetParent.children.add(childSymbol);
+                                    } else {
+                                        nativeSymbols.add(childSymbol);
+                                    }
+                                }
+                            });
+                        }
+
+                        if (!nativeSymbols.isEmpty()) {
+                            return nativeSymbols;
                         }
                     }
                 } catch (Throwable ignored) {
-                }
-
-                if (!nativeSymbols.isEmpty()) {
-                    return nativeSymbols;
                 }
             }
 

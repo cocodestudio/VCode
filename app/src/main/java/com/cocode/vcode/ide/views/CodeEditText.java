@@ -38,6 +38,7 @@ import androidx.core.view.GestureDetectorCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxHighlighter;
 import com.cocode.vcode.ide.core.lsp.EditorHost;
 import com.cocode.vcode.ide.core.events.Disposable;
 import com.cocode.vcode.ide.core.events.DocumentEvent;
@@ -4431,6 +4432,9 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         dismissAutoCompletePopup();
         cancelSnippetSession();
         resetComposingTracking();
+        if (lspBridge != null) {
+            lspBridge.cancelPendingCompletion();
+        }
         Context ctx = getContext();
         InputMethodManager imm = ctx != null
                 ? (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE)
@@ -4752,6 +4756,9 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         }
         if (nextHighlighter != null && content != null) {
             nextHighlighter.setContent(content);
+        }
+        if (nextHighlighter instanceof TreeSitterSyntaxHighlighter && currentFile != null) {
+            ((TreeSitterSyntaxHighlighter) nextHighlighter).setDocumentUri(currentFile.getAbsolutePath());
         }
         if (content != null) {
             content.acquireReadLock();
@@ -6489,6 +6496,10 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         isInsertingCompletion = true;
         try {
             dismissAutoCompletePopup();
+            mainHandler.removeCallbacks(autoCompleteRunnable);
+            if (lspBridge != null) {
+                lspBridge.cancelPendingCompletion();
+            }
             flushActiveComposingToUndo();
 
             if (item.isSnippetChoice() && activeSnippetSession != null && activeSnippetSession.isActive()) {
@@ -7233,6 +7244,9 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     public void setCurrentFile(File file) {
         this.currentFile = file;
         if (file != null) {
+            if (syntaxHighlighter instanceof TreeSitterSyntaxHighlighter) {
+                ((TreeSitterSyntaxHighlighter) syntaxHighlighter).setDocumentUri(file.getAbsolutePath());
+            }
             registerActiveEditor();
         }
     }

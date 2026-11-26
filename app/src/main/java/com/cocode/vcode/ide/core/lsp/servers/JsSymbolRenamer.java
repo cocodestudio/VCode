@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
@@ -53,10 +54,10 @@ public final class JsSymbolRenamer {
         if (word.isEmpty() || isNonRenamableKeyword(word)) return Collections.emptyList();
 
         JsSyntaxTree tree = null;
-        com.cocode.vcode.ide.core.language.ParseResult pr =
-                LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.getUri(), doc, null);
-        if (pr != null && !pr.isClosed()) {
-            tree = pr.getSyntaxTree();
+        try (CstLease lease = LanguageServiceFacade.getInstance().acquireCstLease(doc.getUri(), doc, null)) {
+            if (lease != null && !lease.isClosed()) {
+                tree = lease.getJsSyntaxTree();
+            }
         }
         TokenStream tokens = JsLexer.tokenize(text);
         if (tree == null) {
@@ -167,10 +168,10 @@ public final class JsSymbolRenamer {
 
         // Check if the symbol is exported from doc
         JsSyntaxTree tree = null;
-        com.cocode.vcode.ide.core.language.ParseResult pr =
-                LanguageServiceFacade.getInstance().getOrComputeParseResult(docUri, doc, null);
-        if (pr != null && !pr.isClosed()) {
-            tree = pr.getSyntaxTree();
+        try (CstLease lease = LanguageServiceFacade.getInstance().acquireCstLease(docUri, doc, null)) {
+            if (lease != null && !lease.isClosed()) {
+                tree = lease.getJsSyntaxTree();
+            }
         }
         if (tree == null) {
             TokenStream tokens = JsLexer.tokenize(docText);
@@ -214,10 +215,10 @@ public final class JsSymbolRenamer {
             JsSyntaxTree targetTree = null;
             TextSnapshot targetSnap = LanguageServiceFacade.getInstance().resolveSnapshot(uri);
             if (targetSnap != null) {
-                com.cocode.vcode.ide.core.language.ParseResult targetPr =
-                        LanguageServiceFacade.getInstance().getOrComputeParseResult(uri, targetSnap, null);
-                if (targetPr != null && !targetPr.isClosed()) {
-                    targetTree = targetPr.getSyntaxTree();
+                try (CstLease targetLease = LanguageServiceFacade.getInstance().acquireCstLease(uri, targetSnap, null)) {
+                    if (targetLease != null && !targetLease.isClosed()) {
+                        targetTree = targetLease.getJsSyntaxTree();
+                    }
                 }
             }
             if (targetTree == null) {

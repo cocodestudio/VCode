@@ -10,6 +10,8 @@ import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsContextScanner;
 import com.cocode.vcode.ide.core.language.js.JsKeywords;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.ArrayList;
@@ -69,7 +71,10 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
         ensureDocumentIndexed(fullText, requestContext);
 
-        JsContextScanner.JsContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveJsContext(getActiveParseResult(fullText, "typescript"), fullText, cursorPos, true);
+        JsContextScanner.JsContext ctx;
+        try (CstLease lease = acquireActiveCstLease(fullText, "typescript")) {
+            ctx = CstContextResolver.resolveJsContextFromLease(lease, fullText, cursorPos, true);
+        }
 
         // 1. Suppress inside regular string literals and comments
         if (ctx.type == JsContextScanner.ContextType.STRING_OR_COMMENT) {

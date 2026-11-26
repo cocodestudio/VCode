@@ -63,9 +63,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.cocode.vcode.ide.core.language.SyntaxParser;
-import com.cocode.vcode.ide.core.language.TextSource;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
 
 /**
  * Unified facade coordinating language intelligence operations between editor views
@@ -79,31 +79,40 @@ public final class LanguageServiceFacade {
     private final Scheduler scheduler;
     private final LanguageHub languageHub;
     private final IdeStringProvider stringProvider;
+    private final SyntaxTreeManager syntaxTreeManager;
     private final Map<String, List<Diagnostic>> activeDiagnostics = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, VersionedParseResult> astCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DocumentStore.EditDiff> lastEditDiffs = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, SyntaxParser> activeParsers = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Object> astLocks = new ConcurrentHashMap<>();
     private volatile ClientCapabilities capabilities;
 
     private LanguageServiceFacade() {
-        this(DocumentStore.getInstance(), Scheduler.getInstance(), LanguageHub.getInstance(), IdeStringProvider.fallback());
+        this(DocumentStore.getInstance(), Scheduler.getInstance(), LanguageHub.getInstance(),
+                IdeStringProvider.fallback(), SyntaxTreeManager.getInstance());
     }
 
     public LanguageServiceFacade(@NonNull DocumentStore documentStore,
                                  @NonNull Scheduler scheduler,
                                  @NonNull LanguageHub languageHub) {
-        this(documentStore, scheduler, languageHub, IdeStringProvider.fallback());
+        this(documentStore, scheduler, languageHub, IdeStringProvider.fallback(), SyntaxTreeManager.getInstance());
     }
 
     public LanguageServiceFacade(@NonNull DocumentStore documentStore,
                                  @NonNull Scheduler scheduler,
                                  @NonNull LanguageHub languageHub,
                                  @NonNull IdeStringProvider stringProvider) {
+        this(documentStore, scheduler, languageHub, stringProvider, SyntaxTreeManager.getInstance());
+    }
+
+    public LanguageServiceFacade(@NonNull DocumentStore documentStore,
+                                 @NonNull Scheduler scheduler,
+                                 @NonNull LanguageHub languageHub,
+                                 @NonNull IdeStringProvider stringProvider,
+                                 @NonNull SyntaxTreeManager syntaxTreeManager) {
         this.documentStore = documentStore;
         this.scheduler = scheduler;
         this.languageHub = languageHub;
         this.stringProvider = stringProvider != null ? stringProvider : IdeStringProvider.fallback();
+        this.syntaxTreeManager = syntaxTreeManager != null ? syntaxTreeManager : SyntaxTreeManager.getInstance();
     }
 
     @NonNull
@@ -155,14 +164,7 @@ public final class LanguageServiceFacade {
         }
         astCache.clear();
         lastEditDiffs.clear();
-        astLocks.clear();
-        for (SyntaxParser p : activeParsers.values()) {
-            try {
-                p.close();
-            } catch (Throwable ignored) {
-            }
-        }
-        activeParsers.clear();
+        syntaxTreeManager.shutdown();
         languageHub.shutdownAllServers();
     }
 
@@ -189,9 +191,16 @@ public final class LanguageServiceFacade {
                         int version,
                         @Nullable CharSequence text) {
         TextSnapshot snapshot = documentStore.openDocument(uri, languageId, version, text);
+        String openCanon = DocumentStore.canonicalize(uri);
+        if (openCanon != null) {
+            lastEditDiffs.remove(openCanon);
+        }
 
         scheduler.runOnCpu(() -> {
             try {
+                try (CstLease ignored = syntaxTreeManager.onDocumentOpened(snapshot.getUri(), snapshot)) {
+                    // Warms the single authoritative CST once on document open
+                }
                 LanguagePlugin.DocumentSyncProvider sync =
                         languageHub.getDocumentSyncProvider(snapshot.getLanguageId());
                 if (sync != null) {
@@ -213,7 +222,12 @@ public final class LanguageServiceFacade {
         DocumentStore.EditDiff diff = documentStore.applyChange(uri, version, range, rangeLength, newText);
         String canonical = DocumentStore.canonicalize(uri);
         if (canonical != null) {
-            lastEditDiffs.put(canonical, diff);
+            if (range == null) {
+                lastEditDiffs.remove(canonical);
+            } else if (lastEditDiffs.putIfAbsent(canonical, diff) != null) {
+                // Dropping intermediate diffs across burst edits invalidates incremental tree reuse
+                lastEditDiffs.remove(canonical);
+            }
         }
         TextSnapshot snapshot = documentStore.getSnapshot(uri);
         if (snapshot == null) return;
@@ -260,17 +274,19 @@ public final class LanguageServiceFacade {
             documentStore.applyChange(normalizedUri, version, snapshot);
         }
 
-        String canonicalKey = DocumentStore.canonicalize(normalizedUri);
-        if (canonicalKey != null) {
-            invalidateAstCacheEntry(canonicalKey);
-        }
-
         final String finalUri = normalizedUri;
+        final String canonicalKey = DocumentStore.canonicalize(normalizedUri);
+        if (canonicalKey != null) {
+            lastEditDiffs.remove(canonicalKey);
+        }
         scheduler.runOnCpu(() -> {
             try {
                 TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
                 if (currentSnapshot != null) {
                     currentSnapshot.getText(); // Materialize text on background CPU worker for indexer
+                    try (CstLease ignored = syntaxTreeManager.onDocumentChanged(finalUri, currentSnapshot, (DocumentStore.EditDiff) null)) {
+                        // Full snapshot replacement cleanly reparses the document once
+                    }
                     WorkspaceIndexService.getInstance().updateDocument(currentSnapshot);
                 }
             } catch (Throwable ignored) {
@@ -298,17 +314,19 @@ public final class LanguageServiceFacade {
             documentStore.applyChange(normalizedUri, version, null, 0, text != null ? text : "");
         }
 
-        String canonicalKey = DocumentStore.canonicalize(normalizedUri);
-        if (canonicalKey != null) {
-            invalidateAstCacheEntry(canonicalKey);
-        }
-
         final String finalUri = normalizedUri;
+        final String canonicalKey = DocumentStore.canonicalize(normalizedUri);
+        if (canonicalKey != null) {
+            lastEditDiffs.remove(canonicalKey);
+        }
         scheduler.runOnCpu(() -> {
             try {
                 TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
                 if (currentSnapshot != null) {
                     currentSnapshot.getText(); // Materialize text on background CPU worker for indexer
+                    try (CstLease ignored = syntaxTreeManager.onDocumentChanged(finalUri, currentSnapshot, (DocumentStore.EditDiff) null)) {
+                        // Full snapshot replacement cleanly reparses the document once
+                    }
                     WorkspaceIndexService.getInstance().updateDocument(currentSnapshot);
                 }
             } catch (Throwable ignored) {
@@ -317,7 +335,6 @@ public final class LanguageServiceFacade {
     }
 
     private void invalidateAstCacheEntry(@NonNull String canonicalKey) {
-        astLocks.remove(canonicalKey);
         VersionedParseResult removed = astCache.remove(canonicalKey);
         if (removed != null && removed.parseResult != null) {
             try {
@@ -339,6 +356,7 @@ public final class LanguageServiceFacade {
             lastEditDiffs.remove(key);
             invalidateAstCacheEntry(key);
         }
+        syntaxTreeManager.onDocumentClosed(uri);
         WorkspaceIndexService.getInstance().closeDocument(uri);
         scheduler.runOnCpu(() -> {
             try {
@@ -392,17 +410,28 @@ public final class LanguageServiceFacade {
         public final long timestamp;
         public final int textLength;
         public final int textHash;
+        public final long handleId;
 
         public VersionedParseResult(int version,
                                     @NonNull com.cocode.vcode.ide.core.language.ParseResult parseResult,
                                     long timestamp,
                                     int textLength,
                                     int textHash) {
+            this(version, parseResult, timestamp, textLength, textHash, 0L);
+        }
+
+        public VersionedParseResult(int version,
+                                    @NonNull com.cocode.vcode.ide.core.language.ParseResult parseResult,
+                                    long timestamp,
+                                    int textLength,
+                                    int textHash,
+                                    long handleId) {
             this.version = version;
             this.parseResult = parseResult;
             this.timestamp = timestamp;
             this.textLength = textLength;
             this.textHash = textHash;
+            this.handleId = handleId;
         }
 
         public boolean matchesSnapshot(@NonNull TextSnapshot snapshot) {
@@ -428,8 +457,39 @@ public final class LanguageServiceFacade {
     }
 
     /**
-     * Retrieves the parsed AST snapshot for the document, computing it incrementally
-     * or via full parse if stale, and caching it across downstream language providers.
+     * Acquires a reference-counted {@link CstLease} from {@link SyntaxTreeManager} for the given
+     * document snapshot. Callers must release the lease via try-with-resources.
+     */
+    @Nullable
+    public CstLease acquireCstLease(@NonNull String uri,
+                                    @NonNull TextSnapshot snapshot,
+                                    @Nullable CancellationToken token) {
+        String canonicalUri = DocumentStore.canonicalize(uri);
+        if (canonicalUri == null) {
+            canonicalUri = uri;
+        }
+        DocumentStore.EditDiff diff = lastEditDiffs.remove(canonicalUri);
+        return syntaxTreeManager.acquireOrParse(canonicalUri, snapshot, diff, token);
+    }
+
+    /**
+     * Acquires a {@link CstLease} for the latest parsed CST without triggering a new parse.
+     */
+    @Nullable
+    public CstLease acquireLatestCstLease(@Nullable String uri) {
+        if (uri == null || uri.isEmpty()) {
+            return null;
+        }
+        String canonicalUri = DocumentStore.canonicalize(uri);
+        if (canonicalUri == null) {
+            canonicalUri = uri;
+        }
+        return syntaxTreeManager.acquireLatest(canonicalUri);
+    }
+
+    /**
+     * Retrieves the parsed AST snapshot for the document, backed by {@link SyntaxTreeManager}.
+     * Prefer {@link #acquireCstLease(String, TextSnapshot, CancellationToken)} for new callers.
      */
     @Nullable
     public com.cocode.vcode.ide.core.language.ParseResult getOrComputeParseResult(
@@ -442,74 +502,43 @@ public final class LanguageServiceFacade {
         }
 
         VersionedParseResult cached = astCache.get(canonicalUri);
-        if (cached != null && cached.matchesSnapshot(snapshot)) {
+        if (cached != null && cached.matchesSnapshot(snapshot)
+                && (cached.handleId == 0L || syntaxTreeManager.isHandleActive(canonicalUri, cached.handleId))) {
             return cached.parseResult;
         }
 
-        synchronized (getAstLock(canonicalUri)) {
-            cached = astCache.get(canonicalUri);
-            if (cached != null && cached.matchesSnapshot(snapshot)) {
-                return cached.parseResult;
+        try (CstLease lease = acquireCstLease(canonicalUri, snapshot, token)) {
+            if (lease == null) {
+                VersionedParseResult fallback = astCache.get(canonicalUri);
+                return (fallback != null && !fallback.parseResult.isClosed()
+                        && (fallback.handleId == 0L || syntaxTreeManager.isHandleActive(canonicalUri, fallback.handleId)))
+                        ? fallback.parseResult : null;
             }
 
-            if (token != null && token.isCancelled()) {
-                return (cached != null && !cached.parseResult.isClosed()) ? cached.parseResult : null;
+            VersionedParseResult again = astCache.get(canonicalUri);
+            if (again != null && again.handleId == lease.handleId() && !again.parseResult.isClosed()) {
+                return again.parseResult;
             }
-
-            String langId = snapshot.getLanguageId();
-            SyntaxParser parser = getOrCreateParser(langId);
-            if (parser == null) {
-                return null;
-            }
-
-            com.cocode.vcode.ide.core.language.ParseResult oldResult =
-                    (cached != null && !cached.parseResult.isClosed()) ? cached.parseResult : null;
-            DocumentStore.EditDiff editDiff = lastEditDiffs.remove(canonicalUri);
 
             String snapshotText = snapshot.getText();
-            TextSource source = TextSource.from(snapshot);
-            com.cocode.vcode.ide.core.language.ParseResult newResult;
-
-            boolean canParseIncrementally = oldResult != null
-                    && oldResult.getNativeTreeHandle() != 0L
-                    && editDiff != null
-                    && cached != null
-                    && (cached.version + 1 == snapshot.getVersion());
-
-            if (canParseIncrementally) {
-                newResult = parser.parseIncremental(source, editDiff, oldResult, token);
-            } else {
-                newResult = parser.parse(source, oldResult, token);
-            }
-
-            if (token != null && token.isCancelled()) {
-                if (newResult != null && newResult != oldResult) {
-                    newResult.close();
+            // Do not pass a closeHook freeing nativeTreePtr because SyntaxTreeManager owns native lifetime
+            com.cocode.vcode.ide.core.language.ParseResult wrapper =
+                    new com.cocode.vcode.ide.core.language.ParseResult(
+                            lease.getJsSyntaxTree(),
+                            lease.nativeTreePtr(),
+                            lease.isIncremental(),
+                            null);
+            VersionedParseResult newEntry = new VersionedParseResult(
+                    snapshot.getVersion(), wrapper, System.currentTimeMillis(),
+                    snapshotText.length(), snapshotText.hashCode(), lease.handleId());
+            VersionedParseResult prev = astCache.put(canonicalUri, newEntry);
+            if (prev != null && prev.parseResult != wrapper) {
+                try {
+                    prev.parseResult.close();
+                } catch (Throwable ignored) {
                 }
-                return (oldResult != null && !oldResult.isClosed()) ? oldResult : null;
             }
-
-            if (newResult != null) {
-                VersionedParseResult newEntry = new VersionedParseResult(
-                        snapshot.getVersion(), newResult, System.currentTimeMillis(),
-                        snapshotText.length(), snapshotText.hashCode());
-                VersionedParseResult prev = astCache.put(canonicalUri, newEntry);
-                if (prev != null && prev.parseResult != newResult && prev.parseResult != oldResult) {
-                    try {
-                        prev.parseResult.close();
-                    } catch (Throwable ignored) {
-                    }
-                }
-                if (oldResult != null && oldResult != newResult) {
-                    try {
-                        oldResult.close();
-                    } catch (Throwable ignored) {
-                    }
-                }
-                return newResult;
-            }
-
-            return oldResult;
+            return wrapper;
         }
     }
 
@@ -527,16 +556,26 @@ public final class LanguageServiceFacade {
         String canonicalUri = DocumentStore.canonicalize(uri);
         if (canonicalUri == null) return null;
         VersionedParseResult cached = astCache.get(canonicalUri);
-        return (cached != null && !cached.parseResult.isClosed()) ? cached.parseResult : null;
-    }
-
-    private Object getAstLock(String canonicalUri) {
-        return astLocks.computeIfAbsent(canonicalUri, k -> new Object());
-    }
-
-    private SyntaxParser getOrCreateParser(@NonNull String languageId) {
-        String key = languageId.toLowerCase(Locale.ROOT).trim();
-        return activeParsers.computeIfAbsent(key, languageHub::createParser);
+        if (cached != null && !cached.parseResult.isClosed()
+                && (cached.handleId == 0L || syntaxTreeManager.isHandleActive(canonicalUri, cached.handleId))) {
+            return cached.parseResult;
+        }
+        try (CstLease lease = syntaxTreeManager.acquireLatest(canonicalUri)) {
+            if (lease != null && !lease.isClosed()) {
+                String text = lease.snapshot().getText();
+                com.cocode.vcode.ide.core.language.ParseResult wrapper =
+                        new com.cocode.vcode.ide.core.language.ParseResult(
+                                lease.getJsSyntaxTree(),
+                                lease.nativeTreePtr(),
+                                lease.isIncremental(),
+                                null);
+                astCache.put(canonicalUri, new VersionedParseResult(
+                        (int) lease.documentVersion(), wrapper, System.currentTimeMillis(),
+                        text.length(), text.hashCode(), lease.handleId()));
+                return wrapper;
+            }
+        }
+        return null;
     }
 
     /**
@@ -805,12 +844,15 @@ public final class LanguageServiceFacade {
                                             @NonNull VirtualFile vFile,
                                             @NonNull TextSnapshot snapshot,
                                             @Nullable CancellationToken token) {
-        com.cocode.vcode.ide.core.language.ParseResult pr = getOrComputeParseResult(uri, snapshot, token);
-        if (token != null && token.isCancelled()) {
-            return null;
+        JsSyntaxTree existingTree = null;
+        try (CstLease lease = acquireCstLease(uri, snapshot, token)) {
+            if (token != null && token.isCancelled()) {
+                return null;
+            }
+            if (lease != null && !lease.isClosed()) {
+                existingTree = lease.getJsSyntaxTree();
+            }
         }
-        JsSyntaxTree existingTree = (pr != null && !pr.isClosed() && pr.getSyntaxTree() instanceof JsSyntaxTree)
-                ? (JsSyntaxTree) pr.getSyntaxTree() : null;
         return DiagnosticRuleRegistry.getInstance().parseDocument(
                 vFile, snapshot.getText(), snapshot.getLanguageId(), existingTree);
     }

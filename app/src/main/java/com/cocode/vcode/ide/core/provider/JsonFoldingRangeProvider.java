@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.provider;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
@@ -36,30 +36,28 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
         }
 
         try {
-            ParseResult pr = null;
-            try {
-                pr = LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
-
-            // Zero-copy direct native Tree-sitter query path
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
-                int[] nativeRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(pr.getNativeTreeHandle());
-                if (nativeRanges != null && nativeRanges.length > 0) {
-                    List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
-                    Set<Long> seenRanges = new HashSet<>();
-                    for (int i = 0; i < nativeRanges.length; i += 2) {
-                        int startLine = nativeRanges[i];
-                        int endLine = nativeRanges[i + 1];
-                        if (endLine > startLine) {
-                            long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
-                            if (seenRanges.add(key)) {
-                                ranges.add(new FoldingRange(startLine, endLine));
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        int[] nativeRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(lease.nativeTreePtr());
+                        if (nativeRanges != null && nativeRanges.length > 0) {
+                            List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
+                            Set<Long> seenRanges = new HashSet<>();
+                            for (int i = 0; i < nativeRanges.length; i += 2) {
+                                int startLine = nativeRanges[i];
+                                int endLine = nativeRanges[i + 1];
+                                if (endLine > startLine) {
+                                    long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
+                                    if (seenRanges.add(key)) {
+                                        ranges.add(new FoldingRange(startLine, endLine));
+                                    }
+                                }
                             }
+                            return ranges;
                         }
                     }
-                    return ranges;
+                } catch (Throwable ignored) {
                 }
             }
 

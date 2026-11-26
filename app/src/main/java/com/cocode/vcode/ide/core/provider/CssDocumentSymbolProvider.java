@@ -7,11 +7,14 @@ import com.cocode.vcode.ide.core.language.css.CssLexer;
 import com.cocode.vcode.ide.core.language.css.CssParser;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
 import com.cocode.vcode.ide.core.language.css.CssTokenStream;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
@@ -37,34 +40,33 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
         }
 
         try {
-            com.cocode.vcode.ide.core.language.ParseResult pr = null;
-            try {
-                pr = com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
-
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
-                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
-                        pr.getNativeTreeHandle(), (descriptors, names) -> {
-                            int count = Math.min(descriptors.length / 8, names.length);
-                            for (int i = 0; i < count; i++) {
-                                int base = i * 8;
-                                int kindVal = descriptors[base + 0];
-                                int startLine = descriptors[base + 1];
-                                int startCol = descriptors[base + 2];
-                                int endLine = descriptors[base + 3];
-                                int endCol = descriptors[base + 4];
-                                String name = names[i];
-                                if (name == null || name.isEmpty()) name = "Rule";
-                                SymbolKind kind = SymbolKind.fromValue(kindVal);
-                                LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
-                                nativeSymbols.add(new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>()));
-                            }
-                        });
-                if (!nativeSymbols.isEmpty()) {
-                    return nativeSymbols;
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                        NativeTreeSitterBridge.nativeExtractSymbols(
+                                lease.nativeTreePtr(), (descriptors, names) -> {
+                                    int count = Math.min(descriptors.length / 8, names.length);
+                                    for (int i = 0; i < count; i++) {
+                                        int base = i * 8;
+                                        int kindVal = descriptors[base + 0];
+                                        int startLine = descriptors[base + 1];
+                                        int startCol = descriptors[base + 2];
+                                        int endLine = descriptors[base + 3];
+                                        int endCol = descriptors[base + 4];
+                                        String name = names[i];
+                                        if (name == null || name.isEmpty()) name = "Rule";
+                                        SymbolKind kind = SymbolKind.fromValue(kindVal);
+                                        LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
+                                        nativeSymbols.add(new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>()));
+                                    }
+                                });
+                        if (!nativeSymbols.isEmpty()) {
+                            return nativeSymbols;
+                        }
+                    }
+                } catch (Throwable ignored) {
                 }
             }
 

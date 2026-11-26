@@ -35,18 +35,8 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
         this.fallbackParser = new JavaSyntaxParser(languageId);
 
         if (NativeTreeSitterBridge.isAvailable()) {
-            int langId;
-            if ("typescript".equalsIgnoreCase(languageId) || "ts".equalsIgnoreCase(languageId)) {
-                langId = NativeTreeSitterBridge.LANG_TYPESCRIPT;
-            } else if ("html".equalsIgnoreCase(languageId) || "htm".equalsIgnoreCase(languageId)) {
-                langId = NativeTreeSitterBridge.LANG_HTML;
-            } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
-                langId = NativeTreeSitterBridge.LANG_CSS;
-            } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
-                langId = NativeTreeSitterBridge.LANG_MARKDOWN;
-            } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
-                langId = NativeTreeSitterBridge.LANG_JSON;
-            } else {
+            int langId = NativeTreeSitterBridge.resolveGrammarId(languageId);
+            if (langId == NativeTreeSitterBridge.LANG_NONE) {
                 langId = NativeTreeSitterBridge.LANG_JAVASCRIPT;
             }
             try {

@@ -4,10 +4,11 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
-import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -41,26 +42,24 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
         }
 
         try {
-            ParseResult pr = null;
-            try {
-                pr = LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
+            JsSyntaxTree tree = null;
+            try (CstLease lease = LanguageServiceFacade.getInstance()
+                    .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                if (lease != null && !lease.isClosed()) {
+                    if (lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
+                        final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                        NativeTreeSitterBridge.nativeExtractSymbols(
+                                lease.nativeTreePtr(), (descriptors, names) -> {
+                                    reconstructHierarchicalSymbols(descriptors, names, nativeSymbols);
+                                });
+                        if (!nativeSymbols.isEmpty()) {
+                            return nativeSymbols;
+                        }
+                    }
+                    tree = lease.getJsSyntaxTree();
+                }
             } catch (Throwable ignored) {
             }
-
-            // Zero-copy direct native Tree-sitter symbol query
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-                final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
-                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
-                        pr.getNativeTreeHandle(), (descriptors, names) -> {
-                            reconstructHierarchicalSymbols(descriptors, names, nativeSymbols);
-                        });
-                if (!nativeSymbols.isEmpty()) {
-                    return nativeSymbols;
-                }
-            }
-
-            JsSyntaxTree tree = (pr != null && !pr.isClosed()) ? pr.getSyntaxTree() : null;
             if (tree == null) {
                 TokenStream tokens = JsLexer.tokenize(text);
                 tree = JsParser.parseFull(text, tokens);

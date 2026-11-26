@@ -12,7 +12,7 @@ import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
-import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.CstNode;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
@@ -60,10 +60,9 @@ public final class CssHoverProvider implements LanguagePlugin.HoverProvider {
 
         // 2. Query cached native Tree-sitter CST for semantic precision
         if (NativeTreeSitterBridge.isAvailable()) {
-            try {
-                ParseResult pr = LanguageServiceFacade.getInstance().getCachedParseResult(snapshot.getUri());
-                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
-                    TreeSitterCursor cursor = TreeSitterCursor.from(pr);
+            try (CstLease lease = LanguageServiceFacade.getInstance().acquireLatestCstLease(snapshot.getUri())) {
+                if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                    TreeSitterCursor cursor = TreeSitterCursor.fromLease(lease);
                     CstNode node = cursor.getNodeAt(safeOffset);
                     if (node != null) {
                         Hover hover = resolveCstCssHover(snapshot, text, safeOffset, cursor, node);

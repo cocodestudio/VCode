@@ -30,6 +30,10 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
@@ -1589,20 +1593,12 @@ public class WorkspaceIndexService {
         String pathKey = canonicalizeFilePath(file);
         String lowerName = file.getName().toLowerCase(Locale.US);
 
-        List<SymbolEntry> extractedSymbols = SymbolExtractor.extractSymbols(doc);
-
-        String relPath = (projectRoot != null && !projectRoot.isEmpty())
-                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file).replace('\\', '/')
-                : file.getName();
-        int fileId = 0;
-        if (segmentedStore != null && segmentedStore.getCatalog() != null) {
-            IndexCatalog.FileFingerprint fp = segmentedStore.getCatalog().getFingerprint(relPath);
-            if (fp != null) {
-                fileId = fp.fileId;
-            }
-        }
-        List<IndexSymbolEntry> liveEntries = SymbolExtractor.extractIndexEntries(file.getName(), docText, relPath, fileId);
-
+        boolean isJsDoc = lowerName.endsWith(".js") || lowerName.endsWith(".ts") || lowerName.endsWith(".jsx")
+                || lowerName.endsWith(".tsx") || lowerName.endsWith(".mjs")
+                || "javascript".equals(docLangId) || "typescript".equals(docLangId);
+        boolean isHtmlDoc = lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(docLangId);
+        List<SymbolEntry> extractedSymbols;
+        List<IndexSymbolEntry> liveEntries;
         Map<String, CompletionItem> newJsSymbols = null;
         List<CompletionItem> newExports = null;
         List<IndexSymbolEntry> newGlobals = null;
@@ -1614,29 +1610,46 @@ public class WorkspaceIndexService {
         Set<String> newHtmlIds = null;
         Map<String, String> newCssVars = null;
 
-        if (lowerName.endsWith(".js") || lowerName.endsWith(".ts") || lowerName.endsWith(".jsx")
-                || lowerName.endsWith(".tsx") || lowerName.endsWith(".mjs")
-                || "javascript".equals(docLangId) || "typescript".equals(docLangId)) {
-            JsLiveExtractionResult jsRes = extractJsLiveInMemory(file, docText);
-            newJsSymbols = jsRes.symbols;
-            newExports = jsRes.exports;
-            newGlobals = jsRes.globals;
-            newClassMembers = jsRes.classMembers;
-        } else if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || "html".equals(docLangId)) {
-            HtmlLiveExtractionResult htmlRes = extractHtmlLiveInMemory(file, docText);
-            newCssClasses = htmlRes.styleClasses;
-            newCssIds = htmlRes.styleIds;
-            newHtmlClasses = htmlRes.htmlClasses;
-            newHtmlIds = htmlRes.htmlIds;
-            newCssVars = htmlRes.cssVars;
-            newJsSymbols = htmlRes.scriptSymbols;
-            newGlobals = htmlRes.scriptGlobals;
-        } else if (lowerName.endsWith(".css") || lowerName.endsWith(".scss")
-                || "css".equals(docLangId) || "scss".equals(docLangId)) {
-            newCssClasses = new HashSet<>();
-            newCssIds = new HashSet<>();
-            newCssVars = new HashMap<>();
-            extractSelectorsFromCssText(docText, newCssClasses, newCssIds, newCssVars);
+        // Acquire the authoritative CstLease once across symbol + live extraction so JS/HTML avoid extra parses
+        try (CstLease sharedLease = (NativeTreeSitterBridge.isAvailable() && (isJsDoc || isHtmlDoc))
+                ? SyntaxTreeManager.getInstance().acquireOrParse(docUri, doc, null)
+                : null) {
+            extractedSymbols = SymbolExtractor.extractSymbols(doc);
+
+            String relPath = (projectRoot != null && !projectRoot.isEmpty())
+                    ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file).replace('\\', '/')
+                    : file.getName();
+            int fileId = 0;
+            if (segmentedStore != null && segmentedStore.getCatalog() != null) {
+                IndexCatalog.FileFingerprint fp = segmentedStore.getCatalog().getFingerprint(relPath);
+                if (fp != null) {
+                    fileId = fp.fileId;
+                }
+            }
+            liveEntries = SymbolExtractor.extractIndexEntries(doc, relPath, fileId);
+
+            if (isJsDoc) {
+                JsLiveExtractionResult jsRes = extractJsLiveInMemory(file, docText);
+                newJsSymbols = jsRes.symbols;
+                newExports = jsRes.exports;
+                newGlobals = jsRes.globals;
+                newClassMembers = jsRes.classMembers;
+            } else if (isHtmlDoc) {
+                HtmlLiveExtractionResult htmlRes = extractHtmlLiveInMemory(file, docText);
+                newCssClasses = htmlRes.styleClasses;
+                newCssIds = htmlRes.styleIds;
+                newHtmlClasses = htmlRes.htmlClasses;
+                newHtmlIds = htmlRes.htmlIds;
+                newCssVars = htmlRes.cssVars;
+                newJsSymbols = htmlRes.scriptSymbols;
+                newGlobals = htmlRes.scriptGlobals;
+            } else if (lowerName.endsWith(".css") || lowerName.endsWith(".scss")
+                    || "css".equals(docLangId) || "scss".equals(docLangId)) {
+                newCssClasses = new HashSet<>();
+                newCssIds = new HashSet<>();
+                newCssVars = new HashMap<>();
+                extractSelectorsFromCssText(docText, newCssClasses, newCssIds, newCssVars);
+            }
         }
 
         if (liveEntries != null && !liveEntries.isEmpty()) {
@@ -1844,12 +1857,23 @@ public class WorkspaceIndexService {
             return new JsLiveExtractionResult(symbolsMap, exports, globals, classesMap);
         }
 
-        extractSymbolsFromJsText(content, symbolsMap, file.getName());
-        TokenStream stream = JsLexer.tokenize(content);
-        JsSyntaxTree tree = JsParser.parseTopLevel(content, stream);
+        JsSyntaxTree tree = null;
+        if (NativeTreeSitterBridge.isAvailable() && file != null) {
+            try (CstLease lease = SyntaxTreeManager.getInstance().acquireLatest(file.getAbsolutePath())) {
+                if (lease != null && !lease.isClosed() && lease.snapshot().getText().length() == content.length()) {
+                    tree = lease.getJsSyntaxTree();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (tree == null) {
+            TokenStream stream = JsLexer.tokenize(content);
+            tree = JsParser.parseTopLevel(content, stream);
+        }
         if (tree == null) {
             return new JsLiveExtractionResult(symbolsMap, exports, globals, classesMap);
         }
+        extractSymbolsFromJsTree(tree, symbolsMap, file.getName());
 
         Map<String, String> signatures = new HashMap<>();
         for (int i = 1; i < tree.nodeCount; i++) {
@@ -2011,10 +2035,33 @@ public class WorkspaceIndexService {
         htmlClasses.addAll(styleClasses);
         htmlIds.addAll(styleIds);
 
-        if (result != null && result.embeddedResults != null) {
-            for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
-                if (emb.result != null && emb.result.tree != null) {
-                    extractSymbolsFromJsTree(emb.result.tree, scriptSymbols, "<script>");
+        boolean usedEmbeddedCst = false;
+        if (NativeTreeSitterBridge.isAvailable() && file != null) {
+            try (CstLease lease = SyntaxTreeManager.getInstance().acquireLatest(file.getAbsolutePath())) {
+                if (lease != null && !lease.isClosed() && lease.snapshot().getText().length() == content.length()) {
+                    for (EmbeddedSubTree emb : lease.embeddedTrees()) {
+                        if (emb != null && emb.getNativeTreePtr() != 0L
+                                && ("javascript".equalsIgnoreCase(emb.getLanguageId())
+                                || "js".equalsIgnoreCase(emb.getLanguageId()))) {
+                            JsSyntaxTree subTree = new JsSyntaxTree(256);
+                            NativeTreeSitterBridge.nativeFlattenToSyntaxTree(emb.getNativeTreePtr(), subTree);
+                            subTree.buildNodesByOffset();
+                            if (subTree.nodeCount > 1) {
+                                extractSymbolsFromJsTree(subTree, scriptSymbols, "<script>");
+                            }
+                            usedEmbeddedCst = true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!usedEmbeddedCst) {
+            if (result != null && result.embeddedResults != null) {
+                for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
+                    if (emb.result != null && emb.result.tree != null) {
+                        extractSymbolsFromJsTree(emb.result.tree, scriptSymbols, "<script>");
+                    }
                 }
             }
         }
@@ -3969,10 +4016,33 @@ public class WorkspaceIndexService {
         extractedHtmlIds.addAll(styleIds);
 
         Map<String, CompletionItem> scriptSymbols = new LinkedHashMap<>();
-        if (result != null && result.embeddedResults != null) {
-            for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
-                if (emb.result != null && emb.result.tree != null) {
-                    extractSymbolsFromJsTree(emb.result.tree, scriptSymbols, "<script>");
+        boolean usedEmbeddedCst = false;
+        if (NativeTreeSitterBridge.isAvailable() && file != null) {
+            try (CstLease lease = SyntaxTreeManager.getInstance().acquireLatest(file.getAbsolutePath())) {
+                if (lease != null && !lease.isClosed() && lease.snapshot().getText().length() == content.length()) {
+                    for (EmbeddedSubTree emb : lease.embeddedTrees()) {
+                        if (emb != null && emb.getNativeTreePtr() != 0L
+                                && ("javascript".equalsIgnoreCase(emb.getLanguageId())
+                                || "js".equalsIgnoreCase(emb.getLanguageId()))) {
+                            JsSyntaxTree subTree = new JsSyntaxTree(256);
+                            NativeTreeSitterBridge.nativeFlattenToSyntaxTree(emb.getNativeTreePtr(), subTree);
+                            subTree.buildNodesByOffset();
+                            if (subTree.nodeCount > 1) {
+                                extractSymbolsFromJsTree(subTree, scriptSymbols, "<script>");
+                            }
+                            usedEmbeddedCst = true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!usedEmbeddedCst) {
+            if (result != null && result.embeddedResults != null) {
+                for (ParseResult.EmbeddedResult emb : result.embeddedResults) {
+                    if (emb.result != null && emb.result.tree != null) {
+                        extractSymbolsFromJsTree(emb.result.tree, scriptSymbols, "<script>");
+                    }
                 }
             }
         }

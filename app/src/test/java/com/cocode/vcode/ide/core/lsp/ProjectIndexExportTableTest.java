@@ -2,7 +2,6 @@ package com.cocode.vcode.ide.core.lsp;
 
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
-import com.cocode.vcode.ide.core.language.js.JsParsePipeline;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;

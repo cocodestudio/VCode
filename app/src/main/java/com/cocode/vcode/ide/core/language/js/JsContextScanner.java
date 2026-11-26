@@ -305,6 +305,18 @@ public final class JsContextScanner {
         return analyzeLexicalState(text, pos).inComment;
     }
 
+    /**
+     * Returns true when {@code pos} is lexically inside a quoted or template string literal,
+     * excluding template substitution {@code ${...}} expressions where normal JS code resumes.
+     */
+    public static boolean isInsidePlainStringLiteral(String text, int pos) {
+        if (text == null || pos <= 0) return false;
+        LexicalAnalysis state = analyzeLexicalState(text, pos);
+        return !state.inComment
+                && !state.insideTemplateExpr
+                && (state.openQuote == '"' || state.openQuote == '\'' || state.openQuote == '`');
+    }
+
     private static JsContext checkStringContext(String text, int pos, String word) {
         if (pos <= 0) return null;
 

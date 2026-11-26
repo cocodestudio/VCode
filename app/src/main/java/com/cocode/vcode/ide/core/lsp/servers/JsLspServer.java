@@ -21,6 +21,7 @@ import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
@@ -322,10 +323,9 @@ public final class JsLspServer implements LspServer {
             File file = new File(doc.getUri());
             List<Problem> problems = new ArrayList<>();
             if (NativeTreeSitterBridge.isAvailable()) {
-                try {
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.getUri(), doc, null);
-                    List<Problem> tsProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(doc.getUri(), doc, null)) {
+                    List<Problem> tsProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
                     if (tsProblems != null && !tsProblems.isEmpty()) {
                         problems.addAll(tsProblems);
                     }
@@ -1127,10 +1127,11 @@ public final class JsLspServer implements LspServer {
         JsSyntaxTree tree = null;
         TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.getUri());
         if (snapshot != null) {
-            com.cocode.vcode.ide.core.language.ParseResult pr =
-                    LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.getUri(), snapshot, token);
-            if (pr != null && !pr.isClosed()) {
-                tree = pr.getSyntaxTree();
+            try (CstLease lease = LanguageServiceFacade.getInstance()
+                    .acquireCstLease(doc.getUri(), snapshot, token)) {
+                if (lease != null && !lease.isClosed()) {
+                    tree = lease.getJsSyntaxTree();
+                }
             }
         }
         if (tree == null) {
@@ -1230,11 +1231,9 @@ public final class JsLspServer implements LspServer {
 
             // Fast-path: native Tree-sitter CST query for declaration node under caret
             if (NativeTreeSitterBridge.isAvailable() && uri != null) {
-                try {
-                    com.cocode.vcode.ide.core.language.ParseResult pr =
-                            LanguageServiceFacade.getInstance().getCachedParseResult(uri);
-                    if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
-                        TreeSitterCursor cursor = TreeSitterCursor.from(pr);
+                try (CstLease lease = LanguageServiceFacade.getInstance().acquireLatestCstLease(uri)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        TreeSitterCursor cursor = TreeSitterCursor.fromLease(lease);
                         if (cursor.isValid()) {
                             String sig = cursor.getDeclarationSignature(offset);
                             if (sig != null && !sig.isEmpty()) {
@@ -1650,11 +1649,10 @@ public final class JsLspServer implements LspServer {
                 : tree.nodeStart[node];
         DocCommentParser.DocCommentInfo docInfo = null;
         if (targetPr.file != null && NativeTreeSitterBridge.isAvailable()) {
-            try {
-                com.cocode.vcode.ide.core.language.ParseResult unifiedPr =
-                        LanguageServiceFacade.getInstance().getCachedParseResult(targetPr.file.getAbsolutePath());
-                if (unifiedPr != null && !unifiedPr.isClosed() && unifiedPr.getNativeTreeHandle() != 0L) {
-                    TreeSitterCursor cursor = TreeSitterCursor.from(unifiedPr);
+            try (CstLease lease = LanguageServiceFacade.getInstance()
+                    .acquireLatestCstLease(targetPr.file.getAbsolutePath())) {
+                if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                    TreeSitterCursor cursor = TreeSitterCursor.fromLease(lease);
                     if (cursor.isValid()) {
                         String commentText = cursor.getPrecedingComment(docOffset);
                         if (commentText != null && !commentText.isEmpty()) {

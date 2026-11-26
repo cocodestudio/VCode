@@ -3,7 +3,6 @@ package com.cocode.vcode.ide.core.lsp.servers;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
-import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.json.JsonAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.json.JsonDocumentationProvider;
 import com.cocode.vcode.ide.core.language.json.JsonFormatter;
@@ -13,6 +12,7 @@ import com.cocode.vcode.ide.core.language.json.JsonParser;
 import com.cocode.vcode.ide.core.language.json.JsonSchemaManager;
 import com.cocode.vcode.ide.core.language.json.JsonSyntaxTree;
 import com.cocode.vcode.ide.core.language.json.JsonTokenStream;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
@@ -275,11 +275,12 @@ public final class JsonLspServer implements LspServer {
                     TextSnapshot parseSnapshot = langId.equals(doc.getLanguageId())
                             ? doc
                             : new TextSnapshot(uri, doc.getVersion(), langId, text);
-                    ParseResult pr = LanguageServiceFacade.getInstance()
-                            .getOrComputeParseResult(uri, parseSnapshot, null);
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, pr, text);
-                    if (cstProblems != null && !cstProblems.isEmpty()) {
-                        problems.addAll(cstProblems);
+                    try (CstLease lease = LanguageServiceFacade.getInstance()
+                            .acquireCstLease(uri, parseSnapshot, null)) {
+                        List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, lease, text);
+                        if (cstProblems != null && !cstProblems.isEmpty()) {
+                            problems.addAll(cstProblems);
+                        }
                     }
                 } catch (Throwable ignored) {
                 }

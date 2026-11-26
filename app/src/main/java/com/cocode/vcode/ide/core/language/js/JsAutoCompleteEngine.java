@@ -8,9 +8,11 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
-import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
@@ -534,7 +536,10 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         String langId = getLanguageId();
         boolean isTs = "typescript".equals(langId);
-        JsContextScanner.JsContext ctx = CstContextResolver.resolveJsContext(getActiveParseResult(fullText, langId), fullText, cursorPos, isTs);
+        JsContextScanner.JsContext ctx;
+        try (CstLease lease = acquireActiveCstLease(fullText, langId)) {
+            ctx = CstContextResolver.resolveJsContextFromLease(lease, fullText, cursorPos, isTs);
+        }
 
         // 1. Suppress inside regular string literals and comments
         if (isInsideComment(fullText, cursorPos) || ctx.type == JsContextScanner.ContextType.STRING_OR_COMMENT || ctx.isInsideComment) {
@@ -688,13 +693,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             declOffset = cachedTree.nodeStart[cachedTree.nodeParent[nodeId]];
                         }
                         DocCommentParser.DocCommentInfo docInfo = null;
-                        if (currentFile != null && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-                            try {
-                                com.cocode.vcode.ide.core.language.ParseResult pr =
-                                        com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance().getCachedParseResult(currentFile.getAbsolutePath());
-                                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
-                                    com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor cursor =
-                                            com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor.from(pr);
+                        if (currentFile != null && NativeTreeSitterBridge.isAvailable()) {
+                            try (CstLease lease = LanguageServiceFacade.getInstance()
+                                    .acquireLatestCstLease(currentFile.getAbsolutePath())) {
+                                if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                                    TreeSitterCursor cursor = TreeSitterCursor.fromLease(lease);
                                     if (cursor.isValid()) {
                                         String comment = cursor.getPrecedingComment(declOffset);
                                         if (comment != null && !comment.isEmpty()) {
@@ -2532,23 +2535,15 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             String inferredType = null;
 
             if ("this".equals(baseToken)) {
-                if (cachedTree != null && cachedScopeTree != null) {
-                    int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
-                    int nodeId = cachedScopeTree.scopeNode[scopeId];
-                    int current = nodeId;
-                    while (current > 0 && current < cachedTree.nodeCount) {
-                        if (cachedTree.nodeType[current] == JsSyntaxTree.N_OBJECT_LITERAL) {
-                            activeNodeId = current;
-                            inferredType = "@INLINE_SHAPE_NODE:" + current;
-                            break;
-                        }
-                        if (cachedTree.nodeType[current] == JsSyntaxTree.N_CLASS_DECL) {
-                            activeNodeId = current;
-                            inferredType = cachedTree.nodeName[current];
-                            if (inferredType == null || inferredType.isEmpty()) inferredType = "this";
-                            break;
-                        }
-                        current = cachedTree.nodeParent[current];
+                int containerNode = resolveEnclosingThisContainer(cachedTree, cachedScopeTree, dotPos);
+                if (containerNode > 0 && containerNode < cachedTree.nodeCount) {
+                    if (cachedTree.nodeType[containerNode] == JsSyntaxTree.N_OBJECT_LITERAL) {
+                        activeNodeId = containerNode;
+                        inferredType = "@INLINE_SHAPE_NODE:" + containerNode;
+                    } else if (cachedTree.nodeType[containerNode] == JsSyntaxTree.N_CLASS_DECL) {
+                        activeNodeId = containerNode;
+                        inferredType = cachedTree.nodeName[containerNode];
+                        if (inferredType == null || inferredType.isEmpty()) inferredType = "this";
                     }
                 }
             } else if ("super".equals(baseToken)) {
@@ -2680,7 +2675,13 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                 String importAnn = (inferredType != null && (inferredType.startsWith("@IMPORT:") || inferredType.startsWith("@REQUIRE:") || inferredType.startsWith("@REQUIRE_PROP:")))
                         ? inferredType : null;
 
-                if (importAnn == null && cachedTree != null && cachedScopeTree != null && (inferredType == null || "@OBJECT".equals(inferredType))) {
+                boolean isGenericObjectType = inferredType == null
+                        || "@OBJECT".equals(inferredType)
+                        || "object".equalsIgnoreCase(inferredType)
+                        || "@ANY".equals(inferredType)
+                        || "any".equalsIgnoreCase(inferredType);
+
+                if (importAnn == null && cachedTree != null && cachedScopeTree != null && isGenericObjectType) {
                     int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
                     int[] resolved = cachedScopeTree.lookupSymbol(baseToken, currentScope, dotPos, cachedTree);
                     if (resolved != null) {
@@ -2693,12 +2694,12 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
                             activeNodeId = declNodeId;
                             if (cachedTree.shapeTable.containsKey(declNodeId)) {
                                 inferredType = "@INLINE_SHAPE_NODE:" + declNodeId;
-                            } else if (inferredType == null) {
+                            } else if (isGenericObjectType) {
                                 int objLit = findChildObjectLiteral(cachedTree, declNodeId);
                                 if (objLit > 0) {
                                     activeNodeId = objLit;
                                     inferredType = "@INLINE_SHAPE_NODE:" + objLit;
-                                } else {
+                                } else if (cachedTree.nodeTypeAnn[declNodeId] != null) {
                                     inferredType = cachedTree.nodeTypeAnn[declNodeId];
                                 }
                             }
@@ -4459,54 +4460,109 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     /**
      * Returns members for `this.` by inspecting the enclosing class body or object literal.
      */
+    /**
+     * Resolves the innermost enclosing object literal or class declaration for {@code this.}
+     * at {@code dotPos}, falling back from scope lookup to offset containment when an
+     * incomplete expression (such as trailing {@code this.}) breaks the enclosing method into an ERROR node.
+     */
+    private int resolveEnclosingThisContainer(@Nullable JsSyntaxTree tree, @Nullable ScopeTree scopeTree, int dotPos) {
+        if (tree == null || tree.nodeCount <= 1) return 0;
+
+        int startNode = 0;
+        if (scopeTree != null) {
+            int scopeId = scopeTree.findScopeAt(dotPos, tree);
+            if (scopeId > 0 && scopeId < scopeTree.scopeCount) {
+                startNode = scopeTree.scopeNode[scopeId];
+            }
+        }
+        if (startNode <= 0 || startNode >= tree.nodeCount) {
+            startNode = tree.findNodeAt(dotPos);
+        }
+
+        int current = startNode;
+        int loopGuard = 0;
+        while (current > 0 && current < tree.nodeCount && ++loopGuard <= tree.nodeCount) {
+            int type = tree.nodeType[current];
+            if (type == JsSyntaxTree.N_OBJECT_LITERAL || type == JsSyntaxTree.N_CLASS_DECL) {
+                return current;
+            }
+            current = tree.nodeParent[current];
+        }
+
+        int bestNode = 0;
+        int bestSpan = Integer.MAX_VALUE;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int type = tree.nodeType[i];
+            if (type != JsSyntaxTree.N_OBJECT_LITERAL && type != JsSyntaxTree.N_CLASS_DECL) {
+                continue;
+            }
+            int s = tree.nodeStart[i];
+            int e = tree.nodeEnd[i];
+            if (dotPos >= s && dotPos <= e && (e - s) < bestSpan) {
+                bestSpan = e - s;
+                bestNode = i;
+            }
+        }
+        return bestNode;
+    }
+
     private List<CompletionItem> getCurrentClassMembers(int dotPos) {
         JsDocumentAnalysis analysis = getCurrentAnalysis();
         JsSyntaxTree cachedTree = analysis.getSyntaxTree();
         ScopeTree cachedScopeTree = analysis.getScopeTree();
         if (cachedTree == null || cachedScopeTree == null) return new ArrayList<>();
 
-        int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
-        int nodeId = cachedScopeTree.scopeNode[scopeId];
+        int containerNode = resolveEnclosingThisContainer(cachedTree, cachedScopeTree, dotPos);
+        if (containerNode <= 0 || containerNode >= cachedTree.nodeCount) {
+            return new ArrayList<>();
+        }
 
-        int current = nodeId;
+        int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
+        int nodeId = (scopeId > 0 && scopeId < cachedScopeTree.scopeCount) ? cachedScopeTree.scopeNode[scopeId] : 0;
+        if (nodeId <= 0) {
+            nodeId = cachedTree.findNodeAt(dotPos);
+        }
         boolean inStaticMethod = false;
-        while (current > 0 && current < cachedTree.nodeCount) {
+        int current = nodeId;
+        int guard = 0;
+        while (current > 0 && current < cachedTree.nodeCount && current != containerNode && ++guard <= cachedTree.nodeCount) {
             if ((cachedTree.nodeType[current] == JsSyntaxTree.N_METHOD || cachedTree.nodeType[current] == JsSyntaxTree.N_PROPERTY)
                     && (cachedTree.nodeExtra[current] & JsSyntaxTree.FLAG_STATIC) != 0) {
                 inStaticMethod = true;
             }
-            if (cachedTree.nodeType[current] == JsSyntaxTree.N_OBJECT_LITERAL) {
-                List<CompletionItem> items = new ArrayList<>();
-                Set<String> seen = new HashSet<>();
-                String[] shape = cachedTree.shapeTable.get(current);
-                if (shape != null) {
-                    for (String key : shape) {
-                        if (key != null && !key.isEmpty() && seen.add(key)) {
-                            items.add(new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0));
-                        }
-                    }
-                }
-                int child = cachedTree.nodeChild[current];
-                int guard = 0;
-                while (child > 0 && child < cachedTree.nodeCount && ++guard <= cachedTree.nodeCount) {
-                    String propName = cachedTree.nodeName[child];
-                    if (propName != null && !propName.isEmpty() && seen.add(propName)) {
-                        int pType = cachedTree.nodeType[child];
-                        boolean isFunc = (pType == JsSyntaxTree.N_METHOD || pType == JsSyntaxTree.N_FUNC_DECL);
-                        CompletionItem.Type ciType = isFunc ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
-                        String insert = isFunc ? propName + "(|)" : propName;
-                        items.add(new CompletionItem(propName, insert, isFunc ? "Method" : "Property", ciType, 0));
-                    }
-                    child = cachedTree.nodeSibling[child];
-                }
-                return items;
-            }
-            if (cachedTree.nodeType[current] == JsSyntaxTree.N_CLASS_DECL) {
-                String className = cachedTree.nodeName[current];
-                if (className == null || className.isEmpty()) className = "this";
-                return buildClassMemberItems(cachedTree, current, className, inStaticMethod, true);
-            }
             current = cachedTree.nodeParent[current];
+        }
+
+        if (cachedTree.nodeType[containerNode] == JsSyntaxTree.N_OBJECT_LITERAL) {
+            List<CompletionItem> items = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            String[] shape = cachedTree.shapeTable.get(containerNode);
+            if (shape != null) {
+                for (String key : shape) {
+                    if (key != null && !key.isEmpty() && seen.add(key)) {
+                        items.add(new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0));
+                    }
+                }
+            }
+            int child = cachedTree.nodeChild[containerNode];
+            int childGuard = 0;
+            while (child > 0 && child < cachedTree.nodeCount && ++childGuard <= cachedTree.nodeCount) {
+                String propName = cachedTree.nodeName[child];
+                if (propName != null && !propName.isEmpty() && seen.add(propName)) {
+                    int pType = cachedTree.nodeType[child];
+                    boolean isFunc = (pType == JsSyntaxTree.N_METHOD || pType == JsSyntaxTree.N_FUNC_DECL);
+                    CompletionItem.Type ciType = isFunc ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
+                    String insert = isFunc ? propName + "(|)" : propName;
+                    items.add(new CompletionItem(propName, insert, isFunc ? "Method" : "Property", ciType, 0));
+                }
+                child = cachedTree.nodeSibling[child];
+            }
+            return items;
+        }
+        if (cachedTree.nodeType[containerNode] == JsSyntaxTree.N_CLASS_DECL) {
+            String className = cachedTree.nodeName[containerNode];
+            if (className == null || className.isEmpty()) className = "this";
+            return buildClassMemberItems(cachedTree, containerNode, className, inStaticMethod, true);
         }
         return new ArrayList<>();
     }
@@ -5181,37 +5237,50 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         scanBufferDeclarations(text, bufferDeclarations, bufferObjectShapes, varTypeMap);
 
         boolean parsedViaCst = false;
-        ParseResult activePr = getActiveParseResult(text, getLanguageId());
         JsSyntaxTree syntaxTree = null;
         com.cocode.vcode.ide.core.diagnostic.util.TokenStream tokens = null;
         ScopeTree scopeTree = null;
+        final List<String> cstExtractedNames = new ArrayList<>();
 
-        if (activePr != null && !activePr.isClosed() && activePr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
-            JsSyntaxTree tree = activePr.getSyntaxTree();
-            if (tree != null && tree.nodeCount > 1) {
-                syntaxTree = tree;
-                tokens = null;
+        try (CstLease activeLease = acquireActiveCstLease(text, getLanguageId())) {
+            if (activeLease != null && !activeLease.isClosed()
+                    && activeLease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
+                JsSyntaxTree tree = activeLease.getJsSyntaxTree();
+                if (tree != null && tree.nodeCount > 1) {
+                    syntaxTree = tree;
+                    scopeTree = ScopeTree.build(syntaxTree);
+                    parsedViaCst = true;
+                }
+            }
+
+            if (!parsedViaCst) {
+                tokens = JsLexer.tokenize(text);
+                syntaxTree = JsParser.parseFull(text, tokens);
+                if (syntaxTree != null) {
+                    syntaxTree.buildNodesByOffset();
+                }
                 scopeTree = ScopeTree.build(syntaxTree);
-                parsedViaCst = true;
+            }
+
+            CstContextResolver.populateScopeAndTypesFromLease(
+                    parsedViaCst ? activeLease : null,
+                    text,
+                    scopeTree,
+                    varTypeMap,
+                    syntaxTree
+            );
+
+            if (parsedViaCst && activeLease.nativeTreePtr() != 0L) {
+                try {
+                    NativeTreeSitterBridge.nativeExtractSymbols(activeLease.nativeTreePtr(), (descriptors, names) -> {
+                        if (names != null) {
+                            Collections.addAll(cstExtractedNames, names);
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
             }
         }
-
-        if (!parsedViaCst) {
-            tokens = JsLexer.tokenize(text);
-            syntaxTree = JsParser.parseFull(text, tokens);
-            if (syntaxTree != null) {
-                syntaxTree.buildNodesByOffset();
-            }
-            scopeTree = ScopeTree.build(syntaxTree);
-        }
-
-        CstContextResolver.populateScopeAndTypesFromCst(
-                parsedViaCst ? activePr : null,
-                text,
-                scopeTree,
-                varTypeMap,
-                syntaxTree
-        );
 
         Set<String> builtinNames = new HashSet<>();
         for (CompletionItem item : builtinItems) builtinNames.add(item.getLabel());
@@ -5278,22 +5347,14 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        if (parsedViaCst && activePr != null && activePr.getNativeTreeHandle() != 0L) {
-            try {
-                final ScopeTree finalScopeTree = scopeTree;
-                NativeTreeSitterBridge.nativeExtractSymbols(activePr.getNativeTreeHandle(), (descriptors, names) -> {
-                    if (names != null) {
-                        for (String symName : names) {
-                            if (symName != null && symName.length() >= 1
-                                    && !builtinNames.contains(symName)
-                                    && !classMembers.contains(symName)
-                                    && (finalScopeTree == null || !finalScopeTree.symbols.containsKey(symName))) {
-                                genericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
-                            }
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {
+        if (!cstExtractedNames.isEmpty()) {
+            for (String symName : cstExtractedNames) {
+                if (symName != null && !symName.isEmpty()
+                        && !builtinNames.contains(symName)
+                        && !classMembers.contains(symName)
+                        && (scopeTree == null || !scopeTree.symbols.containsKey(symName))) {
+                    genericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
+                }
             }
         }
 

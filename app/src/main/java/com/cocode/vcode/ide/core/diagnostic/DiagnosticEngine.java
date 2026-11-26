@@ -5,12 +5,16 @@ import com.cocode.vcode.ide.core.language.css.CssLinter;
 import com.cocode.vcode.ide.core.language.html.HtmlLinter;
 import com.cocode.vcode.ide.core.language.js.JsLinter;
 import com.cocode.vcode.ide.core.language.json.JsonLinter;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.language.ts.TsLinter;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -132,13 +136,11 @@ public class DiagnosticEngine {
      * Validates bracket nesting, JSON structure, and basic lexical errors.
      */
     public static List<Problem> runSyntacticLint(File file, String text, FileType type) {
-        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable() && file != null) {
-            try {
-                com.cocode.vcode.ide.core.language.ParseResult pr =
-                        com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance().getParseResult(file.getAbsolutePath());
-                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
-                    List<Problem> cstProblems = com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider
-                            .getProblems(file, pr, text);
+        if (NativeTreeSitterBridge.isAvailable() && file != null) {
+            try (CstLease lease = LanguageServiceFacade.getInstance()
+                    .acquireLatestCstLease(file.getAbsolutePath())) {
+                if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         return cstProblems;
                     }

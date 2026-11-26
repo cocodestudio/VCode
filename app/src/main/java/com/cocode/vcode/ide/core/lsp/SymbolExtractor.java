@@ -16,12 +16,16 @@ import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
@@ -79,8 +83,20 @@ public final class SymbolExtractor {
 
     public static List<SymbolEntry> extractJsSymbols(TextSnapshot snapshot) {
         String text = snapshot.getText();
-        TokenStream stream = JsLexer.tokenize(text);
-        JsSyntaxTree tree = JsParser.parseTopLevel(text, stream);
+        JsSyntaxTree tree = null;
+        if (NativeTreeSitterBridge.isAvailable() && !snapshot.getUri().isEmpty()) {
+            try (CstLease lease = LanguageServiceFacade.getInstance()
+                    .acquireCstLease(snapshot.getUri(), snapshot, null)) {
+                if (lease != null && !lease.isClosed()) {
+                    tree = lease.getJsSyntaxTree();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (tree == null) {
+            TokenStream stream = JsLexer.tokenize(text);
+            tree = JsParser.parseTopLevel(text, stream);
+        }
         return extractJsSymbolsFromTree(snapshot.getUri(), text, tree);
     }
 
@@ -420,8 +436,19 @@ public final class SymbolExtractor {
         String langId = snapshot.getLanguageId();
         switch (langId) {
             case "javascript":
-            case "typescript":
-                return extractJsIndexEntries(text, rel, fileId, 0);
+            case "typescript": {
+                JsSyntaxTree existingTree = null;
+                if (NativeTreeSitterBridge.isAvailable() && !snapshot.getUri().isEmpty()) {
+                    try (CstLease lease = LanguageServiceFacade.getInstance()
+                            .acquireCstLease(snapshot.getUri(), snapshot, null)) {
+                        if (lease != null && !lease.isClosed()) {
+                            existingTree = lease.getJsSyntaxTree();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return extractJsIndexEntries(text, rel, fileId, 0, existingTree);
+            }
             case "html":
                 return extractHtmlIndexEntries(text, rel, fileId);
             case "css":
@@ -456,12 +483,20 @@ public final class SymbolExtractor {
      * declarations ({@code js:sym:<lowerName>#<relPath>}) from JS/TS source text.
      */
     public static List<IndexSymbolEntry> extractJsIndexEntries(String text, String relativePath, int fileId, int lineOffset) {
+        return extractJsIndexEntries(text, relativePath, fileId, lineOffset, null);
+    }
+
+    public static List<IndexSymbolEntry> extractJsIndexEntries(String text, String relativePath, int fileId, int lineOffset,
+                                                               @Nullable JsSyntaxTree existingTree) {
         List<IndexSymbolEntry> entries = new ArrayList<>();
         if (text == null || text.isEmpty()) return entries;
         String rel = relativePath != null ? relativePath.replace('\\', '/') : "";
 
-        TokenStream stream = JsLexer.tokenize(text);
-        JsSyntaxTree tree = JsParser.parseTopLevel(text, stream);
+        JsSyntaxTree tree = existingTree;
+        if (tree == null) {
+            TokenStream stream = JsLexer.tokenize(text);
+            tree = JsParser.parseTopLevel(text, stream);
+        }
         if (tree == null) return entries;
 
         Map<String, String> signatures = new HashMap<>();

@@ -4,7 +4,6 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
-import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.md.MarkdownAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.md.MarkdownDocumentationProvider;
 import com.cocode.vcode.ide.core.language.md.MarkdownFormatter;
@@ -13,6 +12,7 @@ import com.cocode.vcode.ide.core.language.md.MdLexer;
 import com.cocode.vcode.ide.core.language.md.MdLineStream;
 import com.cocode.vcode.ide.core.language.md.MdParser;
 import com.cocode.vcode.ide.core.language.md.MdSyntaxTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
@@ -317,10 +317,9 @@ public final class MarkdownLspServer implements LspServer {
             File docFile = new File(uri);
             List<Problem> problems = new ArrayList<>();
             if (NativeTreeSitterBridge.isAvailable()) {
-                try {
-                    ParseResult pr = LanguageServiceFacade.getInstance()
-                            .getOrComputeParseResult(uri, doc, null);
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, pr, text);
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(uri, doc, null)) {
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, lease, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }

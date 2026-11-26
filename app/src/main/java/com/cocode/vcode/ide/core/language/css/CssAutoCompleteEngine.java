@@ -9,6 +9,9 @@ import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.CssStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -225,10 +228,12 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        com.cocode.vcode.ide.core.language.ParseResult activePr = getActiveParseResult(fullText, "css");
-        CssContextScanner.CssContext ctx = (activePr != null && activePr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
-                ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveCssContext(activePr, fullText, cursorPos, isInlineStyle)
-                : CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+        CssContextScanner.CssContext ctx;
+        try (CstLease lease = acquireActiveCstLease(fullText, "css")) {
+            ctx = (lease != null && lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable())
+                    ? CstContextResolver.resolveCssContextFromLease(lease, fullText, cursorPos, isInlineStyle)
+                    : CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+        }
         if (ctx.isInsideComment) {
             return Collections.emptyList();
         }

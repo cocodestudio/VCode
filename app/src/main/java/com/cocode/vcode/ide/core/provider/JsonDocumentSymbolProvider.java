@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.provider;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -41,36 +41,34 @@ public final class JsonDocumentSymbolProvider implements DocumentSymbolProvider 
         }
 
         try {
-            ParseResult pr = null;
-            try {
-                pr = LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        final List<JsonOutlineNode> flatNodes = new ArrayList<>();
+                        NativeTreeSitterBridge.nativeExtractSymbols(lease.nativeTreePtr(), (descriptors, names) -> {
+                            if (descriptors == null || names == null) return;
+                            int count = Math.min(descriptors.length / 8, names.length);
+                            for (int i = 0; i < count; i++) {
+                                int base = i * 8;
+                                int kindVal = descriptors[base + 0];
+                                int startLine = descriptors[base + 1];
+                                int startCol = descriptors[base + 2];
+                                int endLine = descriptors[base + 3];
+                                int endCol = descriptors[base + 4];
+                                String rawName = names[i];
 
-            // Zero-copy direct native Tree-sitter query path
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
-                final List<JsonOutlineNode> flatNodes = new ArrayList<>();
-                NativeTreeSitterBridge.nativeExtractSymbols(pr.getNativeTreeHandle(), (descriptors, names) -> {
-                    if (descriptors == null || names == null) return;
-                    int count = Math.min(descriptors.length / 8, names.length);
-                    for (int i = 0; i < count; i++) {
-                        int base = i * 8;
-                        int kindVal = descriptors[base + 0];
-                        int startLine = descriptors[base + 1];
-                        int startCol = descriptors[base + 2];
-                        int endLine = descriptors[base + 3];
-                        int endCol = descriptors[base + 4];
-                        String rawName = names[i];
+                                String cleanName = sanitizePropertyName(rawName);
+                                SymbolKind kind = SymbolKind.fromValue(kindVal);
+                                flatNodes.add(new JsonOutlineNode(cleanName, kind, startLine, startCol, endLine, endCol));
+                            }
+                        });
 
-                        String cleanName = sanitizePropertyName(rawName);
-                        SymbolKind kind = SymbolKind.fromValue(kindVal);
-                        flatNodes.add(new JsonOutlineNode(cleanName, kind, startLine, startCol, endLine, endCol));
+                        if (!flatNodes.isEmpty()) {
+                            return buildHierarchy(flatNodes);
+                        }
                     }
-                });
-
-                if (!flatNodes.isEmpty()) {
-                    return buildHierarchy(flatNodes);
+                } catch (Throwable ignored) {
                 }
             }
 

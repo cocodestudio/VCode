@@ -824,7 +824,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
     // ---------------------------------------------------------------
     // Token-stream viewport highlighter
     //
-    // Uses the pre-lexed TokenStream from JsLexer / JsParsePipeline
+    // Uses the pre-lexed TokenStream from JsLexer / SyntaxTreeManager
     // and the shared ViewportHighlighter utility to colour only the
     // visible byte range, without re-tokenising and without touching
     // the AST. Designed to be called once per scroll frame from the

@@ -1,7 +1,10 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -102,13 +105,10 @@ public class JsLinter {
     }
 
     private static JsSyntaxTree resolveSyntaxTree(String filePath, String text, TokenStream mask) {
-        if (com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()
-                && filePath != null && !filePath.isEmpty()) {
-            try {
-                com.cocode.vcode.ide.core.language.ParseResult pr =
-                        com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance().getParseResult(filePath);
-                if (pr != null && !pr.isClosed()) {
-                    JsSyntaxTree tsTree = pr.getSyntaxTree();
+        if (NativeTreeSitterBridge.isAvailable() && filePath != null && !filePath.isEmpty()) {
+            try (CstLease lease = LanguageServiceFacade.getInstance().acquireLatestCstLease(filePath)) {
+                if (lease != null && !lease.isClosed()) {
+                    JsSyntaxTree tsTree = lease.getJsSyntaxTree();
                     if (tsTree != null) {
                         return tsTree;
                     }

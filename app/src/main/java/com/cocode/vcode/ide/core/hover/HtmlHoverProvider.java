@@ -3,7 +3,6 @@ package com.cocode.vcode.ide.core.hover;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.language.html.HtmlLexer;
@@ -16,6 +15,7 @@ import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.CstNode;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
@@ -65,10 +65,9 @@ public final class HtmlHoverProvider implements LanguagePlugin.HoverProvider {
 
         // 2. Fast-path: query cached native Tree-sitter CST
         if (NativeTreeSitterBridge.isAvailable()) {
-            try {
-                ParseResult pr = LanguageServiceFacade.getInstance().getCachedParseResult(snapshot.getUri());
-                if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L) {
-                    TreeSitterCursor cursor = TreeSitterCursor.from(pr);
+            try (CstLease lease = LanguageServiceFacade.getInstance().acquireLatestCstLease(snapshot.getUri())) {
+                if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                    TreeSitterCursor cursor = TreeSitterCursor.fromLease(lease);
                     CstNode node = cursor.getNodeAt(offset);
                     if (node != null) {
                         Hover hover = resolveCstHtmlHover(snapshot, text, offset, cursor, node);

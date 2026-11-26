@@ -10,6 +10,7 @@ import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.platform.AssetProvider;
@@ -68,6 +69,7 @@ public final class IdeAppGraph {
     private final WorkspaceIndexService workspaceIndexService;
     private final DiagnosticEngine diagnosticEngine;
     private final Scheduler legacyScheduler;
+    private final SyntaxTreeManager syntaxTreeManager;
     private final LanguageServiceFacade languageServiceFacade;
     private final SettingsRepository settingsRepository;
     private final CommandRegistry commandRegistry;
@@ -104,8 +106,9 @@ public final class IdeAppGraph {
         this.workspaceIndexService = new WorkspaceIndexService(scheduler, eventBus);
         this.diagnosticEngine = new DiagnosticEngine();
         this.legacyScheduler = new Scheduler(scheduler);
+        this.syntaxTreeManager = new SyntaxTreeManager();
         this.languageServiceFacade = new LanguageServiceFacade(
-                documentStore, legacyScheduler, languageHub, stringProvider);
+                documentStore, legacyScheduler, languageHub, stringProvider, syntaxTreeManager);
         this.settingsRepository = androidContext != null
                 ? new SettingsRepository(androidContext)
                 : new SettingsRepository(storagePaths, scheduler);
@@ -227,6 +230,7 @@ public final class IdeAppGraph {
         LanguageHub.installInstance(graph.languageHub);
         WorkspaceIndexService.installInstance(graph.workspaceIndexService);
         Scheduler.installInstance(graph.legacyScheduler);
+        SyntaxTreeManager.installInstance(graph.syntaxTreeManager);
         LanguageServiceFacade.installInstance(graph.languageServiceFacade);
         CommandRegistry.installInstance(graph.commandRegistry);
         KeybindingManager.installInstance(graph.keybindingManager);
@@ -258,6 +262,7 @@ public final class IdeAppGraph {
             prev.scheduler.shutdown();
         }
         LanguageServiceFacade.resetForTest();
+        SyntaxTreeManager.resetForTest();
         WorkspaceIndexService.resetForTest();
         LanguageHub.resetForTest();
         DefaultVirtualFileSystem.resetForTest();
@@ -348,6 +353,11 @@ public final class IdeAppGraph {
     @NonNull
     public Scheduler getLegacyScheduler() {
         return legacyScheduler;
+    }
+
+    @NonNull
+    public SyntaxTreeManager getSyntaxTreeManager() {
+        return syntaxTreeManager;
     }
 
     @NonNull

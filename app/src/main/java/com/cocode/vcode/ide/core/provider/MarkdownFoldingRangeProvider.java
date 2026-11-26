@@ -3,7 +3,8 @@ package com.cocode.vcode.ide.core.provider;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
@@ -36,63 +37,48 @@ public final class MarkdownFoldingRangeProvider implements FoldingRangeProvider 
         }
 
         try {
-            ParseResult pr = null;
-            try {
-                pr = LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
-
-            // Zero-copy direct native Tree-sitter query path
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
-                int[] nativeRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(pr.getNativeTreeHandle());
-                if (nativeRanges != null && nativeRanges.length > 0) {
-                    List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
-                    Set<Long> seen = new HashSet<>();
-                    for (int i = 0; i < nativeRanges.length; i += 2) {
-                        int startLine = nativeRanges[i];
-                        int endLine = nativeRanges[i + 1];
-                        if (endLine > startLine) {
-                            long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
-                            if (seen.add(key)) {
-                                ranges.add(new FoldingRange(startLine, endLine));
-                            }
-                        }
-                    }
-
-                    // Extract embedded code block injections for sub-range folding
-                    try {
-                        com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor[] injections =
-                                NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
-                        if (injections != null && injections.length > 0) {
-                            for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
-                                try {
-                                    if (inj != null && inj.getNativeTreeHandle() != 0L) {
-                                        int[] subRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(inj.getNativeTreeHandle());
-                                        if (subRanges != null) {
-                                            for (int s = 0; s < subRanges.length; s += 2) {
-                                                int sLine = subRanges[s];
-                                                int eLine = subRanges[s + 1];
-                                                if (eLine > sLine) {
-                                                    long key = (((long) sLine) << 32) | (eLine & 0xFFFFFFFFL);
-                                                    if (seen.add(key)) {
-                                                        ranges.add(new FoldingRange(sLine, eLine));
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    if (inj != null) {
-                                        inj.close();
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        int[] nativeRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(lease.nativeTreePtr());
+                        if (nativeRanges != null && nativeRanges.length > 0) {
+                            List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
+                            Set<Long> seen = new HashSet<>();
+                            for (int i = 0; i < nativeRanges.length; i += 2) {
+                                int startLine = nativeRanges[i];
+                                int endLine = nativeRanges[i + 1];
+                                if (endLine > startLine) {
+                                    long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
+                                    if (seen.add(key)) {
+                                        ranges.add(new FoldingRange(startLine, endLine));
                                     }
                                 }
                             }
-                        }
-                    } catch (Throwable ignored) {
-                    }
 
-                    return ranges;
+                            for (EmbeddedSubTree inj : lease.embeddedTrees()) {
+                                if (inj == null || inj.getNativeTreePtr() == 0L) {
+                                    continue;
+                                }
+                                int[] subRanges = NativeTreeSitterBridge.nativeGetFoldingRanges(inj.getNativeTreePtr());
+                                if (subRanges != null) {
+                                    for (int s = 0; s < subRanges.length; s += 2) {
+                                        int sLine = subRanges[s];
+                                        int eLine = subRanges[s + 1];
+                                        if (eLine > sLine) {
+                                            long key = (((long) sLine) << 32) | (eLine & 0xFFFFFFFFL);
+                                            if (seen.add(key)) {
+                                                ranges.add(new FoldingRange(sLine, eLine));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            return ranges;
+                        }
+                    }
+                } catch (Throwable ignored) {
                 }
             }
 

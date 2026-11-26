@@ -13,6 +13,8 @@ import com.cocode.vcode.ide.core.language.html.HtmlLinter;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
@@ -335,14 +337,26 @@ public final class HtmlLspServer implements LspServer {
             File file = uriToFile(uri);
             List<Problem> problems = new ArrayList<>();
 
-            // 1. Lint host HTML structure (BracketMatcher is intentionally suppressed on raw HTML)
+            // 1. Lint host HTML structure + cached embedded CST blocks from a single CstLease
+            List<EmbeddedSubTree> cachedEmbeddedTrees = Collections.emptyList();
             if (NativeTreeSitterBridge.isAvailable()) {
-                try {
-                    ParseResult pr = LanguageServiceFacade.getInstance()
-                            .getOrComputeParseResult(uri, doc, null);
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
-                    if (cstProblems != null && !cstProblems.isEmpty()) {
-                        problems.addAll(cstProblems);
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(uri, doc, null)) {
+                    if (lease != null && !lease.isClosed()) {
+                        List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
+                        if (cstProblems != null && !cstProblems.isEmpty()) {
+                            problems.addAll(cstProblems);
+                        }
+                        for (EmbeddedSubTree sub : lease.embeddedTrees()) {
+                            if (sub != null && sub.getNativeTreePtr() != 0L) {
+                                List<Problem> subProblems = TreeSitterDiagnosticProvider.getProblems(
+                                        file, sub.getNativeTreePtr(), text);
+                                if (subProblems != null && !subProblems.isEmpty()) {
+                                    problems.addAll(subProblems);
+                                }
+                            }
+                        }
+                        cachedEmbeddedTrees = lease.embeddedTrees();
                     }
                 } catch (Throwable ignored) {
                 }

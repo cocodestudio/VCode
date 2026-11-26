@@ -8,13 +8,13 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
-import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
@@ -318,10 +318,9 @@ public final class TsLspServer implements LspServer {
             File file = new File(doc.getUri());
             List<Problem> problems = new ArrayList<>();
             if (NativeTreeSitterBridge.isAvailable()) {
-                try {
-                    ParseResult pr = LanguageServiceFacade.getInstance()
-                            .getOrComputeParseResult(doc.getUri(), doc, null);
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(doc.getUri(), doc, null)) {
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
@@ -1118,9 +1117,10 @@ public final class TsLspServer implements LspServer {
         JsSyntaxTree tree = null;
         TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(doc.getUri());
         if (snapshot != null) {
-            ParseResult pr = LanguageServiceFacade.getInstance().getOrComputeParseResult(doc.getUri(), snapshot, token);
-            if (pr != null && !pr.isClosed()) {
-                tree = pr.getSyntaxTree();
+            try (CstLease lease = LanguageServiceFacade.getInstance().acquireCstLease(doc.getUri(), snapshot, token)) {
+                if (lease != null && !lease.isClosed()) {
+                    tree = lease.getJsSyntaxTree();
+                }
             }
         }
         if (tree == null) {

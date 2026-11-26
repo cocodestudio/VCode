@@ -8,11 +8,15 @@ import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
@@ -39,98 +43,85 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
         }
 
         try {
-            com.cocode.vcode.ide.core.language.ParseResult pr = null;
-            try {
-                pr = com.cocode.vcode.ide.core.service.LanguageServiceFacade.getInstance()
-                        .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            } catch (Throwable ignored) {
-            }
+            if (NativeTreeSitterBridge.isAvailable()) {
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+                    if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
+                        final List<HtmlOutlineNode> rootNodes = new ArrayList<>();
+                        final List<HtmlOutlineNode> stack = new ArrayList<>();
 
-            if (pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable()) {
-                final List<HtmlOutlineNode> rootNodes = new ArrayList<>();
-                final List<HtmlOutlineNode> stack = new ArrayList<>();
+                        NativeTreeSitterBridge.nativeExtractSymbols(
+                                lease.nativeTreePtr(), (descriptors, names) -> {
+                                    int count = Math.min(descriptors.length / 8, names.length);
+                                    for (int i = 0; i < count; i++) {
+                                        int base = i * 8;
+                                        int kindVal = descriptors[base + 0];
+                                        int startLine = descriptors[base + 1];
+                                        int startCol = descriptors[base + 2];
+                                        int endLine = descriptors[base + 3];
+                                        int endCol = descriptors[base + 4];
+                                        String name = names[i];
+                                        if (name == null || name.isEmpty()) name = "tag";
+                                        SymbolKind kind = SymbolKind.fromValue(kindVal);
+                                        HtmlOutlineNode node = new HtmlOutlineNode(
+                                                "<" + name + ">", null, kind, startLine, startCol, endLine, endCol);
 
-                com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
-                        pr.getNativeTreeHandle(), (descriptors, names) -> {
-                            int count = Math.min(descriptors.length / 8, names.length);
-                            for (int i = 0; i < count; i++) {
-                                int base = i * 8;
-                                int kindVal = descriptors[base + 0];
-                                int startLine = descriptors[base + 1];
-                                int startCol = descriptors[base + 2];
-                                int endLine = descriptors[base + 3];
-                                int endCol = descriptors[base + 4];
-                                String name = names[i];
-                                if (name == null || name.isEmpty()) name = "tag";
-                                SymbolKind kind = SymbolKind.fromValue(kindVal);
-                                HtmlOutlineNode node = new HtmlOutlineNode(
-                                        "<" + name + ">", null, kind, startLine, startCol, endLine, endCol);
+                                        while (!stack.isEmpty() && !stack.get(stack.size() - 1).contains(startLine, startCol, endLine, endCol)) {
+                                            stack.remove(stack.size() - 1);
+                                        }
 
-                                while (!stack.isEmpty() && !stack.get(stack.size() - 1).contains(startLine, startCol, endLine, endCol)) {
-                                    stack.remove(stack.size() - 1);
-                                }
+                                        if (stack.isEmpty()) {
+                                            rootNodes.add(node);
+                                        } else {
+                                            stack.get(stack.size() - 1).children.add(node);
+                                        }
+                                        stack.add(node);
+                                    }
+                                });
 
-                                if (stack.isEmpty()) {
-                                    rootNodes.add(node);
-                                } else {
-                                    stack.get(stack.size() - 1).children.add(node);
-                                }
-                                stack.add(node);
+                        // Reuse cached embedded sub-trees (<script>, <style>) owned by the CstLease
+                        for (EmbeddedSubTree inj : lease.embeddedTrees()) {
+                            if (inj == null || inj.getNativeTreePtr() == 0L) {
+                                continue;
                             }
-                        });
+                            NativeTreeSitterBridge.nativeExtractSymbols(
+                                    inj.getNativeTreePtr(), (subDesc, subNames) -> {
+                                        int subCount = Math.min(subDesc.length / 8, subNames.length);
+                                        for (int s = 0; s < subCount; s++) {
+                                            int base = s * 8;
+                                            int sKind = subDesc[base + 0];
+                                            int sRow = subDesc[base + 1];
+                                            int sCol = subDesc[base + 2];
+                                            int eRow = subDesc[base + 3];
+                                            int eCol = subDesc[base + 4];
+                                            String sName = subNames[s];
+                                            if (sName == null || sName.isEmpty()) sName = "embedded";
+                                            SymbolKind kind = SymbolKind.fromValue(sKind);
+                                            String formattedChildName = (kind == SymbolKind.FUNCTION ? "function " : "")
+                                                    + sName + " [" + inj.getLanguageId() + "]";
+                                            HtmlOutlineNode injNode = new HtmlOutlineNode(
+                                                    formattedChildName, "[" + inj.getLanguageId() + "]", kind,
+                                                    sRow, sCol, eRow, eCol);
 
-                // Extract embedded injection symbols (<script>, <style>)
-                try {
-                    com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor[] injections =
-                            com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractInjections(pr.getNativeTreeHandle());
-                    if (injections != null && injections.length > 0) {
-                        for (com.cocode.vcode.ide.core.language.treesitter.EmbeddedTreeDescriptor inj : injections) {
-                            try {
-                                if (inj != null && inj.getNativeTreeHandle() != 0L) {
-                                    com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.nativeExtractSymbols(
-                                            inj.getNativeTreeHandle(), (subDesc, subNames) -> {
-                                                int subCount = Math.min(subDesc.length / 8, subNames.length);
-                                                for (int s = 0; s < subCount; s++) {
-                                                    int base = s * 8;
-                                                    int sKind = subDesc[base + 0];
-                                                    int sRow = subDesc[base + 1];
-                                                    int sCol = subDesc[base + 2];
-                                                    int eRow = subDesc[base + 3];
-                                                    int eCol = subDesc[base + 4];
-                                                    String sName = subNames[s];
-                                                    if (sName == null || sName.isEmpty()) sName = "embedded";
-                                                    SymbolKind kind = SymbolKind.fromValue(sKind);
-                                                    String formattedChildName = (kind == SymbolKind.FUNCTION ? "function " : "")
-                                                            + sName + " [" + inj.getLanguageId() + "]";
-                                                    HtmlOutlineNode injNode = new HtmlOutlineNode(
-                                                            formattedChildName, "[" + inj.getLanguageId() + "]", kind,
-                                                            sRow, sCol, eRow, eCol);
+                                            HtmlOutlineNode targetParent = findDeepestContainingNode(rootNodes, sRow, sCol, eRow, eCol);
+                                            if (targetParent != null) {
+                                                targetParent.children.add(injNode);
+                                            } else {
+                                                rootNodes.add(injNode);
+                                            }
+                                        }
+                                    });
+                        }
 
-                                                    HtmlOutlineNode targetParent = findDeepestContainingNode(rootNodes, sRow, sCol, eRow, eCol);
-                                                    if (targetParent != null) {
-                                                        targetParent.children.add(injNode);
-                                                    } else {
-                                                        rootNodes.add(injNode);
-                                                    }
-                                                }
-                                            });
-                                }
-                            } finally {
-                                if (inj != null) {
-                                    inj.close();
-                                }
+                        if (!rootNodes.isEmpty()) {
+                            List<DocumentSymbol> nativeSymbols = new ArrayList<>();
+                            for (HtmlOutlineNode root : rootNodes) {
+                                nativeSymbols.add(root.toDocumentSymbol());
                             }
+                            return nativeSymbols;
                         }
                     }
                 } catch (Throwable ignored) {
-                }
-
-                if (!rootNodes.isEmpty()) {
-                    List<DocumentSymbol> nativeSymbols = new ArrayList<>();
-                    for (HtmlOutlineNode root : rootNodes) {
-                        nativeSymbols.add(root.toDocumentSymbol());
-                    }
-                    return nativeSymbols;
                 }
             }
 

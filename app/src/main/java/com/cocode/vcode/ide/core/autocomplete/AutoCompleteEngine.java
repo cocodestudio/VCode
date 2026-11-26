@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -114,6 +115,28 @@ public abstract class AutoCompleteEngine {
             }
         }
         return "plaintext";
+    }
+
+    @Nullable
+    protected CstLease acquireActiveCstLease(@NonNull String fullText, @NonNull String languageId) {
+        if (!NativeTreeSitterBridge.isAvailable()) {
+            return null;
+        }
+        try {
+            String uri = (currentFile != null) ? currentFile.getAbsolutePath() : ("virtual://buffer/" + languageId);
+            TextSnapshot snapshot = LanguageServiceFacade.getInstance().resolveSnapshot(uri);
+            if (snapshot == null || !fullText.equals(snapshot.getText())) {
+                snapshot = new TextSnapshot(
+                        uri,
+                        snapshot != null ? snapshot.getVersion() + 1 : 1,
+                        languageId,
+                        fullText
+                );
+            }
+            return LanguageServiceFacade.getInstance().acquireCstLease(uri, snapshot, null);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     @Nullable
@@ -317,10 +340,11 @@ public abstract class AutoCompleteEngine {
 
         String langId = getLanguageId();
         if (!"plaintext".equals(langId) && !"markdown".equals(langId)) {
-            ParseResult pr = getActiveParseResult(fullText, langId);
-            Boolean cstResult = CstContextResolver.isInsideStringLiteralCst(pr, fullText, limit);
-            if (cstResult != null) {
-                return cstResult;
+            try (CstLease lease = acquireActiveCstLease(fullText, langId)) {
+                Boolean cstResult = CstContextResolver.isInsideStringLiteralFromLease(lease, fullText, limit);
+                if (cstResult != null) {
+                    return cstResult;
+                }
             }
         }
 
@@ -338,10 +362,11 @@ public abstract class AutoCompleteEngine {
 
         String langId = getLanguageId();
         if (!"plaintext".equals(langId) && !"markdown".equals(langId)) {
-            ParseResult pr = getActiveParseResult(fullText, langId);
-            Boolean cstResult = CstContextResolver.isInsideCommentCst(pr, fullText, limit);
-            if (cstResult != null) {
-                return cstResult;
+            try (CstLease lease = acquireActiveCstLease(fullText, langId)) {
+                Boolean cstResult = CstContextResolver.isInsideCommentFromLease(lease, fullText, limit);
+                if (cstResult != null) {
+                    return cstResult;
+                }
             }
         }
 

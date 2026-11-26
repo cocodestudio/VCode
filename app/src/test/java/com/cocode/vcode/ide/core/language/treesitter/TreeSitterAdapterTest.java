@@ -92,4 +92,67 @@ public class TreeSitterAdapterTest {
         assertTrue(scopeTree.symbols.containsKey("url"));
         assertTrue(scopeTree.symbols.containsKey("cached"));
     }
+
+    @Test
+    public void testAdapterBug002Bug003Bug004Bug009Invariants() {
+        String source =
+                "class BaseWidget {\n" +
+                "  constructor(label) { this.label = label; }\n" +
+                "  static create(label) { return new BaseWidget(label); }\n" +
+                "}\n" +
+                "class Button extends BaseWidget {\n" +
+                "  enabled = true;\n" +
+                "  click() { return this.label; }\n" +
+                "}\n" +
+                "const config = { theme: 'dark', size: 12, nested: { gap: 4 } };\n" +
+                "const { theme, size } = config;\n";
+
+        TreeSitterSyntaxParser parser = new TreeSitterSyntaxParser("javascript");
+        try (ParseResult result = parser.parse(TextSource.from(source), null)) {
+            assertNotNull(result);
+            JsSyntaxTree tree = result.getSyntaxTree();
+            assertNotNull(tree);
+            assertTrue(tree.nodeCount > 1);
+
+            // BUG-009: object literal keys populate shapeTable for dot completion (keyed by nodeId)
+            int configNodeId = -1;
+            for (int i = 1; i < tree.nodeCount; i++) {
+                if (tree.nodeType[i] == JsSyntaxTree.N_VAR_DECL && "config".equals(tree.nodeName[i])) {
+                    configNodeId = i;
+                    break;
+                }
+            }
+            assertTrue("config var decl must exist in AST", configNodeId > 0);
+            String[] configProps = tree.shapeTable.get(configNodeId);
+            assertNotNull("shapeTable must record object literal config nodeId", configProps);
+            boolean hasTheme = false;
+            boolean hasSize = false;
+            for (String p : configProps) {
+                if ("theme".equals(p)) hasTheme = true;
+                if ("size".equals(p)) hasSize = true;
+            }
+            assertTrue("config shapeTable must contain theme and size", hasTheme && hasSize);
+
+            // BUG-002 / BUG-003: class inheritance + constructor + static methods
+            ScopeTree scopes = ScopeTree.build(tree);
+            assertNotNull(scopes);
+            assertTrue(scopes.symbols.containsKey("BaseWidget"));
+            assertTrue(scopes.symbols.containsKey("Button"));
+
+            // BUG-004: destructured bindings register @DESTRUCTURE_PROP:<path> for property inference
+            boolean foundDestructuredTheme = false;
+            boolean foundDestructuredSize = false;
+            for (int i = 1; i < tree.nodeCount; i++) {
+                if (tree.nodeType[i] == JsSyntaxTree.N_VAR_DECL && tree.nodeTypeAnn[i] != null
+                        && tree.nodeTypeAnn[i].startsWith("@DESTRUCTURE_PROP:")) {
+                    if ("theme".equals(tree.nodeName[i])) foundDestructuredTheme = true;
+                    if ("size".equals(tree.nodeName[i])) foundDestructuredSize = true;
+                }
+            }
+            assertTrue("Destructured vars must retain @DESTRUCTURE_PROP annotations",
+                    foundDestructuredTheme && foundDestructuredSize);
+        } finally {
+            parser.close();
+        }
+    }
 }

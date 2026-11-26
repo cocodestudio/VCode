@@ -920,6 +920,75 @@ public class JsDotCompletionTest extends BaseJsAstTest {
         assertNotNull("Static query on cyclic class must terminate cleanly", staticItems);
     }
 
+    @Test
+    public void testDeeplyNestedObjectChainIsolation() {
+        String nestedDecl = "const workspace = {\n" +
+                "  config: {\n" +
+                "    network: {\n" +
+                "      retryPolicy: {\n" +
+                "        maxAttempts: 3,\n" +
+                "        backoffMs: 250,\n" +
+                "        computeDelay(attempt, jitter) { return attempt * this.backoffMs + jitter; }\n" +
+                "      }\n" +
+                "    }\n" +
+                "  }\n" +
+                "};\n";
+        String wsCode = nestedDecl + "workspace.config.network.retryPolicy.\n";
+        List<CompletionItem> policyItems = getCompletions(wsCode, wsCode.lastIndexOf('.') + 1);
+        assertTrue("Expected maxAttempts", hasCompletion(policyItems, "maxAttempts"));
+        assertTrue("Expected backoffMs", hasCompletion(policyItems, "backoffMs"));
+        assertTrue("Expected computeDelay", hasCompletion(policyItems, "computeDelay"));
+        assertFalse("Must not fall back to outer 'config'", hasCompletion(policyItems, "config"));
+
+        String storeDecl = "const store = {\n" +
+                "  storeId: 'store_001',\n" +
+                "  storeName: 'VCode Shop',\n" +
+                "  inventory: {\n" +
+                "    stockCount: 150,\n" +
+                "    warehouseCode: 'WH_A',\n" +
+                "    checkStock() { return this.stockCount; }\n" +
+                "  }\n" +
+                "};\n";
+        String invCode = storeDecl + "store.inventory.\n";
+        List<CompletionItem> invItems = getCompletions(invCode, invCode.lastIndexOf('.') + 1);
+        assertTrue("Expected stockCount", hasCompletion(invItems, "stockCount"));
+        assertTrue("Expected warehouseCode", hasCompletion(invItems, "warehouseCode"));
+        assertTrue("Expected checkStock", hasCompletion(invItems, "checkStock"));
+        assertFalse("Must not leak outer storeId", hasCompletion(invItems, "storeId"));
+    }
+
+    @Test
+    public void testNestedObjectMethodThisCompletion() {
+        String code = "const store = {\n" +
+                "  storeId: 'store_001',\n" +
+                "  storeName: 'VCode Shop',\n" +
+                "  inventory: {\n" +
+                "    stockCount: 150,\n" +
+                "    warehouseCode: 'WH_A',\n" +
+                "    checkStock() {\n" +
+                "      this.\n" +
+                "    }\n" +
+                "  }\n" +
+                "};\n";
+        int pos = code.indexOf("this.") + 5;
+        List<CompletionItem> items = getCompletions(code, pos);
+        assertTrue("Expected stockCount on nested this.", hasCompletion(items, "stockCount"));
+        assertTrue("Expected warehouseCode on nested this.", hasCompletion(items, "warehouseCode"));
+        assertTrue("Expected checkStock on nested this.", hasCompletion(items, "checkStock"));
+        assertFalse("Nested this. must not leak outer storeId", hasCompletion(items, "storeId"));
+    }
+
+    @Test
+    public void testStringLiteralDotCompletionSuppressed() {
+        String closed = "const s = \"Math.r\";\n";
+        List<CompletionItem> closedItems = getCompletions(closed, closed.indexOf("Math.r") + 6);
+        assertTrue("Dot inside closed string literal must produce no completions", closedItems.isEmpty());
+
+        String unclosed = "const s = \"Math.r";
+        List<CompletionItem> unclosedItems = getCompletions(unclosed, unclosed.length());
+        assertTrue("Dot inside unclosed string literal must produce no completions", unclosedItems.isEmpty());
+    }
+
     private boolean hasPort(List<CompletionItem> items, String label) {
         return hasCompletion(items, label);
     }

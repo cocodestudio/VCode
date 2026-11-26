@@ -109,7 +109,7 @@ public class ParseModeGateTest {
     @Test
     public void modeIsConsistentWithOriginalJsTiering() {
         // Boundary-value check: the new gate must produce the same
-        // mode as the original inline if-else in JsParsePipeline.
+        // mode as the original inline if-else tiering rule.
         // The original was:
         //   if (lineCount < 1000) MODE_FULL
         //   else if (lineCount <= 5000) MODE_LAZY_SCOPE

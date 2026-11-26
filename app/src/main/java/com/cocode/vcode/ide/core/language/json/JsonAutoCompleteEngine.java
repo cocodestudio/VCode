@@ -6,6 +6,8 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.completion.staticdata.JsonStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.json.JSONArray;
@@ -172,7 +174,10 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
         if (fullText == null || cursorPos < 0 || cursorPos > fullText.length())
             return new ArrayList<>();
 
-        JsonContextScanner.JsonContext ctx = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveJsonContext(getActiveParseResult(fullText, "json"), fullText, cursorPos);
+        JsonContextScanner.JsonContext ctx;
+        try (CstLease lease = acquireActiveCstLease(fullText, "json")) {
+            ctx = CstContextResolver.resolveJsonContextFromLease(lease, fullText, cursorPos);
+        }
         if (ctx.type == JsonContextScanner.ContextType.COMMENT || ctx.type == JsonContextScanner.ContextType.NONE) {
             return new ArrayList<>();
         }

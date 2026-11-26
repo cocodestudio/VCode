@@ -11,6 +11,8 @@ import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -20,6 +22,7 @@ import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.io.File;
@@ -40,8 +43,20 @@ public class JsSignatureParser {
         int offset = doc.toOffset(pos);
         if (offset < 0 || offset > text.length()) return null;
 
-        TokenStream tokens = JsLexer.tokenize(text);
-        JsSyntaxTree tree = JsParser.parseFull(text, tokens);
+        JsSyntaxTree tree = null;
+        if (NativeTreeSitterBridge.isAvailable() && !doc.getUri().isEmpty()) {
+            try (CstLease lease = LanguageServiceFacade.getInstance()
+                    .acquireCstLease(doc.getUri(), doc, null)) {
+                if (lease != null && !lease.isClosed()) {
+                    tree = lease.getJsSyntaxTree();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (tree == null) {
+            TokenStream tokens = JsLexer.tokenize(text);
+            tree = JsParser.parseFull(text, tokens);
+        }
         ScopeTree scopeTree = ScopeTree.build(tree);
 
         int callNode = 0;

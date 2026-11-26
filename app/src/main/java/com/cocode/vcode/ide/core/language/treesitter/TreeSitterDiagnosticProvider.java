@@ -37,6 +37,18 @@ public final class TreeSitterDiagnosticProvider {
     }
 
     /**
+     * Extracts LSP {@link Diagnostic} items from a reference-counted {@link CstLease}.
+     */
+    @NonNull
+    public static List<Diagnostic> getDiagnostics(@Nullable CstLease lease,
+                                                  @Nullable String sourceText) {
+        if (lease == null || lease.isClosed()) {
+            return Collections.emptyList();
+        }
+        return getDiagnostics(lease.nativeTreePtr(), sourceText);
+    }
+
+    /**
      * Extracts LSP {@link Diagnostic} items from a {@link ParseResult}.
      */
     @NonNull
@@ -106,6 +118,19 @@ public final class TreeSitterDiagnosticProvider {
         }
 
         return diagnostics;
+    }
+
+    /**
+     * Extracts legacy {@link Problem} items from a reference-counted {@link CstLease}.
+     */
+    @NonNull
+    public static List<Problem> getProblems(@Nullable File file,
+                                            @Nullable CstLease lease,
+                                            @Nullable String sourceText) {
+        if (lease == null || lease.isClosed()) {
+            return Collections.emptyList();
+        }
+        return getProblems(file, lease.nativeTreePtr(), sourceText);
     }
 
     /**
@@ -188,10 +213,9 @@ public final class TreeSitterDiagnosticProvider {
         if (token != null && token.isCancelled()) {
             return Collections.emptyList();
         }
-        try {
-            ParseResult pr = LanguageServiceFacade.getInstance()
-                    .getOrComputeParseResult(snapshot.getUri(), snapshot, token);
-            return getDiagnostics(pr, snapshot.getText());
+        try (CstLease lease = LanguageServiceFacade.getInstance()
+                .acquireCstLease(snapshot.getUri(), snapshot, token)) {
+            return getDiagnostics(lease, snapshot.getText());
         } catch (Throwable ignored) {
             return Collections.emptyList();
         }

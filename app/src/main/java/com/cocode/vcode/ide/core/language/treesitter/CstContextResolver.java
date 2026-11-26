@@ -141,18 +141,35 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static JsCstContext resolveJsFromLease(@Nullable CstLease lease,
+                                                  @NonNull String fullText,
+                                                  int cursorPos,
+                                                  boolean isTypeScript) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return resolveJs(treePtr, fullText, cursorPos, isTypeScript);
+    }
+
+    @NonNull
     public static JsCstContext resolveJs(@Nullable ParseResult pr,
                                          @NonNull String fullText,
                                          int cursorPos,
                                          boolean isTypeScript) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return resolveJs(treePtr, fullText, cursorPos, isTypeScript);
+    }
+
+    @NonNull
+    private static JsCstContext resolveJs(long treePtr,
+                                          @NonNull String fullText,
+                                          int cursorPos,
+                                          boolean isTypeScript) {
         String word = extractWordBeforeCursor(fullText, cursorPos);
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             JsContextScanner.JsContext legacy = JsContextScanner.scan(fullText, cursorPos, isTypeScript);
             return fromLegacyJs(legacy);
         }
 
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
-        long treePtr = pr.getNativeTreeHandle();
 
         // 0. Comment check MUST strictly precede receiver extraction and member access.
         // Dot-access completion should never trigger inside a single-line or block comment.
@@ -160,17 +177,24 @@ public final class CstContextResolver {
             return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0,
                     JsContextScanner.ContextType.STRING_OR_COMMENT, false, true, false);
         }
-        Boolean cstComment = isInsideCommentCst(pr, fullText, cursorPos);
+        Boolean cstComment = isInsideCommentCst(treePtr, fullText, cursorPos);
         if (Boolean.TRUE.equals(cstComment)) {
             return new JsCstContext(JsContextKind.TRIVIA, word, null, -1, null, false, null, 0,
                     JsContextScanner.ContextType.STRING_OR_COMMENT, false, true, false);
         }
 
+        // 0b. Plain string literals (not inside template ${...}) must never trigger dot-access
+        // receiver extraction even if an incomplete expression produces a Tree-sitter ERROR node.
+        Boolean cstString = isInsideStringLiteralCst(treePtr, fullText, cursorPos);
+        boolean lexPlainString = JsContextScanner.isInsidePlainStringLiteral(fullText, cursorPos);
+
         // 1. Check for member access (e.g. obj. or obj.foo or a.b().c.)
-        String receiver = NativeTreeSitterBridge.nativeGetJsReceiver(treePtr, byteOffset);
-        if (receiver != null && !receiver.isEmpty()) {
-            int dotOffset = findDotOffsetBeforeWord(fullText, cursorPos, word.length());
-            return new JsCstContext(JsContextKind.DOT_ACCESS, word, receiver, dotOffset, null, false, null, 0);
+        if (!Boolean.TRUE.equals(cstString) && !lexPlainString) {
+            String receiver = NativeTreeSitterBridge.nativeGetJsReceiver(treePtr, byteOffset);
+            if (receiver != null && !receiver.isEmpty()) {
+                int dotOffset = findDotOffsetBeforeWord(fullText, cursorPos, word.length());
+                return new JsCstContext(JsContextKind.DOT_ACCESS, word, receiver, dotOffset, null, false, null, 0);
+            }
         }
 
         // 2. Query spatial node ancestry
@@ -232,6 +256,18 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static JsContextScanner.JsContext resolveJsContextFromLease(@Nullable CstLease lease,
+                                                                      @NonNull String fullText,
+                                                                      int cursorPos,
+                                                                      boolean isTypeScript) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return JsContextScanner.scan(fullText, cursorPos, isTypeScript);
+        }
+        return resolveJs(treePtr, fullText, cursorPos, isTypeScript).toJsContext();
+    }
+
+    @NonNull
     public static JsContextScanner.JsContext resolveJsContext(@Nullable ParseResult pr,
                                                              @NonNull String fullText,
                                                              int cursorPos,
@@ -239,7 +275,7 @@ public final class CstContextResolver {
         if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return JsContextScanner.scan(fullText, cursorPos, isTypeScript);
         }
-        return resolveJs(pr, fullText, cursorPos, isTypeScript).toJsContext();
+        return resolveJs(pr.getNativeTreeHandle(), fullText, cursorPos, isTypeScript).toJsContext();
     }
 
     private static JsCstContext fromLegacyJs(JsContextScanner.JsContext ctx) {
@@ -347,20 +383,36 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static JsonCstContext resolveJsonFromLease(@Nullable CstLease lease,
+                                                      @NonNull String fullText,
+                                                      int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return resolveJson(treePtr, fullText, cursorPos);
+    }
+
+    @NonNull
     public static JsonCstContext resolveJson(@Nullable ParseResult pr,
                                              @NonNull String fullText,
                                              int cursorPos) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return resolveJson(treePtr, fullText, cursorPos);
+    }
+
+    @NonNull
+    private static JsonCstContext resolveJson(long treePtr,
+                                              @NonNull String fullText,
+                                              int cursorPos) {
         if (fullText.trim().isEmpty()) {
             return new JsonCstContext(JsonContextKind.NONE, "", false, -1, 0, "", Collections.emptyList(), Collections.emptySet());
         }
 
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             JsonContextScanner.JsonContext legacy = JsonContextScanner.scan(fullText, cursorPos);
             return fromLegacyJson(legacy);
         }
 
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
-        String[] raw = NativeTreeSitterBridge.nativeGetJsonContext(pr.getNativeTreeHandle(), byteOffset);
+        String[] raw = NativeTreeSitterBridge.nativeGetJsonContext(treePtr, byteOffset);
         if (raw == null || raw.length < 2) {
             JsonContextScanner.JsonContext legacy = JsonContextScanner.scan(fullText, cursorPos);
             return fromLegacyJson(legacy);
@@ -390,13 +442,24 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static JsonContextScanner.JsonContext resolveJsonContextFromLease(@Nullable CstLease lease,
+                                                                             @NonNull String fullText,
+                                                                             int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return JsonContextScanner.scan(fullText, cursorPos);
+        }
+        return resolveJson(treePtr, fullText, cursorPos).toLegacyJsonContext();
+    }
+
+    @NonNull
     public static JsonContextScanner.JsonContext resolveJsonContext(@Nullable ParseResult pr,
                                                                     @NonNull String fullText,
                                                                     int cursorPos) {
         if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return JsonContextScanner.scan(fullText, cursorPos);
         }
-        return resolveJson(pr, fullText, cursorPos).toLegacyJsonContext();
+        return resolveJson(pr.getNativeTreeHandle(), fullText, cursorPos).toLegacyJsonContext();
     }
 
     private static JsonCstContext fromLegacyJson(JsonContextScanner.JsonContext legacy) {
@@ -483,17 +546,33 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static HtmlCstContext resolveHtmlFromLease(@Nullable CstLease lease,
+                                                      @NonNull String fullText,
+                                                      int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return resolveHtml(treePtr, fullText, cursorPos);
+    }
+
+    @NonNull
     public static HtmlCstContext resolveHtml(@Nullable ParseResult pr,
                                              @NonNull String fullText,
                                              int cursorPos) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return resolveHtml(treePtr, fullText, cursorPos);
+    }
+
+    @NonNull
+    private static HtmlCstContext resolveHtml(long treePtr,
+                                              @NonNull String fullText,
+                                              int cursorPos) {
         String word = extractWordBeforeCursor(fullText, cursorPos);
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             HtmlTagParser.HtmlContext legacy = HtmlTagParser.parseContext(fullText, cursorPos);
             return fromLegacyHtml(legacy, word);
         }
 
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
-        String[] raw = NativeTreeSitterBridge.nativeGetHtmlContext(pr.getNativeTreeHandle(), byteOffset);
+        String[] raw = NativeTreeSitterBridge.nativeGetHtmlContext(treePtr, byteOffset);
         if (raw == null || raw.length < 3) {
             HtmlTagParser.HtmlContext legacy = HtmlTagParser.parseContext(fullText, cursorPos);
             return fromLegacyHtml(legacy, word);
@@ -514,13 +593,29 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static HtmlTagParser.HtmlContext resolveHtmlContextFromLease(@Nullable CstLease lease,
+                                                                        @NonNull String fullText,
+                                                                        int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return resolveHtmlContext(treePtr, fullText, cursorPos);
+    }
+
+    @NonNull
     public static HtmlTagParser.HtmlContext resolveHtmlContext(@Nullable ParseResult pr,
                                                                @NonNull String fullText,
                                                                int cursorPos) {
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return resolveHtmlContext(treePtr, fullText, cursorPos);
+    }
+
+    @NonNull
+    private static HtmlTagParser.HtmlContext resolveHtmlContext(long treePtr,
+                                                                @NonNull String fullText,
+                                                                int cursorPos) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return HtmlTagParser.parseContext(fullText, cursorPos);
         }
-        HtmlCstContext cst = resolveHtml(pr, fullText, cursorPos);
+        HtmlCstContext cst = resolveHtml(treePtr, fullText, cursorPos);
         HtmlTagParser.HtmlContext ctx = cst.toLegacyHtmlContext();
 
         // Populate attribute value text, unclosed open-tag stack, and close-tag state
@@ -560,14 +655,30 @@ public final class CstContextResolver {
      * of a {@code script_element} or {@code style_element} (and not inside its opening/closing tags).
      */
     @Nullable
+    public static String findEmbeddedElementTagFromLease(@Nullable CstLease lease,
+                                                         @NonNull String fullText,
+                                                         int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return findEmbeddedElementTagAt(treePtr, fullText, cursorPos);
+    }
+
+    @Nullable
     public static String findEmbeddedElementTagAt(@Nullable ParseResult pr,
                                                   @NonNull String fullText,
                                                   int cursorPos) {
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return findEmbeddedElementTagAt(treePtr, fullText, cursorPos);
+    }
+
+    @Nullable
+    private static String findEmbeddedElementTagAt(long treePtr,
+                                                   @NonNull String fullText,
+                                                   int cursorPos) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return null;
         }
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
-        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(pr.getNativeTreeHandle(), byteOffset);
+        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(treePtr, byteOffset);
         if (types == null) {
             return null;
         }
@@ -654,18 +765,36 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static CssCstContext resolveCssFromLease(@Nullable CstLease lease,
+                                                    @NonNull String fullText,
+                                                    int cursorPos,
+                                                    boolean isInlineStyle) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return resolveCss(treePtr, fullText, cursorPos, isInlineStyle);
+    }
+
+    @NonNull
     public static CssCstContext resolveCss(@Nullable ParseResult pr,
                                            @NonNull String fullText,
                                            int cursorPos,
                                            boolean isInlineStyle) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return resolveCss(treePtr, fullText, cursorPos, isInlineStyle);
+    }
+
+    @NonNull
+    private static CssCstContext resolveCss(long treePtr,
+                                            @NonNull String fullText,
+                                            int cursorPos,
+                                            boolean isInlineStyle) {
         String word = extractWordBeforeCursor(fullText, cursorPos);
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             CssContextScanner.CssContext legacy = CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
             return fromLegacyCss(legacy, word);
         }
 
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, cursorPos);
-        String[] raw = NativeTreeSitterBridge.nativeGetCssContext(pr.getNativeTreeHandle(), byteOffset);
+        String[] raw = NativeTreeSitterBridge.nativeGetCssContext(treePtr, byteOffset);
         if (raw == null || raw.length < 2) {
             CssContextScanner.CssContext legacy = CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
             return fromLegacyCss(legacy, word);
@@ -685,6 +814,18 @@ public final class CstContextResolver {
     }
 
     @NonNull
+    public static CssContextScanner.CssContext resolveCssContextFromLease(@Nullable CstLease lease,
+                                                                          @NonNull String fullText,
+                                                                          int cursorPos,
+                                                                          boolean isInlineStyle) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
+            return CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+        }
+        return resolveCss(treePtr, fullText, cursorPos, isInlineStyle).toLegacyCssContext();
+    }
+
+    @NonNull
     public static CssContextScanner.CssContext resolveCssContext(@Nullable ParseResult pr,
                                                                  @NonNull String fullText,
                                                                  int cursorPos,
@@ -692,7 +833,7 @@ public final class CstContextResolver {
         if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
         }
-        return resolveCss(pr, fullText, cursorPos, isInlineStyle).toLegacyCssContext();
+        return resolveCss(pr.getNativeTreeHandle(), fullText, cursorPos, isInlineStyle).toLegacyCssContext();
     }
 
     private static CssCstContext fromLegacyCss(CssContextScanner.CssContext legacy, String word) {
@@ -731,15 +872,31 @@ public final class CstContextResolver {
      * unavailable or ambiguous under an {@code ERROR} node so callers fall back lexically.
      */
     @Nullable
+    public static Boolean isInsideStringLiteralFromLease(@Nullable CstLease lease,
+                                                         @NonNull String fullText,
+                                                         int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return isInsideStringLiteralCst(treePtr, fullText, cursorPos);
+    }
+
+    @Nullable
     public static Boolean isInsideStringLiteralCst(@Nullable ParseResult pr,
                                                    @NonNull String fullText,
                                                    int cursorPos) {
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return isInsideStringLiteralCst(treePtr, fullText, cursorPos);
+    }
+
+    @Nullable
+    private static Boolean isInsideStringLiteralCst(long treePtr,
+                                                    @NonNull String fullText,
+                                                    int cursorPos) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return null;
         }
         int clamped = Math.max(0, Math.min(cursorPos, fullText.length()));
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, clamped);
-        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(pr.getNativeTreeHandle(), byteOffset);
+        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(treePtr, byteOffset);
         if (types == null || types.length == 0) {
             return null;
         }
@@ -776,15 +933,31 @@ public final class CstContextResolver {
      * cursor sits inside a comment node.
      */
     @Nullable
+    public static Boolean isInsideCommentFromLease(@Nullable CstLease lease,
+                                                   @NonNull String fullText,
+                                                   int cursorPos) {
+        long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
+        return isInsideCommentCst(treePtr, fullText, cursorPos);
+    }
+
+    @Nullable
     public static Boolean isInsideCommentCst(@Nullable ParseResult pr,
                                              @NonNull String fullText,
                                              int cursorPos) {
-        if (pr == null || pr.isClosed() || pr.getNativeTreeHandle() == 0L || !NativeTreeSitterBridge.isAvailable()) {
+        long treePtr = (pr != null && !pr.isClosed()) ? pr.getNativeTreeHandle() : 0L;
+        return isInsideCommentCst(treePtr, fullText, cursorPos);
+    }
+
+    @Nullable
+    private static Boolean isInsideCommentCst(long treePtr,
+                                              @NonNull String fullText,
+                                              int cursorPos) {
+        if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
             return null;
         }
         int clamped = Math.max(0, Math.min(cursorPos, fullText.length()));
         int byteOffset = TreeSitterSyntaxParser.getUtf8ByteOffset(fullText, clamped);
-        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(pr.getNativeTreeHandle(), byteOffset);
+        String[] types = NativeTreeSitterBridge.nativeGetNodeTypesAtOffset(treePtr, byteOffset);
         if (types == null || types.length == 0) {
             return null;
         }
@@ -806,19 +979,38 @@ public final class CstContextResolver {
      * wrapped in {@code ERROR} nodes) and merges any missing scopes, parameters, variable
      * declarations, and inferred types into {@code scopeTree}, {@code tree}, and {@code varTypeMap}.
      */
+    public static void populateScopeAndTypesFromLease(@Nullable CstLease lease,
+                                                      @NonNull String source,
+                                                      @Nullable ScopeTree scopeTree,
+                                                      @Nullable Map<String, String> varTypeMap,
+                                                      @Nullable JsSyntaxTree tree) {
+        JsSyntaxTree activeTree = tree;
+        if ((activeTree == null || activeTree.nodeCount <= 1)
+                && lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
+            activeTree = lease.getJsSyntaxTree();
+        }
+        populateScopeAndTypesInternal(activeTree, source, scopeTree, varTypeMap);
+    }
+
     public static void populateScopeAndTypesFromCst(@Nullable ParseResult pr,
                                                     @NonNull String source,
                                                     @Nullable ScopeTree scopeTree,
                                                     @Nullable Map<String, String> varTypeMap,
                                                     @Nullable JsSyntaxTree tree) {
-        if (source == null || source.isEmpty() || scopeTree == null) {
-            return;
-        }
-
         JsSyntaxTree activeTree = tree;
         if ((activeTree == null || activeTree.nodeCount <= 1)
                 && pr != null && !pr.isClosed() && pr.getNativeTreeHandle() != 0L && NativeTreeSitterBridge.isAvailable()) {
             activeTree = pr.getSyntaxTree();
+        }
+        populateScopeAndTypesInternal(activeTree, source, scopeTree, varTypeMap);
+    }
+
+    private static void populateScopeAndTypesInternal(@Nullable JsSyntaxTree activeTree,
+                                                      @NonNull String source,
+                                                      @Nullable ScopeTree scopeTree,
+                                                      @Nullable Map<String, String> varTypeMap) {
+        if (source == null || source.isEmpty() || scopeTree == null) {
+            return;
         }
 
         boolean treeModified = false;
@@ -903,6 +1095,11 @@ public final class CstContextResolver {
                 ScopeFrame top = scopeStack.peek();
                 int existingScope = findScopeStartingNear(scopeTree, activeTree, i);
                 int blockNodeId = findBlockNodeNear(activeTree, i);
+                if (existingScope == 0 && blockNodeId > 0
+                        && scopeTree.nodeToScope != null
+                        && blockNodeId < scopeTree.nodeToScope.length) {
+                    existingScope = scopeTree.nodeToScope[blockNodeId];
+                }
                 if (existingScope > 0) {
                     scopeStack.push(new ScopeFrame(existingScope, blockNodeId, i));
                 } else if (isLikelyObjectLiteralBrace(source, i)) {

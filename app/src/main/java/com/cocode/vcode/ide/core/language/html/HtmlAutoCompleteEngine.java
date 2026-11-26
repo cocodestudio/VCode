@@ -10,6 +10,9 @@ import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -131,15 +134,20 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
         // 1. Embedded <script>...</script> and <style>...</style> delegation MUST run first,
         // before HTML '>', comment, DOCTYPE, or entity checks can intercept embedded syntax.
-        com.cocode.vcode.ide.core.language.ParseResult pr = getActiveParseResult(fullText, "html");
         List<HtmlEmbeddedProjector.EmbeddedRegion> embeddedRegions = HtmlEmbeddedProjector.findEmbeddedRegions(fullText);
         HtmlEmbeddedProjector.EmbeddedRegion activeRegion = HtmlEmbeddedProjector.getRegionAt(embeddedRegions, cursorPos);
-        if (activeRegion == null && pr != null) {
-            String cstTag = com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.findEmbeddedElementTagAt(pr, fullText, cursorPos);
-            if ("style".equals(cstTag)) {
-                activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "style", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
-            } else if ("script".equals(cstTag)) {
-                activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "script", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+        HtmlTagParser.HtmlContext cstHtmlCtx = null;
+        try (CstLease lease = acquireActiveCstLease(fullText, "html")) {
+            if (activeRegion == null && lease != null) {
+                String cstTag = CstContextResolver.findEmbeddedElementTagFromLease(lease, fullText, cursorPos);
+                if ("style".equals(cstTag)) {
+                    activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "style", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
+                } else if ("script".equals(cstTag)) {
+                    activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "script", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+                }
+            }
+            if (activeRegion == null && lease != null && lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
+                cstHtmlCtx = CstContextResolver.resolveHtmlContextFromLease(lease, fullText, cursorPos);
             }
         }
         if (activeRegion != null && !isTypingRawBlockCloseTag(lineBefore, activeRegion.tag)) {
@@ -181,8 +189,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         if (isInsideComment(fullText, cursorPos)) {
             return new ArrayList<>();
         }
-        HtmlTagParser.HtmlContext ctx = (pr != null && pr.getNativeTreeHandle() != 0L && com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge.isAvailable())
-                ? com.cocode.vcode.ide.core.language.treesitter.CstContextResolver.resolveHtmlContext(pr, fullText, cursorPos)
+        HtmlTagParser.HtmlContext ctx = (cstHtmlCtx != null)
+                ? cstHtmlCtx
                 : HtmlTagParser.parseContext(fullText, cursorPos);
         if (ctx.isInsideComment) {
             return Collections.emptyList();

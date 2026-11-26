@@ -29,6 +29,14 @@ public final class TreeSitterCursor {
         return new TreeSitterCursor(0L);
     }
 
+    @NonNull
+    public static TreeSitterCursor fromLease(@Nullable CstLease lease) {
+        if (lease != null && !lease.isClosed()) {
+            return new TreeSitterCursor(lease.nativeTreePtr());
+        }
+        return new TreeSitterCursor(0L);
+    }
+
     public boolean isValid() {
         return treePtr != 0L && NativeTreeSitterBridge.isAvailable();
     }

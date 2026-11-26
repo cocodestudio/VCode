@@ -17,6 +17,7 @@ import com.cocode.vcode.ide.core.language.css.CssParser;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
 import com.cocode.vcode.ide.core.language.css.CssTokenStream;
 import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
@@ -328,10 +329,9 @@ public final class CssLspServer implements LspServer {
             File file = new File(uri);
             List<Problem> problems = new ArrayList<>();
             if (NativeTreeSitterBridge.isAvailable()) {
-                try {
-                    ParseResult pr = LanguageServiceFacade.getInstance()
-                            .getOrComputeParseResult(uri, doc, null);
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, pr, text);
+                try (CstLease lease = LanguageServiceFacade.getInstance()
+                        .acquireCstLease(uri, doc, null)) {
+                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
                     if (cstProblems != null && !cstProblems.isEmpty()) {
                         problems.addAll(cstProblems);
                     }
