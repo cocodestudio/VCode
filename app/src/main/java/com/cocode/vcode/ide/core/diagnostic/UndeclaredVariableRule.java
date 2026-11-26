@@ -1,8 +1,8 @@
 package com.cocode.vcode.ide.core.diagnostic;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.annotation.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
 
 import com.cocode.vcode.ide.core.autocomplete.PathStyleDetector;
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;

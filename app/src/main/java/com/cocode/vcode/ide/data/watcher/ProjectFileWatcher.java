@@ -2,15 +2,14 @@ package com.cocode.vcode.ide.data.watcher;
 
 import android.os.Build;
 import android.os.FileObserver;
-import android.os.Handler;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.lsp.index.IndexCatalog;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -81,10 +80,11 @@ public class ProjectFileWatcher {
 
     private static final int MAX_WATCHED_DIRS = 200;
     private static final long DEBOUNCE_DELAY_MS = 250L;
+    private static final String DEBOUNCE_JOB_KEY = "fs-batch";
 
     private final File projectRoot;
     private final Callback callback;
-    private final Handler mainHandler;
+    private final DebouncedJob<String> debouncedEvents;
     private final Map<String, FileObserver> activeObservers = new ConcurrentHashMap<>();
     private final Map<String, FileChangeEvent> pendingChanges = new ConcurrentHashMap<>();
     private final Set<File> pausedDirtyFiles = ConcurrentHashMap.newKeySet();
@@ -99,7 +99,7 @@ public class ProjectFileWatcher {
     private ProjectFileWatcher() {
         this.projectRoot = null;
         this.callback = null;
-        this.mainHandler = null;
+        this.debouncedEvents = null;
         this.debounceRunnable = null;
     }
 
@@ -115,7 +115,7 @@ public class ProjectFileWatcher {
     public ProjectFileWatcher(@NonNull File projectRoot, @NonNull Callback callback) {
         this.projectRoot = projectRoot;
         this.callback = callback;
-        this.mainHandler = ExecutorProvider.getInstance().getMainHandler();
+        this.debouncedEvents = new DebouncedJob<>(IdeScheduler.Lane.UI);
         this.debounceRunnable = () -> {
             if (isWatching && !isPaused) {
                 List<FileChangeEvent> batch = new ArrayList<>(pendingChanges.values());
@@ -180,8 +180,8 @@ public class ProjectFileWatcher {
         if (pauseDepth > 1 && isPaused) return;
         isPaused = true;
         pausedAtTimestampMs = System.currentTimeMillis();
-        if (mainHandler != null && debounceRunnable != null) {
-            mainHandler.removeCallbacks(debounceRunnable);
+        if (debouncedEvents != null) {
+            debouncedEvents.cancel(DEBOUNCE_JOB_KEY);
         }
         pendingChanges.clear();
         pausedDirtyFiles.clear();
@@ -239,7 +239,7 @@ public class ProjectFileWatcher {
             List<File> newDirs = new ArrayList<>(pausedNewDirs);
             pausedNewDirs.clear();
             if (isWatching && !newDirs.isEmpty()) {
-                ExecutorProvider.getInstance().runOnIo(() -> {
+                IdeScheduler.getInstance().runOnIo(() -> {
                     for (File dir : newDirs) {
                         if (isWatching && dir.exists() && dir.isDirectory() && !containsIgnoredDirectory(dir, projectRoot)) {
                             registerObserversRecursive(dir, 0);
@@ -269,7 +269,7 @@ public class ProjectFileWatcher {
         pausedNewDirs.clear();
 
         if (isWatching && !newDirs.isEmpty()) {
-            ExecutorProvider.getInstance().runOnIo(() -> {
+            IdeScheduler.getInstance().runOnIo(() -> {
                 for (File dir : newDirs) {
                     if (isWatching && dir.exists() && dir.isDirectory() && !containsIgnoredDirectory(dir, projectRoot)) {
                         registerObserversRecursive(dir, 0);
@@ -294,7 +294,7 @@ public class ProjectFileWatcher {
                 for (File del : deletedList) {
                     batch.add(new FileChangeEvent(del, ChangeType.DELETED));
                 }
-                ExecutorProvider.getInstance().runOnMain(() -> callback.onFileSystemChanged(batch));
+                IdeScheduler.getInstance().runOnUi(() -> callback.onFileSystemChanged(batch));
             }
         }
     }
@@ -427,7 +427,7 @@ public class ProjectFileWatcher {
                 }
             }
         }
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             if (isWatching) {
                 registerObserversRecursive(projectRoot, 0);
             }
@@ -442,8 +442,8 @@ public class ProjectFileWatcher {
         pausedAtTimestampMs = 0L;
         ACTIVE_WATCHERS.remove(this);
         COORDINATOR_PAUSE_COUNTS.remove(this);
-        if (mainHandler != null && debounceRunnable != null) {
-            mainHandler.removeCallbacks(debounceRunnable);
+        if (debouncedEvents != null) {
+            debouncedEvents.cancel(DEBOUNCE_JOB_KEY);
         }
         pendingChanges.clear();
         pausedDirtyFiles.clear();
@@ -568,7 +568,7 @@ public class ProjectFileWatcher {
                     return;
                 }
                 pendingChanges.put(dirFile.getAbsolutePath(), new FileChangeEvent(dirFile, ChangeType.DELETED));
-                ExecutorProvider.getInstance().runOnIo(() -> {
+                IdeScheduler.getInstance().runOnIo(() -> {
                     WorkspaceIndexService.getInstance().onDirectoryDeleted(dirFile);
                 });
             }
@@ -591,7 +591,7 @@ public class ProjectFileWatcher {
                 return;
             }
             pendingChanges.put(targetPath, new FileChangeEvent(target, ChangeType.DELETED));
-            ExecutorProvider.getInstance().runOnIo(() -> {
+            IdeScheduler.getInstance().runOnIo(() -> {
                 WorkspaceIndexService.getInstance().removeFileFromIndex(target);
             });
         }
@@ -607,7 +607,7 @@ public class ProjectFileWatcher {
                         return;
                     }
                     pendingChanges.put(child.getAbsolutePath(), new FileChangeEvent(child, ChangeType.CREATED));
-                    ExecutorProvider.getInstance().runOnIo(() -> registerObserversRecursive(child, 0));
+                    IdeScheduler.getInstance().runOnIo(() -> registerObserversRecursive(child, 0));
                 }
             } else {
                 if (isPaused) {
@@ -637,9 +637,8 @@ public class ProjectFileWatcher {
         if (isPaused) return;
 
         // Schedule debounced notification on main thread
-        if (mainHandler != null) {
-            mainHandler.removeCallbacks(debounceRunnable);
-            mainHandler.postDelayed(debounceRunnable, DEBOUNCE_DELAY_MS);
+        if (debouncedEvents != null && debounceRunnable != null) {
+            debouncedEvents.schedule(DEBOUNCE_JOB_KEY, DEBOUNCE_DELAY_MS, debounceRunnable);
         }
     }
 }

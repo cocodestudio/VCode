@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.resolution;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.data.npm.sync.PackageJsonSync;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -49,7 +50,7 @@ public final class PackageManifestCache {
     // Incremented on every cache invalidation so dependents like LocalWebServer know when to purge in-memory caches
     private final AtomicLong generation = new AtomicLong(1);
 
-    private PackageManifestCache() {
+    public PackageManifestCache() {
     }
 
     @NonNull
@@ -62,6 +63,14 @@ public final class PackageManifestCache {
             }
         }
         return sInstance;
+    }
+
+    public static void installInstance(@NonNull PackageManifestCache custom) {
+        sInstance = Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        sInstance = null;
     }
 
     /**

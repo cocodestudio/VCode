@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;

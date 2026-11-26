@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.data.model;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;

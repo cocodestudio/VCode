@@ -1,19 +1,17 @@
 package com.cocode.vcode.ide.core.service;
 
-import android.os.Handler;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Thread routing and task scheduling coordinator for language intelligence pipelines.
- * Segregates background CPU/IO workloads from the main UI thread, enforces debounce
- * windows for typing events, and tracks cooperative cancellation tokens.
+ * Delegates lane execution and keyed debounce scheduling to {@link IdeScheduler} and {@link DebouncedJob}.
  */
 public final class Scheduler {
 
@@ -29,16 +27,17 @@ public final class Scheduler {
 
     private static volatile Scheduler sInstance;
 
-    private final ExecutorProvider executorProvider;
-    private final ConcurrentHashMap<String, Runnable> debouncedTasks = new ConcurrentHashMap<>();
+    private final IdeScheduler ideScheduler;
+    private final DebouncedJob<String> debouncedJob;
     private final ConcurrentHashMap<String, CancellationToken> activeTokens = new ConcurrentHashMap<>();
 
     private Scheduler() {
-        this(ExecutorProvider.getInstance());
+        this(IdeScheduler.getInstance());
     }
 
-    Scheduler(@NonNull ExecutorProvider executorProvider) {
-        this.executorProvider = executorProvider;
+    public Scheduler(@NonNull IdeScheduler ideScheduler) {
+        this.ideScheduler = ideScheduler;
+        this.debouncedJob = new DebouncedJob<>(ideScheduler, IdeScheduler.Lane.UI);
     }
 
     @NonNull
@@ -53,82 +52,35 @@ public final class Scheduler {
         return sInstance;
     }
 
-    /**
-     * Executes the given task on the Android Main (UI) thread.
-     */
+    public static void installInstance(@NonNull Scheduler instance) {
+        sInstance = instance;
+    }
+
     public void runOnMain(@NonNull Runnable task) {
-        executorProvider.runOnMain(task);
+        ideScheduler.runOnUi(task);
     }
 
-    /**
-     * Executes a computational task on the multi-threaded CPU executor pool.
-     */
     public void runOnCpu(@NonNull Runnable task) {
-        executorProvider.runOnCpu(task);
+        ideScheduler.runOnCompute(task);
     }
 
-    /**
-     * Executes an I/O task on the sequential background I/O executor.
-     */
     public void runOnIo(@NonNull Runnable task) {
-        executorProvider.runOnIo(task);
+        ideScheduler.runOnIo(task);
     }
 
-    /**
-     * Executes a task on the dedicated background diagnostic executor.
-     */
     public void runOnDiagnostic(@NonNull Runnable task) {
-        executorProvider.runOnDiagnostic(task);
+        ideScheduler.runOnIndex(task);
     }
 
-    /**
-     * Schedules a task to run after the specified delay, automatically canceling and replacing
-     * any pending task registered under the same key.
-     *
-     * @param key     unique key identifying the task category (e.g. "completion", "diagnostics")
-     * @param task    runnable to execute
-     * @param delayMs debounce duration in milliseconds
-     */
     public void scheduleDebounced(@NonNull String key, @NonNull Runnable task, long delayMs) {
-        Handler handler = executorProvider.getMainHandler();
-        synchronized (debouncedTasks) {
-            Runnable previous = debouncedTasks.remove(key);
-            if (previous != null) {
-                handler.removeCallbacks(previous);
-            }
-
-            Runnable wrapper = new Runnable() {
-                @Override
-                public void run() {
-                    synchronized (debouncedTasks) {
-                        debouncedTasks.remove(key);
-                    }
-                    task.run();
-                }
-            };
-
-            debouncedTasks.put(key, wrapper);
-            handler.postDelayed(wrapper, Math.max(0, delayMs));
-        }
+        debouncedJob.schedule(key, delayMs, task);
     }
 
-    /**
-     * Cancels any pending debounced runnable and cooperative cancellation token for the given key.
-     */
     public void cancelDebounced(@NonNull String key) {
-        Handler handler = executorProvider.getMainHandler();
-        synchronized (debouncedTasks) {
-            Runnable previous = debouncedTasks.remove(key);
-            if (previous != null) {
-                handler.removeCallbacks(previous);
-            }
-        }
+        debouncedJob.cancel(key);
         cancelToken(key);
     }
 
-    /**
-     * Cancels any active token under the given key and instantiates a fresh, uncancelled token.
-     */
     @NonNull
     public CancellationToken createOrResetToken(@NonNull String key) {
         CancellationToken old = activeTokens.get(key);
@@ -140,17 +92,11 @@ public final class Scheduler {
         return fresh;
     }
 
-    /**
-     * Returns the active cancellation token for the specified key, or null if none registered.
-     */
     @Nullable
     public CancellationToken getActiveToken(@NonNull String key) {
         return activeTokens.get(key);
     }
 
-    /**
-     * Cancels the active token associated with the key.
-     */
     public void cancelToken(@NonNull String key) {
         CancellationToken token = activeTokens.remove(key);
         if (token != null) {
@@ -158,12 +104,6 @@ public final class Scheduler {
         }
     }
 
-    /**
-     * Convenience helper to schedule an autocomplete pass with 50 ms debounce and cancellation tracking.
-     *
-     * @param task runnable to execute on debounce expiration
-     * @return newly activated cooperative cancellation token
-     */
     @NonNull
     public CancellationToken scheduleCompletion(@NonNull Runnable task) {
         CancellationToken token = createOrResetToken(KEY_COMPLETION);
@@ -171,19 +111,10 @@ public final class Scheduler {
         return token;
     }
 
-    /**
-     * Cancels any active autocomplete debounce timer and token.
-     */
     public void cancelCompletion() {
         cancelDebounced(KEY_COMPLETION);
     }
 
-    /**
-     * Convenience helper to schedule a diagnostic pass with 250 ms debounce and cancellation tracking.
-     *
-     * @param task runnable to execute on debounce expiration
-     * @return newly activated cooperative cancellation token
-     */
     @NonNull
     public CancellationToken scheduleDiagnostics(@NonNull Runnable task) {
         CancellationToken token = createOrResetToken(KEY_DIAGNOSTICS);
@@ -191,19 +122,10 @@ public final class Scheduler {
         return token;
     }
 
-    /**
-     * Cancels any active diagnostic debounce timer and token.
-     */
     public void cancelDiagnostics() {
         cancelDebounced(KEY_DIAGNOSTICS);
     }
 
-    /**
-     * Schedules a fast-lane diagnostic pass (syntax errors) with 100 ms debounce and cancellation tracking.
-     *
-     * @param task runnable to execute on debounce expiration
-     * @return newly activated cooperative cancellation token
-     */
     @NonNull
     public CancellationToken scheduleFastDiagnostics(@NonNull Runnable task) {
         CancellationToken token = createOrResetToken(KEY_DIAGNOSTICS_FAST);
@@ -211,19 +133,10 @@ public final class Scheduler {
         return token;
     }
 
-    /**
-     * Cancels any active fast-lane diagnostic debounce timer and token.
-     */
     public void cancelFastDiagnostics() {
         cancelDebounced(KEY_DIAGNOSTICS_FAST);
     }
 
-    /**
-     * Schedules a slow-lane diagnostic pass (semantic validation) with 300 ms debounce and cancellation tracking.
-     *
-     * @param task runnable to execute on debounce expiration
-     * @return newly activated cooperative cancellation token
-     */
     @NonNull
     public CancellationToken scheduleSlowDiagnostics(@NonNull Runnable task) {
         CancellationToken token = createOrResetToken(KEY_DIAGNOSTICS_SLOW);
@@ -231,24 +144,12 @@ public final class Scheduler {
         return token;
     }
 
-    /**
-     * Cancels any active slow-lane diagnostic debounce timer and token.
-     */
     public void cancelSlowDiagnostics() {
         cancelDebounced(KEY_DIAGNOSTICS_SLOW);
     }
 
-    /**
-     * Cancels all scheduled debounced tasks and aborts all active cancellation tokens.
-     */
     public void cancelAll() {
-        Handler handler = executorProvider.getMainHandler();
-        synchronized (debouncedTasks) {
-            for (Runnable r : debouncedTasks.values()) {
-                handler.removeCallbacks(r);
-            }
-            debouncedTasks.clear();
-        }
+        debouncedJob.cancelAll();
         for (Map.Entry<String, CancellationToken> entry : activeTokens.entrySet()) {
             entry.getValue().cancel();
         }

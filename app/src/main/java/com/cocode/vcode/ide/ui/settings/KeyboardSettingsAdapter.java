@@ -38,7 +38,7 @@ public class KeyboardSettingsAdapter extends RecyclerView.Adapter<KeyboardSettin
                                    @NonNull List<KeyCommand> commands,
                                    @Nullable OnKeybindingClickListener listener) {
         this.context = context;
-        this.keybindingManager = KeybindingManager.getInstance(context);
+        this.keybindingManager = KeybindingManager.getInstance();
         this.allCommands = new ArrayList<>(commands);
         this.filteredCommands.addAll(allCommands);
         this.listener = listener;

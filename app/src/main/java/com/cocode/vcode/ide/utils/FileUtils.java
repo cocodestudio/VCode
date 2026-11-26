@@ -2,17 +2,17 @@ package com.cocode.vcode.ide.utils;
 
 import android.content.ContentResolver;
 import android.content.Context;
-import android.net.Uri;
 import android.os.Environment;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.VCodeApplication;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.platform.SafContentPort;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.model.FileNode;
+import com.cocode.vcode.ide.platform.AndroidUriBridge;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -135,21 +135,22 @@ public class FileUtils {
             throw new IOException("VirtualFile is null");
         }
 
-        Uri uri = file.getUri();
-        String scheme = null;
-        if (uri != null) {
-            try {
-                scheme = uri.getScheme();
-            } catch (Throwable ignored) {
-            }
-        }
+        VfsUri uri = file.getUri();
+        String scheme = uri != null ? uri.getScheme() : null;
 
         if ("content".equalsIgnoreCase(scheme)
                 || (scheme == null && UriNormalizer.isContentUri(file.getPath()))) {
-            Uri targetUri = uri != null ? uri : Uri.parse(file.getPath());
-            Context resolvedContext = context != null ? context : getSafeApplicationContext();
-            writeToUri(resolvedContext, targetUri, content);
-            return;
+            VfsUri targetUri = uri != null ? uri : VfsUri.parse(file.getPath());
+            if (context != null) {
+                writeToUri(context, targetUri, content);
+                return;
+            }
+            SafContentPort safPort = SafContentPort.Global.get();
+            if (safPort != null) {
+                safPort.writeUtf8(targetUri, content != null ? content : "");
+                return;
+            }
+            throw new IOException("Context is null");
         }
 
         if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
@@ -168,15 +169,6 @@ public class FileUtils {
             throw new IOException("Unable to resolve local file path for: " + file.getPath());
         }
         writeFile(targetFile, content);
-    }
-
-    @Nullable
-    private static Context getSafeApplicationContext() {
-        try {
-            return VCodeApplication.getInstance();
-        } catch (Throwable ignored) {
-            return null;
-        }
     }
 
     /**
@@ -509,16 +501,18 @@ public class FileUtils {
      * <p>
      * Returns null if the URI cannot be resolved.
      */
-    public static File resolveUri(Context context, Uri uri) {
-        if (uri == null) return null;
-        String scheme = uri.getScheme();
+    public static File resolveUri(Context context, VfsUri vfsUri) {
+        if (vfsUri == null) return null;
+        String scheme = vfsUri.getScheme();
 
         if ("file".equalsIgnoreCase(scheme)) {
-            String path = uri.getPath();
+            String path = vfsUri.getPath();
             return path != null ? new File(path) : null;
         }
 
         if ("content".equalsIgnoreCase(scheme)) {
+            android.net.Uri uri = AndroidUriBridge.toAndroidUri(vfsUri);
+            if (uri == null) return null;
             // Attempt direct file path resolution for local storage providers
             File realFile = resolveContentUriToRealFile(context, uri);
             if (realFile != null && realFile.exists()) {
@@ -536,7 +530,7 @@ public class FileUtils {
      * Attempts to resolve a content:// URI to a real file-system path without copying.
      * Returns null when the URI belongs to a cloud or sandboxed provider.
      */
-    private static File resolveContentUriToRealFile(Context context, Uri uri) {
+    private static File resolveContentUriToRealFile(Context context, android.net.Uri uri) {
         // Method A: _data column (works for many MediaStore and legacy content providers)
         try (android.database.Cursor cursor = context.getContentResolver().query(
                 uri, new String[]{"_data"}, null, null, null)) {
@@ -578,8 +572,8 @@ public class FileUtils {
                         }
                         if (id != null) {
                             try {
-                                Uri dlUri = android.content.ContentUris.withAppendedId(
-                                        Uri.parse("content://downloads/public_downloads"),
+                                android.net.Uri dlUri = android.content.ContentUris.withAppendedId(
+                                        android.net.Uri.parse("content://downloads/public_downloads"),
                                         Long.parseLong(id));
                                 try (android.database.Cursor c = context.getContentResolver().query(
                                         dlUri, new String[]{"_data"}, null, null, null)) {
@@ -604,7 +598,7 @@ public class FileUtils {
                         String docId = android.provider.DocumentsContract.getDocumentId(uri);
                         String[] parts = docId.split(":", 2);
                         if (parts.length == 2) {
-                            Uri mediaUri;
+                            android.net.Uri mediaUri;
                             switch (parts[0]) {
                                 case "image":
                                     mediaUri = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
@@ -649,7 +643,7 @@ public class FileUtils {
      * Infers the file extension from the MIME type when the display name has none
      * (common for WhatsApp, Gmail attachments, etc.).
      */
-    private static File copyUriToCache(Context context, Uri uri) {
+    private static File copyUriToCache(Context context, android.net.Uri uri) {
         // Get the display name from the provider
         String fileName = null;
         try (android.database.Cursor cursor = context.getContentResolver().query(
@@ -704,14 +698,17 @@ public class FileUtils {
      * Writes UTF-8 content back to a content:// URI via ContentResolver using {@code "wt"} mode.
      * Used to save edits back to files opened from SAF and external document providers.
      */
-    public static void writeToUri(Context context, Uri uri, String content) throws IOException {
+    public static void writeToUri(Context context, VfsUri uri, String content) throws IOException {
         if (context == null) throw new IOException("Context is null");
         if (uri == null) throw new IOException("URI is null");
         ContentResolver resolver = context.getContentResolver();
         if (resolver == null) throw new IOException("ContentResolver is unavailable");
 
+        android.net.Uri androidUri = AndroidUriBridge.toAndroidUri(uri);
+        if (androidUri == null) throw new IOException("URI is null");
+
         byte[] bytes = content != null ? content.getBytes(StandardCharsets.UTF_8) : new byte[0];
-        try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
+        try (OutputStream out = resolver.openOutputStream(androidUri, "wt")) {
             if (out == null) throw new IOException("Cannot open output stream for URI: " + uri);
             out.write(bytes);
             out.flush();

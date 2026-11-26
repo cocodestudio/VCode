@@ -1,16 +1,12 @@
 package com.cocode.vcode.ide.utils;
 
-import android.content.ContentResolver;
-import android.content.Context;
-import android.net.Uri;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
-import com.cocode.vcode.ide.VCodeApplication;
 import com.cocode.vcode.ide.core.console.VCodeConsoleBridge;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
+import com.cocode.vcode.ide.core.platform.SafContentPort;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -119,18 +115,21 @@ public class LocalWebServer {
             port = serverSocket.getLocalPort();
             isRunning = true;
 
-            serverThread = new Thread(() -> {
-                try {
-                    while (isRunning) {
-                        Socket socket = serverSocket.accept();
-                        ExecutorProvider.getInstance().runOnIo(() -> handleRequest(socket));
-                    }
-                } catch (Exception e) {
-                    if (isRunning) {
-                        isRunning = false;
-                    }
-                }
-            });
+            serverThread = com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.newDaemonThread(
+                    "vcode-local-webserver",
+                    () -> {
+                        try {
+                            while (isRunning) {
+                                Socket socket = serverSocket.accept();
+                                com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.getInstance()
+                                        .runOnNetwork(() -> handleRequest(socket));
+                            }
+                        } catch (Exception e) {
+                            if (isRunning) {
+                                isRunning = false;
+                            }
+                        }
+                    });
             serverThread.start();
         } catch (Exception e) {
             isRunning = false;
@@ -328,9 +327,9 @@ public class LocalWebServer {
             boolean isBinary = !isHtmlDocument(nameHint, contentUri, null) && isBinaryAsset(resolvedMime, nameHint);
 
             if (isBinary && (rangeHeader != null || fileLength > LARGE_FILE_STREAM_THRESHOLD)) {
-                Context ctx = VCodeApplication.getInstance();
-                if (ctx != null && vf.getUri() != null) {
-                    try (InputStream in = ctx.getContentResolver().openInputStream(vf.getUri())) {
+                SafContentPort safPort = SafContentPort.Global.get();
+                if (safPort != null && vf.getUri() != null) {
+                    try (InputStream in = safPort.openInputStream(vf.getUri())) {
                         if (in != null) {
                             streamInputStream(out, in, resolvedMime, fileLength, rangeHeader, sendBody);
                             return;
@@ -1428,9 +1427,8 @@ public class LocalWebServer {
             return getMimeType(fileName);
         }
         try {
-            Context ctx = VCodeApplication.getInstance();
-            ContentResolver resolver = ctx != null ? ctx.getContentResolver() : null;
-            String resolverType = resolver != null ? resolver.getType(Uri.parse(contentUri)) : null;
+            SafContentPort safPort = SafContentPort.Global.get();
+            String resolverType = safPort != null ? safPort.getMimeType(VfsUri.parse(contentUri)) : null;
             if (resolverType != null && !resolverType.isEmpty()) {
                 return resolverType;
             }
@@ -1541,7 +1539,7 @@ public class LocalWebServer {
     @Nullable
     private static String extractLastPathSegment(@NonNull String uriString) {
         try {
-            String decoded = Uri.parse(uriString).getLastPathSegment();
+            String decoded = VfsUri.parse(uriString).getLastPathSegment();
             if (decoded != null && !decoded.isEmpty()) {
                 int slash = decoded.lastIndexOf('/');
                 if (slash >= 0 && slash < decoded.length() - 1) {

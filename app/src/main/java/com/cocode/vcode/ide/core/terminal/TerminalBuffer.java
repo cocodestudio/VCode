@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.terminal;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 
 /**

@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.git.core;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Represents the outcome of a Git operation (status and message).

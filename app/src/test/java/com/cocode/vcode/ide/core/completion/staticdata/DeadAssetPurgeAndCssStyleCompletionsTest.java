@@ -44,7 +44,7 @@ public class DeadAssetPurgeAndCssStyleCompletionsTest {
         JsAutoCompleteEngine.resetForTest();
         KnownElements.resetForTest();
         context = RuntimeEnvironment.getApplication();
-        StaticAssetReader.setAppContext(context);
+        StaticAssetReader.setAssetProvider(new com.cocode.vcode.ide.platform.AndroidAssetProvider(context));
     }
 
     @After

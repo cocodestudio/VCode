@@ -33,13 +33,21 @@ import java.security.interfaces.RSAPublicKey;
 public class SshKeyManager {
 
     public static File getSshDir(Context context) {
-        File sshDir = new File(context.getFilesDir(), ".ssh");
+        return getSshDir(context.getFilesDir());
+    }
+
+    public static File getSshDir(File filesDir) {
+        File sshDir = new File(filesDir, ".ssh");
         if (!sshDir.exists()) sshDir.mkdirs();
         return sshDir;
     }
 
     public static File getPrivateKeyFile(Context context) {
-        return new File(getSshDir(context), "id_rsa");
+        return getPrivateKeyFile(context.getFilesDir());
+    }
+
+    public static File getPrivateKeyFile(File filesDir) {
+        return new File(getSshDir(filesDir), "id_rsa");
     }
 
     public static File getPublicKeyFile(Context context) {
@@ -51,6 +59,10 @@ public class SshKeyManager {
     }
 
     public static TransportConfigCallback getTransportConfigCallback(Context context) {
+        return getTransportConfigCallback(context != null ? context.getFilesDir() : null);
+    }
+
+    public static TransportConfigCallback getTransportConfigCallback(File filesDir) {
         return new TransportConfigCallback() {
             @Override
             public void configure(Transport transport) {
@@ -66,9 +78,11 @@ public class SshKeyManager {
                         protected JSch createDefaultJSch(FS fs) throws JSchException {
                             JSch defaultJSch = super.createDefaultJSch(fs);
                             defaultJSch.removeAllIdentity();
-                            File privateKey = getPrivateKeyFile(context);
-                            if (privateKey.exists()) {
-                                defaultJSch.addIdentity(privateKey.getAbsolutePath());
+                            if (filesDir != null) {
+                                File privateKey = getPrivateKeyFile(filesDir);
+                                if (privateKey.exists()) {
+                                    defaultJSch.addIdentity(privateKey.getAbsolutePath());
+                                }
                             }
                             return defaultJSch;
                         }

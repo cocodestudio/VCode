@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.data.model;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Generic result wrapper for background operations, encapsulating either a successful data payload

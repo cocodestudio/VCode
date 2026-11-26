@@ -2,8 +2,8 @@ package com.cocode.vcode.ide.core.language.treesitter;
 
 import android.content.Context;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;

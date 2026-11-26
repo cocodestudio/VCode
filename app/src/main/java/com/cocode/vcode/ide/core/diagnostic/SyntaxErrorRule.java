@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.diagnostic;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;

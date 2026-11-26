@@ -29,7 +29,10 @@ public class KeybindingManagerTest {
     public void setUp() {
         KeybindingManager.resetInstanceForTest();
         context = RuntimeEnvironment.getApplication();
-        manager = KeybindingManager.getInstance(context);
+        KeybindingManager.installInstance(new KeybindingManager(
+                com.cocode.vcode.ide.core.platform.StoragePaths.forRootDir(context.getFilesDir()),
+                new com.cocode.vcode.ide.platform.AndroidStringProvider(context)));
+        manager = KeybindingManager.getInstance();
         manager.resetToDefaults();
     }
 

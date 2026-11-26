@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.data.npm.sync;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
 import com.cocode.vcode.ide.core.events.IdeEventBus;

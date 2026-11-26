@@ -64,7 +64,7 @@ public class PreviewRequestHandlerTest {
     public void setUp() {
         vfs = DefaultVirtualFileSystem.getInstance();
         vfs.clearCache();
-        vfs.setApplicationContext(RuntimeEnvironment.getApplication());
+        vfs.setSafContentPort(new com.cocode.vcode.ide.platform.AndroidSafContentPort(RuntimeEnvironment.getApplication()));
         docStore = DocumentStore.getInstance();
         docStore.clear();
         LocalWebServer.clearImportMapCache();
@@ -80,7 +80,7 @@ public class PreviewRequestHandlerTest {
         }
         if (vfs != null) {
             vfs.clearCache();
-            vfs.setApplicationContext(null);
+            vfs.setSafContentPort(null);
         }
         LocalWebServer.clearImportMapCache();
         PackageManifestCache.getInstance().clear();

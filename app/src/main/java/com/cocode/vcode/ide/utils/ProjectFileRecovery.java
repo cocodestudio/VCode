@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.utils;
 
+import com.cocode.vcode.ide.core.platform.IdeLogger;
 import com.cocode.vcode.ide.core.template.FileTemplateManager;
 
 import org.json.JSONArray;
@@ -107,7 +108,7 @@ public class ProjectFileRecovery {
 
             writeJsonToFile(metaFile, meta);
         } catch (Exception e) {
-            android.util.Log.e("VCode", "Failed to create default project meta", e);
+            IdeLogger.Global.e("VCode", "Failed to create default project meta", e);
         }
     }
 
@@ -123,7 +124,7 @@ public class ProjectFileRecovery {
 
             writeJsonToFile(sessionFile, session);
         } catch (Exception e) {
-            android.util.Log.e("VCode", "Failed to create default session", e);
+            IdeLogger.Global.e("VCode", "Failed to create default session", e);
         }
     }
 

@@ -4,8 +4,8 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;

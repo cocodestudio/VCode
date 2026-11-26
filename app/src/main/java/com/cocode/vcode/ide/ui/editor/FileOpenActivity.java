@@ -8,8 +8,9 @@ import android.widget.Toast;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.platform.AndroidUriBridge;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
@@ -44,8 +45,8 @@ public class FileOpenActivity extends Activity {
         final boolean isContentUri = "content".equalsIgnoreCase(uri.getScheme());
 
         // URI resolution may involve IO (content:// copy) — dispatch to background thread
-        ExecutorProvider.getInstance().runOnIo(() -> {
-            File file = FileUtils.resolveUri(FileOpenActivity.this, uri);
+        IdeScheduler.getInstance().runOnIo(() -> {
+            File file = FileUtils.resolveUri(FileOpenActivity.this, AndroidUriBridge.toVfsUri(uri));
 
             if (file == null || !file.exists() || !file.isFile()) {
                 runOnUiThread(() -> {

@@ -1,8 +1,7 @@
 package com.cocode.vcode.ide.core.diagnostic.util;
 
-import android.content.Context;
-
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.platform.AssetProvider;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 
@@ -161,9 +160,9 @@ public final class KnownElements {
         ensureLoaded();
     }
 
-    public static void init(Context context) {
-        if (context != null) {
-            StaticAssetReader.setAppContext(context);
+    public static void init(AssetProvider assetProvider) {
+        if (assetProvider != null) {
+            StaticAssetReader.setAssetProvider(assetProvider);
         }
         synchronized (lock) {
             isLoaded = false;

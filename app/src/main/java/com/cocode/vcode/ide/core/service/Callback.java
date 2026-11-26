@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.service;
 
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 /**
  * Generic asynchronous callback interface for language intelligence service requests.

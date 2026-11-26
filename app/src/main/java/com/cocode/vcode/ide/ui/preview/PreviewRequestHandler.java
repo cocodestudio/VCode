@@ -12,6 +12,7 @@ import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
+import com.cocode.vcode.ide.platform.AndroidUriBridge;
 import com.cocode.vcode.ide.utils.LocalWebServer;
 
 import java.io.ByteArrayInputStream;
@@ -360,7 +361,7 @@ public interface PreviewRequestHandler {
                         lookupUri = Uri.parse(baseUri);
                     }
                 }
-                vf = vfs.findFileByUri(lookupUri);
+                vf = vfs.findFileByUri(AndroidUriBridge.toVfsUri(lookupUri));
             } else {
                 String localPath = uri.getPath();
                 String normalizedKey = localPath != null

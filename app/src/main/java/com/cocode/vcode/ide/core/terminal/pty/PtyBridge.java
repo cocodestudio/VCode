@@ -2,8 +2,8 @@ package com.cocode.vcode.ide.core.terminal.pty;
 
 import android.os.ParcelFileDescriptor;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.io.FileDescriptor;
 import java.io.FileInputStream;

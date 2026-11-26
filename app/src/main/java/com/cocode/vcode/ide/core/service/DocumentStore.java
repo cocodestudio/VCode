@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.service;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.editor.text.Content;
@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -28,10 +29,16 @@ public final class DocumentStore {
 
     private static volatile DocumentStore sInstance;
 
+    private final IdeEventBus eventBus;
     private final ConcurrentHashMap<String, DocumentEntry> documents = new ConcurrentHashMap<>();
     private final List<DocumentListener> listeners = new CopyOnWriteArrayList<>();
 
-    private DocumentStore() {
+    public DocumentStore() {
+        this(null);
+    }
+
+    public DocumentStore(@Nullable IdeEventBus eventBus) {
+        this.eventBus = eventBus;
     }
 
     @NonNull
@@ -44,6 +51,19 @@ public final class DocumentStore {
             }
         }
         return sInstance;
+    }
+
+    public static void installInstance(@NonNull DocumentStore custom) {
+        sInstance = Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        sInstance = null;
+    }
+
+    @NonNull
+    private IdeEventBus activeEventBus() {
+        return eventBus != null ? eventBus : IdeEventBus.getInstance();
     }
 
     /**
@@ -408,7 +428,7 @@ public final class DocumentStore {
         if (canonicalUri == null || canonicalUri.isEmpty()) {
             return;
         }
-        IdeEventBus.getInstance().publish(
+        activeEventBus().publish(
                 new DocumentEvent.DocumentExternalReloadEvent(canonicalUri, newText, version));
     }
 
@@ -421,7 +441,7 @@ public final class DocumentStore {
         if (canonicalUri == null || canonicalUri.isEmpty()) {
             return;
         }
-        IdeEventBus.getInstance().publish(
+        activeEventBus().publish(
                 new DocumentEvent.DocumentExternalDeleteEvent(canonicalUri));
     }
 

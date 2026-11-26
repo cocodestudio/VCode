@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.command;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.events.Disposable;
 
@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -21,7 +22,7 @@ public class CommandRegistry {
     private static volatile CommandRegistry instance;
     private final Map<String, CommandItem> commands = new ConcurrentHashMap<>();
 
-    private CommandRegistry() {
+    public CommandRegistry() {
     }
 
     public static CommandRegistry getInstance() {
@@ -33,6 +34,14 @@ public class CommandRegistry {
             }
         }
         return instance;
+    }
+
+    public static void installInstance(@NonNull CommandRegistry custom) {
+        instance = Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        instance = null;
     }
 
     /**

@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.cocode.vcode.ide.core.platform.VfsUri;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 
 import org.junit.After;
@@ -125,7 +126,7 @@ public class FileUtilsAtomicTest {
         Context context = RuntimeEnvironment.getApplication();
         Uri contentUri = Uri.parse("content://" + TestAtomicSafProvider.AUTHORITY + "/document/primary%3Anotes.txt");
         String payload = "SAF Atomic UTF-8 🚀";
-        VirtualFile safFile = VirtualFile.fromUri(contentUri, "notes.txt", false, 0L, 0L);
+        VirtualFile safFile = VirtualFile.fromUri(VfsUri.parse(contentUri.toString()), "notes.txt", false, 0L, 0L);
 
         FileUtils.atomicWrite(context, safFile, payload);
 
@@ -152,7 +153,7 @@ public class FileUtilsAtomicTest {
     public void testAtomicWriteContentUri_throwsWhenStreamUnavailableOrDenied() throws IOException {
         Context context = RuntimeEnvironment.getApplication();
         Uri contentUri = Uri.parse("content://" + TestAtomicSafProvider.AUTHORITY + "/document/primary%3Areadonly.txt");
-        VirtualFile safFile = VirtualFile.fromUri(contentUri, "readonly.txt", false, 0L, 0L);
+        VirtualFile safFile = VirtualFile.fromUri(VfsUri.parse(contentUri.toString()), "readonly.txt", false, 0L, 0L);
 
         // Missing descriptor / null stream case
         TestAtomicSafProvider.returnNullDescriptor = true;
@@ -177,7 +178,7 @@ public class FileUtilsAtomicTest {
         // Null Context must fail cleanly with IOException rather than NullPointerException
         TestAtomicSafProvider.throwSecurityException = false;
         try {
-            FileUtils.writeToUri(null, contentUri, "fail");
+            FileUtils.writeToUri(null, VfsUri.parse(contentUri.toString()), "fail");
             fail("Expected IOException when Context is null");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("Context"));

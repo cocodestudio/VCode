@@ -9,12 +9,13 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.events.GitEvent;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -254,7 +255,7 @@ public class GitCloneService extends Service {
                     if (listener != null) listener.onSuccess();
                     showCompletionNotification(targetProjectDirectory, true, projectName + " cloned successfully.");
                 } catch (Exception e) {
-                    android.util.Log.e("VCode", "Error during clone post-processing", e);
+                    IdeLogger.Global.e("VCode", "Error during clone post-processing", e);
                     String traceMessage = parseGitError(e);
                     FileUtils.deleteRecursive(targetProjectDirectory);
                     CloneListener listener = getListener();

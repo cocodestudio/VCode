@@ -437,7 +437,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 }
             }
 
-            KeybindingManager km = KeybindingManager.getInstance(this);
+            KeybindingManager km = KeybindingManager.getInstance();
             KeyInput keyInput = AndroidKeyInputMapper.fromKeyEvent(event);
             KeyCommand cmd = km.findCommand(keyInput, focusedEditor);
             if (cmd != null && handleGlobalCommand(cmd)) {

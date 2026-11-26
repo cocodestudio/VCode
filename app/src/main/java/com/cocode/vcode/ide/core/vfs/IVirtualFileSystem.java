@@ -1,8 +1,8 @@
 package com.cocode.vcode.ide.core.vfs;
 
-import android.net.Uri;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.util.List;
 
@@ -17,7 +17,7 @@ public interface IVirtualFileSystem {
     VirtualFile findFile(@Nullable String path);
 
     @Nullable
-    VirtualFile findFileByUri(@Nullable Uri uri);
+    VirtualFile findFileByUri(@Nullable VfsUri uri);
 
     @Nullable
     VirtualFile findFileByUri(@Nullable String uriString);

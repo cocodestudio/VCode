@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.model;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 import java.util.Arrays;
 import java.util.Objects;

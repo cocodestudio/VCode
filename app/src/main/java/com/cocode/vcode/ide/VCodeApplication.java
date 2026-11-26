@@ -2,19 +2,21 @@ package com.cocode.vcode.ide;
 
 import android.app.Application;
 import android.content.Intent;
-import android.util.Log;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
+import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.ui.debug.DebugActivity;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
 
 /**
- * Application entry point for VCode IDE. Initializes static caches, crash handling, and user theme.
+ * Application entry point for VCode IDE. Boots the {@link IdeAppGraph} composition root,
+ * pre-warms static completion indexes, installs crash handling, and applies startup theme.
  */
 public class VCodeApplication extends Application {
     private static VCodeApplication instance;
@@ -27,22 +29,22 @@ public class VCodeApplication extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
-        com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setApplicationContext(this);
-        com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.setAppContext(this);
 
-        // Pre-parse static completion datasets and TwoTierIndexes in RAM on startup
-        com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnCpu(
-                com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader::warmUp
-        );
+        IdeAppGraph appGraph = IdeAppGraph.createAndroid(this);
+        IdeAppGraph.install(appGraph);
+
+        // Pre-parse static completion datasets and custom keybindings off the Main Thread on startup
+        appGraph.getScheduler().runOnCompute(StaticCompletionLoader::warmUp);
+        appGraph.getScheduler().runOnIo(() -> appGraph.getKeybindingManager().ensureLoaded());
 
         // Setup custom crash handler
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
-            Log.e("VCodeApplication", "Uncaught exception", throwable);
+            appGraph.getLogger().e("VCodeApplication", "Uncaught exception", throwable);
             handleUncaughtException(throwable);
         });
 
         // Force the theme to load the exact millisecond the app launches
-        SettingsRepository repo = new SettingsRepository(this);
+        SettingsRepository repo = appGraph.getSettingsRepository();
         AppSettings settings = repo.loadSettings();
 
         int mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;

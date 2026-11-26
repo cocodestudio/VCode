@@ -1,9 +1,10 @@
 package com.cocode.vcode.ide.core.keybinding;
 
-import android.content.Context;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.platform.StoragePaths;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
 import com.cocode.vcode.ide.utils.FileUtils;
 import java.io.BufferedReader;
 import java.io.File;
@@ -18,6 +19,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -32,34 +34,49 @@ public class KeybindingManager {
 
     private static volatile KeybindingManager sInstance;
 
-    private final Context appContext;
+    private final IdeStringProvider stringProvider;
     private final File keybindingsFile;
     private final Map<KeyCommand, KeyStroke> activeBindings = Collections.synchronizedMap(new EnumMap<>(KeyCommand.class));
     private final List<OnKeybindingsChangedListener> listeners = new CopyOnWriteArrayList<>();
+    private volatile boolean diskLoaded = false;
 
     public interface OnKeybindingsChangedListener {
         void onKeybindingsChanged();
     }
 
-    private KeybindingManager(@NonNull Context context) {
-        this.appContext = context.getApplicationContext();
-        this.keybindingsFile = new File(appContext.getFilesDir(), KEYBINDINGS_FILE_NAME);
+    public KeybindingManager(@NonNull StoragePaths storagePaths, @NonNull IdeStringProvider stringProvider) {
+        this.stringProvider = Objects.requireNonNull(stringProvider, "stringProvider");
+        this.keybindingsFile = new File(storagePaths.filesDir(), KEYBINDINGS_FILE_NAME);
+        // Keep construction zero-I/O so IdeAppGraph startup on the Main Thread never blocks on disk.
         loadDefaults();
-        loadFromFile();
     }
 
-    public static KeybindingManager getInstance(@NonNull Context context) {
+    /**
+     * Loads custom overrides from {@code keybindings.json} once if not already loaded.
+     * Safe to invoke proactively on a background I/O lane or lazily on first access.
+     */
+    public void ensureLoaded() {
+        if (!diskLoaded) {
+            loadFromFile();
+        }
+    }
+
+    public static KeybindingManager getInstance() {
         if (sInstance == null) {
             synchronized (KeybindingManager.class) {
                 if (sInstance == null) {
-                    sInstance = new KeybindingManager(context);
+                    sInstance = new KeybindingManager(StoragePaths.Global.get(), IdeStringProvider.fallback());
                 }
             }
         }
         return sInstance;
     }
 
-    @androidx.annotation.VisibleForTesting
+    public static void installInstance(@NonNull KeybindingManager custom) {
+        sInstance = Objects.requireNonNull(custom, "custom");
+    }
+
+    @VisibleForTesting
     public static void resetInstanceForTest() {
         sInstance = null;
     }
@@ -77,6 +94,7 @@ public class KeybindingManager {
      * Loads custom overrides from keybindings.json if present.
      */
     public synchronized void loadFromFile() {
+        diskLoaded = true;
         if (!keybindingsFile.exists()) {
             return;
         }
@@ -273,6 +291,7 @@ public class KeybindingManager {
         if (input == null || !input.actionDown) {
             return null;
         }
+        ensureLoaded();
         if (isModalIntercepted(input, focusedEditor)) {
             return null;
         }
@@ -313,6 +332,7 @@ public class KeybindingManager {
      */
     @Nullable
     public KeyStroke getKeyStroke(@NonNull KeyCommand command) {
+        ensureLoaded();
         return activeBindings.get(command);
     }
 
@@ -321,9 +341,10 @@ public class KeybindingManager {
      */
     @NonNull
     public String getDisplayString(@NonNull KeyCommand command) {
+        ensureLoaded();
         KeyStroke stroke = activeBindings.get(command);
         if (stroke == null) {
-            return appContext.getString(R.string.vcode_key_unassigned);
+            return stringProvider.format(IdeStringProvider.KEY_KEY_UNASSIGNED, "Unassigned");
         }
         return stroke.toDisplayString();
     }
@@ -332,6 +353,7 @@ public class KeybindingManager {
      * Returns true if the command has been modified from its default key combination.
      */
     public boolean isCustomized(@NonNull KeyCommand command) {
+        ensureLoaded();
         KeyStroke current = activeBindings.get(command);
         KeyStroke def = KeyStroke.fromString(command.getDefaultKeySpec());
         if (current == null && def == null) return false;
@@ -344,6 +366,7 @@ public class KeybindingManager {
      * If another command already has this keystroke, it is unassigned to resolve conflicts.
      */
     public synchronized void setKeybinding(@NonNull KeyCommand command, @Nullable KeyStroke stroke) {
+        ensureLoaded();
         synchronized (activeBindings) {
             if (stroke != null) {
                 for (Map.Entry<KeyCommand, KeyStroke> entry : activeBindings.entrySet()) {
@@ -362,6 +385,7 @@ public class KeybindingManager {
      * Resets a single command to its default shortcut.
      */
     public synchronized void resetKeybinding(@NonNull KeyCommand command) {
+        ensureLoaded();
         activeBindings.put(command, KeyStroke.fromString(command.getDefaultKeySpec()));
         saveToFile();
         notifyListeners();
@@ -371,6 +395,7 @@ public class KeybindingManager {
      * Resets all commands to their factory defaults.
      */
     public synchronized void resetToDefaults() {
+        diskLoaded = true;
         loadDefaults();
         saveToFile();
         notifyListeners();
@@ -383,6 +408,7 @@ public class KeybindingManager {
     @Nullable
     public KeyCommand findConflictingCommand(@NonNull KeyCommand command, @Nullable KeyStroke stroke) {
         if (stroke == null) return null;
+        ensureLoaded();
 
         synchronized (activeBindings) {
             for (Map.Entry<KeyCommand, KeyStroke> entry : activeBindings.entrySet()) {
@@ -404,6 +430,7 @@ public class KeybindingManager {
      */
     @NonNull
     public String getSerializedJson() {
+        ensureLoaded();
         JSONArray array = new JSONArray();
         synchronized (activeBindings) {
             for (KeyCommand cmd : KeyCommand.values()) {
@@ -428,6 +455,7 @@ public class KeybindingManager {
      * Persists the active keybindings to keybindings.json.
      */
     public synchronized boolean saveToFile() {
+        ensureLoaded();
         try {
             FileUtils.writeFile(keybindingsFile, getSerializedJson());
             return true;
@@ -440,6 +468,7 @@ public class KeybindingManager {
      * Exports keybindings to an external file.
      */
     public boolean exportToFile(@NonNull File destination) {
+        ensureLoaded();
         try (FileOutputStream fos = new FileOutputStream(destination);
              OutputStreamWriter writer = new OutputStreamWriter(fos, StandardCharsets.UTF_8)) {
             writer.write(getSerializedJson());
@@ -469,6 +498,7 @@ public class KeybindingManager {
                 sb.append(line).append('\n');
             }
 
+            diskLoaded = true;
             ImportResult result = parseJsonAndApplyWithResult(sb.toString());
             if (result.isSuccess()) {
                 saveToFile();

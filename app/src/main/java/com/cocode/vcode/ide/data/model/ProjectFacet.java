@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.data.model;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Represents a modular capability facet attached to a {@link Project} (e.g. NPM project facet,

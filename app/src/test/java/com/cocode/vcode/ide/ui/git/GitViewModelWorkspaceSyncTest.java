@@ -60,7 +60,8 @@ public class GitViewModelWorkspaceSyncTest {
         WorkspaceIndexService.getInstance().clear();
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
-        DefaultVirtualFileSystem.getInstance().setApplicationContext(context);
+        DefaultVirtualFileSystem.getInstance().setSafContentPort(
+                new com.cocode.vcode.ide.platform.AndroidSafContentPort(context));
         gitViewModel = new GitViewModel(RuntimeEnvironment.getApplication());
     }
 

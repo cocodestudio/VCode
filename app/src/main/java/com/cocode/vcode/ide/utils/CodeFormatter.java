@@ -1,10 +1,9 @@
 package com.cocode.vcode.ide.utils;
 
-import android.util.Log;
-
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
 
 /**
  * Dispatcher that routes source code formatting requests to language-specific formatters
@@ -36,7 +35,7 @@ public class CodeFormatter {
             }
             return code;
         } catch (Exception e) {
-            Log.e("VCode", "Formatting failed", e);
+            IdeLogger.Global.e("VCode", "Formatting failed", e);
             return code;
         }
     }

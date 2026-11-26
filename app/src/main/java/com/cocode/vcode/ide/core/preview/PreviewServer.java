@@ -1,12 +1,12 @@
 package com.cocode.vcode.ide.core.preview;
 
-import android.net.Uri;
 import android.os.Build;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.io.File;
 import java.io.InputStream;
@@ -75,8 +75,8 @@ public class PreviewServer {
      */
     @Nullable
     public WebResourceResponse proxyRequest(@NonNull WebResourceRequest request, @NonNull String devServerBaseUrl) {
-        Uri reqUri = request.getUrl();
-        if (reqUri == null) return null;
+        if (request.getUrl() == null) return null;
+        VfsUri reqUri = VfsUri.parse(request.getUrl().toString());
 
         HttpURLConnection conn = null;
         try {

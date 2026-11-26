@@ -1,10 +1,9 @@
 package com.cocode.vcode.ide.core.vfs;
 
-import android.net.Uri;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.io.File;
 import java.util.Objects;
@@ -21,7 +20,7 @@ public class VirtualFile {
     private final boolean exists;
     private final long length;
     private final long lastModified;
-    private final Uri uri;
+    private final VfsUri uri;
     private final File javaFile;
 
     public VirtualFile(@NonNull String path,
@@ -30,7 +29,7 @@ public class VirtualFile {
                        boolean exists,
                        long length,
                        long lastModified,
-                       @Nullable Uri uri,
+                       @Nullable VfsUri uri,
                        @Nullable File javaFile) {
         this.path = path;
         this.name = name;
@@ -50,27 +49,18 @@ public class VirtualFile {
         boolean exists = file.exists();
         long len = exists && !isDir ? file.length() : 0L;
         long mod = exists ? file.lastModified() : 0L;
-        Uri u = null;
-        try {
-            u = Uri.fromFile(file);
-        } catch (Throwable ignored) {
-            // Fallback in pure JVM test environments where android.net.Uri is not shadowed
-        }
+        VfsUri u = VfsUri.fromFile(file);
         return new VirtualFile(absPath, name, isDir, exists, len, mod, u, file);
     }
 
     @NonNull
-    public static VirtualFile fromUri(@NonNull Uri uri,
+    public static VirtualFile fromUri(@NonNull VfsUri uri,
                                       @Nullable String displayName,
                                       boolean isDirectory,
                                       long length,
                                       long lastModified) {
         String rawUri = uri.toString();
-        String scheme = null;
-        try {
-            scheme = uri.getScheme();
-        } catch (Throwable ignored) {
-        }
+        String scheme = uri.getScheme();
 
         boolean isContent = "content".equalsIgnoreCase(scheme) || UriNormalizer.isContentUri(rawUri);
         String resolvedPath = isContent ? rawUri : UriNormalizer.normalize(rawUri);
@@ -78,13 +68,7 @@ public class VirtualFile {
             resolvedPath = rawUri;
         }
 
-        String name = displayName != null && !displayName.isEmpty() ? displayName : null;
-        if (name == null) {
-            try {
-                name = uri.getLastPathSegment();
-            } catch (Throwable ignored) {
-            }
-        }
+        String name = displayName != null && !displayName.isEmpty() ? displayName : uri.getLastPathSegment();
         File f = null;
         if (!isContent) {
             f = new File(resolvedPath);
@@ -104,11 +88,7 @@ public class VirtualFile {
                                             boolean isDirectory,
                                             long length,
                                             long lastModified) {
-        Uri uri = null;
-        try {
-            uri = Uri.parse(uriString);
-        } catch (Throwable ignored) {
-        }
+        VfsUri uri = VfsUri.parse(uriString);
 
         boolean isContent = UriNormalizer.isContentUri(uriString);
         String resolvedPath = isContent ? uriString : UriNormalizer.normalize(uriString);
@@ -121,11 +101,8 @@ public class VirtualFile {
         if (name == null && f != null) {
             name = f.getName();
         }
-        if ((name == null || name.isEmpty()) && uri != null) {
-            try {
-                name = uri.getLastPathSegment();
-            } catch (Throwable ignored) {
-            }
+        if (name == null || name.isEmpty()) {
+            name = uri.getLastPathSegment();
         }
         if (name == null || name.isEmpty()) {
             int slash = Math.max(uriString.lastIndexOf('/'), uriString.lastIndexOf('\\'));
@@ -171,7 +148,7 @@ public class VirtualFile {
     }
 
     @Nullable
-    public Uri getUri() {
+    public VfsUri getUri() {
         return uri;
     }
 

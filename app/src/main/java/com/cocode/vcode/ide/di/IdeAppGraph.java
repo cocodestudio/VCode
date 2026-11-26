@@ -1,0 +1,387 @@
+package com.cocode.vcode.ide.di;
+
+import android.content.Context;
+
+import com.cocode.vcode.ide.core.command.CommandRegistry;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.console.LiveConsoleManager;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
+import com.cocode.vcode.ide.core.platform.AssetProvider;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.platform.SafContentPort;
+import com.cocode.vcode.ide.core.platform.SecretStore;
+import com.cocode.vcode.ide.core.platform.StoragePaths;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
+import com.cocode.vcode.ide.core.service.DocumentStore;
+import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
+import com.cocode.vcode.ide.core.service.Scheduler;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.data.npm.PackageManagerService;
+import com.cocode.vcode.ide.data.repository.SettingsRepository;
+import com.cocode.vcode.ide.platform.AndroidAssetProvider;
+import com.cocode.vcode.ide.platform.AndroidIdeLogger;
+import com.cocode.vcode.ide.platform.AndroidMainDispatcher;
+import com.cocode.vcode.ide.platform.AndroidSafContentPort;
+import com.cocode.vcode.ide.platform.AndroidSecretStore;
+import com.cocode.vcode.ide.platform.AndroidStoragePaths;
+import com.cocode.vcode.ide.platform.AndroidStringProvider;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Objects;
+
+/**
+ * Lightweight manual-DI composition root wiring all pure-Java ports, daemon schedulers,
+ * core engines, and data services in strict dependency order without Dagger/Hilt.
+ */
+public final class IdeAppGraph {
+
+    private static volatile IdeAppGraph activeGraph;
+
+    private final IdeLogger logger;
+    private final IdeScheduler scheduler;
+    private final IdeEventBus eventBus;
+    private final AssetProvider assetProvider;
+    private final StoragePaths storagePaths;
+    private final SecretStore secretStore;
+    @Nullable
+    private final SafContentPort safContentPort;
+    private final IdeStringProvider stringProvider;
+
+    private final WorkspaceEventManager workspaceEventManager;
+    private final DocumentStore documentStore;
+    private final DefaultVirtualFileSystem virtualFileSystem;
+    private final LanguageHub languageHub;
+    private final WorkspaceIndexService workspaceIndexService;
+    private final DiagnosticEngine diagnosticEngine;
+    private final Scheduler legacyScheduler;
+    private final LanguageServiceFacade languageServiceFacade;
+    private final SettingsRepository settingsRepository;
+    private final CommandRegistry commandRegistry;
+    private final KeybindingManager keybindingManager;
+    private final PackageManifestCache packageManifestCache;
+    private final PackageManagerService packageManagerService;
+    private final LiveConsoleManager liveConsoleManager;
+
+    private IdeAppGraph(@NonNull IdeLogger logger,
+                        @NonNull IdeScheduler scheduler,
+                        @NonNull AssetProvider assetProvider,
+                        @NonNull StoragePaths storagePaths,
+                        @NonNull SecretStore secretStore,
+                        @Nullable SafContentPort safContentPort,
+                        @NonNull IdeStringProvider stringProvider,
+                        @Nullable Context androidContext) {
+        this.logger = Objects.requireNonNull(logger, "logger");
+        this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        this.assetProvider = Objects.requireNonNull(assetProvider, "assetProvider");
+        this.storagePaths = Objects.requireNonNull(storagePaths, "storagePaths");
+        this.secretStore = Objects.requireNonNull(secretStore, "secretStore");
+        this.safContentPort = safContentPort;
+        this.stringProvider = Objects.requireNonNull(stringProvider, "stringProvider");
+
+        // Strict initialization order matching documented dependency topology
+        this.eventBus = new IdeEventBus(scheduler);
+        this.workspaceEventManager = new WorkspaceEventManager();
+        this.documentStore = new DocumentStore(eventBus);
+        this.virtualFileSystem = new DefaultVirtualFileSystem(documentStore, safContentPort);
+        this.languageHub = new LanguageHub(scheduler);
+        if (androidContext != null) {
+            this.languageHub.initialize(androidContext);
+        }
+        this.workspaceIndexService = new WorkspaceIndexService(scheduler, eventBus);
+        this.diagnosticEngine = new DiagnosticEngine();
+        this.legacyScheduler = new Scheduler(scheduler);
+        this.languageServiceFacade = new LanguageServiceFacade(
+                documentStore, legacyScheduler, languageHub, stringProvider);
+        this.settingsRepository = androidContext != null
+                ? new SettingsRepository(androidContext)
+                : new SettingsRepository(storagePaths, scheduler);
+        this.commandRegistry = new CommandRegistry();
+        this.keybindingManager = new KeybindingManager(storagePaths, stringProvider);
+        this.packageManifestCache = new PackageManifestCache();
+        this.packageManagerService = new PackageManagerService(scheduler, packageManifestCache);
+        this.liveConsoleManager = new LiveConsoleManager(scheduler);
+    }
+
+    @NonNull
+    public static IdeAppGraph createAndroid(@NonNull Context context) {
+        Objects.requireNonNull(context, "context");
+        Context app = context.getApplicationContext();
+        Context appContext = app != null ? app : context;
+
+        IdeLogger logger = new AndroidIdeLogger();
+        IdeScheduler.setDefaultMainDispatcherFactory(AndroidMainDispatcher::new);
+        IdeScheduler scheduler = new IdeScheduler(logger, new AndroidMainDispatcher());
+        AssetProvider assetProvider = new AndroidAssetProvider(appContext);
+        StoragePaths storagePaths = new AndroidStoragePaths(appContext);
+        SecretStore secretStore = new AndroidSecretStore(appContext, logger);
+        SafContentPort safContentPort = new AndroidSafContentPort(appContext);
+        IdeStringProvider stringProvider = new AndroidStringProvider(appContext);
+
+        return new IdeAppGraph(
+                logger,
+                scheduler,
+                assetProvider,
+                storagePaths,
+                secretStore,
+                safContentPort,
+                stringProvider,
+                appContext
+        );
+    }
+
+    @NonNull
+    public static IdeAppGraph createForTest(@NonNull File rootDir) {
+        Objects.requireNonNull(rootDir, "rootDir");
+        IdeLogger logger = IdeLogger.NO_OP;
+        IdeScheduler scheduler = new IdeScheduler(logger, IdeScheduler.createInlineMainDispatcher());
+        StoragePaths storagePaths = StoragePaths.forRootDir(rootDir);
+        AssetProvider assetProvider = createFilesystemAssetProvider();
+        return createForTest(logger, scheduler, assetProvider, storagePaths, SecretStore.inMemory());
+    }
+
+    @NonNull
+    public static IdeAppGraph createForTest(@NonNull IdeLogger logger,
+                                            @NonNull IdeScheduler scheduler,
+                                            @NonNull AssetProvider assetProvider,
+                                            @NonNull StoragePaths storagePaths,
+                                            @NonNull SecretStore secretStore) {
+        return new IdeAppGraph(
+                logger,
+                scheduler,
+                assetProvider,
+                storagePaths,
+                secretStore,
+                null,
+                IdeStringProvider.fallback(),
+                null
+        );
+    }
+
+    private static AssetProvider createFilesystemAssetProvider() {
+        return new AssetProvider() {
+            @NonNull
+            @Override
+            public InputStream open(@NonNull String assetPath) throws IOException {
+                File f = resolve(assetPath);
+                if (f != null && f.isFile()) {
+                    return new FileInputStream(f);
+                }
+                ClassLoader cl = IdeAppGraph.class.getClassLoader();
+                InputStream cp = cl != null ? cl.getResourceAsStream(assetPath) : null;
+                if (cp != null) {
+                    return cp;
+                }
+                throw new FileNotFoundException("Asset not found: " + assetPath);
+            }
+
+            @Override
+            public boolean exists(@NonNull String assetPath) {
+                File f = resolve(assetPath);
+                if (f != null && f.isFile()) {
+                    return true;
+                }
+                ClassLoader cl = IdeAppGraph.class.getClassLoader();
+                return cl != null && cl.getResource(assetPath) != null;
+            }
+
+            @Nullable
+            private File resolve(@NonNull String assetPath) {
+                File direct = new File("src/main/assets", assetPath);
+                if (direct.isFile()) return direct;
+                File fromRoot = new File("app/src/main/assets", assetPath);
+                return fromRoot.isFile() ? fromRoot : null;
+            }
+        };
+    }
+
+    public static synchronized void install(@NonNull IdeAppGraph graph) {
+        Objects.requireNonNull(graph, "graph");
+        if (activeGraph != null && activeGraph != graph) {
+            activeGraph.getScheduler().shutdown();
+        }
+        activeGraph = graph;
+
+        IdeLogger.Global.set(graph.logger);
+        StoragePaths.Global.set(graph.storagePaths);
+        SafContentPort.Global.set(graph.safContentPort);
+        StaticAssetReader.setAssetProvider(graph.assetProvider);
+        IdeScheduler.install(graph.scheduler);
+        IdeEventBus.installInstance(graph.eventBus);
+        WorkspaceEventManager.installInstance(graph.workspaceEventManager);
+        DocumentStore.installInstance(graph.documentStore);
+        DefaultVirtualFileSystem.installInstance(graph.virtualFileSystem);
+        LanguageHub.installInstance(graph.languageHub);
+        WorkspaceIndexService.installInstance(graph.workspaceIndexService);
+        Scheduler.installInstance(graph.legacyScheduler);
+        LanguageServiceFacade.installInstance(graph.languageServiceFacade);
+        CommandRegistry.installInstance(graph.commandRegistry);
+        KeybindingManager.installInstance(graph.keybindingManager);
+        PackageManifestCache.installInstance(graph.packageManifestCache);
+        PackageManagerService.installInstance(graph.packageManagerService);
+        LiveConsoleManager.installInstance(graph.liveConsoleManager);
+    }
+
+    @NonNull
+    public static IdeAppGraph getInstance() {
+        IdeAppGraph current = activeGraph;
+        if (current == null) {
+            synchronized (IdeAppGraph.class) {
+                current = activeGraph;
+                if (current == null) {
+                    current = createForTest(new File(System.getProperty("java.io.tmpdir", "."), "vcode-default-graph"));
+                    install(current);
+                }
+            }
+        }
+        return current;
+    }
+
+    @VisibleForTesting
+    public static synchronized void resetForTest() {
+        IdeAppGraph prev = activeGraph;
+        activeGraph = null;
+        if (prev != null) {
+            prev.scheduler.shutdown();
+        }
+        LanguageServiceFacade.resetForTest();
+        WorkspaceIndexService.resetForTest();
+        LanguageHub.resetForTest();
+        DefaultVirtualFileSystem.resetForTest();
+        DocumentStore.resetForTest();
+        Scheduler.installInstance(new Scheduler(IdeScheduler.getInstance()));
+        CommandRegistry.resetForTest();
+        KeybindingManager.resetInstanceForTest();
+        WorkspaceEventManager.resetForTest();
+        PackageManifestCache.resetForTest();
+        PackageManagerService.resetForTest();
+        LiveConsoleManager.resetForTest();
+        StaticAssetReader.setAssetProvider(null);
+        SafContentPort.Global.set(null);
+        IdeScheduler.resetForTest();
+        IdeLogger.Global.set(IdeLogger.SYSTEM);
+    }
+
+    @NonNull
+    public IdeLogger getLogger() {
+        return logger;
+    }
+
+    @NonNull
+    public IdeScheduler getScheduler() {
+        return scheduler;
+    }
+
+    @NonNull
+    public IdeEventBus getEventBus() {
+        return eventBus;
+    }
+
+    @NonNull
+    public AssetProvider getAssetProvider() {
+        return assetProvider;
+    }
+
+    @NonNull
+    public StoragePaths getStoragePaths() {
+        return storagePaths;
+    }
+
+    @NonNull
+    public SecretStore getSecretStore() {
+        return secretStore;
+    }
+
+    @Nullable
+    public SafContentPort getSafContentPort() {
+        return safContentPort;
+    }
+
+    @NonNull
+    public IdeStringProvider getStringProvider() {
+        return stringProvider;
+    }
+
+    @NonNull
+    public WorkspaceEventManager getWorkspaceEventManager() {
+        return workspaceEventManager;
+    }
+
+    @NonNull
+    public DocumentStore getDocumentStore() {
+        return documentStore;
+    }
+
+    @NonNull
+    public DefaultVirtualFileSystem getVirtualFileSystem() {
+        return virtualFileSystem;
+    }
+
+    @NonNull
+    public LanguageHub getLanguageHub() {
+        return languageHub;
+    }
+
+    @NonNull
+    public WorkspaceIndexService getWorkspaceIndexService() {
+        return workspaceIndexService;
+    }
+
+    @NonNull
+    public DiagnosticEngine getDiagnosticEngine() {
+        return diagnosticEngine;
+    }
+
+    @NonNull
+    public Scheduler getLegacyScheduler() {
+        return legacyScheduler;
+    }
+
+    @NonNull
+    public LanguageServiceFacade getLanguageServiceFacade() {
+        return languageServiceFacade;
+    }
+
+    @NonNull
+    public SettingsRepository getSettingsRepository() {
+        return settingsRepository;
+    }
+
+    @NonNull
+    public CommandRegistry getCommandRegistry() {
+        return commandRegistry;
+    }
+
+    @NonNull
+    public KeybindingManager getKeybindingManager() {
+        return keybindingManager;
+    }
+
+    @NonNull
+    public PackageManifestCache getPackageManifestCache() {
+        return packageManifestCache;
+    }
+
+    @NonNull
+    public PackageManagerService getPackageManagerService() {
+        return packageManagerService;
+    }
+
+    @NonNull
+    public LiveConsoleManager getLiveConsoleManager() {
+        return liveConsoleManager;
+    }
+}

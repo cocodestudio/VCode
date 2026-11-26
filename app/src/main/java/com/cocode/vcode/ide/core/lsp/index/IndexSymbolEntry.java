@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.Objects;

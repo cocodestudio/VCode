@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.model;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Model representing a search match in the editor with start/end character offsets, line number, and column.

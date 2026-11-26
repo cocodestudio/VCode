@@ -1,12 +1,10 @@
 package com.cocode.vcode.ide.core.events;
 
-import android.os.Looper;
-
-import androidx.annotation.NonNull;
-
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -19,32 +17,23 @@ import java.util.function.Consumer;
 public final class IdeEventBus {
 
     public enum ThreadMode {
-        /**
-         * Dispatches the event immediately on the thread that published it.
-         */
         POSTING,
-
-        /**
-         * Dispatches the event on the Android Main (UI) thread.
-         */
         MAIN,
-
-        /**
-         * Dispatches the event on a background worker thread via {@link ExecutorProvider#runOnCpu(Runnable)}.
-         */
         BACKGROUND,
-
-        /**
-         * Dispatches the event on the sequential I/O thread via {@link ExecutorProvider#runOnIo(Runnable)}.
-         */
         IO
     }
 
     private static volatile IdeEventBus sInstance;
 
+    private final IdeScheduler scheduler;
     private final Map<Class<?>, CopyOnWriteArrayList<Subscription<?>>> subscriptions = new ConcurrentHashMap<>();
 
-    private IdeEventBus() {
+    public IdeEventBus() {
+        this(null);
+    }
+
+    public IdeEventBus(IdeScheduler scheduler) {
+        this.scheduler = scheduler;
     }
 
     public static IdeEventBus getInstance() {
@@ -56,6 +45,15 @@ public final class IdeEventBus {
             }
         }
         return sInstance;
+    }
+
+    public static void installInstance(@NonNull IdeEventBus instance) {
+        sInstance = Objects.requireNonNull(instance, "instance");
+    }
+
+    @NonNull
+    private IdeScheduler activeScheduler() {
+        return scheduler != null ? scheduler : IdeScheduler.getInstance();
     }
 
     /**
@@ -106,11 +104,8 @@ public final class IdeEventBus {
         }
     }
 
-    /**
-     * Asynchronously dispatches the event on the CPU worker pool.
-     */
     public void publishAsync(@NonNull IdeEvent event) {
-        ExecutorProvider.getInstance().runOnCpu(() -> publish(event));
+        activeScheduler().runOnCompute(() -> publish(event));
     }
 
     private void dispatchToSubscription(Subscription<IdeEvent> sub, IdeEvent event) {
@@ -122,33 +117,25 @@ public final class IdeEventBus {
             }
         };
 
+        IdeScheduler active = activeScheduler();
         switch (sub.threadMode) {
             case MAIN:
-                if (isOnMainThread()) {
+                if (active.isMainThread()) {
                     task.run();
                 } else {
-                    ExecutorProvider.getInstance().runOnMain(task);
+                    active.runOnUi(task);
                 }
                 break;
             case BACKGROUND:
-                ExecutorProvider.getInstance().runOnCpu(task);
+                active.runOnCompute(task);
                 break;
             case IO:
-                ExecutorProvider.getInstance().runOnIo(task);
+                active.runOnIo(task);
                 break;
             case POSTING:
             default:
                 task.run();
                 break;
-        }
-    }
-
-    private static boolean isOnMainThread() {
-        try {
-            Looper mainLooper = Looper.getMainLooper();
-            return mainLooper == null || Looper.myLooper() == mainLooper;
-        } catch (Throwable ignored) {
-            return true;
         }
     }
 

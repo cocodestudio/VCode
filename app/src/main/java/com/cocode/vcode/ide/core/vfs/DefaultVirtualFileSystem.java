@@ -1,20 +1,12 @@
 package com.cocode.vcode.ide.core.vfs;
 
-import android.content.ContentResolver;
-import android.content.Context;
-import android.content.res.AssetFileDescriptor;
-import android.database.Cursor;
-import android.net.Uri;
-import android.provider.DocumentsContract;
-import android.provider.OpenableColumns;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
-import com.cocode.vcode.ide.VCodeApplication;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.platform.SafContentPort;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -31,24 +23,34 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Default implementation of {@link IVirtualFileSystem}.
  * Canonicalizes every path and URI lookup through {@link UriNormalizer#normalize(String)},
- * serves live dirty buffers from {@link DocumentStore}, supports SAF {@code content://} URIs,
- * and keeps directory caches coherent across file mutations.
+ * serves live dirty buffers from {@link DocumentStore}, supports SAF {@code content://} URIs
+ * via {@link SafContentPort}, and keeps directory caches coherent across file mutations.
  */
 public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
     private static final int MAX_CACHE_ENTRIES = 10_000;
     private static volatile DefaultVirtualFileSystem sInstance;
 
+    private final DocumentStore documentStore;
     private final Map<String, List<VirtualFile>> directoryCache = new ConcurrentHashMap<>();
     private final Map<String, List<VirtualFile>> allDirectoryCache = new ConcurrentHashMap<>();
-    private volatile Context appContext;
+    private volatile SafContentPort safContentPort;
+    private volatile boolean explicitSafOverride = false;
+
+    public DefaultVirtualFileSystem(@NonNull DocumentStore documentStore,
+                                    @Nullable SafContentPort safContentPort) {
+        this.documentStore = Objects.requireNonNull(documentStore, "documentStore");
+        this.safContentPort = safContentPort;
+    }
 
     private DefaultVirtualFileSystem() {
+        this(DocumentStore.getInstance(), SafContentPort.Global.get());
     }
 
     @NonNull
@@ -63,30 +65,28 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         return sInstance;
     }
 
+    public static void installInstance(@NonNull DefaultVirtualFileSystem custom) {
+        sInstance = Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        sInstance = null;
+    }
+
     /**
-     * Binds an application-scoped {@link Context} for SAF {@code content://} operations
-     * when callers interact with VFS before or outside {@link VCodeApplication}.
+     * Binds or clears the active {@link SafContentPort} for SAF {@code content://} operations.
      */
-    public void setApplicationContext(@Nullable Context context) {
-        if (context == null) {
-            this.appContext = null;
-            return;
-        }
-        Context application = context.getApplicationContext();
-        this.appContext = application != null ? application : context;
+    public void setSafContentPort(@Nullable SafContentPort safContentPort) {
+        this.safContentPort = safContentPort;
+        this.explicitSafOverride = true;
     }
 
     @Nullable
-    private Context getSafeApplicationContext() {
-        Context ctx = appContext;
-        if (ctx != null) {
-            return ctx;
+    private SafContentPort getSafPort() {
+        if (explicitSafOverride) {
+            return safContentPort;
         }
-        try {
-            return VCodeApplication.getInstance();
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return safContentPort != null ? safContentPort : SafContentPort.Global.get();
     }
 
     @Nullable
@@ -103,7 +103,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         if (UriNormalizer.isContentUri(rawPath)) {
             return UriNormalizer.normalize(rawPath);
         }
-        Uri uri = file.getUri();
+        VfsUri uri = file.getUri();
         if (uri != null) {
             try {
                 String uriStr = uri.toString();
@@ -124,24 +124,18 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             return true;
         }
         if (file != null && file.getUri() != null) {
-            try {
-                return "content".equalsIgnoreCase(file.getUri().getScheme());
-            } catch (Throwable ignored) {
-            }
+            return "content".equalsIgnoreCase(file.getUri().getScheme());
         }
         return false;
     }
 
     @Nullable
-    private static Uri resolveContentUri(@Nullable VirtualFile file, @Nullable String normalizedKey) {
+    private static VfsUri resolveContentUri(@Nullable VirtualFile file, @Nullable String normalizedKey) {
         if (file != null && file.getUri() != null) {
             return file.getUri();
         }
         if (UriNormalizer.isContentUri(normalizedKey)) {
-            try {
-                return Uri.parse(normalizedKey);
-            } catch (Throwable ignored) {
-            }
+            return VfsUri.parse(normalizedKey);
         }
         return null;
     }
@@ -177,15 +171,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         if (normalized == null || normalized.isEmpty()) return null;
 
         if (UriNormalizer.isContentUri(normalized)) {
-            Uri uri = null;
-            try {
-                uri = Uri.parse(normalized);
-            } catch (Throwable ignored) {
-            }
-            if (uri != null) {
-                return findFileByUri(uri);
-            }
-            return VirtualFile.fromUriString(normalized, null, false, 0L, System.currentTimeMillis());
+            return findFileByUri(VfsUri.parse(normalized));
         }
 
         return VirtualFile.fromFile(new File(normalized));
@@ -193,38 +179,22 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
     @Nullable
     @Override
-    public VirtualFile findFileByUri(@Nullable Uri uri) {
+    public VirtualFile findFileByUri(@Nullable VfsUri uri) {
         if (uri == null) return null;
-        String scheme = null;
-        try {
-            scheme = uri.getScheme();
-        } catch (Throwable ignored) {
-        }
+        String scheme = uri.getScheme();
         if ("content".equalsIgnoreCase(scheme)) {
-            Context ctx = getSafeApplicationContext();
+            SafContentPort saf = getSafPort();
             String displayName = null;
             long size = 0L;
             boolean isDirectory = false;
             long mtime = System.currentTimeMillis();
 
-            if (ctx != null) {
-                ContentResolver resolver = ctx.getContentResolver();
-                try (Cursor cursor = resolver != null ? resolver.query(uri, null, null, null, null) : null) {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                        if (nameIdx != -1 && !cursor.isNull(nameIdx)) {
-                            displayName = cursor.getString(nameIdx);
-                        }
-                        int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
-                        if (sizeIdx != -1 && !cursor.isNull(sizeIdx)) {
-                            size = cursor.getLong(sizeIdx);
-                        }
-                        int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
-                        if (mimeIdx != -1 && !cursor.isNull(mimeIdx)) {
-                            isDirectory = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(mimeIdx));
-                        }
-                    }
-                } catch (Throwable ignored) {
+            if (saf != null) {
+                SafContentPort.ContentMetadata meta = saf.queryMetadata(uri);
+                if (meta != null) {
+                    displayName = meta.displayName;
+                    size = meta.size;
+                    isDirectory = meta.isDirectory;
                 }
             }
             return VirtualFile.fromUri(uri, displayName, isDirectory, size, mtime);
@@ -235,21 +205,12 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             return VirtualFile.fromFile(new File(normalized));
         }
 
-        String path = null;
-        try {
-            path = uri.getPath();
-        } catch (Throwable ignored) {
-        }
+        String path = uri.getPath();
         if (path != null) {
             String pathNormalized = normalizeKey(path);
             return VirtualFile.fromFile(new File(pathNormalized != null ? pathNormalized : path));
         }
-        String seg = null;
-        try {
-            seg = uri.getLastPathSegment();
-        } catch (Throwable ignored) {
-        }
-        return VirtualFile.fromUri(uri, seg, false, 0L, 0L);
+        return VirtualFile.fromUri(uri, uri.getLastPathSegment(), false, 0L, 0L);
     }
 
     @Nullable
@@ -260,15 +221,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         if (normalized == null || normalized.isEmpty()) return null;
 
         if (UriNormalizer.isContentUri(normalized)) {
-            Uri uri = null;
-            try {
-                uri = Uri.parse(normalized);
-            } catch (Throwable ignored) {
-            }
-            if (uri != null) {
-                return findFileByUri(uri);
-            }
-            return VirtualFile.fromUriString(normalized, null, false, 0L, System.currentTimeMillis());
+            return findFileByUri(VfsUri.parse(normalized));
         }
         return findFile(normalized);
     }
@@ -355,7 +308,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         if (fallbackKey != null && !fallbackKey.equals(normalizedKey) && docStore.isDocumentOpen(fallbackKey)) {
             return docStore.getSnapshot(fallbackKey);
         }
-        Uri uri = file.getUri();
+        VfsUri uri = file.getUri();
         if (uri != null) {
             String uriKey = UriNormalizer.normalize(uri.toString());
             if (uriKey != null && !uriKey.equals(normalizedKey) && docStore.isDocumentOpen(uriKey)) {
@@ -416,10 +369,10 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
     private CharSequence readPhysicalText(@NonNull VirtualFile file, @Nullable String key) {
         // Read SAF content URI if applicable
         if (isContentTarget(file, key)) {
-            Uri uri = resolveContentUri(file, key);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && uri != null) {
-                try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+            VfsUri uri = resolveContentUri(file, key);
+            SafContentPort saf = getSafPort();
+            if (saf != null && uri != null) {
+                try (InputStream in = saf.openInputStream(uri)) {
                     if (in == null) return "";
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                         StringBuilder sb = new StringBuilder();
@@ -463,10 +416,10 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
 
         if (isContentTarget(file, key)) {
-            Uri uri = resolveContentUri(file, key);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && uri != null) {
-                try (InputStream in = ctx.getContentResolver().openInputStream(uri);
+            VfsUri uri = resolveContentUri(file, key);
+            SafContentPort saf = getSafPort();
+            if (saf != null && uri != null) {
+                try (InputStream in = saf.openInputStream(uri);
                      ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                     if (in == null) return new byte[0];
                     byte[] buf = new byte[8192];
@@ -513,7 +466,16 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
 
         try {
-            FileUtils.atomicWrite(getSafeApplicationContext(), target, content != null ? content : "");
+            if (isContentTarget(target, key)) {
+                SafContentPort saf = getSafPort();
+                VfsUri targetUri = resolveContentUri(target, key);
+                if (saf == null || targetUri == null) {
+                    return false;
+                }
+                saf.writeUtf8(targetUri, content != null ? content : "");
+            } else {
+                FileUtils.atomicWrite(null, target, content != null ? content : "");
+            }
             invalidateDirectoryKey(resolveParentKey(key, target));
             return true;
         } catch (IOException e) {
@@ -570,26 +532,9 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
 
     private boolean existsPhysically(@NonNull VirtualFile file, @Nullable String key) {
         if (isContentTarget(file, key)) {
-            Uri uri = resolveContentUri(file, key);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && uri != null) {
-                ContentResolver resolver = ctx.getContentResolver();
-                if (resolver != null) {
-                    try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
-                        if (cursor != null && cursor.moveToFirst()) {
-                            return true;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(uri, "r")) {
-                        if (afd != null) {
-                            return true;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-            return false;
+            VfsUri uri = resolveContentUri(file, key);
+            SafContentPort saf = getSafPort();
+            return saf != null && uri != null && saf.exists(uri);
         }
 
         File diskFile = resolveLocalFile(file, key);
@@ -608,21 +553,9 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         boolean deleted = false;
 
         if (isContentTarget(file, key)) {
-            Uri uri = resolveContentUri(file, key);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && uri != null) {
-                ContentResolver resolver = ctx.getContentResolver();
-                if (resolver != null) {
-                    try {
-                        if (DocumentsContract.isDocumentUri(ctx, uri)) {
-                            deleted = DocumentsContract.deleteDocument(resolver, uri);
-                        } else {
-                            deleted = resolver.delete(uri, null, null) > 0;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
+            VfsUri uri = resolveContentUri(file, key);
+            SafContentPort saf = getSafPort();
+            deleted = saf != null && uri != null && saf.delete(uri);
         } else {
             if (target != null) {
                 deleted = FileUtils.deleteRecursive(target);
@@ -674,21 +607,20 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
 
         if (isContentTarget(parentDir, parentPath)) {
-            Uri parentUri = resolveContentUri(parentDir, parentPath);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && parentUri != null && ctx.getContentResolver() != null) {
-                try {
-                    Uri createdUri = DocumentsContract.createDocument(
-                            ctx.getContentResolver(), parentUri, "application/octet-stream", name);
-                    if (createdUri != null) {
-                        VirtualFile createdVf = findFileByUri(createdUri);
-                        if (createdVf != null && content != null && !content.isEmpty()) {
-                            FileUtils.atomicWrite(ctx, createdVf, content);
+            VfsUri parentUri = resolveContentUri(parentDir, parentPath);
+            SafContentPort saf = getSafPort();
+            if (saf != null && parentUri != null) {
+                VfsUri createdUri = saf.createDocument(parentUri, "application/octet-stream", name);
+                if (createdUri != null) {
+                    VirtualFile createdVf = findFileByUri(createdUri);
+                    if (createdVf != null && content != null && !content.isEmpty()) {
+                        try {
+                            saf.writeUtf8(createdUri, content);
+                        } catch (IOException ignored) {
                         }
-                        invalidateDirectoryKey(parentPath);
-                        return createdVf;
                     }
-                } catch (Throwable ignored) {
+                    invalidateDirectoryKey(parentPath);
+                    return createdVf;
                 }
             }
             return null;
@@ -700,7 +632,7 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
             VirtualFile createdVf = VirtualFile.fromFile(newFile);
             if (content != null && !content.isEmpty()) {
                 try {
-                    FileUtils.atomicWrite(getSafeApplicationContext(), createdVf, content);
+                    FileUtils.atomicWrite(null, createdVf, content);
                 } catch (IOException writeErr) {
                     FileUtils.deleteRecursive(newFile);
                     return null;
@@ -791,16 +723,12 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
 
         if (isContentTarget(parentDir, parentPath)) {
-            Uri parentUri = resolveContentUri(parentDir, parentPath);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && parentUri != null && ctx.getContentResolver() != null) {
-                try {
-                    Uri createdUri = DocumentsContract.createDocument(
-                            ctx.getContentResolver(), parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name);
-                    invalidateDirectoryKey(parentPath);
-                    return createdUri != null ? findFileByUri(createdUri) : null;
-                } catch (Throwable ignored) {
-                }
+            VfsUri parentUri = resolveContentUri(parentDir, parentPath);
+            SafContentPort saf = getSafPort();
+            if (saf != null && parentUri != null) {
+                VfsUri createdUri = saf.createDocument(parentUri, SafContentPort.MIME_TYPE_DIR, name);
+                invalidateDirectoryKey(parentPath);
+                return createdUri != null ? findFileByUri(createdUri) : null;
             }
             return null;
         }
@@ -824,22 +752,18 @@ public class DefaultVirtualFileSystem implements IVirtualFileSystem {
         }
 
         if (isContentTarget(file, srcPath)) {
-            Uri uri = resolveContentUri(file, srcPath);
-            Context ctx = getSafeApplicationContext();
-            if (ctx != null && uri != null && ctx.getContentResolver() != null
+            VfsUri uri = resolveContentUri(file, srcPath);
+            SafContentPort saf = getSafPort();
+            if (saf != null && uri != null
                     && newNameOrPath.indexOf('/') < 0 && newNameOrPath.indexOf('\\') < 0) {
-                try {
-                    Uri renamedUri = DocumentsContract.renameDocument(
-                            ctx.getContentResolver(), uri, newNameOrPath);
-                    if (renamedUri != null) {
-                        String renamedPath = UriNormalizer.normalize(renamedUri.toString());
-                        if (renamedPath != null) {
-                            DocumentStore.getInstance().renameOpenDocuments(srcPath, renamedPath);
-                            WorkspaceIndexService.getInstance().onPathRenamed(srcPath, renamedPath);
-                        }
-                        return findFileByUri(renamedUri);
+                VfsUri renamedUri = saf.renameDocument(uri, newNameOrPath);
+                if (renamedUri != null) {
+                    String renamedPath = UriNormalizer.normalize(renamedUri.toString());
+                    if (renamedPath != null) {
+                        DocumentStore.getInstance().renameOpenDocuments(srcPath, renamedPath);
+                        WorkspaceIndexService.getInstance().onPathRenamed(srcPath, renamedPath);
                     }
-                } catch (Throwable ignored) {
+                    return findFileByUri(renamedUri);
                 }
             }
             return null;

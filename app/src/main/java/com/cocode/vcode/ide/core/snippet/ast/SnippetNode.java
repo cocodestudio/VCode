@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.snippet.ast;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Base node in the TextMate snippet Abstract Syntax Tree.

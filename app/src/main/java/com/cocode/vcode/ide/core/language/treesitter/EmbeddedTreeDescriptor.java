@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.treesitter;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 import java.util.Objects;
 

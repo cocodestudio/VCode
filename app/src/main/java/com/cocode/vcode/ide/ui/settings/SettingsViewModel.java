@@ -9,9 +9,12 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer;
+import com.cocode.vcode.ide.platform.AndroidUriBridge;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
@@ -321,13 +324,16 @@ public class SettingsViewModel extends ViewModel {
      * Imports and applies settings from a user-selected JSON file URI.
      */
     public void importSettings(Uri uri, ImportCallback callback) {
-        ExecutorProvider.getInstance().runOnIo(() -> {
-            SettingsJsonSerializer.ValidationResult result = settingsRepo.importSettingsFromUri(uri);
+        VfsUri vfsUri = AndroidUriBridge.toVfsUri(uri);
+        IdeScheduler.getInstance().runOnIo(() -> {
+            SettingsJsonSerializer.ValidationResult result = vfsUri != null
+                    ? settingsRepo.importSettingsFromUri(vfsUri)
+                    : SettingsJsonSerializer.ValidationResult.error("Invalid settings URI.");
             if (result.isValid && result.settings != null) {
                 settingsLiveData.postValue(result.settings);
             }
             if (callback != null) {
-                ExecutorProvider.getInstance().runOnMain(() -> callback.onResult(result));
+                IdeScheduler.getInstance().runOnUi(() -> callback.onResult(result));
             }
         });
     }

@@ -1,8 +1,8 @@
 package com.cocode.vcode.ide.core.service;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import android.content.Context;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
@@ -43,9 +43,6 @@ import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
 import com.cocode.vcode.ide.core.lsp.index.InvertedSymbolIndex;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser;
-import androidx.annotation.StringRes;
-import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.VCodeApplication;
 import com.cocode.vcode.ide.core.lsp.resolution.BundlerResolutionProfile;
 import com.cocode.vcode.ide.core.lsp.servers.JsSymbolRenamer;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -81,6 +78,7 @@ public final class LanguageServiceFacade {
     private final DocumentStore documentStore;
     private final Scheduler scheduler;
     private final LanguageHub languageHub;
+    private final IdeStringProvider stringProvider;
     private final Map<String, List<Diagnostic>> activeDiagnostics = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, VersionedParseResult> astCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DocumentStore.EditDiff> lastEditDiffs = new ConcurrentHashMap<>();
@@ -89,15 +87,23 @@ public final class LanguageServiceFacade {
     private volatile ClientCapabilities capabilities;
 
     private LanguageServiceFacade() {
-        this(DocumentStore.getInstance(), Scheduler.getInstance(), LanguageHub.getInstance());
+        this(DocumentStore.getInstance(), Scheduler.getInstance(), LanguageHub.getInstance(), IdeStringProvider.fallback());
     }
 
-    LanguageServiceFacade(@NonNull DocumentStore documentStore,
-                          @NonNull Scheduler scheduler,
-                          @NonNull LanguageHub languageHub) {
+    public LanguageServiceFacade(@NonNull DocumentStore documentStore,
+                                 @NonNull Scheduler scheduler,
+                                 @NonNull LanguageHub languageHub) {
+        this(documentStore, scheduler, languageHub, IdeStringProvider.fallback());
+    }
+
+    public LanguageServiceFacade(@NonNull DocumentStore documentStore,
+                                 @NonNull Scheduler scheduler,
+                                 @NonNull LanguageHub languageHub,
+                                 @NonNull IdeStringProvider stringProvider) {
         this.documentStore = documentStore;
         this.scheduler = scheduler;
         this.languageHub = languageHub;
+        this.stringProvider = stringProvider != null ? stringProvider : IdeStringProvider.fallback();
     }
 
     @NonNull
@@ -110,6 +116,14 @@ public final class LanguageServiceFacade {
             }
         }
         return sInstance;
+    }
+
+    public static void installInstance(@NonNull LanguageServiceFacade custom) {
+        sInstance = java.util.Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        sInstance = null;
     }
 
     // -------------------------------------------------------------------------
@@ -150,14 +164,6 @@ public final class LanguageServiceFacade {
         }
         activeParsers.clear();
         languageHub.shutdownAllServers();
-    }
-
-    /**
-     * Sets the Android application context for underlying language and VFS services.
-     */
-    public void setApplicationContext(@NonNull Context context) {
-        languageHub.initialize(context);
-        DefaultVirtualFileSystem.getInstance().setApplicationContext(context);
     }
 
     /**
@@ -1878,16 +1884,8 @@ public final class LanguageServiceFacade {
     }
 
     @NonNull
-    private static String getSafeString(@StringRes int resId, @NonNull String fallbackPattern, Object... args) {
-        try {
-            VCodeApplication app = VCodeApplication.getInstance();
-            if (app != null) {
-                return app.getString(resId, args);
-            }
-        } catch (Throwable ignored) {
-            // Context not initialized in non-Android unit test environment
-        }
-        return String.format(fallbackPattern, args);
+    private String getSafeString(@NonNull String key, @NonNull String fallbackPattern, Object... args) {
+        return stringProvider.format(key, fallbackPattern, args);
     }
 
     /**
@@ -1914,7 +1912,7 @@ public final class LanguageServiceFacade {
                     String suggestedModule = (String) map.get("suggestedModule");
                     if (missingSymbol != null && suggestedModule != null) {
                         String title = getSafeString(
-                                R.string.quick_fix_add_import,
+                                IdeStringProvider.KEY_QUICK_FIX_ADD_IMPORT,
                                 "Add import { %1$s } from '%2$s'",
                                 missingSymbol,
                                 suggestedModule
@@ -1935,7 +1933,7 @@ public final class LanguageServiceFacade {
                     String suggestedProperty = (String) map.get("suggestedProperty");
                     if (suggestedProperty != null && diag.range != null) {
                         String title = getSafeString(
-                                R.string.quick_fix_change_property,
+                                IdeStringProvider.KEY_QUICK_FIX_CHANGE_PROPERTY,
                                 "Change to '%1$s'",
                                 suggestedProperty
                         );
@@ -1950,7 +1948,7 @@ public final class LanguageServiceFacade {
                 if (diag.range != null) {
                     String key = (data instanceof Map) ? (String) ((Map<?, ?>) data).get("key") : "";
                     String title = (key != null && !key.isEmpty())
-                            ? getSafeString(R.string.quick_fix_remove_duplicate_key, "Remove duplicate key '%1$s'", key)
+                            ? getSafeString(IdeStringProvider.KEY_QUICK_FIX_REMOVE_DUPLICATE_KEY, "Remove duplicate key '%1$s'", key)
                             : "Remove duplicate key";
                     TextEdit edit = new TextEdit(diag.range, "");
                     WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
@@ -1964,7 +1962,7 @@ public final class LanguageServiceFacade {
                     String tag = (String) map.get("tag");
                     if (tag != null && !tag.isEmpty()) {
                         String title = getSafeString(
-                                R.string.quick_fix_insert_closing_tag,
+                                IdeStringProvider.KEY_QUICK_FIX_INSERT_CLOSING_TAG,
                                 "Insert closing tag </%1$s>",
                                 tag
                         );

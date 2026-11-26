@@ -40,7 +40,7 @@ public class EditKeybindingDialog extends Dialog {
         super(context);
         this.command = command;
         this.savedListener = savedListener;
-        this.keybindingManager = KeybindingManager.getInstance(context);
+        this.keybindingManager = KeybindingManager.getInstance();
     }
 
     @Override

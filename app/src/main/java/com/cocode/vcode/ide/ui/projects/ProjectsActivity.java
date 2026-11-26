@@ -560,7 +560,7 @@ public class ProjectsActivity extends BaseActivity {
                 }
             }
 
-            KeyCommand cmd = KeybindingManager.getInstance(this).findCommand(
+            KeyCommand cmd = KeybindingManager.getInstance().findCommand(
                     AndroidKeyInputMapper.fromKeyEvent(event));
             if (cmd != null) {
                 switch (cmd) {

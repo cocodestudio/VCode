@@ -1,11 +1,11 @@
 package com.cocode.vcode.ide.data.npm;
 
 import android.os.FileObserver;
-import android.os.Handler;
-import android.os.Looper;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.events.ProjectEvent;
@@ -47,20 +47,9 @@ public class NpmProjectFacet implements ProjectFacet {
     private final Map<String, String> scripts = new HashMap<>();
 
     private FileObserver packageJsonObserver;
-    private Handler debounceHandler;
-    private final Runnable debounceReloadRunnable = this::reloadAndNotify;
-
-    private synchronized Handler getDebounceHandler() {
-        if (debounceHandler == null) {
-            try {
-                if (Looper.getMainLooper() != null) {
-                    debounceHandler = new Handler(Looper.getMainLooper());
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return debounceHandler;
-    }
+    private final DebouncedJob<String> debouncedReload =
+            new DebouncedJob<>(IdeScheduler.Lane.UI);
+    private static final String RELOAD_JOB_KEY = "npm-package-json-reload";
 
     public NpmProjectFacet() {
     }
@@ -315,11 +304,7 @@ public class NpmProjectFacet implements ProjectFacet {
                 @Override
                 public void onEvent(int event, @Nullable String path) {
                     if (path != null && PackageJsonSync.PACKAGE_JSON.equals(path)) {
-                        Handler handler = getDebounceHandler();
-                        if (handler != null) {
-                            handler.removeCallbacks(debounceReloadRunnable);
-                            handler.postDelayed(debounceReloadRunnable, DEBOUNCE_DELAY_MS);
-                        }
+                        debouncedReload.schedule(RELOAD_JOB_KEY, DEBOUNCE_DELAY_MS, NpmProjectFacet.this::reloadAndNotify);
                     }
                 }
             };
@@ -336,8 +321,6 @@ public class NpmProjectFacet implements ProjectFacet {
             }
             packageJsonObserver = null;
         }
-        if (debounceHandler != null) {
-            debounceHandler.removeCallbacks(debounceReloadRunnable);
-        }
+        debouncedReload.cancel(RELOAD_JOB_KEY);
     }
 }

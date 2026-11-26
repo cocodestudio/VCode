@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.command;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 /**
  * Model representing a registered command in the VCode IDE.

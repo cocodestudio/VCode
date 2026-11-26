@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;

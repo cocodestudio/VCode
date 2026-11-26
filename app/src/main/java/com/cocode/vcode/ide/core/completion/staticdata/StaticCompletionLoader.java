@@ -1675,9 +1675,9 @@ public final class StaticCompletionLoader {
             if (!customCacheDirForTest.exists()) customCacheDirForTest.mkdirs();
             return customCacheDirForTest;
         }
-        android.content.Context ctx = StaticAssetReader.getAppContext();
-        File baseDir = (ctx != null && ctx.getFilesDir() != null)
-                ? ctx.getFilesDir()
+        File filesRoot = com.cocode.vcode.ide.core.platform.StoragePaths.Global.get().filesDir();
+        File baseDir = filesRoot != null
+                ? filesRoot
                 : new File(System.getProperty("java.io.tmpdir", "."));
         File cacheDir = new File(baseDir, ".vcode/cache/completions");
         if (!cacheDir.exists()) {
@@ -1692,9 +1692,9 @@ public final class StaticCompletionLoader {
 
     private static void scheduleBinaryCacheSave(String name, Runnable task) {
         try {
-            com.cocode.vcode.ide.utils.ExecutorProvider.getInstance().runOnIo(task);
+            com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.getInstance().runOnIo(task);
         } catch (Throwable t) {
-            new Thread(task, "vcode-cache-" + name).start();
+            com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.newDaemonThread("vcode-cache-" + name, task).start();
         }
     }
 

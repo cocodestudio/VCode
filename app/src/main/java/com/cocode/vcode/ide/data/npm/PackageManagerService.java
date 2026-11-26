@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.data.npm;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
@@ -14,7 +14,7 @@ import com.cocode.vcode.ide.data.npm.sync.PackageJsonSync;
 import com.cocode.vcode.ide.data.npm.sync.PackageLockJsonSync;
 import com.cocode.vcode.ide.data.npm.sync.PackageLockJsonSync.LockedPackageRecord;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.json.JSONObject;
@@ -83,8 +83,11 @@ public class PackageManagerService {
         }
     }
 
-    private static PackageManagerService instance;
+    private static volatile PackageManagerService instance;
     private static final ConcurrentHashMap<String, ReentrantLock> PROJECT_LOCKS = new ConcurrentHashMap<>();
+
+    private final IdeScheduler scheduler;
+    private final PackageManifestCache manifestCache;
 
     @NonNull
     private static ReentrantLock getProjectLock(@NonNull File projectRoot) {
@@ -97,7 +100,14 @@ public class PackageManagerService {
         return PROJECT_LOCKS.computeIfAbsent(key, k -> new ReentrantLock());
     }
 
+    public PackageManagerService(@NonNull IdeScheduler scheduler,
+                                 @NonNull PackageManifestCache manifestCache) {
+        this.scheduler = scheduler;
+        this.manifestCache = manifestCache;
+    }
+
     private PackageManagerService() {
+        this(IdeScheduler.getInstance(), PackageManifestCache.getInstance());
     }
 
     public static synchronized PackageManagerService getInstance() {
@@ -107,13 +117,21 @@ public class PackageManagerService {
         return instance;
     }
 
+    public static synchronized void installInstance(@NonNull PackageManagerService custom) {
+        instance = custom;
+    }
+
+    public static synchronized void resetForTest() {
+        instance = null;
+    }
+
     /**
      * Searches npm registry and annotates results with local installation statuses.
      */
     public void searchPackages(@NonNull File projectRoot,
                                @NonNull String query,
                                @NonNull PackageListCallback callback) {
-        ExecutorProvider.getInstance().runOnPackage(() -> {
+        scheduler.runOnIo(() -> {
             try {
                 List<NpmPackageInfo> results = NpmRegistryClient.searchPackages(query, 25);
                 Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
@@ -130,9 +148,9 @@ public class PackageManagerService {
                     }
                 }
 
-                ExecutorProvider.getInstance().runOnMain(() -> callback.onResult(results));
+                scheduler.runOnUi(() -> callback.onResult(results));
             } catch (Exception e) {
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onError(e.getMessage() != null ? e.getMessage() : "Search failed"));
             }
         });
@@ -143,7 +161,7 @@ public class PackageManagerService {
      */
     public void getInstalledPackages(@NonNull File projectRoot,
                                      @NonNull PackageListCallback callback) {
-        ExecutorProvider.getInstance().runOnPackage(() -> {
+        scheduler.runOnIo(() -> {
             try {
                 List<NpmPackageInfo> installedList = new ArrayList<>();
                 Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
@@ -171,9 +189,9 @@ public class PackageManagerService {
                     installedList.add(info);
                 }
 
-                ExecutorProvider.getInstance().runOnMain(() -> callback.onResult(installedList));
+                scheduler.runOnUi(() -> callback.onResult(installedList));
             } catch (Exception e) {
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onError(e.getMessage() != null ? e.getMessage() : "Failed to load dependencies"));
             }
         });
@@ -188,13 +206,13 @@ public class PackageManagerService {
                                boolean isDev,
                                @Nullable PackageProgressCallback progress,
                                @NonNull PackageOperationCallback callback) {
-        ExecutorProvider.getInstance().runOnPackage(() -> {
+        scheduler.runOnIo(() -> {
             try {
                 String resolvedVersion = installPackageSynchronously(projectRoot, packageName, targetVersion, isDev, progress);
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onSuccess("Successfully installed " + packageName + "@" + resolvedVersion));
             } catch (Exception e) {
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onError(e.getMessage() != null ? e.getMessage() : "Installation failed"));
             }
         });
@@ -207,7 +225,7 @@ public class PackageManagerService {
                                      @NonNull List<NpmPackageInfo> packagesToInstall,
                                      boolean isDev,
                                      @NonNull BatchOperationCallback callback) {
-        ExecutorProvider.getInstance().runOnPackage(() -> {
+        scheduler.runOnIo(() -> {
             ReentrantLock lock = getProjectLock(projectRoot);
             lock.lock();
             try {
@@ -223,14 +241,14 @@ public class PackageManagerService {
                         final int currentIdx = i + 1;
                         final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
 
-                        ExecutorProvider.getInstance().runOnMain(() ->
+                        scheduler.runOnUi(() ->
                                 callback.onProgress(currentIdx, total, pkg.getName(),
                                         "Installing " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
 
                         try {
                             installPackageSynchronously(projectRoot, pkg.getName(), pkg.getVersion(), isDev, (msg, pct) -> {
                                 int currentPackagePct = (int) (((currentIdx - 1) * 100.0 + pct) / total);
-                                ExecutorProvider.getInstance().runOnMain(() ->
+                                scheduler.runOnUi(() ->
                                         callback.onProgress(currentIdx, total, pkg.getName(), msg, currentPackagePct));
                             });
                             successCount++;
@@ -246,7 +264,7 @@ public class PackageManagerService {
 
                 final int finalSuccess = successCount;
                 final int finalFail = failCount;
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onComplete(finalSuccess, finalFail, errors));
             } finally {
                 lock.unlock();
@@ -426,13 +444,13 @@ public class PackageManagerService {
     public void uninstallPackage(@NonNull File projectRoot,
                                  @NonNull String packageName,
                                  @NonNull PackageOperationCallback callback) {
-        ExecutorProvider.getInstance().runOnPackage(() -> {
+        scheduler.runOnIo(() -> {
             try {
                 uninstallPackageSynchronously(projectRoot, packageName);
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onSuccess("Successfully uninstalled " + packageName));
             } catch (Exception e) {
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onError(e.getMessage() != null ? e.getMessage() : "Uninstall failed"));
             }
         });
@@ -444,7 +462,7 @@ public class PackageManagerService {
     public void uninstallPackagesBatch(@NonNull File projectRoot,
                                        @NonNull List<NpmPackageInfo> packagesToUninstall,
                                        @NonNull BatchOperationCallback callback) {
-        ExecutorProvider.getInstance().runOnPackage(() -> {
+        scheduler.runOnIo(() -> {
             ReentrantLock lock = getProjectLock(projectRoot);
             lock.lock();
             try {
@@ -460,7 +478,7 @@ public class PackageManagerService {
                         final int currentIdx = i + 1;
                         final int overallPct = (int) (((currentIdx - 1) * 100.0) / total);
 
-                        ExecutorProvider.getInstance().runOnMain(() ->
+                        scheduler.runOnUi(() ->
                                 callback.onProgress(currentIdx, total, pkg.getName(),
                                         "Uninstalling " + pkg.getName() + " (" + currentIdx + "/" + total + ")…", overallPct));
 
@@ -484,7 +502,7 @@ public class PackageManagerService {
 
                 final int finalSuccess = successCount;
                 final int finalFail = failCount;
-                ExecutorProvider.getInstance().runOnMain(() ->
+                scheduler.runOnUi(() ->
                         callback.onComplete(finalSuccess, finalFail, errors));
             } finally {
                 lock.unlock();
@@ -841,7 +859,7 @@ public class PackageManagerService {
 
     private void notifyProgress(@Nullable PackageProgressCallback callback, @NonNull String status, int percent) {
         if (callback != null) {
-            ExecutorProvider.getInstance().runOnMain(() -> callback.onProgress(status, percent));
+            scheduler.runOnUi(() -> callback.onProgress(status, percent));
         }
     }
 

@@ -3,8 +3,8 @@ package com.cocode.vcode.ide.core.terminal;
 import android.content.Context;
 import android.content.res.Configuration;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.terminal.pty.PtyBridge;
 import com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager;
@@ -446,13 +446,13 @@ public class TerminalSession {
             final int currentGen = sessionGeneration.incrementAndGet();
 
             // Start background stream reader thread on a dedicated daemon thread
-            Thread readerThread = new Thread(() -> readProcessOutput(currentGen), "vcode-terminal-reader");
-            readerThread.setDaemon(true);
+            Thread readerThread = com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.newDaemonThread(
+                    "vcode-terminal-reader", () -> readProcessOutput(currentGen));
             readerThread.start();
 
             // Wait for exit on a dedicated daemon thread
-            Thread exitThread = new Thread(() -> waitForExit(currentGen), "vcode-terminal-exit");
-            exitThread.setDaemon(true);
+            Thread exitThread = com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.newDaemonThread(
+                    "vcode-terminal-exit", () -> waitForExit(currentGen));
             exitThread.start();
 
             // Replay previous buffer if present

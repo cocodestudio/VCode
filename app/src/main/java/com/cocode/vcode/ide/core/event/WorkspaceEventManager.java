@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.event;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 
@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -37,16 +38,34 @@ public class WorkspaceEventManager {
         );
     }
 
-    private static final WorkspaceEventManager INSTANCE = new WorkspaceEventManager();
+    private static volatile WorkspaceEventManager instance = new WorkspaceEventManager();
 
     private final List<WorkspaceChangeListener> listeners = new CopyOnWriteArrayList<>();
     private final List<WorkspaceSyncListener> syncListeners = new CopyOnWriteArrayList<>();
 
-    private WorkspaceEventManager() {
+    public WorkspaceEventManager() {
     }
 
     public static WorkspaceEventManager getInstance() {
-        return INSTANCE;
+        WorkspaceEventManager current = instance;
+        if (current == null) {
+            synchronized (WorkspaceEventManager.class) {
+                current = instance;
+                if (current == null) {
+                    current = new WorkspaceEventManager();
+                    instance = current;
+                }
+            }
+        }
+        return current;
+    }
+
+    public static void installInstance(@NonNull WorkspaceEventManager custom) {
+        instance = Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        instance = new WorkspaceEventManager();
     }
 
     public void addListener(WorkspaceChangeListener listener) {

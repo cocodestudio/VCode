@@ -1623,7 +1623,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         }
 
         // 1. Dispatch configured shortcuts through KeybindingManager
-        KeybindingManager km = KeybindingManager.getInstance(getContext());
+        KeybindingManager km = KeybindingManager.getInstance();
         KeyInput keyInput = new KeyInput(
                 keyCode,
                 event.getAction() == KeyEvent.ACTION_DOWN,

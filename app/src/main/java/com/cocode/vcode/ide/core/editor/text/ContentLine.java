@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.editor.text;
 
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+
 /**
  * A single logical line of text inside a {@link Content} document.
  *
@@ -194,7 +196,7 @@ public final class ContentLine implements CharSequence {
         return buffer.length - (gapEnd - gapStart);
     }
 
-    @androidx.annotation.NonNull
+    @NonNull
     @Override
     public CharSequence subSequence(int start, int end) {
         int len = end - start;

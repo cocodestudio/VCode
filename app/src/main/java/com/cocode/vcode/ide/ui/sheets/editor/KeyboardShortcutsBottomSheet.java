@@ -77,7 +77,7 @@ public class KeyboardShortcutsBottomSheet extends BottomSheetDialogFragment {
     }
 
     private void setupRecyclerView() {
-        List<KeyCommand> commands = KeybindingManager.getInstance(requireContext()).getAllCommands();
+        List<KeyCommand> commands = KeybindingManager.getInstance().getAllCommands();
         // In the read-only cheat sheet, clicking an item does not open editor dialog
         adapter = new KeyboardSettingsAdapter(requireContext(), commands, null);
 

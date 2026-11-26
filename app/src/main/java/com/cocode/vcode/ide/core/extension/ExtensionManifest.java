@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.extension;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import org.json.JSONException;
 import org.json.JSONObject;

@@ -109,7 +109,8 @@ public class EditorViewModel extends ViewModel {
     public EditorViewModel(Context appContext, FileRepository fileRepo, ProjectStateRepository stateRepo, SettingsRepository settingsRepo, ProjectRepository projectRepo) {
         this.appContext = appContext != null ? appContext.getApplicationContext() : null;
         if (this.appContext != null) {
-            com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setApplicationContext(this.appContext);
+            com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem.getInstance().setSafContentPort(
+                    new com.cocode.vcode.ide.platform.AndroidSafContentPort(this.appContext));
         }
         this.fileRepo = fileRepo;
         this.stateRepo = stateRepo;

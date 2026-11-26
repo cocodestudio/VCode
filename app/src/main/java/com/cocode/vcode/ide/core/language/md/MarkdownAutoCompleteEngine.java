@@ -70,9 +70,6 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
 
     public MarkdownAutoCompleteEngine(Context context) {
         super(context);
-        if (context != null) {
-            com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.setAppContext(context);
-        }
         this.pathEngine = new PathAutoCompleteEngine(context);
         initSnippets();
     }

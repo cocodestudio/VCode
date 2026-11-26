@@ -1,10 +1,9 @@
 package com.cocode.vcode.ide.core.lsp;
 
-import android.os.Handler;
-import android.os.Looper;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
@@ -36,7 +35,6 @@ import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.Scheduler;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -78,7 +76,14 @@ public class LspEditorBridge {
      * a new full index scan on every tab switch, which would wipe live in-memory data.
      */
     private static final java.util.concurrent.atomic.AtomicBoolean hasIndexedProject = new java.util.concurrent.atomic.AtomicBoolean(false);
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final String JOB_SIGNATURE_HELP = "signature-help";
+    private static final String JOB_CHANGE_SYNC = "change-sync";
+    private static final String JOB_PROJECT_INDEX = "project-index";
+    private static final String JOB_COMPLETION = "completion";
+    private static final String JOB_DIAG_FAST = "diag-fast";
+    private static final String JOB_DIAG_SLOW = "diag-slow";
+    private static final String JOB_SYNC_WATCHDOG = "sync-watchdog";
+    private final DebouncedJob<String> debouncedJobs = new DebouncedJob<>(IdeScheduler.Lane.UI);
     /**
      * Monotonically increasing document version counter — invalidates stale responses.
      */
@@ -161,8 +166,8 @@ public class LspEditorBridge {
     private final Runnable cursorChangeListener = () -> {
         if (!attached || editor == null) return;
         lastActionWasTextChange = false;
-        mainHandler.removeCallbacks(signatureHelpRunnable);
-        mainHandler.postDelayed(signatureHelpRunnable, COMPLETION_DEBOUNCE_MS);
+        debouncedJobs.cancel(JOB_SIGNATURE_HELP);
+        debouncedJobs.schedule(JOB_SIGNATURE_HELP, COMPLETION_DEBOUNCE_MS, signatureHelpRunnable);
     };
 
     private final DocumentStore.DocumentListener documentStoreListener = new DocumentStore.DocumentListener() {
@@ -182,10 +187,10 @@ public class LspEditorBridge {
             currentFile = newFile;
             invalidateSnapshotCache();
             if (editor != null) {
-                if (Looper.myLooper() == Looper.getMainLooper()) {
+                if (IdeScheduler.getInstance().isMainThread()) {
                     editor.setCurrentFile(newFile);
                 } else {
-                    mainHandler.post(() -> {
+                    IdeScheduler.getInstance().runOnUi(() -> {
                         if (editor != null && currentFile != null && currentFile.equals(newFile)) {
                             editor.setCurrentFile(newFile);
                         }
@@ -545,20 +550,20 @@ public class LspEditorBridge {
         cancelPendingCompletion();
 
         // Reschedule debounced LSP document change sync
-        mainHandler.removeCallbacks(changeSyncRunnable);
-        mainHandler.postDelayed(changeSyncRunnable, CHANGE_SYNC_DEBOUNCE_MS);
+        debouncedJobs.cancel(JOB_CHANGE_SYNC);
+        debouncedJobs.schedule(JOB_CHANGE_SYNC, CHANGE_SYNC_DEBOUNCE_MS, changeSyncRunnable);
 
         // Cancel stale workers and reschedule fast (100 ms) and slow (300 ms) diagnostic lanes
         rescheduleDebouncedDiagnosticPasses();
 
         // Reschedule debounced in-memory live-buffer symbol update (150ms, zero disk segment writes)
-        mainHandler.removeCallbacks(updateProjectIndexRunnable);
-        mainHandler.postDelayed(updateProjectIndexRunnable, PROJECT_INDEX_DEBOUNCE_MS);
+        debouncedJobs.cancel(JOB_PROJECT_INDEX);
+        debouncedJobs.schedule(JOB_PROJECT_INDEX, PROJECT_INDEX_DEBOUNCE_MS, updateProjectIndexRunnable);
 
         // Suppress completion and signature popups during automated edits, undo/redo, or highlight passes
         if (editor.isProgrammaticChange() || editor.isUndoRedoActive() || editor.isApplyingHighlight()) {
             cancelPendingCompletion();
-            mainHandler.removeCallbacks(signatureHelpRunnable);
+            debouncedJobs.cancel(JOB_SIGNATURE_HELP);
             editor.dismissAutoCompletePopup();
             editor.dismissSignatureHint();
             return;
@@ -598,8 +603,8 @@ public class LspEditorBridge {
             scheduleCompletion();
         }
 
-        mainHandler.removeCallbacks(signatureHelpRunnable);
-        mainHandler.postDelayed(signatureHelpRunnable, COMPLETION_DEBOUNCE_MS);
+        debouncedJobs.cancel(JOB_SIGNATURE_HELP);
+        debouncedJobs.schedule(JOB_SIGNATURE_HELP, COMPLETION_DEBOUNCE_MS, signatureHelpRunnable);
     }
 
     private void editorCallbackReport(List<Problem> problems) {
@@ -746,7 +751,7 @@ public class LspEditorBridge {
      */
     public void scheduleCompletion(long customDebounceMs) {
         if (!attached || editor == null) return;
-        mainHandler.removeCallbacks(completionRunnable);
+        debouncedJobs.cancel(JOB_COMPLETION);
 
         long delay = customDebounceMs;
         if (delay < 0) {
@@ -776,18 +781,14 @@ public class LspEditorBridge {
             }
         }
 
-        if (delay == 0L) {
-            mainHandler.post(completionRunnable);
-        } else {
-            mainHandler.postDelayed(completionRunnable, delay);
-        }
+        debouncedJobs.schedule(JOB_COMPLETION, delay, completionRunnable);
     }
 
     /**
      * Cancels any queued or in-flight completion request immediately.
      */
     public void cancelPendingCompletion() {
-        mainHandler.removeCallbacks(completionRunnable);
+        debouncedJobs.cancel(JOB_COMPLETION);
         if (activeCompletionToken != null) {
             activeCompletionToken.cancel();
             activeCompletionToken = null;
@@ -826,7 +827,7 @@ public class LspEditorBridge {
     /**
      * Language-aware identifier character check. Permits hyphens for CSS/SCSS/HTML.
      */
-    public static boolean isIdentifierChar(char c, @androidx.annotation.Nullable String languageId) {
+    public static boolean isIdentifierChar(char c, @Nullable String languageId) {
         return isPrefixContinuationChar(c, languageId);
     }
 
@@ -858,7 +859,7 @@ public class LspEditorBridge {
         codeEditor.addTextLoadListener(textLoadListener);
         DocumentStore.getInstance().addListener(documentStoreListener);
         // Pass the application context so language services can load JSON assets (keywords, etc.)
-        LanguageServiceFacade.getInstance().setApplicationContext(codeEditor.getContext());
+        LanguageHub.getInstance().initialize(codeEditor.getContext());
     }
 
     public void setDiagnosticsEnabled(boolean enabled) {
@@ -898,7 +899,7 @@ public class LspEditorBridge {
                 LanguageServiceFacade.getInstance().didClose(prevPath);
             }
             if (prevSnap != null || isSwitchingFile) {
-                ExecutorProvider.getInstance().runOnCpu(() -> {
+                IdeScheduler.getInstance().runOnCompute(() -> {
                     if (prevSnap != null) {
                         TextSnapshot doc = buildSnapshotFromContent(prevSnap, prevVersion, prevFile.getAbsolutePath(), prevFileType, false);
                         if (doc != null) {
@@ -962,14 +963,14 @@ public class LspEditorBridge {
             final File expectedFile = file;
             // Watchdog fallback: if text loading finishes without a listener event or setText is skipped,
             // ensure contentSyncPending is automatically cleared after 800ms.
-            mainHandler.postDelayed(() -> {
+            debouncedJobs.schedule(JOB_SYNC_WATCHDOG, 800L, () -> {
                 if (contentSyncPending && attached && editor != null && !editor.isSettingText()
                         && expectedFile != null && expectedFile.equals(currentFile)) {
                     contentSyncPending = false;
                     streamDidOpen();
                     scheduleInitialDiagnosticPasses();
                 }
-            }, 800L);
+            });
         }
     }
 
@@ -989,8 +990,8 @@ public class LspEditorBridge {
         contentSyncPending = false;
         cancelPendingCompletion();
         cancelPendingDiagnostics();
-        mainHandler.removeCallbacks(changeSyncRunnable);
-        mainHandler.removeCallbacks(updateProjectIndexRunnable);
+        debouncedJobs.cancel(JOB_CHANGE_SYNC);
+        debouncedJobs.cancel(JOB_PROJECT_INDEX);
 
         String path = currentFile.getAbsolutePath();
         int storeVersion = DocumentStore.getInstance().getDocumentVersion(path);
@@ -1012,8 +1013,8 @@ public class LspEditorBridge {
         contentSyncPending = false;
         cancelPendingCompletion();
         cancelPendingDiagnostics();
-        mainHandler.removeCallbacks(changeSyncRunnable);
-        mainHandler.removeCallbacks(updateProjectIndexRunnable);
+        debouncedJobs.cancel(JOB_CHANGE_SYNC);
+        debouncedJobs.cancel(JOB_PROJECT_INDEX);
 
         String path = currentFile.getAbsolutePath();
         String normalizedUri = UriNormalizer.normalize(path);
@@ -1030,7 +1031,7 @@ public class LspEditorBridge {
      * so language servers always inspect the exact keystroke state that triggered a request.
      */
     public void flushPendingChangesSync() {
-        mainHandler.removeCallbacks(changeSyncRunnable);
+        debouncedJobs.cancel(JOB_CHANGE_SYNC);
         if (editor == null || currentFile == null) {
             return;
         }
@@ -1096,11 +1097,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final LspPosition pos = cursorPosition();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onResult(Collections.emptyList());
                 });
@@ -1183,11 +1184,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final LspPosition pos = cursorPosition();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onError("No document");
                 });
@@ -1235,11 +1236,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final LspPosition pos = cursorPosition();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onError("No document");
                 });
@@ -1291,11 +1292,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final LspPosition pos = cursorPosition();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onError("No document");
                 });
@@ -1350,11 +1351,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final LspPosition pos = cursorPosition();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onError("No document");
                 });
@@ -1402,11 +1403,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final LspPosition pos = cursorPosition();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onResult(null);
                 });
@@ -1450,11 +1451,11 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final int tabSize = editor.getTabSize();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (requestVersion != docVersion.get() || token.isCancelled()) return;
                     if (callback != null) callback.onResult(Collections.emptyList());
                 });
@@ -1487,9 +1488,9 @@ public class LspEditorBridge {
         contentSyncPending = false;
         cancelPendingDiagnostics();
         cancelPendingCompletion();
-        mainHandler.removeCallbacks(changeSyncRunnable);
-        mainHandler.removeCallbacks(signatureHelpRunnable);
-        mainHandler.removeCallbacks(updateProjectIndexRunnable);
+        debouncedJobs.cancel(JOB_CHANGE_SYNC);
+        debouncedJobs.cancel(JOB_SIGNATURE_HELP);
+        debouncedJobs.cancel(JOB_PROJECT_INDEX);
         if (editor != null) {
             if (editor.getContent() != null) {
                 editor.getContent().removeChangeListener(rawContentListener);
@@ -1570,7 +1571,7 @@ public class LspEditorBridge {
         LanguageServiceFacade.getInstance().requestFoldingRanges(uri, new Callback<List<FoldingRange>>() {
             @Override
             public void onResult(List<FoldingRange> ranges) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (editor != null && attached) {
                         editor.setFoldingRanges(ranges != null ? ranges : Collections.emptyList());
                     }
@@ -1624,10 +1625,10 @@ public class LspEditorBridge {
         lastSyncedVersion = capturedVersion;
         lastFlushedContentVersion = content.getVersion();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (!attached) return;
             if (capturedVersion != docVersion.get()) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && currentFile != null && currentUri.equals(currentFile.getAbsolutePath())) {
                         streamDidOpen();
                     }
@@ -1641,7 +1642,7 @@ public class LspEditorBridge {
             LanguageServiceFacade.getInstance().requestFoldingRanges(doc.getUri(), new Callback<List<FoldingRange>>() {
                 @Override
                 public void onResult(List<FoldingRange> ranges) {
-                    mainHandler.post(() -> {
+                    IdeScheduler.getInstance().runOnUi(() -> {
                         if (editor != null && attached) {
                             editor.setFoldingRanges(ranges != null ? ranges : Collections.emptyList());
                         }
@@ -1658,8 +1659,9 @@ public class LspEditorBridge {
 
 
     private void cancelPendingDiagnostics() {
-        mainHandler.removeCallbacks(fastDiagnosticRunnable);
-        mainHandler.removeCallbacks(slowDiagnosticRunnable);
+        debouncedJobs.cancel(JOB_DIAG_FAST);
+        debouncedJobs.cancel(JOB_DIAG_SLOW);
+        debouncedJobs.cancel(JOB_SYNC_WATCHDOG);
         if (activeFastDiagnosticToken != null) {
             activeFastDiagnosticToken.cancel();
             activeFastDiagnosticToken = null;
@@ -1676,15 +1678,15 @@ public class LspEditorBridge {
         if (editorCallback != null && currentFile != null) {
             editorCallback.reportDiagnosticLoading(currentFile);
         }
-        mainHandler.post(fastDiagnosticRunnable);
-        mainHandler.post(slowDiagnosticRunnable);
+        debouncedJobs.schedule(JOB_DIAG_FAST, 0L, fastDiagnosticRunnable);
+        debouncedJobs.schedule(JOB_DIAG_SLOW, 0L, slowDiagnosticRunnable);
     }
 
     private void rescheduleDebouncedDiagnosticPasses() {
         cancelPendingDiagnostics();
         if (!attached || editor == null || !diagnosticsEnabled) return;
-        mainHandler.postDelayed(fastDiagnosticRunnable, Scheduler.FAST_DIAGNOSTIC_DEBOUNCE_MS);
-        mainHandler.postDelayed(slowDiagnosticRunnable, Scheduler.SLOW_DIAGNOSTIC_DEBOUNCE_MS);
+        debouncedJobs.schedule(JOB_DIAG_FAST, Scheduler.FAST_DIAGNOSTIC_DEBOUNCE_MS, fastDiagnosticRunnable);
+        debouncedJobs.schedule(JOB_DIAG_SLOW, Scheduler.SLOW_DIAGNOSTIC_DEBOUNCE_MS, slowDiagnosticRunnable);
     }
 
     private void performLaneDiagnostics(DiagnosticLane lane) {
@@ -1736,11 +1738,11 @@ public class LspEditorBridge {
             activeSlowDiagnosticToken = token;
         }
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (!attached || token.isCancelled()) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
             if (doc == null) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (editorCallback != null && currentFile != null && currentUri.equals(currentFile.getAbsolutePath())) {
                         editorCallback.reportProblems(currentFile, Collections.emptyList());
                     }
@@ -1779,10 +1781,10 @@ public class LspEditorBridge {
                 private void rescheduleSingleLane(DiagnosticLane targetLane) {
                     Runnable targetRunnable = (targetLane == DiagnosticLane.FAST)
                             ? fastDiagnosticRunnable : slowDiagnosticRunnable;
+                    String jobKey = (targetLane == DiagnosticLane.FAST) ? JOB_DIAG_FAST : JOB_DIAG_SLOW;
                     long delayMs = (targetLane == DiagnosticLane.FAST)
                             ? Scheduler.FAST_DIAGNOSTIC_DEBOUNCE_MS : Scheduler.SLOW_DIAGNOSTIC_DEBOUNCE_MS;
-                    mainHandler.removeCallbacks(targetRunnable);
-                    mainHandler.postDelayed(targetRunnable, delayMs);
+                    debouncedJobs.schedule(jobKey, delayMs, targetRunnable);
                 }
             };
 
@@ -1827,7 +1829,7 @@ public class LspEditorBridge {
         activeCompletionToken = new CancellationToken();
         final CancellationToken token = activeCompletionToken;
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token != null && token.isCancelled()) return;
             if (capturedVersion != docVersion.get() || !attached) return;
 
@@ -1837,7 +1839,7 @@ public class LspEditorBridge {
 
             int flatCursor = contentSnap.flatOffset(cursorLine, cursorCol);
             if (flatCursor <= 0 || flatCursor > text.length()) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
                     }
@@ -1847,7 +1849,7 @@ public class LspEditorBridge {
 
             char lastChar = text.charAt(flatCursor - 1);
             if (Character.isWhitespace(lastChar)) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
                     }
@@ -1859,7 +1861,7 @@ public class LspEditorBridge {
                     || lastChar == '/' || lastChar == '.' || lastChar == '_' || lastChar == '-'
                     || lastChar == '!' || lastChar == '*' || lastChar == '$';
             if (!isPathChar) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
                     }
@@ -1871,7 +1873,7 @@ public class LspEditorBridge {
             lineStart = (lineStart == -1) ? 0 : lineStart + 1;
             String lineBefore = text.substring(lineStart, flatCursor);
             if (lineBefore.trim().startsWith("#")) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && editor != null && capturedVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
                     }
@@ -1884,7 +1886,7 @@ public class LspEditorBridge {
             LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
                 public void onResult(List<CompletionItem> result) {
-                    mainHandler.post(() -> {
+                    IdeScheduler.getInstance().runOnUi(() -> {
                         if (token != null && token.isCancelled()) return;
                         if (!attached || editor == null) return;
                         Content curContent = editor.getContent();
@@ -2022,7 +2024,7 @@ public class LspEditorBridge {
         activeCompletionToken = new CancellationToken();
         final CancellationToken token = activeCompletionToken;
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token != null && token.isCancelled()) return;
             if (requestVersion != docVersion.get() || !attached) return;
 
@@ -2035,7 +2037,7 @@ public class LspEditorBridge {
 
             int flatCursor = contentSnap.flatOffset(pos.line, pos.character);
             if (flatCursor <= 0 || flatCursor > text.length()) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && editor != null && requestVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
                     }
@@ -2047,7 +2049,7 @@ public class LspEditorBridge {
             final boolean isInsideFuncDef = isJsOrTs && isInsideFunctionDefinition(text, flatCursor);
 
             if (isInsideFuncDef) {
-                mainHandler.post(() -> {
+                IdeScheduler.getInstance().runOnUi(() -> {
                     if (attached && editor != null && requestVersion == docVersion.get()) {
                         editor.dismissAutoCompletePopup();
                     }
@@ -2058,7 +2060,7 @@ public class LspEditorBridge {
             LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
                 public void onResult(List<CompletionItem> result) {
-                    mainHandler.post(() -> {
+                    IdeScheduler.getInstance().runOnUi(() -> {
                         if (token != null && token.isCancelled()) return;
                         if (!attached || editor == null) return;
                         Content curContent = editor.getContent();
@@ -2108,7 +2110,7 @@ public class LspEditorBridge {
                 @Override
                 public void onError(String errorMessage) {
                     if (token != null && token.isCancelled()) return;
-                    mainHandler.post(() -> {
+                    IdeScheduler.getInstance().runOnUi(() -> {
                         if (attached && editor != null && requestVersion == docVersion.get()) {
                             editor.dismissAutoCompletePopup();
                         }
@@ -2135,7 +2137,7 @@ public class LspEditorBridge {
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
         final Content.ContentSnapshot contentSnap = content.snapshot();
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (token.isCancelled() || requestVersion != docVersion.get() || !attached) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, requestVersion, currentUri, resolvedType);
             if (doc == null) return;
@@ -2325,7 +2327,7 @@ public class LspEditorBridge {
         final String currentUri = currentFile.getAbsolutePath();
         final FileType resolvedType = (editor.getFileType() != null) ? editor.getFileType() : fileType;
 
-        ExecutorProvider.getInstance().runOnCpu(() -> {
+        IdeScheduler.getInstance().runOnCompute(() -> {
             if (capturedVersion != docVersion.get() || !attached) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
             if (doc != null) {

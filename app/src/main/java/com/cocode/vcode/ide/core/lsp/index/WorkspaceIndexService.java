@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.SymbolScope;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
@@ -42,11 +42,12 @@ import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.IVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.BufferedReader;
@@ -67,10 +68,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.regex.Matcher;
@@ -140,26 +137,27 @@ public class WorkspaceIndexService {
     private final AtomicBoolean isBuilding = new AtomicBoolean(false);
     private final AtomicBoolean isIncrementalScanRunning = new AtomicBoolean(false);
     private final AtomicBoolean needsIncrementalRescan = new AtomicBoolean(false);
-    private final ScheduledExecutorService liveBufferScheduler =
-            Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "vcode-live-buffer-indexer");
-                t.setDaemon(true);
-                return t;
-            });
-    private final ConcurrentHashMap<String, ScheduledFuture<?>> pendingLiveBufferTasks = new ConcurrentHashMap<>();
+    private final IdeScheduler scheduler;
+    private final DebouncedJob<String> liveBufferDebouncer;
 
     private volatile String projectRoot = null;
     private volatile SegmentedSymbolStore segmentedStore = null;
     private final ReentrantReadWriteLock indexLock = new ReentrantReadWriteLock();
 
-    WorkspaceIndexService() {
+    public WorkspaceIndexService(@NonNull IdeScheduler scheduler, @NonNull IdeEventBus eventBus) {
+        this.scheduler = scheduler;
+        this.liveBufferDebouncer = new DebouncedJob<>(scheduler, IdeScheduler.Lane.INDEX);
         for (SymbolScope scope : SymbolScope.values()) {
             scopedSymbols.put(scope, new ConcurrentHashMap<>());
         }
-        IdeEventBus.getInstance().subscribe(
+        eventBus.subscribe(
                 ProjectEvent.DependencyChangedEvent.class,
                 event -> invalidateScope(SymbolScope.LIBRARIES)
         );
+    }
+
+    WorkspaceIndexService() {
+        this(IdeScheduler.getInstance(), IdeEventBus.getInstance());
     }
 
     public static WorkspaceIndexService getInstance() {
@@ -171,6 +169,14 @@ public class WorkspaceIndexService {
             }
         }
         return sInstance;
+    }
+
+    public static void installInstance(@NonNull WorkspaceIndexService custom) {
+        sInstance = custom;
+    }
+
+    public static void resetForTest() {
+        sInstance = null;
     }
 
     public static File getProjectRoot(File file) {
@@ -1003,16 +1009,16 @@ public class WorkspaceIndexService {
 
     public void buildIndex(File rootDir, Runnable onComplete) {
         if (rootDir == null) {
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
         if (isIncrementalScanRunning.get() || !isBuilding.compareAndSet(false, true)) {
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
 
         String newRootPath = rootDir.getAbsolutePath();
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             try {
                 boolean projectChanged = (segmentedStore == null || projectRoot == null || !projectRoot.equals(newRootPath));
                 if (projectChanged) {
@@ -1065,7 +1071,7 @@ public class WorkspaceIndexService {
                     cleanStrayTmpFiles(new File(rootDir, ".vcode/cache"));
                     loadCachedSymbolsIntoMemory();
                     if (onComplete != null) {
-                        ExecutorProvider.getInstance().runOnMain(onComplete);
+                        IdeScheduler.getInstance().runOnUi(onComplete);
                     }
                     return;
                 }
@@ -1103,7 +1109,7 @@ public class WorkspaceIndexService {
                 loadCachedSymbolsIntoMemory();
 
                 if (onComplete != null) {
-                    ExecutorProvider.getInstance().runOnMain(onComplete);
+                    IdeScheduler.getInstance().runOnUi(onComplete);
                 }
             } catch (Throwable t) {
                 for (IndexingProgressListener l : progressListeners) {
@@ -1121,21 +1127,21 @@ public class WorkspaceIndexService {
 
     public void indexProjectIncremental(File root, Runnable onComplete) {
         if (root == null) {
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
         if (isBuilding.get()) {
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
         if (!isIncrementalScanRunning.compareAndSet(false, true)) {
             needsIncrementalRescan.set(true);
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
         projectRoot = root.getAbsolutePath();
 
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             try {
                 ensureSegmentedStoreForRoot(root, false);
                 List<File> candidateFiles = new ArrayList<>();
@@ -1171,7 +1177,7 @@ public class WorkspaceIndexService {
                 cleanStrayTmpFiles(new File(root, ".vcode/cache"));
                 loadCachedSymbolsIntoMemory();
                 if (onComplete != null) {
-                    ExecutorProvider.getInstance().runOnMain(onComplete);
+                    IdeScheduler.getInstance().runOnUi(onComplete);
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -1206,17 +1212,17 @@ public class WorkspaceIndexService {
      */
     public void indexFilesDelta(File root, Collection<File> dirtyFiles, Collection<File> deletedFiles, Runnable onComplete) {
         if (root == null) {
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
         if ((dirtyFiles == null || dirtyFiles.isEmpty()) && (deletedFiles == null || deletedFiles.isEmpty())) {
-            if (onComplete != null) ExecutorProvider.getInstance().runOnMain(onComplete);
+            if (onComplete != null) IdeScheduler.getInstance().runOnUi(onComplete);
             return;
         }
 
         projectRoot = root.getAbsolutePath();
 
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             try {
                 ensureSegmentedStoreForRoot(root, false);
 
@@ -1293,7 +1299,7 @@ public class WorkspaceIndexService {
                 }
 
                 if (onComplete != null) {
-                    ExecutorProvider.getInstance().runOnMain(onComplete);
+                    IdeScheduler.getInstance().runOnUi(onComplete);
                 }
             } catch (Throwable ignored) {
             }
@@ -1413,12 +1419,7 @@ public class WorkspaceIndexService {
             isBuilding.set(false);
             isIncrementalScanRunning.set(false);
             needsIncrementalRescan.set(false);
-            for (ScheduledFuture<?> future : pendingLiveBufferTasks.values()) {
-                if (future != null) {
-                    future.cancel(false);
-                }
-            }
-            pendingLiveBufferTasks.clear();
+            liveBufferDebouncer.cancelAll();
             documents.clear();
             fileSymbols.clear();
             parseResults.clear();
@@ -1558,15 +1559,11 @@ public class WorkspaceIndexService {
         String docUri = doc.getUri();
         String canon = canonicalize(docUri);
         String taskKey = (canon != null && !canon.isEmpty()) ? canon : docUri;
-        ScheduledFuture<?> prev = pendingLiveBufferTasks.remove(taskKey);
-        if (prev != null) {
-            prev.cancel(false);
-        }
-        ScheduledFuture<?> future = liveBufferScheduler.schedule(() -> {
-            pendingLiveBufferTasks.remove(taskKey);
-            ExecutorProvider.getInstance().runOnCpu(() -> extractAndSwapLiveDocumentSymbols(doc));
-        }, LIVE_BUFFER_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
-        pendingLiveBufferTasks.put(taskKey, future);
+        liveBufferDebouncer.schedule(taskKey, LIVE_BUFFER_DEBOUNCE_MS, token -> {
+            if (!token.isCancelled()) {
+                IdeScheduler.getInstance().runOnCompute(() -> extractAndSwapLiveDocumentSymbols(doc));
+            }
+        });
     }
 
     /**
@@ -2101,10 +2098,7 @@ public class WorkspaceIndexService {
             documents.remove(canon);
         }
         String taskKey = (canon != null && !canon.isEmpty()) ? canon : uri;
-        ScheduledFuture<?> pending = pendingLiveBufferTasks.remove(taskKey);
-        if (pending != null) {
-            pending.cancel(false);
-        }
+        liveBufferDebouncer.cancel(taskKey);
         markDocumentHashesStale(uri, canon);
     }
 
@@ -2145,7 +2139,7 @@ public class WorkspaceIndexService {
             documents.remove(canon);
         }
         markDocumentHashesStale(uri, canon);
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             indexFile(file);
             updateFileSilently(file);
         });
@@ -2156,12 +2150,12 @@ public class WorkspaceIndexService {
         String uri = file.getAbsolutePath();
         TextSnapshot existing = documents.get(uri);
         if (existing != null) {
-            ExecutorProvider.getInstance().runOnCpu(() -> {
+            IdeScheduler.getInstance().runOnCompute(() -> {
                 List<SymbolEntry> symbols = SymbolExtractor.extractSymbols(existing);
                 updateFileSymbols(uri, symbols);
             });
         } else {
-            ExecutorProvider.getInstance().runOnIo(() -> indexFile(file));
+            IdeScheduler.getInstance().runOnIo(() -> indexFile(file));
         }
     }
 
@@ -2466,18 +2460,7 @@ public class WorkspaceIndexService {
             String newAbs = newFile.getAbsolutePath();
 
             // Cancel any pending live debounce tasks for old path or children
-            List<String> pendingToCancel = new ArrayList<>();
-            for (String key : pendingLiveBufferTasks.keySet()) {
-                if (remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null) {
-                    pendingToCancel.add(key);
-                }
-            }
-            for (String k : pendingToCancel) {
-                ScheduledFuture<?> task = pendingLiveBufferTasks.remove(k);
-                if (task != null) {
-                    task.cancel(false);
-                }
-            }
+            liveBufferDebouncer.cancelMatching(key -> remapKey(key, oldAbs, newAbs, oldCanon, newCanon) != null);
 
             // 1. Remap documents (using snapshot from DocumentStore if available)
             List<String> matchedDocKeys = new ArrayList<>();
@@ -2985,7 +2968,7 @@ public class WorkspaceIndexService {
                 || name.endsWith(".tsx") || name.endsWith(".mjs");
         if (!isCss && !isHtml && !isJs) return;
 
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             try {
                 indexFile(file);
                 if (isCss || isHtml) {

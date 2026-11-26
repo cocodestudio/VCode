@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Represents a single pre-parsed entry loaded directly from a JSON

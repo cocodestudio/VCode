@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.language.ts;
 
 import android.content.Context;
 
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;

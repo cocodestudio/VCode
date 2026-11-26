@@ -37,7 +37,7 @@ public class LiveDocPreviewTest {
     @Before
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
-        StaticAssetReader.setAppContext(context);
+        StaticAssetReader.setAssetProvider(new com.cocode.vcode.ide.platform.AndroidAssetProvider(context));
         JsStandardLibrary.reloadForTest();
         HtmlStaticCompletionDispatcher.clearCachesForTest();
         CssStaticCompletionDispatcher.clearCachesForTest();

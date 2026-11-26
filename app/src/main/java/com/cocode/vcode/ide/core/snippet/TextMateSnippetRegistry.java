@@ -1,13 +1,13 @@
 package com.cocode.vcode.ide.core.snippet;
 
-import android.content.Context;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.annotation.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.StoragePaths;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -169,7 +169,7 @@ public class TextMateSnippetRegistry {
         File cacheFile = getBinaryCacheFile(language);
         if (cacheFile == null) return;
 
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnIo(() -> {
             try {
                 File parent = cacheFile.getParentFile();
                 if (parent != null && !parent.exists()) {
@@ -261,16 +261,15 @@ public class TextMateSnippetRegistry {
 
     @Nullable
     private File getBinaryCacheFile(@NonNull String language) {
-        Context ctx = StaticAssetReader.getAppContext();
-        if (ctx != null) {
-            File dir = new File(ctx.getCacheDir(), "snippets");
+        File cacheRoot = StoragePaths.Global.get().cacheDir();
+        if (cacheRoot != null) {
+            File dir = new File(cacheRoot, "snippets");
             if (!dir.exists()) {
                 dir.mkdirs();
             }
             return new File(dir, "v1_" + language + ".bin");
         }
 
-        // JVM Unit test environment fallback
         File dir = new File("build/cache/snippets");
         if (!dir.exists()) {
             dir.mkdirs();

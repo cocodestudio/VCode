@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.terminal.userland;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.io.BufferedInputStream;
 import java.io.File;

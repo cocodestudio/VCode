@@ -1,9 +1,10 @@
 package com.cocode.vcode.ide.git.core;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
+import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.git.model.CommitInfo;
@@ -427,7 +428,7 @@ public class GitRepository {
                 }
             }
         } catch (Exception e) {
-            android.util.Log.e("VCode", "Error in ensureInternalFilesIgnored", e);
+            IdeLogger.Global.e("VCode", "Error in ensureInternalFilesIgnored", e);
         }
     }
 
@@ -1092,7 +1093,7 @@ public class GitRepository {
             if (remoteUrl != null && remoteUrl.startsWith("http")) {
                 pushCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
             } else {
-                pushCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(VCodeApplication.getInstance()));
+                pushCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
             }
 
             Iterable<org.eclipse.jgit.transport.PushResult> results = pushCommand.call();
@@ -1167,7 +1168,7 @@ public class GitRepository {
         if (remoteUrl != null && remoteUrl.startsWith("http")) {
             pullCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
         } else {
-            pullCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(VCodeApplication.getInstance()));
+            pullCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
         }
 
         File workTree = repoDir != null ? repoDir : (git != null && git.getRepository() != null ? git.getRepository().getWorkTree() : null);
@@ -1492,7 +1493,7 @@ public class GitRepository {
         if (remoteUrl != null && remoteUrl.startsWith("http")) {
             fetchCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(pat != null ? pat : "token", pat != null ? pat : ""));
         } else {
-            fetchCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(VCodeApplication.getInstance()));
+            fetchCommand.setTransportConfigCallback(SshKeyManager.getTransportConfigCallback(StoragePaths.Global.get().filesDir()));
         }
 
         org.eclipse.jgit.transport.FetchResult result = fetchCommand.call();
@@ -1635,7 +1636,7 @@ public class GitRepository {
                 int ahead = countCommits(repo, localId, remoteId);
                 return new BranchComparison(ahead, behind, resolvedLocal, resolvedRemote, true);
             } catch (Exception e) {
-                android.util.Log.e("VCode", "Error comparing branches: " + localBranch + " vs " + remoteBranch, e);
+                IdeLogger.Global.e("VCode", "Error comparing branches: " + localBranch + " vs " + remoteBranch, e);
                 return new BranchComparison(0, 0, localBranch, remoteBranch, false);
             }
         } finally {
@@ -2326,7 +2327,7 @@ public class GitRepository {
                     }
                 }
             } catch (Exception e) {
-                android.util.Log.e("VCode", "Error getting commit log", e);
+                IdeLogger.Global.e("VCode", "Error getting commit log", e);
             }
             return logs;
         } finally {
@@ -2378,7 +2379,7 @@ public class GitRepository {
                 }
             }
         } catch (Exception e) {
-            android.util.Log.e("VCode", "Error getting changed files", e);
+            IdeLogger.Global.e("VCode", "Error getting changed files", e);
         }
         return changedFiles;
     }

@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.snippet.ast;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 /**
  * Represents a numeric tabstop marker in a snippet template ($1, $2, or $0 for final cursor exit).

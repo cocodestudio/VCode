@@ -62,7 +62,7 @@ public class LocalWebServerTest {
     public void setUp() throws Exception {
         vfs = DefaultVirtualFileSystem.getInstance();
         vfs.clearCache();
-        vfs.setApplicationContext(RuntimeEnvironment.getApplication());
+        vfs.setSafContentPort(new com.cocode.vcode.ide.platform.AndroidSafContentPort(RuntimeEnvironment.getApplication()));
         docStore = DocumentStore.getInstance();
         docStore.clear();
         LocalWebServer.clearImportMapCache();
@@ -82,7 +82,7 @@ public class LocalWebServerTest {
         }
         if (vfs != null) {
             vfs.clearCache();
-            vfs.setApplicationContext(null);
+            vfs.setSafContentPort(null);
         }
         LocalWebServer.clearImportMapCache();
         PackageManifestCache.getInstance().clear();

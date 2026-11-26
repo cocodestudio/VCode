@@ -74,7 +74,7 @@ public class EditorKeybindingAndSettingsTest {
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
-        keybindingManager = KeybindingManager.getInstance(context);
+        keybindingManager = KeybindingManager.getInstance();
         keybindingManager.resetToDefaults();
 
         activityController = Robolectric.buildActivity(Activity.class).setup();

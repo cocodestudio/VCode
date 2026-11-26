@@ -2,19 +2,18 @@ package com.cocode.vcode.ide.data.repository;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.annotation.VisibleForTesting;
-
+import com.cocode.vcode.ide.core.platform.StoragePaths;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.prefs.PreferenceKeys;
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -46,19 +45,27 @@ public class SettingsRepository {
     private static final String PREFS_NAME = "vcode_settings";
     private static final Object CHANNEL_MAP_LOCK = new Object();
     private static final Map<Context, SharedSettingsChannel> CHANNELS = new WeakHashMap<>();
+    private static final Map<String, SharedSettingsChannel> HEADLESS_CHANNELS = new java.util.HashMap<>();
 
     public interface OnSettingsChangedListener {
         void onSettingsChanged(@NonNull AppSettings settings);
     }
 
     private static final class SharedSettingsChannel {
+        private static final String DISK_WRITE_JOB_KEY = "settings-disk-write";
+
         final Object lock = new Object();
         final Object diskWriteLock = new Object();
         final List<OnSettingsChangedListener> listeners = new CopyOnWriteArrayList<>();
+        @Nullable
         final Context appContext;
+        @Nullable
         final SharedPreferences prefs;
         @Nullable
-        final Handler debounceHandler;
+        final File headlessFilesDir;
+        @Nullable
+        final IdeScheduler fixedScheduler;
+        final DebouncedJob<String> debouncedDiskWriter;
         @Nullable
         AppSettings inMemorySnapshot;
         @Nullable
@@ -67,18 +74,17 @@ public class SettingsRepository {
         long persistedRevision = 0L;
         final Runnable debouncedDiskWriteRunnable;
 
-        SharedSettingsChannel(@NonNull Context appContext, @NonNull SharedPreferences prefs) {
+        SharedSettingsChannel(@Nullable Context appContext,
+                              @Nullable SharedPreferences prefs,
+                              @Nullable File headlessFilesDir,
+                              @Nullable IdeScheduler fixedScheduler) {
             this.appContext = appContext;
             this.prefs = prefs;
-            Handler handler = null;
-            try {
-                Looper mainLooper = Looper.getMainLooper();
-                if (mainLooper != null) {
-                    handler = new Handler(mainLooper);
-                }
-            } catch (Throwable ignored) {
-            }
-            this.debounceHandler = handler;
+            this.headlessFilesDir = headlessFilesDir;
+            this.fixedScheduler = fixedScheduler;
+            this.debouncedDiskWriter = fixedScheduler != null
+                    ? new DebouncedJob<>(fixedScheduler, IdeScheduler.Lane.UI)
+                    : new DebouncedJob<>(IdeScheduler.Lane.UI);
             this.debouncedDiskWriteRunnable = () -> {
                 final AppSettings toWrite;
                 final long targetRev;
@@ -88,9 +94,14 @@ public class SettingsRepository {
                     pendingDiskSnapshot = null;
                 }
                 if (toWrite != null) {
-                    ExecutorProvider.getInstance().runOnIo(() -> persistAndFinalizeRevision(toWrite, targetRev));
+                    activeScheduler().runOnIo(() -> persistAndFinalizeRevision(toWrite, targetRev));
                 }
             };
+        }
+
+        @NonNull
+        IdeScheduler activeScheduler() {
+            return fixedScheduler != null ? fixedScheduler : IdeScheduler.getInstance();
         }
 
         void persistAndFinalizeRevision(@NonNull AppSettings snapshot, long revision) {
@@ -99,7 +110,12 @@ public class SettingsRepository {
                     return;
                 }
                 try {
-                    writeSettingsSync(appContext, prefs, snapshot);
+                    if (appContext != null && prefs != null) {
+                        writeSettingsSync(appContext, prefs, snapshot);
+                    } else if (headlessFilesDir != null) {
+                        File target = SettingsJsonSerializer.getExternalSettingsFile(headlessFilesDir);
+                        SettingsJsonSerializer.writeSettingsToFile(target, snapshot);
+                    }
                     persistedRevision = revision;
                     synchronized (lock) {
                         // Clear the transient in-memory override once disk catches up so subsequent
@@ -115,23 +131,53 @@ public class SettingsRepository {
         }
     }
 
+    @Nullable
     private final SharedPreferences prefs;
+    @Nullable
     private final Context context;
+    @Nullable
+    private final File headlessFilesDir;
     private final SharedSettingsChannel channel;
 
     public SettingsRepository(Context context) {
         this.context = context.getApplicationContext();
         this.prefs = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.headlessFilesDir = null;
         this.channel = getOrCreateChannel(this.context, this.prefs);
     }
 
+    /**
+     * Pure-JVM / DI constructor persisting settings JSON directly inside {@link StoragePaths#filesDir()}.
+     */
+    public SettingsRepository(@NonNull StoragePaths storagePaths, @NonNull IdeScheduler scheduler) {
+        this.context = null;
+        this.prefs = null;
+        this.headlessFilesDir = storagePaths.filesDir();
+        this.channel = getOrCreateHeadlessChannel(this.headlessFilesDir, scheduler);
+    }
+
     @NonNull
-    private static SharedSettingsChannel getOrCreateChannel(@NonNull Context appContext, @NonNull SharedPreferences prefs) {
+    private static SharedSettingsChannel getOrCreateChannel(@NonNull Context appContext,
+                                                            @NonNull SharedPreferences prefs) {
         synchronized (CHANNEL_MAP_LOCK) {
             SharedSettingsChannel existing = CHANNELS.get(appContext);
             if (existing == null) {
-                existing = new SharedSettingsChannel(appContext, prefs);
+                existing = new SharedSettingsChannel(appContext, prefs, null, null);
                 CHANNELS.put(appContext, existing);
+            }
+            return existing;
+        }
+    }
+
+    @NonNull
+    private static SharedSettingsChannel getOrCreateHeadlessChannel(@NonNull File filesDir,
+                                                                    @NonNull IdeScheduler scheduler) {
+        String key = filesDir.getAbsolutePath();
+        synchronized (CHANNEL_MAP_LOCK) {
+            SharedSettingsChannel existing = HEADLESS_CHANNELS.get(key);
+            if (existing == null) {
+                existing = new SharedSettingsChannel(null, null, filesDir, scheduler);
+                HEADLESS_CHANNELS.put(key, existing);
             }
             return existing;
         }
@@ -158,6 +204,19 @@ public class SettingsRepository {
             }
         }
         AppSettings s = new AppSettings();
+        if (prefs == null || context == null) {
+            if (headlessFilesDir != null) {
+                File extFile = SettingsJsonSerializer.getExternalSettingsFile(headlessFilesDir);
+                if (extFile.exists() && extFile.length() > 0) {
+                    SettingsJsonSerializer.ValidationResult result =
+                            SettingsJsonSerializer.readAndValidateFromFile(extFile, s);
+                    if (result.isValid && result.settings != null) {
+                        s = result.settings;
+                    }
+                }
+            }
+            return s;
+        }
 
         // Editor layout preferences
         s.fontSize = prefs.getInt(PreferenceKeys.FONT_SIZE, s.fontSize);
@@ -384,10 +443,11 @@ public class SettingsRepository {
                 listener.onSettingsChanged(new AppSettings(snapshot));
             }
         };
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        IdeScheduler active = channel.activeScheduler();
+        if (active.isMainThread()) {
             notifyTask.run();
         } else {
-            ExecutorProvider.getInstance().runOnMain(notifyTask);
+            active.runOnUi(notifyTask);
         }
     }
 
@@ -447,14 +507,11 @@ public class SettingsRepository {
     }
 
     private static void scheduleDebouncedDiskWrite(@NonNull SharedSettingsChannel channel) {
-        Handler mainHandler = channel.debounceHandler;
-        if (mainHandler != null) {
-            mainHandler.removeCallbacks(channel.debouncedDiskWriteRunnable);
-            mainHandler.postDelayed(channel.debouncedDiskWriteRunnable, DISK_WRITE_DEBOUNCE_MS);
-        } else {
-            // Fallback for headless environments lacking a main Looper.
-            ExecutorProvider.getInstance().runOnIo(channel.debouncedDiskWriteRunnable);
-        }
+        channel.debouncedDiskWriter.schedule(
+                SharedSettingsChannel.DISK_WRITE_JOB_KEY,
+                DISK_WRITE_DEBOUNCE_MS,
+                channel.debouncedDiskWriteRunnable
+        );
     }
 
     /**
@@ -470,10 +527,7 @@ public class SettingsRepository {
      * Cancels any active 400ms debounce delay and dispatches the pending snapshot immediately to the I/O executor.
      */
     public void flushPendingSaves() {
-        Handler mainHandler = channel.debounceHandler;
-        if (mainHandler != null) {
-            mainHandler.removeCallbacks(channel.debouncedDiskWriteRunnable);
-        }
+        channel.debouncedDiskWriter.cancel(SharedSettingsChannel.DISK_WRITE_JOB_KEY);
         channel.debouncedDiskWriteRunnable.run();
     }
 
@@ -482,10 +536,7 @@ public class SettingsRepository {
      */
     @VisibleForTesting
     public void flushPendingSavesSync() {
-        Handler mainHandler = channel.debounceHandler;
-        if (mainHandler != null) {
-            mainHandler.removeCallbacks(channel.debouncedDiskWriteRunnable);
-        }
+        channel.debouncedDiskWriter.cancel(SharedSettingsChannel.DISK_WRITE_JOB_KEY);
         final AppSettings toWrite;
         final long targetRev;
         synchronized (channel.lock) {
@@ -589,7 +640,7 @@ public class SettingsRepository {
      * @param uri The URI of the JSON file.
      * @return ValidationResult containing the imported settings or a human-friendly error message.
      */
-    public SettingsJsonSerializer.ValidationResult importSettingsFromUri(Uri uri) {
+    public SettingsJsonSerializer.ValidationResult importSettingsFromUri(@NonNull VfsUri uri) {
         AppSettings current = loadSettings();
         SettingsJsonSerializer.ValidationResult result =
                 SettingsJsonSerializer.readAndValidateFromUri(context, uri, current);

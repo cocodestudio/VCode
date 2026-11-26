@@ -68,7 +68,7 @@ public class VirtualFileSystemTest {
     public void setUp() throws IOException {
         vfs = DefaultVirtualFileSystem.getInstance();
         vfs.clearCache();
-        vfs.setApplicationContext(RuntimeEnvironment.getApplication());
+        vfs.setSafContentPort(new com.cocode.vcode.ide.platform.AndroidSafContentPort(RuntimeEnvironment.getApplication()));
         docStore = DocumentStore.getInstance();
         docStore.clear();
         projectRoot = tempFolder.newFolder("vfs_test_workspace");
@@ -80,7 +80,7 @@ public class VirtualFileSystemTest {
     public void tearDown() {
         if (vfs != null) {
             vfs.clearCache();
-            vfs.setApplicationContext(null);
+            vfs.setSafContentPort(null);
         }
         if (docStore != null) {
             docStore.clear();

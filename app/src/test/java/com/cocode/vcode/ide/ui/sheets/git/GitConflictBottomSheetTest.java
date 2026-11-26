@@ -57,7 +57,8 @@ public class GitConflictBottomSheetTest {
         ProjectIndex.getInstance().clear();
         WorkspaceIndexService.getInstance().clear();
         RuntimeEnvironment.getApplication().setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
-        DefaultVirtualFileSystem.getInstance().setApplicationContext(RuntimeEnvironment.getApplication());
+        DefaultVirtualFileSystem.getInstance().setSafContentPort(
+                new com.cocode.vcode.ide.platform.AndroidSafContentPort(RuntimeEnvironment.getApplication()));
     }
 
     @After

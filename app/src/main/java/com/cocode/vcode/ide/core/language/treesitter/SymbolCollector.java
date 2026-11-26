@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.treesitter;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * High-performance callback interface receiving flattened symbol descriptors

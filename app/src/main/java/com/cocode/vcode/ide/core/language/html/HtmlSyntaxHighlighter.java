@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.language.html;
 
 import android.content.Context;
 
-import androidx.annotation.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;

@@ -1,10 +1,11 @@
 package com.cocode.vcode.ide.data.settings;
 
 import android.content.Context;
-import android.net.Uri;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.SafContentPort;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -317,6 +318,17 @@ public final class SettingsJsonSerializer {
     }
 
     /**
+     * Returns the files-directory destination for live settings.json in headless environments.
+     */
+    @NonNull
+    public static File getExternalSettingsFile(@NonNull File filesDir) {
+        if (!filesDir.exists()) {
+            filesDir.mkdirs();
+        }
+        return new File(filesDir, SETTINGS_FILE_NAME);
+    }
+
+    /**
      * Returns the VCodeProjects root destination for settings export.
      */
     @NonNull
@@ -364,10 +376,11 @@ public final class SettingsJsonSerializer {
      * Reads and validates settings from a content URI picked via SAF.
      */
     @NonNull
-    public static ValidationResult readAndValidateFromUri(@NonNull Context context, @NonNull Uri uri, @Nullable AppSettings current) {
+    public static ValidationResult readAndValidateFromUri(@NonNull Context context, @NonNull VfsUri uri, @Nullable AppSettings current) {
         try {
             StringBuilder sb = new StringBuilder();
-            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            SafContentPort saf = SafContentPort.Global.get();
+            try (InputStream in = saf != null ? saf.openInputStream(uri) : null) {
                 if (in == null) {
                     return ValidationResult.error("Could not open the selected file.");
                 }

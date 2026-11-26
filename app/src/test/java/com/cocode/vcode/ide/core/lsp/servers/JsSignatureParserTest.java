@@ -23,7 +23,8 @@ public class JsSignatureParserTest {
 
     @Before
     public void setup() {
-        com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.setAppContext(RuntimeEnvironment.getApplication());
+        com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader.setAssetProvider(
+                new com.cocode.vcode.ide.platform.AndroidAssetProvider(RuntimeEnvironment.getApplication()));
         JsStandardLibrary.reloadForTest();
     }
 

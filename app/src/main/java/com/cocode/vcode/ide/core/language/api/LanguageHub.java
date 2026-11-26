@@ -2,10 +2,9 @@ package com.cocode.vcode.ide.core.language.api;
 
 import android.content.Context;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
-import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.events.Disposable;
 import com.cocode.vcode.ide.core.language.JavaSyntaxParser;
@@ -48,7 +47,6 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -94,10 +92,16 @@ public final class LanguageHub {
     private final Map<String, LanguagePlugin.DocumentSymbolProvider> documentSymbolOverrides = new ConcurrentHashMap<>();
     private final Map<String, LanguagePlugin.FoldingRangeProvider> foldingRangeOverrides = new ConcurrentHashMap<>();
 
+    private final IdeScheduler scheduler;
     private volatile Context appContext;
     private volatile boolean defaultsInitialized = false;
 
-    private LanguageHub() {
+    public LanguageHub() {
+        this(null);
+    }
+
+    public LanguageHub(@Nullable IdeScheduler scheduler) {
+        this.scheduler = scheduler;
         registerBuiltInDefaults();
     }
 
@@ -111,6 +115,14 @@ public final class LanguageHub {
             }
         }
         return instance;
+    }
+
+    public static void installInstance(@NonNull LanguageHub custom) {
+        instance = java.util.Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        instance = null;
     }
 
     public void initialize(@Nullable Context context) {
@@ -655,7 +667,8 @@ public final class LanguageHub {
     }
 
     public void shutdownAllServers() {
-        ExecutorProvider.getInstance().runOnIo(this::shutdownAllServersSync);
+        IdeScheduler active = scheduler != null ? scheduler : IdeScheduler.getInstance();
+        active.runOnIo(this::shutdownAllServersSync);
     }
 
     private void shutdownAllServersSync() {
@@ -985,12 +998,7 @@ public final class LanguageHub {
 
     @Nullable
     private Context resolveContext() {
-        if (appContext != null) return appContext;
-        try {
-            return VCodeApplication.getInstance();
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return appContext;
     }
 
     @Nullable
