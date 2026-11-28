@@ -314,18 +314,26 @@ public final class UndoStack {
 
     private EditorSnapshot reverseRecord(UndoRecord record, Content content) {
         if (record.type == RecordType.INSERT) {
-            content.delete(record.startLine, record.startColumn, record.endLine, record.endColumn);
+            content.delete(record.startLine, record.startColumn, record.endLine, record.endColumn,
+                    EditOrigin.UNDO_REDO, record.after != null ? record.after.cursor : null,
+                    record.before != null ? record.before.cursor : null);
         } else {
-            content.insert(record.startLine, record.startColumn, record.text);
+            content.insert(record.startLine, record.startColumn, record.text,
+                    EditOrigin.UNDO_REDO, record.after != null ? record.after.cursor : null,
+                    record.before != null ? record.before.cursor : null);
         }
         return record.before;
     }
 
     private EditorSnapshot applyRecord(UndoRecord record, Content content) {
         if (record.type == RecordType.INSERT) {
-            content.insert(record.startLine, record.startColumn, record.text);
+            content.insert(record.startLine, record.startColumn, record.text,
+                    EditOrigin.UNDO_REDO, record.before != null ? record.before.cursor : null,
+                    record.after != null ? record.after.cursor : null);
         } else {
-            content.delete(record.startLine, record.startColumn, record.endLine, record.endColumn);
+            content.delete(record.startLine, record.startColumn, record.endLine, record.endColumn,
+                    EditOrigin.UNDO_REDO, record.before != null ? record.before.cursor : null,
+                    record.after != null ? record.after.cursor : null);
         }
         return record.after;
     }

@@ -225,9 +225,10 @@ public final class CstContextResolver {
                         return new JsCstContext(JsContextKind.IMPORT_PATH, word, null, -1, rawPath, isRelative, null, 0,
                                 JsContextScanner.ContextType.IMPORT_PATH, insideTemplateSubstitution, false, true);
                     }
-                    // Retain specialized string contexts (e.g. getElementById, addEventListener, querySelector, classList)
+                    // Retain specialized string contexts (e.g. import/require paths, DOM queries, events)
                     JsContextScanner.JsContext legacy = JsContextScanner.scan(fullText, cursorPos, isTypeScript);
-                    if (legacy.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID ||
+                    if (legacy.type == JsContextScanner.ContextType.IMPORT_PATH ||
+                            legacy.type == JsContextScanner.ContextType.GET_ELEMENT_BY_ID ||
                             legacy.type == JsContextScanner.ContextType.EVENT_NAME ||
                             legacy.type == JsContextScanner.ContextType.DOM_CLASS_NAME ||
                             legacy.type == JsContextScanner.ContextType.DOM_SELECTOR) {
@@ -818,9 +819,18 @@ public final class CstContextResolver {
                                                                           @NonNull String fullText,
                                                                           int cursorPos,
                                                                           boolean isInlineStyle) {
+        int scanLen = Math.min(cursorPos, fullText.length());
+        CssContextScanner.CssContext lexicalPreCheck = CssContextScanner.scan(fullText, scanLen, isInlineStyle);
+        if (lexicalPreCheck.isInsideComment
+                || lexicalPreCheck.type == CssContextScanner.ContextType.URL_VALUE
+                || lexicalPreCheck.isInsideString
+                || lexicalPreCheck.type == CssContextScanner.ContextType.MEDIA_FEATURE
+                || lexicalPreCheck.type == CssContextScanner.ContextType.AT_RULE) {
+            return lexicalPreCheck;
+        }
         long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
         if (treePtr == 0L || !NativeTreeSitterBridge.isAvailable()) {
-            return CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+            return lexicalPreCheck;
         }
         return resolveCss(treePtr, fullText, cursorPos, isInlineStyle).toLegacyCssContext();
     }

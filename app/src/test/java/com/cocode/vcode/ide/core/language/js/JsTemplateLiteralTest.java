@@ -89,4 +89,26 @@ public class JsTemplateLiteralTest {
         assertTrue("Suggestions inside string literal part of template should be empty",
                 items == null || items.isEmpty());
     }
+
+    @Test
+    public void testAutoCompleteInsideTemplateInterpolationActiveAndSuppressedOutside() {
+        String inside = "const greetingTag = 'hello';\nconst msg = `Hi ${greet}`;";
+        int insidePos = inside.indexOf("${greet") + "${greet".length();
+        List<CompletionItem> insideItems = engine.getSuggestions(inside, insidePos);
+        assertNotNull(insideItems);
+        boolean found = false;
+        for (CompletionItem ci : insideItems) {
+            if ("greetingTag".equals(ci.getLabel())) {
+                found = true;
+                break;
+            }
+        }
+        assertTrue("Expected greetingTag inside ${greet}", found);
+
+        String outside = "const greetingTag = 'hello';\nconst msg = `Hi ${greetingTag} greet`;";
+        int outsidePos = outside.lastIndexOf("greet") + "greet".length();
+        List<CompletionItem> outsideItems = engine.getSuggestions(outside, outsidePos);
+        assertTrue("Expected empty suggestions outside template ${}",
+                outsideItems == null || outsideItems.isEmpty());
+    }
 }

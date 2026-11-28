@@ -432,6 +432,22 @@ public final class HtmlEmbeddedProjector {
     }
 
     /**
+     * Builds a virtual JS TextSnapshot scoped to the active region: classic scripts share
+     * all inline classic &lt;script&gt; blocks, while module scripts stay isolated to {@code activeRegion}.
+     */
+    @Nullable
+    public static TextSnapshot createVirtualJsSnapshot(@NonNull TextSnapshot htmlSnapshot,
+                                                       @Nullable List<EmbeddedRegion> regions,
+                                                       @Nullable EmbeddedRegion activeRegion) {
+        if (activeRegion != null && activeRegion.isModule) {
+            String virtualText = projectVirtualText(htmlSnapshot.getText(), activeRegion);
+            if (virtualText == null) return null;
+            return new TextSnapshot(htmlSnapshot.getUri(), htmlSnapshot.getVersion(), "javascript", virtualText, null);
+        }
+        return createVirtualJsSnapshot(htmlSnapshot, regions);
+    }
+
+    /**
      * Returns the embedded region enclosing the given flat offset, or null if outside.
      */
     public static EmbeddedRegion getRegionAt(List<EmbeddedRegion> regions, int offset) {

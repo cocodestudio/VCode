@@ -701,6 +701,17 @@ public final class JsTypeInference {
             }
         }
 
+        if ("Promise".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
+            int methodTok = skipWs(stream, skipToken(stream, dotOrParen), end);
+            if (methodTok < end) {
+                String m = getWord(source, stream, methodTok);
+                if ("resolve".equals(m) || "reject".equals(m) || "all".equals(m)
+                        || "allSettled".equals(m) || "race".equals(m) || "any".equals(m)) {
+                    return "@PROMISE";
+                }
+            }
+        }
+
         if ("document".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
             int methodTok = skipWs(stream, skipToken(stream, dotOrParen), end);
             if (methodTok < end) {

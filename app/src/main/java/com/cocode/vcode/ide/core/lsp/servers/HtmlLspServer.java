@@ -13,6 +13,7 @@ import com.cocode.vcode.ide.core.language.html.HtmlLinter;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
 import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.html.HtmlTokenStream;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
@@ -284,9 +285,13 @@ public final class HtmlLspServer implements LspServer {
                     return cssServer.completion(vCss, pos);
                 }
             } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
+                File hostFile = uriToFile(doc.getUri());
+                completeEngine.setCurrentFile(hostFile);
+                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions, reg);
                 if (vJs != null) {
-                    return jsServer.completion(vJs, pos);
+                    CompletionRequestContext jsCtx = completeEngine.buildEmbeddedJsContext(
+                            text, !reg.isModule, doc.getUri(), doc.getVersion());
+                    return jsServer.completion(vJs, pos, jsCtx);
                 }
             }
         }

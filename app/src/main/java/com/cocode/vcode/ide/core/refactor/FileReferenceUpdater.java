@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.refactor;
 
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.utils.FileUtils;
 
@@ -9,6 +11,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -98,7 +101,7 @@ public final class FileReferenceUpdater {
         List<File> modifiedFiles = new ArrayList<>();
 
         for (File candidateFile : projectFiles) {
-            String content = readFileContent(candidateFile, openFiles);
+            String content = readFileContent(candidateFile, openFiles, mapper);
             if (content == null || content.isEmpty()) continue;
 
             boolean isAlreadyAtNewTarget = mapper.isNewTargetOrChild(candidateFile);
@@ -151,7 +154,7 @@ public final class FileReferenceUpdater {
                 }
 
                 String updatedText = updated.toString();
-                saveUpdatedContent(currentDiskFile, updatedText, openFiles);
+                saveUpdatedContent(currentDiskFile, updatedText, openFiles, mapper);
                 modifiedFiles.add(currentDiskFile);
                 totalReferencesUpdated += replacements.size();
             }
@@ -428,6 +431,9 @@ public final class FileReferenceUpdater {
         if (dot > 0) {
             keywords.add(name.substring(0, dot));
         }
+        if (name.toLowerCase(Locale.ROOT).startsWith("index.") && target.getParentFile() != null) {
+            keywords.add(target.getParentFile().getName());
+        }
         return keywords;
     }
 
@@ -463,11 +469,15 @@ public final class FileReferenceUpdater {
         }
     }
 
-    private static String readFileContent(File file, List<EditorFile> openFiles) {
+    private static String readFileContent(File file, List<EditorFile> openFiles, PathMapper mapper) {
         if (openFiles != null) {
             String fileCanonical = getCanonicalPath(file);
+            File oldMapped = mapper != null && mapper.isNewTargetOrChild(file) ? mapper.mapNewToOld(file) : null;
+            String oldMappedCanonical = oldMapped != null ? getCanonicalPath(oldMapped) : null;
             for (EditorFile ef : openFiles) {
-                if (ef.getFile() != null && getCanonicalPath(ef.getFile()).equals(fileCanonical)) {
+                if (ef.getFile() == null) continue;
+                String efCanonical = getCanonicalPath(ef.getFile());
+                if (efCanonical.equals(fileCanonical) || (oldMappedCanonical != null && efCanonical.equals(oldMappedCanonical))) {
                     return ef.getContent();
                 }
             }
@@ -479,14 +489,19 @@ public final class FileReferenceUpdater {
         }
     }
 
-    private static void saveUpdatedContent(File file, String newContent, List<EditorFile> openFiles) {
+    private static void saveUpdatedContent(File file, String newContent, List<EditorFile> openFiles, PathMapper mapper) {
         boolean updatedInTab = false;
         if (openFiles != null) {
             String fileCanonical = getCanonicalPath(file);
+            File oldMapped = mapper != null && mapper.isNewTargetOrChild(file) ? mapper.mapNewToOld(file) : null;
+            String oldMappedCanonical = oldMapped != null ? getCanonicalPath(oldMapped) : null;
             for (EditorFile ef : openFiles) {
-                if (ef.getFile() != null && getCanonicalPath(ef.getFile()).equals(fileCanonical)) {
+                if (ef.getFile() == null) continue;
+                String efCanonical = getCanonicalPath(ef.getFile());
+                if (efCanonical.equals(fileCanonical) || (oldMappedCanonical != null && efCanonical.equals(oldMappedCanonical))) {
+                    boolean wasDirty = ef.isDirty();
                     ef.setContent(newContent);
-                    if (!ef.isDirty()) {
+                    if (!wasDirty) {
                         try {
                             FileUtils.writeFile(file, newContent);
                             ef.markSaved();
@@ -494,7 +509,6 @@ public final class FileReferenceUpdater {
                         }
                     }
                     updatedInTab = true;
-                    break;
                 }
             }
         }
@@ -504,6 +518,14 @@ public final class FileReferenceUpdater {
                 FileUtils.writeFile(file, newContent);
             } catch (IOException ignored) {
             }
+        }
+
+        try {
+            String absPath = file.getAbsolutePath();
+            String langId = FileType.fromFileName(file.getName()).getLspLanguageId();
+            WorkspaceIndexService.getInstance().updateDocumentSnapshot(absPath, newContent, langId);
+            DocumentStore.getInstance().notifyExternalReload(absPath, newContent, System.currentTimeMillis());
+        } catch (Throwable ignored) {
         }
     }
 

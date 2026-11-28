@@ -54,6 +54,7 @@ import com.cocode.vcode.ide.ui.editor.helper.EditorMenuHelper;
 import com.cocode.vcode.ide.ui.editor.helper.EditorPreviewHelper;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.ui.editor.helper.ServerNotificationHelper;
+import com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.IEditorCallback;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
@@ -903,24 +904,30 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         viewModel.getRefactoredFiles().observe(this, modifiedFiles -> {
             if (modifiedFiles == null || modifiedFiles.isEmpty()) return;
-            if (activeViewer instanceof com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) {
-                com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer cfv = (com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer;
-                if (cfv.getCodeEditor() != null) {
-                    File currentFile = cfv.getCodeEditor().getCurrentFile();
-                    if (currentFile != null) {
-                        for (File f : modifiedFiles) {
-                            if (f != null && isSameFile(f, currentFile)) {
-                                Integer activeIndex = viewModel.getActiveTabIndex().getValue();
-                                List<EditorFile> files = viewModel.getOpenFiles().getValue();
-                                if (activeIndex != null && activeIndex >= 0 && files != null && activeIndex < files.size()) {
-                                    EditorFile ef = files.get(activeIndex);
-                                    if (ef.getContent() != null) {
-                                        cfv.updateRefactoredContent(ef.getContent());
-                                    }
-                                }
-                                break;
-                            }
+            List<EditorFile> files = viewModel.getOpenFiles().getValue();
+            if (files == null || files.isEmpty()) return;
+
+            for (File f : modifiedFiles) {
+                if (f == null) continue;
+                boolean updatedViewer = false;
+                String fallbackContent = null;
+                for (EditorFile ef : files) {
+                    if (ef.getFile() != null && isSameFile(f, ef.getFile()) && ef.getContent() != null) {
+                        fallbackContent = ef.getContent();
+                        IFileViewer viewer = viewerManager != null ? viewerManager.getViewer(ef.getId()) : null;
+                        if (viewer instanceof CodeFileViewer) {
+                            ((CodeFileViewer) viewer).updateRefactoredContent(ef.getContent());
+                            updatedViewer = true;
                         }
+                    }
+                }
+                if (!updatedViewer && fallbackContent != null && activeViewer instanceof CodeFileViewer) {
+                    Integer activeIdx = viewModel.getActiveTabIndex().getValue();
+                    EditorFile activeFile = (activeIdx != null && activeIdx >= 0 && activeIdx < files.size())
+                            ? files.get(activeIdx)
+                            : null;
+                    if (activeFile != null && activeFile.getFile() != null && isSameFile(f, activeFile.getFile())) {
+                        ((CodeFileViewer) activeViewer).updateRefactoredContent(fallbackContent);
                     }
                 }
             }

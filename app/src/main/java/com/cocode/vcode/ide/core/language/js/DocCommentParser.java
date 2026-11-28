@@ -23,7 +23,7 @@ public final class DocCommentParser {
     );
 
     private static final Pattern PAT_RETURNS = Pattern.compile(
-            "^@returns?\\s*(?:\\{([^}]+)\\})?\\s*(?:-\\s*)?(.*)$",
+            "^@returns?\\s*(?:\\{((?:[^{}]|\\{[^{}]*\\})+)\\})?\\s*(?:-\\s*)?(.*)$",
             Pattern.DOTALL
     );
 

@@ -16,6 +16,7 @@ import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 
 import org.json.JSONArray;
@@ -166,20 +167,14 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     return cssEngine.getSuggestions(vCss, cursorPos);
                 }
             } else if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                String vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+                String vJs = activeRegion.isModule
+                        ? HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion)
+                        : HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
                 if (vJs == null) {
                     vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
                 }
                 if (vJs != null) {
-                    ensureHtmlSelectorsResolved(fullText);
-                    ensureHtmlJsSymbolsResolved(fullText);
-                    CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
-                            .currentFile(currentFile)
-                            .classicScriptMode(!activeRegion.isModule)
-                            .scopedHtmlSymbols(cachedHtmlJsSymbols)
-                            .scopedHtmlIds(cachedHtmlIdItems)
-                            .scopedHtmlClasses(cachedHtmlClassItems)
-                            .build();
+                    CompletionRequestContext reqCtx = buildEmbeddedJsContext(fullText, !activeRegion.isModule, null, 0);
                     return jsEngine.getSuggestions(vJs, cursorPos, reqCtx);
                 }
             }
@@ -819,6 +814,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
     private final List<CompletionItem> cachedHtmlJsSymbols = new ArrayList<>();
     private int lastHtmlJsHash = 0;
+    private String lastHtmlJsPath = null;
 
     private void ensureHtmlSelectorsResolved(String fullText) {
         if (fullText == null) return;
@@ -1185,20 +1181,46 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         return -1;
     }
 
+    public CompletionRequestContext buildEmbeddedJsContext(String fullText,
+                                                           boolean classicScriptMode,
+                                                           @Nullable String normalizedUri,
+                                                           int docVersion) {
+        ensureHtmlSelectorsResolved(fullText);
+        ensureHtmlJsSymbolsResolved(fullText);
+        return new CompletionRequestContext.Builder()
+                .normalizedUri(normalizedUri)
+                .docVersion(docVersion)
+                .currentFile(currentFile)
+                .classicScriptMode(classicScriptMode)
+                .scopedHtmlSymbols(new ArrayList<>(cachedHtmlJsSymbols))
+                .scopedHtmlIds(new ArrayList<>(cachedHtmlIdItems))
+                .scopedHtmlClasses(new ArrayList<>(cachedHtmlClassItems))
+                .build();
+    }
+
     private void ensureHtmlJsSymbolsResolved(String fullText) {
         if (fullText == null) return;
-        int docHash = fullText.hashCode();
-        if (docHash == lastHtmlJsHash) {
+        List<File> linkedFiles = extractLinkedJsFiles(fullText, currentFile);
+        int linkedVersionHash = 1;
+        for (File lf : linkedFiles) {
+            if (lf != null && lf.exists()) {
+                linkedVersionHash = 31 * linkedVersionHash + Long.hashCode(lf.lastModified());
+            }
+        }
+        int docHash = 31 * fullText.hashCode() + linkedVersionHash;
+        String filePath = currentFile != null ? currentFile.getAbsolutePath() : null;
+        if (docHash == lastHtmlJsHash
+                && (filePath == null ? lastHtmlJsPath == null : filePath.equals(lastHtmlJsPath))) {
             return;
         }
         lastHtmlJsHash = docHash;
+        lastHtmlJsPath = filePath;
         cachedHtmlJsSymbols.clear();
 
         Map<String, CompletionItem> combinedSymbols = new LinkedHashMap<>();
         Set<String> visitedFiles = new HashSet<>();
 
         // 1. Linked JS files (<script src="...">)
-        List<File> linkedFiles = extractLinkedJsFiles(fullText, currentFile);
         for (File linkedFile : linkedFiles) {
             ProjectSymbolIndex.getInstance().collectJsSymbolsRecursively(linkedFile, combinedSymbols, visitedFiles);
         }
@@ -1341,7 +1363,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 String src = extractAttributeValue(tagContent, "src");
                 if (src == null || src.trim().isEmpty()) {
                     String type = extractAttributeValue(tagContent, "type");
-                    if (isJavaScriptType(type)) {
+                    boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
+                    if (isJavaScriptType(type) && !isModule) {
                         int contentStart = tagEnd + 1;
                         int closeIdx = indexOfIgnoreCase(html, "</script", contentStart);
                         if (closeIdx > contentStart) {

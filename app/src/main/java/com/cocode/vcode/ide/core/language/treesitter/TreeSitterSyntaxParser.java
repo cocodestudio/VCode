@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.language.treesitter;
 
+import com.cocode.vcode.ide.core.editor.text.Utf8EditRecord;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -15,6 +16,7 @@ import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -490,48 +492,12 @@ public class TreeSitterSyntaxParser implements SyntaxParser {
     }
 
     /**
-     * Immutable UTF-8 byte edit descriptor used to drive incremental Tree-sitter updates
-     * across one or more queued editor mutations.
-     */
-    public static final class Utf8EditRecord {
-        public final long fromVersion;
-        public final long toVersion;
-        public final int startByte;
-        public final int oldEndByte;
-        public final int newEndByte;
-        public final int startRow;
-        public final int startColByte;
-        public final int oldEndRow;
-        public final int oldEndColByte;
-        public final int newEndRow;
-        public final int newEndColByte;
-
-        public Utf8EditRecord(long fromVersion, long toVersion,
-                              int startByte, int oldEndByte, int newEndByte,
-                              int startRow, int startColByte,
-                              int oldEndRow, int oldEndColByte,
-                              int newEndRow, int newEndColByte) {
-            this.fromVersion = fromVersion;
-            this.toVersion = toVersion;
-            this.startByte = startByte;
-            this.oldEndByte = oldEndByte;
-            this.newEndByte = newEndByte;
-            this.startRow = startRow;
-            this.startColByte = startColByte;
-            this.oldEndRow = oldEndRow;
-            this.oldEndColByte = oldEndColByte;
-            this.newEndRow = newEndRow;
-            this.newEndColByte = newEndColByte;
-        }
-    }
-
-    /**
      * Applies a chronologically ordered sequence of UTF-8 edits to {@code oldResult}'s
      * native tree before incrementally re-parsing {@code source}.
      */
     @NonNull
     public synchronized ParseResult parseIncrementalEdits(@NonNull TextSource source,
-                                                          @NonNull java.util.List<Utf8EditRecord> edits,
+                                                          @NonNull List<Utf8EditRecord> edits,
                                                           @NonNull ParseResult oldResult,
                                                           @Nullable CancellationToken token) {
         if (token != null && token.isCancelled()) {

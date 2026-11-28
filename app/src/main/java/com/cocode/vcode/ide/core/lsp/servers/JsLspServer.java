@@ -33,6 +33,7 @@ import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
@@ -265,28 +266,44 @@ public final class JsLspServer implements LspServer {
         if (params == null || params.textDocument == null) return Collections.emptyList();
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null) return Collections.emptyList();
-        return completionInternal(doc, params.position, token);
+        return completionInternal(doc, params.position, token, null);
     }
 
     @Override
     public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
         if (doc == null) return Collections.emptyList();
-        return completionInternal(doc, pos, null);
+        return completionInternal(doc, pos, null, null);
     }
 
-    private List<CompletionItem> completionInternal(TextSnapshot doc, LspPosition pos, CancellationToken token) {
+    public List<CompletionItem> completion(TextSnapshot doc,
+                                           LspPosition pos,
+                                           @Nullable CompletionRequestContext overrideCtx) {
+        if (doc == null) return Collections.emptyList();
+        return completionInternal(doc, pos, null, overrideCtx);
+    }
+
+    private List<CompletionItem> completionInternal(TextSnapshot doc,
+                                                    LspPosition pos,
+                                                    CancellationToken token,
+                                                    @Nullable CompletionRequestContext overrideCtx) {
         String docText = doc.getText();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
         int offset = pos != null ? doc.toOffset(pos) : docText.length();
         if (offset < 0) offset = docText.length();
 
-        autoCompleteEngine.setCurrentFile(new File(doc.getUri()));
-        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
-                .normalizedUri(doc.getUri())
-                .docVersion(doc.getVersion())
-                .currentFile(new File(doc.getUri()))
-                .build();
+        String cleanPath = canonicalize(doc.getUri());
+        File resolvedFile = (overrideCtx != null && overrideCtx.getCurrentFile() != null)
+                ? overrideCtx.getCurrentFile()
+                : (cleanPath != null ? new File(cleanPath) : null);
+        autoCompleteEngine.setCurrentFile(resolvedFile);
+        CompletionRequestContext reqCtx = (overrideCtx != null)
+                ? overrideCtx
+                : new CompletionRequestContext.Builder()
+                        .normalizedUri(doc.getUri())
+                        .docVersion(doc.getVersion())
+                        .currentFile(resolvedFile)
+                        .build();
         List<CompletionItem> suggestions = autoCompleteEngine.getSuggestions(docText, offset, reqCtx);
         if (suggestions == null || suggestions.isEmpty()) return Collections.emptyList();
 

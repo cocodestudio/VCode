@@ -86,4 +86,69 @@ public class HtmlLspServerTest {
         }
         assertTrue("Linked CSS class 'container' MUST appear in HTML class completion via LSP server", foundContainer);
     }
+
+    @Test
+    public void testCompletionLinkedScriptInsideInlineScript() {
+        File htmlFile = new File("src/test_project/linked_test_index.html").getAbsoluteFile();
+        File linkedJsFile = new File("src/test_project/linked_helper.js").getAbsoluteFile();
+
+        ProjectIndex.getInstance().updateDocument(new TextSnapshot(
+                linkedJsFile.getAbsolutePath(), 1, "javascript",
+                "function linkedCompute(x) { return x * 2; }\nconst linkedSettings = { retryLimit: 4 };\n"));
+        ProjectSymbolIndex.getInstance().invalidateFile(linkedJsFile.getAbsolutePath());
+
+        String html = "<!DOCTYPE html>\n<html><head>\n  <script src=\"linked_helper.js\"></script>\n</head><body>\n  <script>\n    linkedCom\n  </script>\n</body></html>\n";
+        TextSnapshot doc = new TextSnapshot(htmlFile.getAbsolutePath(), 1, "html", html);
+        int jsCursor = html.indexOf("linkedCom") + "linkedCom".length();
+        LspPosition pos = doc.toPosition(jsCursor);
+
+        List<CompletionItem> items = server.completion(doc, pos);
+        boolean foundLinkedCompute = false;
+        for (CompletionItem item : items) {
+            if ("linkedCompute".equals(item.label)) {
+                foundLinkedCompute = true;
+                break;
+            }
+        }
+        assertTrue("Linked <script src> symbol 'linkedCompute' MUST appear inside inline <script> via HtmlLspServer",
+                foundLinkedCompute);
+    }
+
+    @Test
+    public void testCompletionMultiScriptSharedAndModuleIsolation() {
+        File htmlFile = new File("src/test_project/multi_script_index.html").getAbsoluteFile();
+        String html = "<!DOCTYPE html>\n<html><body>\n"
+                + "  <script>\n"
+                + "    const sharedHostObj = { hostPort: 8080, hostName: 'vcode' };\n"
+                + "    function sharedBanner(msg) { return msg; }\n"
+                + "  </script>\n"
+                + "  <script type=\"module\">\n"
+                + "    const moduleOnlySecret = { secretToken: 'xyz' };\n"
+                + "  </script>\n"
+                + "  <script>\n"
+                + "    sharedHostObj.\n"
+                + "  </script>\n"
+                + "</body></html>\n";
+        TextSnapshot doc = new TextSnapshot(htmlFile.getAbsolutePath(), 1, "html", html);
+        int dotCursor = html.indexOf("sharedHostObj.") + "sharedHostObj.".length();
+        List<CompletionItem> dotItems = server.completion(doc, doc.toPosition(dotCursor));
+        boolean foundHostPort = false;
+        boolean foundHostName = false;
+        for (CompletionItem ci : dotItems) {
+            if ("hostPort".equals(ci.label)) foundHostPort = true;
+            if ("hostName".equals(ci.label)) foundHostName = true;
+        }
+        assertTrue("Second classic <script> must resolve sharedHostObj.hostPort, got " + dotItems, foundHostPort);
+        assertTrue("Second classic <script> must resolve sharedHostObj.hostName", foundHostName);
+
+        String leakHtml = html.replace("sharedHostObj.", "moduleOnlySec");
+        TextSnapshot leakDoc = new TextSnapshot(htmlFile.getAbsolutePath(), 2, "html", leakHtml);
+        int leakCursor = leakHtml.lastIndexOf("moduleOnlySec") + "moduleOnlySec".length();
+        List<CompletionItem> leakItems = server.completion(leakDoc, leakDoc.toPosition(leakCursor));
+        for (CompletionItem ci : leakItems) {
+            assertFalse("moduleOnlySecret from <script type='module'> must NOT leak into classic <script>; detail="
+                            + ci.getDetail() + ", items=" + leakItems,
+                    "moduleOnlySecret".equals(ci.label));
+        }
+    }
 }

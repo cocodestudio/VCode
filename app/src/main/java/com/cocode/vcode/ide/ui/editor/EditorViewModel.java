@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -643,9 +644,16 @@ public class EditorViewModel extends ViewModel {
     public void saveActiveFileImmediately() {
         AppSettings settings = settingsLiveData.getValue();
         if (settings != null && settings.autoSave) {
-            ExecutorProvider.getInstance().getMainHandler().removeCallbacks(autoSaveRunnable);
+            cancelPendingAutoSave();
             saveFile(getActiveTabIndexValue());
         }
+    }
+
+    /**
+     * Cancels any queued debounced auto-save callback.
+     */
+    public void cancelPendingAutoSave() {
+        ExecutorProvider.getInstance().getMainHandler().removeCallbacks(autoSaveRunnable);
     }
 
     /**
@@ -930,7 +938,8 @@ public class EditorViewModel extends ViewModel {
                                 Toast.LENGTH_SHORT).show();
                     });
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                android.util.Log.e("EditorViewModel", "renameNode failed for " + file + " -> " + newName, e);
             }
         });
     }
@@ -943,7 +952,11 @@ public class EditorViewModel extends ViewModel {
         if (source == null || destination == null) return;
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(source);
+                if (destination.isDirectory()) {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(source);
+                } else {
+                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(source);
+                }
                 List<EditorFile> currentDocs = getOpenFilesList();
                 FileReferenceUpdater.RefactorResult result = FileReferenceUpdater.updateReferences(
                         projectRoot, source, destination, currentDocs
@@ -975,7 +988,8 @@ public class EditorViewModel extends ViewModel {
                                 Toast.LENGTH_SHORT).show();
                     });
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                android.util.Log.e("EditorViewModel", "handleNodeMoved failed for " + source + " -> " + destination, e);
             }
         });
     }
@@ -1422,16 +1436,20 @@ public class EditorViewModel extends ViewModel {
             return;
         }
 
-        androidx.lifecycle.LiveData<com.cocode.vcode.ide.data.model.Result<Boolean>> liveData = fileRepo.writeFile(ef.getFile(), ef.getContent());
+        final String contentToSave = ef.getContent();
+        androidx.lifecycle.LiveData<com.cocode.vcode.ide.data.model.Result<Boolean>> liveData = fileRepo.writeFile(ef.getFile(), contentToSave);
         liveData.observeForever(new androidx.lifecycle.Observer<>() {
             @Override
             public void onChanged(com.cocode.vcode.ide.data.model.Result<Boolean> result) {
                 liveData.removeObserver(this);
                 if (result != null && result.isSuccess()) {
-                    ef.markSaved();
-                    if (ef.getFile() != null) {
-                        ef.setLastDiskModified(ef.getFile().lastModified());
-                        ef.setLastDiskSize(ef.getFile().length());
+                    // Preserve dirty state if newer edits landed while disk I/O was in flight
+                    if (contentToSave.equals(ef.getContent())) {
+                        ef.markSaved();
+                        if (ef.getFile() != null) {
+                            ef.setLastDiskModified(ef.getFile().lastModified());
+                            ef.setLastDiskSize(ef.getFile().length());
+                        }
                     }
                     openFilesLiveData.setValue(new ArrayList<>(docs));
                     touchCurrentProject();
@@ -1485,36 +1503,39 @@ public class EditorViewModel extends ViewModel {
      */
     public void saveAll(Runnable onComplete) {
         List<EditorFile> docs = getOpenFilesList();
+        final Map<EditorFile, String> snapshotByFile = new LinkedHashMap<>();
+        for (EditorFile ef : docs) {
+            if (ef.isDirty() && !ef.isBinaryAsset()) {
+                snapshotByFile.put(ef, ef.getContent());
+            }
+        }
         ExecutorProvider.getInstance().runOnIo(() -> {
             boolean allSuccess = true;
             boolean anySaved = false;
             boolean anyVirtualSaved = false;
+            final Map<EditorFile, String> savedOnDisk = new LinkedHashMap<>();
+            final Map<EditorFile, String> savedVirtual = new LinkedHashMap<>();
 
-            for (EditorFile ef : docs) {
-                if (ef.isDirty() && !ef.isBinaryAsset()) {
-                    if (ef.isVirtual()) {
-                        ef.markSaved();
-                        if (currentState != null) {
-                            currentState.setVirtualFile(ef.getRelativePath(projectRoot), ef.getContent());
+            for (Map.Entry<EditorFile, String> entry : snapshotByFile.entrySet()) {
+                EditorFile ef = entry.getKey();
+                String contentToSave = entry.getValue();
+                if (ef.isVirtual()) {
+                    savedVirtual.put(ef, contentToSave);
+                    anySaved = true;
+                    anyVirtualSaved = true;
+                } else {
+                    try {
+                        fileRepo.writeFileSync(ef.getFile(), contentToSave);
+                        savedOnDisk.put(ef, contentToSave);
+                        if (ef.getFile() != null) {
+                            String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
+                            LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
                         }
                         anySaved = true;
-                        anyVirtualSaved = true;
-                    } else {
-                        try {
-                            fileRepo.writeFileSync(ef.getFile(), ef.getContent());
-                            ef.markSaved();
-                            if (ef.getFile() != null) {
-                                ef.setLastDiskModified(ef.getFile().lastModified());
-                                ef.setLastDiskSize(ef.getFile().length());
-                                String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-                                LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
-                            }
-                            anySaved = true;
-                            // Write back to the original content:// source if applicable
-                            writeBackToSourceUri(ef);
-                        } catch (Exception e) {
-                            allSuccess = false;
-                        }
+                        // Write back to the original content:// source if applicable
+                        writeBackToSourceUri(ef);
+                    } catch (Exception e) {
+                        allSuccess = false;
                     }
                 }
             }
@@ -1524,6 +1545,28 @@ public class EditorViewModel extends ViewModel {
             boolean finalAnyVirtualSaved = anyVirtualSaved;
 
             ExecutorProvider.getInstance().runOnMain(() -> {
+                for (Map.Entry<EditorFile, String> entry : savedVirtual.entrySet()) {
+                    EditorFile ef = entry.getKey();
+                    String savedContent = entry.getValue();
+                    if (savedContent.equals(ef.getContent())) {
+                        ef.markSaved();
+                    }
+                    if (currentState != null) {
+                        currentState.setVirtualFile(ef.getRelativePath(projectRoot), savedContent);
+                    }
+                }
+                for (Map.Entry<EditorFile, String> entry : savedOnDisk.entrySet()) {
+                    EditorFile ef = entry.getKey();
+                    String savedContent = entry.getValue();
+                    // Only clear dirty flag when no newer Main-thread edit superseded this save
+                    if (savedContent.equals(ef.getContent())) {
+                        ef.markSaved();
+                        if (ef.getFile() != null) {
+                            ef.setLastDiskModified(ef.getFile().lastModified());
+                            ef.setLastDiskSize(ef.getFile().length());
+                        }
+                    }
+                }
                 if (finalAnyVirtualSaved) {
                     persistStateAsync();
                 }

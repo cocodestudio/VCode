@@ -16,9 +16,12 @@ import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
+import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.utils.FileUtils;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -138,6 +141,29 @@ public final class JsSymbolRenamer {
     }
 
     /**
+     * Resolves all locations across the workspace that should be updated when renaming a symbol,
+     * covering both declarations in exporting modules and import/call sites in consuming modules.
+     */
+    public static List<LspLocation> renameWorkspaceLocations(TextSnapshot doc, LspPosition pos) {
+        WorkspaceEdit edit = renameWorkspace(doc, pos, "");
+        if (edit == null || edit.changes == null || edit.changes.isEmpty()) {
+            return rename(doc, pos);
+        }
+        List<LspLocation> all = new ArrayList<>();
+        for (Map.Entry<String, List<TextEdit>> entry : edit.changes.entrySet()) {
+            String uri = entry.getKey();
+            List<TextEdit> edits = entry.getValue();
+            if (uri == null || edits == null) continue;
+            for (TextEdit te : edits) {
+                if (te != null && te.range != null) {
+                    all.add(new LspLocation(uri, te.range));
+                }
+            }
+        }
+        return deduplicateLocations(all);
+    }
+
+    /**
      * Resolves all edits across the workspace when renaming a symbol, including
      * updating cross-file import statements when the symbol is exported.
      */
@@ -166,29 +192,35 @@ public final class JsSymbolRenamer {
             return new WorkspaceEdit(changes);
         }
 
-        // Check if the symbol is exported from doc
-        JsSyntaxTree tree = null;
-        try (CstLease lease = LanguageServiceFacade.getInstance().acquireCstLease(docUri, doc, null)) {
-            if (lease != null && !lease.isClosed()) {
-                tree = lease.getJsSyntaxTree();
-            }
-        }
-        if (tree == null) {
-            TokenStream tokens = JsLexer.tokenize(docText);
-            tree = JsParser.parseFull(docText, tokens);
-        }
+        // Check if the symbol is exported from doc, or imported from another workspace file
+        JsSyntaxTree tree = resolveSyntaxTree(docUri, doc);
 
-        boolean isExported = false;
-        if (tree != null) {
-            JsExportTable exportTable = JsExportTable.build(tree, docUri);
-            if (exportTable != null && exportTable.exportName != null) {
-                for (int i = 0; i < exportTable.count; i++) {
-                    if (word.equals(exportTable.exportName[i])) {
-                        isExported = true;
-                        break;
+        boolean isExported = isSymbolExportedFromTree(tree, docUri, word);
+        if (!isExported && tree != null) {
+            // If cursor is on an imported symbol inside a consumer file, resolve back to the exporting file
+            for (int k = 1; k < tree.nodeCount; k++) {
+                if (tree.nodeType[k] != JsSyntaxTree.N_IMPORT) continue;
+                String modPath = tree.nodeName[k];
+                if (modPath == null) continue;
+                for (int ch = tree.nodeChild[k]; ch > 0; ch = tree.nodeSibling[ch]) {
+                    if (tree.nodeType[ch] == JsSyntaxTree.N_VAR_DECL && word.equals(tree.nodeName[ch])) {
+                        String typeAnn = tree.nodeTypeAnn[ch];
+                        String importedSymbol = extractImportedSymbolName(typeAnn, word);
+                        LspLocation resolvedOrigin = ModuleResolver.resolveModulePath(docUri, modPath);
+                        if (resolvedOrigin != null && resolvedOrigin.uri != null && !isSameDocumentUri(docUri, resolvedOrigin.uri)) {
+                            TextSnapshot originDoc = resolveWorkspaceDocument(resolvedOrigin.uri);
+                            if (originDoc != null) {
+                                int declOff = findExactWord(originDoc.getText(), importedSymbol, 0, originDoc.getText().length());
+                                if (declOff >= 0) {
+                                    LspPosition originPos = SymbolExtractor.offsetToPosition(originDoc.getText(), declOff);
+                                    return renameWorkspace(originDoc, originPos, newName);
+                                }
+                            }
+                        }
                     }
                 }
             }
+            return new WorkspaceEdit(changes);
         }
 
         if (!isExported) {
@@ -198,33 +230,26 @@ public final class JsSymbolRenamer {
         // Cross-file renaming: search project for files importing from docUri
         ProjectIndex pIndex = ProjectIndex.getInstance();
         List<String> uris = pIndex != null ? pIndex.getAllUris() : Collections.emptyList();
+        Set<String> visitedCanonicalFiles = new HashSet<>();
+        String docCanonical = canonicalUriKey(docUri);
+        if (docCanonical != null) {
+            visitedCanonicalFiles.add(docCanonical);
+        }
 
         for (String uri : uris) {
-            if (uri == null || uri.equals(docUri)) continue;
+            if (uri == null || isSameDocumentUri(uri, docUri)) continue;
+            String targetCanon = canonicalUriKey(uri);
+            if (targetCanon != null && !visitedCanonicalFiles.add(targetCanon)) continue;
             if (!uri.endsWith(".js") && !uri.endsWith(".ts") && !uri.endsWith(".jsx") && !uri.endsWith(".tsx")) {
                 continue;
             }
 
-            TextSnapshot targetDoc = ProjectIndex.getInstance() != null
-                    ? ProjectIndex.getInstance().getDocument(uri)
-                    : WorkspaceIndexService.getInstance().getDocument(uri);
+            TextSnapshot targetDoc = resolveWorkspaceDocument(uri);
             if (targetDoc == null) continue;
             String targetText = targetDoc.getText();
             if (!targetText.contains(word)) continue;
 
-            JsSyntaxTree targetTree = null;
-            TextSnapshot targetSnap = LanguageServiceFacade.getInstance().resolveSnapshot(uri);
-            if (targetSnap != null) {
-                try (CstLease targetLease = LanguageServiceFacade.getInstance().acquireCstLease(uri, targetSnap, null)) {
-                    if (targetLease != null && !targetLease.isClosed()) {
-                        targetTree = targetLease.getJsSyntaxTree();
-                    }
-                }
-            }
-            if (targetTree == null) {
-                TokenStream targetTokens = JsLexer.tokenize(targetText);
-                targetTree = JsParser.parseFull(targetText, targetTokens);
-            }
+            JsSyntaxTree targetTree = resolveSyntaxTree(uri, targetDoc);
             if (targetTree == null) continue;
 
             List<TextEdit> targetEdits = new ArrayList<>();
@@ -233,33 +258,28 @@ public final class JsSymbolRenamer {
                     String modPath = targetTree.nodeName[k];
                     if (modPath == null) continue;
                     LspLocation resolvedLoc = ModuleResolver.resolveModulePath(uri, modPath);
-                    if (resolvedLoc != null && docUri.equals(resolvedLoc.uri)) {
+                    if (resolvedLoc != null && isSameDocumentUri(docUri, resolvedLoc.uri)) {
                         for (int ch = targetTree.nodeChild[k]; ch > 0; ch = targetTree.nodeSibling[ch]) {
                             if (targetTree.nodeType[ch] == JsSyntaxTree.N_VAR_DECL) {
                                 String typeAnn = targetTree.nodeTypeAnn[ch];
-                                String importedSymbol = null;
-                                if (typeAnn != null && typeAnn.startsWith("@IMPORT:")) {
-                                    int lastColon = typeAnn.lastIndexOf(':');
-                                    if (lastColon >= 0) {
-                                        importedSymbol = typeAnn.substring(lastColon + 1);
-                                    }
-                                }
-                                if (importedSymbol == null) {
-                                    importedSymbol = targetTree.nodeName[ch];
-                                }
+                                String importedSymbol = extractImportedSymbolName(typeAnn, targetTree.nodeName[ch]);
 
                                 if (word.equals(importedSymbol)) {
                                     int impStart = targetTree.nodeStart[k];
                                     int impEnd = targetTree.nodeEnd[k] > impStart ? targetTree.nodeEnd[k] : targetText.length();
-                                    int matchOffset = findExactWord(targetText, word, impStart, impEnd);
+                                    int fromIdx = findExactWord(targetText, "from", impStart, impEnd);
+                                    int searchEnd = fromIdx > impStart ? fromIdx : impEnd;
+                                    int matchOffset = findExactWord(targetText, word, impStart, searchEnd);
                                     if (matchOffset >= 0) {
                                         LspPosition pStart = SymbolExtractor.offsetToPosition(targetText, matchOffset);
                                         LspPosition pEnd = SymbolExtractor.offsetToPosition(targetText, matchOffset + word.length());
                                         targetEdits.add(new TextEdit(new LspRange(pStart, pEnd), newName));
                                     }
 
+                                    // Rename local usages only when binding is not aliased (local name matches exported name)
                                     if (word.equals(targetTree.nodeName[ch])) {
-                                        LspPosition declPos = SymbolExtractor.offsetToPosition(targetText, targetTree.nodeStart[ch]);
+                                        int usageAnchor = matchOffset >= 0 ? matchOffset : targetTree.nodeStart[ch];
+                                        LspPosition declPos = SymbolExtractor.offsetToPosition(targetText, usageAnchor);
                                         List<LspLocation> depLocs = rename(targetDoc, declPos);
                                         if (depLocs != null) {
                                             for (LspLocation depLoc : depLocs) {
@@ -292,6 +312,77 @@ public final class JsSymbolRenamer {
         }
 
         return new WorkspaceEdit(changes);
+    }
+
+    private static JsSyntaxTree resolveSyntaxTree(String uri, TextSnapshot snapshot) {
+        JsSyntaxTree tree = null;
+        TextSnapshot resolvedSnap = LanguageServiceFacade.getInstance().resolveSnapshot(uri);
+        TextSnapshot effectiveSnap = resolvedSnap != null ? resolvedSnap : snapshot;
+        if (effectiveSnap != null) {
+            try (CstLease lease = LanguageServiceFacade.getInstance().acquireCstLease(uri, effectiveSnap, null)) {
+                if (lease != null && !lease.isClosed()) {
+                    tree = lease.getJsSyntaxTree();
+                }
+            }
+        }
+        if (tree == null && effectiveSnap != null) {
+            String t = effectiveSnap.getText();
+            tree = JsParser.parseFull(t, JsLexer.tokenize(t));
+        }
+        return tree;
+    }
+
+    private static boolean isSymbolExportedFromTree(JsSyntaxTree tree, String docUri, String word) {
+        if (tree == null || word == null) return false;
+        JsExportTable exportTable = JsExportTable.build(tree, docUri);
+        if (exportTable != null && exportTable.exportName != null) {
+            for (int i = 0; i < exportTable.count; i++) {
+                if (word.equals(exportTable.exportName[i])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String extractImportedSymbolName(String typeAnn, String fallbackName) {
+        if (typeAnn != null && typeAnn.startsWith("@IMPORT:")) {
+            int lastColon = typeAnn.lastIndexOf(':');
+            if (lastColon >= 0) {
+                return typeAnn.substring(lastColon + 1);
+            }
+        }
+        return fallbackName;
+    }
+
+    private static TextSnapshot resolveWorkspaceDocument(String uri) {
+        TextSnapshot snap = DocumentStore.getInstance().getSnapshot(uri);
+        if (snap != null) return snap;
+        if (ProjectIndex.getInstance() != null) {
+            snap = ProjectIndex.getInstance().getDocument(uri);
+            if (snap != null) return snap;
+        }
+        snap = WorkspaceIndexService.getInstance().getDocument(uri);
+        if (snap != null) return snap;
+        File f = FileUtils.uriToFile(uri);
+        if (f != null && f.exists() && f.isFile()) {
+            try {
+                String content = FileUtils.readFile(f);
+                if (content != null) {
+                    return new TextSnapshot(uri, 0, uri.endsWith(".ts") || uri.endsWith(".tsx") ? "typescript" : "javascript", content);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSameDocumentUri(String a, String b) {
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        File fa = FileUtils.uriToFile(a);
+        File fb = FileUtils.uriToFile(b);
+        return fa != null && fb != null && FileUtils.isSameFile(fa, fb);
     }
 
     private static void renameThisProperty(TextSnapshot doc, String text, String word, int wordStart,
@@ -836,13 +927,27 @@ public final class JsSymbolRenamer {
         List<LspLocation> result = new ArrayList<>(locations.size());
         for (LspLocation loc : locations) {
             if (loc == null || loc.range == null || loc.range.start == null || loc.range.end == null) continue;
-            String key = loc.uri + ":" + loc.range.start.line + ":" + loc.range.start.character + "-" +
+            String canonUri = canonicalUriKey(loc.uri);
+            String key = (canonUri != null ? canonUri : loc.uri) + ":" + loc.range.start.line + ":" + loc.range.start.character + "-" +
                     loc.range.end.line + ":" + loc.range.end.character;
             if (seen.add(key)) {
                 result.add(loc);
             }
         }
         return result;
+    }
+
+    private static String canonicalUriKey(String uri) {
+        if (uri == null) return null;
+        File f = FileUtils.uriToFile(uri);
+        if (f != null) {
+            try {
+                return f.getCanonicalPath();
+            } catch (Exception e) {
+                return f.getAbsolutePath();
+            }
+        }
+        return uri;
     }
 
     private static String extractWord(String text, int offset) {

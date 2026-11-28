@@ -4,6 +4,7 @@ import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.junit.After;
@@ -210,5 +211,40 @@ public class WorkspaceIndexFileDeletionTest {
         assertTrue("Query must exclude entries from invalidated files", afterInvalidate.isEmpty());
 
         store.close();
+    }
+
+    @Test
+    public void testDirectoryDeletionPurgesLiveBufferEntriesAndQueryPrefix() throws IOException {
+        File subDir = new File(projectRoot, "live_folder");
+        assertTrue(subDir.mkdirs());
+        File widgetFile = new File(subDir, "widget.js");
+        String code = "export function mountLiveWidget() { return 1; }\n";
+        try (FileWriter writer = new FileWriter(widgetFile)) {
+            writer.write(code);
+        }
+
+        indexService.indexFileSyncForTest(widgetFile);
+        indexService.updateDocument(new TextSnapshot(
+                widgetFile.getAbsolutePath(), 2, "javascript",
+                code + "export function editedLiveWidget() { return 2; }\n"));
+
+        List<IndexSymbolEntry> beforeDelete = indexService.queryPrefix(SymbolKey.PREFIX_JS_EXPORT, 50);
+        boolean hasLiveBefore = false;
+        for (IndexSymbolEntry e : beforeDelete) {
+            if ("editedLiveWidget".equals(e.getName()) || "mountLiveWidget".equals(e.getName())) {
+                hasLiveBefore = true;
+                break;
+            }
+        }
+        assertTrue("Live or indexed symbol in live_folder should appear in queryPrefix", hasLiveBefore);
+
+        assertTrue(FileUtils.deleteRecursive(subDir));
+        indexService.onDirectoryDeleted(subDir);
+
+        List<IndexSymbolEntry> afterDelete = indexService.queryPrefix(SymbolKey.PREFIX_JS_EXPORT, 50);
+        for (IndexSymbolEntry e : afterDelete) {
+            assertFalse("Deleted directory live entry leaked in queryPrefix: " + e.getName(),
+                    "editedLiveWidget".equals(e.getName()) || "mountLiveWidget".equals(e.getName()));
+        }
     }
 }

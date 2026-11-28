@@ -1209,8 +1209,8 @@ public final class LanguageServiceFacade {
                         return;
                     }
                 } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
-                        uri.endsWith(".js") || uri.endsWith(".ts")) {
-                    List<LspLocation> renames = JsSymbolRenamer.rename(snapshot, pos);
+                        uri.endsWith(".js") || uri.endsWith(".ts") || uri.endsWith(".jsx") || uri.endsWith(".tsx")) {
+                    List<LspLocation> renames = JsSymbolRenamer.renameWorkspaceLocations(snapshot, pos);
                     deliverResult(cb, renames != null ? renames : Collections.emptyList());
                     return;
                 } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css")) {

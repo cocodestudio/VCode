@@ -82,6 +82,8 @@ public final class Content implements CharSequence {
     private volatile int modCount = 0;
     private volatile String cachedFullText = null;
     private volatile int cachedTextModCount = -1;
+    @Nullable
+    private volatile TextTransaction lastTransaction = null;
 
     /**
      * Per-thread line cursor cache turning sequential {@link #charAt(int)} scans
@@ -253,17 +255,33 @@ public final class Content implements CharSequence {
      * @param text   Text to insert. May contain {@code '\n'}. Must not be {@code null}.
      */
     public void insert(int line, int column, CharSequence text) {
+        insert(line, column, text, EditOrigin.PROGRAMMATIC, null, null);
+    }
+
+    public void insert(int line, int column, CharSequence text, @NonNull EditOrigin origin) {
+        insert(line, column, text, origin, null, null);
+    }
+
+    /**
+     * Inserts {@code text} at {@code (line, column)} tagged with an explicit {@link EditOrigin}
+     * and optional pre/post cursor positions for {@link TextTransaction} consumers.
+     */
+    public void insert(int line, int column, CharSequence text,
+                       @NonNull EditOrigin origin,
+                       @Nullable ContentPosition beforeCursor,
+                       @Nullable ContentPosition afterCursor) {
         if (text == null || text.length() == 0) return;
+        EditOrigin safeOrigin = origin != null ? origin : EditOrigin.PROGRAMMATIC;
         boolean hasListeners = !listeners.isEmpty();
-        int startByte = 0, newEndByte = 0, safeLine = 0, startColByte = 0, newEndRow = 0, newEndColByte = 0;
-        long newVer = 0L;
+        int startByte = 0, newEndByte = 0, safeLine = 0, safeCol = 0, startColByte = 0;
+        long baseVer = 0L, newVer = 0L;
         lock.writeLock().lock();
         try {
             int oldTotalBytes = 0;
+            safeLine = lines.isEmpty() ? 0 : Math.max(0, Math.min(line, lines.size() - 1));
+            ContentLine target = lines.isEmpty() ? null : lines.get(safeLine);
+            safeCol = target != null ? Math.max(0, Math.min(column, target.length())) : 0;
             if (hasListeners) {
-                safeLine = lines.isEmpty() ? 0 : Math.max(0, Math.min(line, lines.size() - 1));
-                ContentLine target = lines.isEmpty() ? null : lines.get(safeLine);
-                int safeCol = target != null ? Math.max(0, Math.min(column, target.length())) : 0;
                 startColByte = target != null ? target.getUtf8ByteOffset(safeCol) : 0;
                 startByte = lines.isEmpty() ? 0 : queryUtf8PrefixSum(safeLine - 1) + startColByte;
                 oldTotalBytes = lines.isEmpty() ? 0 : queryUtf8PrefixSum(lines.size() - 1) - 1;
@@ -271,6 +289,7 @@ public final class Content implements CharSequence {
             insertInternal(line, column, text);
             modCount++;
             cachedFullText = null;
+            baseVer = version.get();
             // Bump version inside the write lock so readers holding readLock cannot pair
             // mutated lines with the previous version and reuse a stale CursorCache.
             newVer = version.incrementAndGet();
@@ -281,14 +300,29 @@ public final class Content implements CharSequence {
         } finally {
             lock.writeLock().unlock();
         }
+        ContentPosition charEnd = UndoStack.advancePosition(safeLine, safeCol, text.toString());
+        Utf8EditRecord utf8Record = null;
         if (hasListeners) {
             long rc = computeUtf8RowColDelta(safeLine, startColByte, text);
-            newEndRow = (int) (rc >>> 32);
-            newEndColByte = (int) (rc & 0xFFFFFFFFL);
-            notifyUtf8Edit(newVer - 1, newVer, startByte, startByte, newEndByte,
+            int newEndRow = (int) (rc >>> 32);
+            int newEndColByte = (int) (rc & 0xFFFFFFFFL);
+            utf8Record = new Utf8EditRecord(baseVer, newVer, startByte, startByte, newEndByte,
                     safeLine, startColByte, safeLine, startColByte, newEndRow, newEndColByte);
         }
-        notifyInsert(line, column, text);
+        ContentPosition resolvedBefore = beforeCursor != null ? beforeCursor : new ContentPosition(safeLine, safeCol);
+        ContentPosition resolvedAfter = afterCursor != null ? afterCursor : charEnd;
+        TextTransaction tx = new TextTransaction(
+                baseVer, newVer, safeOrigin,
+                safeLine, safeCol, safeLine, safeCol, charEnd.line, charEnd.column,
+                text.toString(), "", utf8Record, resolvedBefore, resolvedAfter);
+        this.lastTransaction = tx;
+        if (hasListeners) {
+            notifyUtf8Edit(baseVer, newVer, startByte, startByte, newEndByte,
+                    safeLine, startColByte, safeLine, startColByte,
+                    utf8Record.newEndRow, utf8Record.newEndColByte);
+            notifyInsert(line, column, text);
+            notifyTransaction(tx);
+        }
     }
 
     /**
@@ -298,19 +332,32 @@ public final class Content implements CharSequence {
      * on that line are removed. If the range spans multiple lines, those lines are merged.
      */
     public void delete(int startLine, int startColumn, int endLine, int endColumn) {
+        delete(startLine, startColumn, endLine, endColumn, EditOrigin.PROGRAMMATIC, null, null);
+    }
+
+    public void delete(int startLine, int startColumn, int endLine, int endColumn, @NonNull EditOrigin origin) {
+        delete(startLine, startColumn, endLine, endColumn, origin, null, null);
+    }
+
+    public void delete(int startLine, int startColumn, int endLine, int endColumn,
+                       @NonNull EditOrigin origin,
+                       @Nullable ContentPosition beforeCursor,
+                       @Nullable ContentPosition afterCursor) {
         if (startLine == endLine && startColumn == endColumn) return;
+        EditOrigin safeOrigin = origin != null ? origin : EditOrigin.PROGRAMMATIC;
         int deletedLength;
         boolean hasListeners = !listeners.isEmpty();
-        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
-        long newVer = 0L;
+        int sLine = 0, sCol = 0, sColByte = 0, startByte = 0, eLine = 0, eCol = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
+        long baseVer = 0L, newVer = 0L;
+        String deletedText = "";
         lock.writeLock().lock();
         try {
             int oldTotalBytes = 0;
-            if (hasListeners && !lines.isEmpty()) {
+            if (!lines.isEmpty()) {
                 sLine = Math.max(0, Math.min(startLine, lines.size() - 1));
                 eLine = Math.max(0, Math.min(endLine, lines.size() - 1));
-                int sCol = startColumn;
-                int eCol = endColumn;
+                sCol = startColumn;
+                eCol = endColumn;
                 if (sLine > eLine || (sLine == eLine && sCol > eCol)) {
                     int tl = sLine; sLine = eLine; eLine = tl;
                     int tc = sCol; sCol = eCol; eCol = tc;
@@ -319,11 +366,18 @@ public final class Content implements CharSequence {
                 ContentLine lastCl = lines.get(eLine);
                 sCol = Math.max(0, Math.min(sCol, firstCl.length()));
                 eCol = Math.max(0, Math.min(eCol, lastCl.length()));
-                sColByte = firstCl.getUtf8ByteOffset(sCol);
-                startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
-                eColByte = lastCl.getUtf8ByteOffset(eCol);
-                oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
-                oldTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                if (hasListeners) {
+                    sColByte = firstCl.getUtf8ByteOffset(sCol);
+                    startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
+                    eColByte = lastCl.getUtf8ByteOffset(eCol);
+                    oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
+                    oldTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                    int sOff = (int) bitQuery(sLine) + sCol;
+                    int eOff = (int) bitQuery(eLine) + eCol;
+                    if (eOff > sOff) {
+                        deletedText = getSubstringLocked(sOff, eOff);
+                    }
+                }
             }
             int startOffset = (int) bitQuery(startLine) + startColumn;
             int endOffset = (int) bitQuery(endLine) + endColumn;
@@ -331,6 +385,7 @@ public final class Content implements CharSequence {
             deleteInternal(startLine, startColumn, endLine, endColumn);
             modCount++;
             cachedFullText = null;
+            baseVer = version.get();
             newVer = version.incrementAndGet();
             if (hasListeners) {
                 int newTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
@@ -342,11 +397,25 @@ public final class Content implements CharSequence {
         } finally {
             lock.writeLock().unlock();
         }
+        Utf8EditRecord utf8Record = null;
         if (hasListeners) {
-            notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, newEndByte,
-                    sLine, sColByte, eLine, eColByte, sLine, Math.min(sColByte, Math.max(0, newEndByte - startByte + sColByte)));
+            int clampedNewColByte = Math.min(sColByte, Math.max(0, newEndByte - startByte + sColByte));
+            utf8Record = new Utf8EditRecord(baseVer, newVer, startByte, oldEndByte, newEndByte,
+                    sLine, sColByte, eLine, eColByte, sLine, clampedNewColByte);
         }
-        notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
+        ContentPosition resolvedBefore = beforeCursor != null ? beforeCursor : new ContentPosition(eLine, eCol);
+        ContentPosition resolvedAfter = afterCursor != null ? afterCursor : new ContentPosition(sLine, sCol);
+        TextTransaction tx = new TextTransaction(
+                baseVer, newVer, safeOrigin,
+                sLine, sCol, eLine, eCol, sLine, sCol,
+                "", deletedText, utf8Record, resolvedBefore, resolvedAfter);
+        this.lastTransaction = tx;
+        if (hasListeners) {
+            notifyUtf8Edit(baseVer, newVer, startByte, oldEndByte, newEndByte,
+                    sLine, sColByte, eLine, eColByte, sLine, utf8Record.newEndColByte);
+            notifyDelete(startLine, startColumn, endLine, endColumn, deletedLength);
+            notifyTransaction(tx);
+        }
     }
 
     /**
@@ -355,19 +424,34 @@ public final class Content implements CharSequence {
      */
     public void replace(int startLine, int startColumn, int endLine, int endColumn,
                         CharSequence newText) {
+        replace(startLine, startColumn, endLine, endColumn, newText, EditOrigin.PROGRAMMATIC, null, null);
+    }
+
+    public void replace(int startLine, int startColumn, int endLine, int endColumn,
+                        CharSequence newText, @NonNull EditOrigin origin) {
+        replace(startLine, startColumn, endLine, endColumn, newText, origin, null, null);
+    }
+
+    public void replace(int startLine, int startColumn, int endLine, int endColumn,
+                        CharSequence newText,
+                        @NonNull EditOrigin origin,
+                        @Nullable ContentPosition beforeCursor,
+                        @Nullable ContentPosition afterCursor) {
         int deletedLength;
         CharSequence safeNewText = newText != null ? newText : "";
+        EditOrigin safeOrigin = origin != null ? origin : EditOrigin.PROGRAMMATIC;
         boolean hasListeners = !listeners.isEmpty();
-        int sLine = 0, sColByte = 0, startByte = 0, eLine = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
-        long newVer = 0L;
+        int sLine = 0, sCol = 0, sColByte = 0, startByte = 0, eLine = 0, eCol = 0, eColByte = 0, oldEndByte = 0, newEndByte = 0;
+        long baseVer = 0L, newVer = 0L;
+        String deletedText = "";
         lock.writeLock().lock();
         try {
             int oldTotalBytes = 0;
-            if (hasListeners && !lines.isEmpty()) {
+            if (!lines.isEmpty()) {
                 sLine = Math.max(0, Math.min(startLine, lines.size() - 1));
                 eLine = Math.max(0, Math.min(endLine, lines.size() - 1));
-                int sCol = startColumn;
-                int eCol = endColumn;
+                sCol = startColumn;
+                eCol = endColumn;
                 if (sLine > eLine || (sLine == eLine && sCol > eCol)) {
                     int tl = sLine; sLine = eLine; eLine = tl;
                     int tc = sCol; sCol = eCol; eCol = tc;
@@ -376,11 +460,18 @@ public final class Content implements CharSequence {
                 ContentLine lastCl = lines.get(eLine);
                 sCol = Math.max(0, Math.min(sCol, firstCl.length()));
                 eCol = Math.max(0, Math.min(eCol, lastCl.length()));
-                sColByte = firstCl.getUtf8ByteOffset(sCol);
-                startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
-                eColByte = lastCl.getUtf8ByteOffset(eCol);
-                oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
-                oldTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                if (hasListeners) {
+                    sColByte = firstCl.getUtf8ByteOffset(sCol);
+                    startByte = queryUtf8PrefixSum(sLine - 1) + sColByte;
+                    eColByte = lastCl.getUtf8ByteOffset(eCol);
+                    oldEndByte = queryUtf8PrefixSum(eLine - 1) + eColByte;
+                    oldTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
+                    int sOff = (int) bitQuery(sLine) + sCol;
+                    int eOff = (int) bitQuery(eLine) + eCol;
+                    if (eOff > sOff) {
+                        deletedText = getSubstringLocked(sOff, eOff);
+                    }
+                }
             }
             int startOffset = (int) bitQuery(startLine) + startColumn;
             int endOffset = (int) bitQuery(endLine) + endColumn;
@@ -389,6 +480,7 @@ public final class Content implements CharSequence {
             insertInternal(startLine, startColumn, safeNewText);
             modCount++;
             cachedFullText = null;
+            baseVer = version.get();
             newVer = version.incrementAndGet();
             if (hasListeners) {
                 int newTotalBytes = queryUtf8PrefixSum(lines.size() - 1) - 1;
@@ -400,15 +492,31 @@ public final class Content implements CharSequence {
         } finally {
             lock.writeLock().unlock();
         }
+        String insertedStr = safeNewText.toString();
+        ContentPosition newEndPos = UndoStack.advancePosition(sLine, sCol, insertedStr);
+        Utf8EditRecord utf8Record = null;
         if (hasListeners) {
             long rc = computeUtf8RowColDelta(sLine, sColByte, safeNewText);
             int newEndRow = (int) (rc >>> 32);
             int newEndColByte = (int) (rc & 0xFFFFFFFFL);
-            notifyUtf8Edit(newVer - 1, newVer, startByte, oldEndByte, newEndByte,
+            utf8Record = new Utf8EditRecord(baseVer, newVer, startByte, oldEndByte, newEndByte,
                     sLine, sColByte, eLine, eColByte, newEndRow, newEndColByte);
         }
-        // Notify listeners of the atomic replacement once both delete and insert have settled
-        notifyReplace(startLine, startColumn, endLine, endColumn, Math.max(0, deletedLength), safeNewText);
+        ContentPosition resolvedBefore = beforeCursor != null ? beforeCursor : new ContentPosition(eLine, eCol);
+        ContentPosition resolvedAfter = afterCursor != null ? afterCursor : newEndPos;
+        TextTransaction tx = new TextTransaction(
+                baseVer, newVer, safeOrigin,
+                sLine, sCol, eLine, eCol, newEndPos.line, newEndPos.column,
+                insertedStr, deletedText, utf8Record, resolvedBefore, resolvedAfter);
+        this.lastTransaction = tx;
+        if (hasListeners) {
+            notifyUtf8Edit(baseVer, newVer, startByte, oldEndByte, newEndByte,
+                    sLine, sColByte, eLine, eColByte,
+                    utf8Record.newEndRow, utf8Record.newEndColByte);
+            // Notify listeners of the atomic replacement once both delete and insert have settled
+            notifyReplace(startLine, startColumn, endLine, endColumn, Math.max(0, deletedLength), safeNewText);
+            notifyTransaction(tx);
+        }
     }
 
     /**
@@ -566,11 +674,19 @@ public final class Content implements CharSequence {
      * <p>O(1) via the cumulative length index.
      */
     public int flatOffset(ContentPosition pos) {
+        return flatOffset(pos.line, pos.column);
+    }
+
+    /**
+     * Converts raw {@code (line, column)} coordinates to a flat character offset without allocating
+     * a {@link ContentPosition}.
+     */
+    public int flatOffset(int line, int col) {
         lock.readLock().lock();
         try {
-            int lineIdx = Math.max(0, Math.min(pos.line, lines.size() - 1));
-            int col = Math.max(0, Math.min(pos.column, lines.get(lineIdx).length()));
-            return (int) bitQuery(lineIdx) + col;
+            int lineIdx = Math.max(0, Math.min(line, lines.size() - 1));
+            int safeCol = Math.max(0, Math.min(col, lines.get(lineIdx).length()));
+            return (int) bitQuery(lineIdx) + safeCol;
         } finally {
             lock.readLock().unlock();
         }
@@ -1134,6 +1250,17 @@ public final class Content implements CharSequence {
             }
         }
         return (((long) row) << 32) | (colByte & 0xFFFFFFFFL);
+    }
+
+    @Nullable
+    public TextTransaction getLastTransaction() {
+        return lastTransaction;
+    }
+
+    private void notifyTransaction(@NonNull TextTransaction transaction) {
+        for (ContentChangeListener l : listeners) {
+            l.onTransaction(transaction);
+        }
     }
 
     private void notifyInsert(int line, int col, CharSequence text) {

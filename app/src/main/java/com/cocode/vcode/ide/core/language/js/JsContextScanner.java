@@ -321,11 +321,11 @@ public final class JsContextScanner {
         if (pos <= 0) return null;
 
         LexicalAnalysis state = analyzeLexicalState(text, pos);
-        if (state.openQuote == '`') {
-            return new JsContext(ContextType.STRING_OR_COMMENT, word, -1, null, null, false, null, true, false, true);
-        }
         if (state.insideTemplateExpr) {
             return null;
+        }
+        if (state.openQuote == '`') {
+            return new JsContext(ContextType.STRING_OR_COMMENT, word, -1, null, null, false, null, true, false, true);
         }
         if (state.openQuote != '\'' && state.openQuote != '"') {
             return null;

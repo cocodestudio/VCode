@@ -5,21 +5,21 @@ import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Static definitions of HTML tags, attributes, event handlers, and entities.
  * Delegates to unified {@link HtmlSpecification} loaded via {@link StaticCompletionLoader}.
  */
 public class HtmlDefinitions {
-    public static final List<CompletionItem> GLOBAL_ATTRS = new ArrayList<>();
-    public static final List<CompletionItem> EVENT_ATTRS = new ArrayList<>();
-    public static final List<CompletionItem> DOCTYPE_ITEMS = new ArrayList<>();
-    public static final List<CompletionItem> ENTITY_ITEMS = new ArrayList<>();
-    public static final Map<String, String[]> ATTR_VALUES = new HashMap<>();
+    public static final List<CompletionItem> GLOBAL_ATTRS = new CopyOnWriteArrayList<>();
+    public static final List<CompletionItem> EVENT_ATTRS = new CopyOnWriteArrayList<>();
+    public static final List<CompletionItem> DOCTYPE_ITEMS = new CopyOnWriteArrayList<>();
+    public static final List<CompletionItem> ENTITY_ITEMS = new CopyOnWriteArrayList<>();
+    public static final Map<String, String[]> ATTR_VALUES = new ConcurrentHashMap<>();
     private static final Object LOCK = new Object();
     private static volatile boolean initialized = false;
 
@@ -90,21 +90,24 @@ public class HtmlDefinitions {
         return ATTR_VALUES.get(lowerAttr);
     }
 
-    public static synchronized void loadHtmlDefinitions() {
-        GLOBAL_ATTRS.clear();
-        EVENT_ATTRS.clear();
-        DOCTYPE_ITEMS.clear();
-        ENTITY_ITEMS.clear();
-        ATTR_VALUES.clear();
+    public static void loadHtmlDefinitions() {
+        synchronized (LOCK) {
+            GLOBAL_ATTRS.clear();
+            EVENT_ATTRS.clear();
+            DOCTYPE_ITEMS.clear();
+            ENTITY_ITEMS.clear();
+            ATTR_VALUES.clear();
 
-        HtmlSpecification spec = StaticCompletionLoader.getHtmlSpecification();
-        if (spec != null) {
-            GLOBAL_ATTRS.addAll(spec.globalAttributeItems);
-            GLOBAL_ATTRS.addAll(spec.eventAttributeItems);
-            EVENT_ATTRS.addAll(spec.eventAttributeItems);
-            DOCTYPE_ITEMS.addAll(spec.doctypeItems);
-            ENTITY_ITEMS.addAll(spec.entityItems);
-            ATTR_VALUES.putAll(spec.attributeValues);
+            HtmlSpecification spec = StaticCompletionLoader.getHtmlSpecification();
+            if (spec != null) {
+                GLOBAL_ATTRS.addAll(spec.globalAttributeItems);
+                GLOBAL_ATTRS.addAll(spec.eventAttributeItems);
+                EVENT_ATTRS.addAll(spec.eventAttributeItems);
+                DOCTYPE_ITEMS.addAll(spec.doctypeItems);
+                ENTITY_ITEMS.addAll(spec.entityItems);
+                ATTR_VALUES.putAll(spec.attributeValues);
+            }
+            initialized = true;
         }
     }
 }

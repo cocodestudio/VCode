@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.widget.PopupWindow;
 import android.widget.Toast;
 
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.widget.TooltipCompat;
 
 import com.cocode.vcode.ide.R;
@@ -41,6 +42,13 @@ public class LspNavigationToolbar {
     private int probeGeneration = 0;
     // Track the offset that the current popup is displaying for
     private int currentOffset = -1;
+
+    @VisibleForTesting
+    protected LspNavigationToolbar() {
+        this.context = null;
+        this.binding = null;
+        this.popupWindow = null;
+    }
 
     public LspNavigationToolbar(Context context) {
         this.context = context;

@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.editor.text;
 
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+
 /**
  * Observer interface for structural changes to a {@link Content} document.
  *
@@ -75,5 +77,12 @@ public interface ContentChangeListener {
                             int startRow, int startColByte,
                             int oldEndRow, int oldEndColByte,
                             int newEndRow, int newEndColByte) {
+    }
+
+    /**
+     * Delivers the immutable {@link TextTransaction} (including {@link EditOrigin}, pre/post
+     * coordinates, cursor snapshots, and UTF-8 delta) immediately after a mutation completes.
+     */
+    default void onTransaction(@NonNull TextTransaction transaction) {
     }
 }

@@ -502,7 +502,8 @@ public class JsParser {
                 int paramStart = stream.tokenStart[i];
                 i = skipToken(stream, i);
                 int endOffset = getOffset(stream, source, i);
-                tree.addNode(JsSyntaxTree.N_PARAM, paramStart, endOffset, catchNode, paramName);
+                int paramNode = tree.addNode(JsSyntaxTree.N_PARAM, paramStart, endOffset, catchNode, paramName);
+                tree.nodeTypeAnn[paramNode] = "@ERROR";
             } else if (i < stream.length && stream.types[i] == TokenStream.TK_PUNCT &&
                     (source.charAt(stream.tokenStart[i]) == '{' || source.charAt(stream.tokenStart[i]) == '[')) {
                 char open = source.charAt(stream.tokenStart[i]);

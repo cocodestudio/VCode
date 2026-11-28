@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.editor.text.ContentLine;
+import com.cocode.vcode.ide.core.editor.text.Utf8EditRecord;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 
 import java.io.Closeable;
@@ -57,7 +58,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     private volatile String fallbackBufferUri;
 
     private final Object editQueueLock = new Object();
-    private final List<TreeSitterSyntaxParser.Utf8EditRecord> pendingEdits = new ArrayList<>();
+    private final List<Utf8EditRecord> pendingEdits = new ArrayList<>();
     private Content attachedContent;
     private ContentChangeListener editListener;
 
@@ -499,12 +500,12 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
                 return;
             }
             if (!pendingEdits.isEmpty()) {
-                TreeSitterSyntaxParser.Utf8EditRecord last = pendingEdits.get(pendingEdits.size() - 1);
+                Utf8EditRecord last = pendingEdits.get(pendingEdits.size() - 1);
                 if (last.toVersion != fromVersion) {
                     pendingEdits.clear();
                 }
             }
-            pendingEdits.add(new TreeSitterSyntaxParser.Utf8EditRecord(
+            pendingEdits.add(new Utf8EditRecord(
                     fromVersion, toVersion,
                     startByte, oldEndByte, newEndByte,
                     startRow, startColByte,
@@ -526,7 +527,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
         if (closed) {
             return null;
         }
-        List<TreeSitterSyntaxParser.Utf8EditRecord> editsSnapshot;
+        List<Utf8EditRecord> editsSnapshot;
         synchronized (editQueueLock) {
             if (pendingEdits.isEmpty()) {
                 editsSnapshot = null;

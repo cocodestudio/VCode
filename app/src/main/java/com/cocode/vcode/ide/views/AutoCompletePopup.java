@@ -14,6 +14,7 @@ import android.widget.PopupWindow;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -59,6 +60,15 @@ public class AutoCompletePopup {
     private List<CompletionItem> baseItems = new ArrayList<>();
     private int initialShowCursorOffset = 0;
     private String initialPrefix = "";
+
+    @VisibleForTesting
+    protected AutoCompletePopup() {
+        this.context = null;
+        this.popupWindow = null;
+        this.dismissListener = () -> {};
+        this.adapter = null;
+        this.binding = null;
+    }
 
     public AutoCompletePopup(Context context) {
         this.context = context;
@@ -321,10 +331,25 @@ public class AutoCompletePopup {
             // HTML/XML tag snippet starting with '<' (e.g. <h2>$0</h2> replacing <h2): adjust initial replace length with delta
             int initLen = Math.max(0, item.getInitialReplaceLength());
             item.setReplaceLength(Math.max(0, initLen + delta));
+        } else if (hasLeadingDelimiterReplace(item, prefixLen)) {
+            int initLen = Math.max(0, item.getInitialReplaceLength());
+            item.setReplaceLength(Math.max(0, initLen + delta));
         } else {
             // Standard identifier / member completion: update replacement length to match prefix length
             item.setReplaceLength(prefixLen);
         }
+    }
+
+    private static boolean hasLeadingDelimiterReplace(@NonNull CompletionItem item, int prefixLen) {
+        if (item.getInitialReplaceLength() <= prefixLen) {
+            return false;
+        }
+        String insert = item.getEffectiveInsertText();
+        if (insert == null || insert.isEmpty()) {
+            return false;
+        }
+        char first = insert.charAt(0);
+        return first == '.' || first == '#' || first == '@' || first == '&' || first == '<';
     }
 
     /**

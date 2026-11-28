@@ -472,9 +472,13 @@ public class WorkspaceIndexService {
                             if (!matchesBroadenedQueryFilter(keyPrefix, entry)) {
                                 continue;
                             }
-                            if (catalog != null && root != null && entry.getFileId() > 0) {
+                            if (catalog != null && entry.getFileId() > 0) {
                                 String relPath = catalog.getPathForFileId(entry.getFileId());
-                                if (relPath != null) {
+                                if (relPath == null || catalog.getSegmentIdForFileId(entry.getFileId()) <= 0) {
+                                    // File was removed or invalidated in catalog; skip stale segment entry.
+                                    continue;
+                                }
+                                if (root != null) {
                                     File openCandidate = new File(root, relPath);
                                     if (hasLiveModifiedDocument(openCandidate)) {
                                         continue; // Live buffer already merged above
@@ -2925,6 +2929,7 @@ public class WorkspaceIndexService {
         purgeMapDirectoryEntries(fileCssVariables, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(fileJsSymbols, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(fileJsGlobals, dirPath, dirCanon, dirUriPrefix);
+        purgeMapDirectoryEntries(fileLiveIndexEntries, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(docExtractedHashes, dirPath, dirCanon, dirUriPrefix);
         purgeMapDirectoryEntries(jsFileExports, dirPath, dirCanon, dirUriPrefix);
 
@@ -3145,12 +3150,30 @@ public class WorkspaceIndexService {
         try {
             String content = (currentContent != null) ? currentContent : FileUtils.readFile(file);
             if (content != null) {
-                TokenStream tokens = JsLexer.tokenize(content);
-                JsSyntaxTree tree = JsParser.parseFull(content, tokens);
-                if (tree != null) {
-                    tree.buildNodesByOffset();
+                JsSyntaxTree tree = null;
+                ScopeTree scopeTree = null;
+                String lowerName = file.getName().toLowerCase(Locale.ROOT);
+                String langId = (lowerName.endsWith(".ts") || lowerName.endsWith(".tsx")) ? "typescript" : "javascript";
+                if (NativeTreeSitterBridge.isAvailable()) {
+                    TextSnapshot parseSnap = new TextSnapshot(uri, Math.max(1, doc != null ? doc.getVersion() : 1), langId, content);
+                    try (CstLease lease = SyntaxTreeManager.getInstance().acquireOrParse(uri, parseSnap, null)) {
+                        if (lease != null && !lease.isClosed()) {
+                            tree = lease.getJsSyntaxTree();
+                            scopeTree = lease.getScopeTree();
+                        }
+                    } catch (Throwable ignored) {
+                    }
                 }
-                ScopeTree scopeTree = ScopeTree.build(tree);
+                TokenStream tokens = JsLexer.tokenize(content);
+                if (tree == null) {
+                    tree = JsParser.parseFull(content, tokens);
+                    if (tree != null) {
+                        tree.buildNodesByOffset();
+                    }
+                    scopeTree = ScopeTree.build(tree);
+                } else if (scopeTree == null) {
+                    scopeTree = ScopeTree.build(tree);
+                }
                 ParseResult pr = new ParseResult(file, content, tokens, tree, scopeTree, ParseResult.MODE_FULL);
                 updateParseResult(uri, pr);
                 List<SymbolEntry> syms = SymbolExtractor.extractJsSymbolsFromTree(uri, content, tree);
@@ -3311,16 +3334,29 @@ public class WorkspaceIndexService {
     }
 
     public List<String> getAllUris() {
-        Set<String> set = new HashSet<>();
+        Set<String> set = new java.util.LinkedHashSet<>();
+        Set<String> seenCanonical = new HashSet<>();
         for (String uri : documents.keySet()) {
             String canon = canonicalize(uri);
-            if (canon != null) set.add(canon);
+            if (canon != null && seenCanonical.add(resolveCanonicalFileKey(canon))) {
+                set.add(canon);
+            }
         }
         for (String uri : fileSymbols.keySet()) {
             String canon = canonicalize(uri);
-            if (canon != null) set.add(canon);
+            if (canon != null && seenCanonical.add(resolveCanonicalFileKey(canon))) {
+                set.add(canon);
+            }
         }
         return new ArrayList<>(set);
+    }
+
+    private static String resolveCanonicalFileKey(String path) {
+        try {
+            return new File(path).getCanonicalPath();
+        } catch (Exception e) {
+            return path;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -3705,8 +3741,6 @@ public class WorkspaceIndexService {
             if (canRead) {
                 indexJsFile(file);
                 map = fileJsSymbols.get(pathKey);
-            } else {
-                fileJsSymbols.put(pathKey, Collections.emptyMap());
             }
         }
         return map != null ? new LinkedHashMap<>(map) : Collections.emptyMap();
@@ -5643,7 +5677,8 @@ public class WorkspaceIndexService {
                 int tagEnd = html.indexOf('>', p + 7);
                 if (tagEnd == -1) break;
                 String tag = html.substring(p, tagEnd);
-                if (!tag.toLowerCase(Locale.US).contains("src=")) {
+                String lowerTag = tag.toLowerCase(Locale.US);
+                if (!lowerTag.contains("src=") && !isModuleScriptTag(lowerTag)) {
                     int contentStart = tagEnd + 1;
                     int closeIdx = indexOfIgnoreCaseStatic(html, "</script", contentStart);
                     if (closeIdx > contentStart) {
@@ -5656,6 +5691,27 @@ public class WorkspaceIndexService {
             }
             p++;
         }
+    }
+
+    private static boolean isModuleScriptTag(String lowerTag) {
+        if (lowerTag == null) return false;
+        int typeIdx = lowerTag.indexOf("type");
+        while (typeIdx >= 0) {
+            boolean leftOk = typeIdx == 0 || Character.isWhitespace(lowerTag.charAt(typeIdx - 1));
+            int afterName = typeIdx + 4;
+            if (leftOk && afterName < lowerTag.length()) {
+                int p = afterName;
+                while (p < lowerTag.length() && Character.isWhitespace(lowerTag.charAt(p))) p++;
+                if (p < lowerTag.length() && lowerTag.charAt(p) == '=') {
+                    p++;
+                    while (p < lowerTag.length() && Character.isWhitespace(lowerTag.charAt(p))) p++;
+                    if (p < lowerTag.length() && (lowerTag.charAt(p) == '"' || lowerTag.charAt(p) == '\'')) p++;
+                    return lowerTag.regionMatches(p, "module", 0, 6);
+                }
+            }
+            typeIdx = lowerTag.indexOf("type", typeIdx + 4);
+        }
+        return false;
     }
 
     public static void addOrMergeJsSymbol(Map<String, CompletionItem> result, String key, String label, String insertText, String origin, CompletionItem.Type type) {

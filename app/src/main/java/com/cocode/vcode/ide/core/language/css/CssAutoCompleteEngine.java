@@ -222,17 +222,18 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         if (line.endsWith(">") || trimmed.endsWith("{") || trimmed.endsWith("}")) {
             return Collections.emptyList();
         }
-        if (word.isEmpty()) {
-            if (cursorPos > 0 && fullText.charAt(cursorPos - 1) == '(' && !isInsideVar(fullText, cursorPos)) {
-                return Collections.emptyList();
-            }
-        }
-
         CssContextScanner.CssContext ctx;
         try (CstLease lease = acquireActiveCstLease(fullText, "css")) {
             ctx = (lease != null && lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable())
                     ? CstContextResolver.resolveCssContextFromLease(lease, fullText, cursorPos, isInlineStyle)
                     : CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+        }
+        if (word.isEmpty()) {
+            if (cursorPos > 0 && fullText.charAt(cursorPos - 1) == '('
+                    && !isInsideVar(fullText, cursorPos)
+                    && ctx.type != CssContextScanner.ContextType.MEDIA_FEATURE) {
+                return Collections.emptyList();
+            }
         }
         if (ctx.isInsideComment) {
             return Collections.emptyList();

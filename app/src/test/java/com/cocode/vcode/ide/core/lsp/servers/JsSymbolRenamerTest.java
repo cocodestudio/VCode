@@ -338,4 +338,39 @@ public class JsSymbolRenamerTest {
             assertEquals("count", code.substring(start, end));
         }
     }
+
+    @Test
+    public void testRenameOrderThisPropertyAndTsInterfaceViaWorkspaceLocations() {
+        String classCode =
+                "class Order {\n" +
+                "  constructor(code) {\n" +
+                "    this.code = code;\n" +
+                "  }\n" +
+                "  getTag() {\n" +
+                "    return this.code;\n" +
+                "  }\n" +
+                "}\n" +
+                "class Invoice {\n" +
+                "  constructor(code) {\n" +
+                "    this.code = code;\n" +
+                "  }\n" +
+                "}\n";
+        TextSnapshot classDoc = new TextSnapshot("/app_order.js", 1, "javascript", classCode);
+        LspPosition classPos = SymbolExtractor.offsetToPosition(classCode, classCode.indexOf("this.code") + 7);
+        List<LspLocation> classLocs = JsSymbolRenamer.renameWorkspaceLocations(classDoc, classPos);
+        assertEquals("Expected Order constructor this.code and getTag this.code only", 2, classLocs.size());
+
+        String tsCode =
+                "interface AccountInfo {\n" +
+                "  id: string;\n" +
+                "}\n" +
+                "type AccountList = AccountInfo[];\n" +
+                "function formatAcc(acc: AccountInfo): AccountInfo {\n" +
+                "  return acc;\n" +
+                "}\n";
+        TextSnapshot tsDoc = new TextSnapshot("/rename_check.ts", 1, "typescript", tsCode);
+        LspPosition tsPos = SymbolExtractor.offsetToPosition(tsCode, tsCode.indexOf("AccountInfo") + 4);
+        List<LspLocation> tsLocs = JsSymbolRenamer.renameWorkspaceLocations(tsDoc, tsPos);
+        assertEquals("Expected all 4 AccountInfo occurrences", 4, tsLocs.size());
+    }
 }

@@ -4,6 +4,7 @@ import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.Test;
 
+import java.io.File;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -987,6 +988,53 @@ public class JsDotCompletionTest extends BaseJsAstTest {
         String unclosed = "const s = \"Math.r";
         List<CompletionItem> unclosedItems = getCompletions(unclosed, unclosed.length());
         assertTrue("Dot inside unclosed string literal must produce no completions", unclosedItems.isEmpty());
+    }
+
+    @Test
+    public void testDomEventTargetStyleChaining() {
+        String code = "document.addEventListener('click', (ev) => {\n  ev.target.style.\n});\n";
+        int pos = code.indexOf("ev.target.style.") + "ev.target.style.".length();
+        List<CompletionItem> items = getCompletions(code, pos);
+        assertTrue("Expected backgroundColor on ev.target.style.", hasCompletion(items, "backgroundColor"));
+        assertTrue("Expected setProperty on ev.target.style.", hasCompletion(items, "setProperty"));
+    }
+
+    @Test
+    public void testLowercaseSetVariableNotShadowedByStaticSet() {
+        String code = "const set = new Set();\nset.\n";
+        int pos = code.indexOf("set.") + 4;
+        List<CompletionItem> items = getCompletions(code, pos);
+        assertTrue("Expected Set.prototype.add on `set = new Set()`", hasCompletion(items, "add"));
+        assertTrue("Expected Set.prototype.has on `set = new Set()`", hasCompletion(items, "has"));
+        assertTrue("Expected Set.prototype.size on `set = new Set()`", hasCompletion(items, "size"));
+    }
+
+    @Test
+    public void testAsyncAwaitAndThenPromiseUnwrapping() {
+        String awaitCode = "async function fetchSession() { return { token: 'xyz', expiresIn: 3600 }; }\n"
+                + "async function init() {\n  const s = await fetchSession();\n  s.\n}\n";
+        int awaitPos = awaitCode.indexOf("s.") + 2;
+        List<CompletionItem> awaitItems = getCompletions(awaitCode, awaitPos);
+        assertTrue("Expected token on `const s = await fetchSession()`", hasCompletion(awaitItems, "token"));
+        assertTrue("Expected expiresIn on `const s = await fetchSession()`", hasCompletion(awaitItems, "expiresIn"));
+
+        String thenCode = "async function fetchSession() { return { token: 'xyz', expiresIn: 3600 }; }\n"
+                + "fetchSession().then(res => res.);\n";
+        int thenPos = thenCode.indexOf("res.") + 4;
+        List<CompletionItem> thenItems = getCompletions(thenCode, thenPos);
+        assertTrue("Expected token inside fetchSession().then(res => res.)", hasCompletion(thenItems, "token"));
+        assertTrue("Expected expiresIn inside fetchSession().then(res => res.)", hasCompletion(thenItems, "expiresIn"));
+    }
+
+    @Test
+    public void testTypeScriptTupleIndexingPreservesPerSlotType() {
+        String code = "const pair: [string, number] = ['a', 1];\npair[1].\n";
+        int pos = code.indexOf("pair[1].") + 8;
+        JsAutoCompleteEngine tsEngine = new JsAutoCompleteEngine(null);
+        tsEngine.setCurrentFile(new File("tuple_test.ts"));
+        List<CompletionItem> items = tsEngine.getSuggestions(code, pos);
+        assertTrue("Expected Number.prototype.toFixed on tuple index 1", hasCompletion(items, "toFixed"));
+        assertFalse("Must not leak String.prototype.charAt onto tuple index 1 (number)", hasCompletion(items, "charAt"));
     }
 
     private boolean hasPort(List<CompletionItem> items, String label) {

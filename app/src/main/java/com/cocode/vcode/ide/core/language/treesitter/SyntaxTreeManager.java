@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.language.treesitter;
 
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.editor.text.Utf8EditRecord;
 import com.cocode.vcode.ide.core.language.TextSource;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
@@ -130,14 +131,14 @@ public final class SyntaxTreeManager {
     @Nullable
     public CstLease onDocumentChanged(@NonNull String uri,
                                       @NonNull TextSnapshot snapshot,
-                                      @Nullable List<TreeSitterSyntaxParser.Utf8EditRecord> edits) {
+                                      @Nullable List<Utf8EditRecord> edits) {
         return onDocumentChanged(uri, snapshot, edits, null);
     }
 
     @Nullable
     public CstLease onDocumentChanged(@NonNull String uri,
                                       @NonNull TextSnapshot snapshot,
-                                      @Nullable List<TreeSitterSyntaxParser.Utf8EditRecord> edits,
+                                      @Nullable List<Utf8EditRecord> edits,
                                       @Nullable CancellationToken token) {
         if (shutDown) {
             return null;
@@ -164,9 +165,9 @@ public final class SyntaxTreeManager {
     public CstLease onDocumentChanged(@NonNull String uri,
                                       @NonNull TextSnapshot snapshot,
                                       @Nullable DocumentStore.EditDiff diff) {
-        List<TreeSitterSyntaxParser.Utf8EditRecord> edits = null;
+        List<Utf8EditRecord> edits = null;
         if (diff != null && snapshot != null) {
-            TreeSitterSyntaxParser.Utf8EditRecord record = toUtf8EditRecord(snapshot, diff);
+            Utf8EditRecord record = toUtf8EditRecord(snapshot, diff);
             if (record != null) {
                 edits = Collections.singletonList(record);
             }
@@ -269,9 +270,9 @@ public final class SyntaxTreeManager {
                     return lease;
                 }
             }
-            List<TreeSitterSyntaxParser.Utf8EditRecord> edits = null;
+            List<Utf8EditRecord> edits = null;
             if (pendingDiff != null) {
-                TreeSitterSyntaxParser.Utf8EditRecord rec = toUtf8EditRecord(snapshot, pendingDiff);
+                Utf8EditRecord rec = toUtf8EditRecord(snapshot, pendingDiff);
                 if (rec != null) {
                     edits = Collections.singletonList(rec);
                 }
@@ -308,7 +309,7 @@ public final class SyntaxTreeManager {
     public CstLease acquireForContent(@NonNull String uri,
                                       @NonNull String languageId,
                                       @NonNull Content content,
-                                      @Nullable List<TreeSitterSyntaxParser.Utf8EditRecord> pendingEdits) {
+                                      @Nullable List<Utf8EditRecord> pendingEdits) {
         if (shutDown) {
             return null;
         }
@@ -345,7 +346,7 @@ public final class SyntaxTreeManager {
             long actualVersion = contentSnap.getVersion();
             TextSnapshot snapshot = new TextSnapshot(key, (int) Math.min(Integer.MAX_VALUE, actualVersion), languageId, resolvedText);
 
-            List<TreeSitterSyntaxParser.Utf8EditRecord> editsToApply = null;
+            List<Utf8EditRecord> editsToApply = null;
             if (current != null
                     && pendingEdits != null
                     && !pendingEdits.isEmpty()
@@ -411,7 +412,7 @@ public final class SyntaxTreeManager {
     private CstHandle parseHandleLocked(@NonNull DocumentTreeSlot slot,
                                         @NonNull String canonicalUri,
                                         @NonNull TextSnapshot snapshot,
-                                        @Nullable List<TreeSitterSyntaxParser.Utf8EditRecord> edits,
+                                        @Nullable List<Utf8EditRecord> edits,
                                         @Nullable CancellationToken token) {
         String text = snapshot.getText();
         return parseHandleLocked(slot, canonicalUri, snapshot, snapshot.getVersion(), text, edits, token);
@@ -423,7 +424,7 @@ public final class SyntaxTreeManager {
                                         @NonNull TextSnapshot snapshot,
                                         long version,
                                         @NonNull String text,
-                                        @Nullable List<TreeSitterSyntaxParser.Utf8EditRecord> edits,
+                                        @Nullable List<Utf8EditRecord> edits,
                                         @Nullable CancellationToken token) {
         if (token != null && token.isCancelled()) {
             return null;
@@ -502,7 +503,7 @@ public final class SyntaxTreeManager {
                     }
                 }
                 for (int i = 0; i < edits.size(); i++) {
-                    TreeSitterSyntaxParser.Utf8EditRecord e = edits.get(i);
+                    Utf8EditRecord e = edits.get(i);
                     NativeTreeSitterBridge.nativeEditTree(
                             baseTreePtr,
                             e.startByte, e.oldEndByte, e.newEndByte,
@@ -727,7 +728,7 @@ public final class SyntaxTreeManager {
     }
 
     @Nullable
-    private static TreeSitterSyntaxParser.Utf8EditRecord toUtf8EditRecord(@NonNull TextSnapshot snapshot,
+    private static Utf8EditRecord toUtf8EditRecord(@NonNull TextSnapshot snapshot,
                                                                          @NonNull DocumentStore.EditDiff diff) {
         try {
             // Snapshot-only replacements omit deleted/inserted payloads and must trigger a full parse
@@ -787,7 +788,7 @@ public final class SyntaxTreeManager {
 
             long toVer = snapshot.getVersion();
             long fromVer = Math.max(0L, toVer - 1L);
-            return new TreeSitterSyntaxParser.Utf8EditRecord(
+            return new Utf8EditRecord(
                     fromVer, toVer,
                     startByte, oldEndByte, newEndByte,
                     startRow, startColByte,

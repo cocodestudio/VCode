@@ -896,9 +896,18 @@ public final class UserlandBootstrapManager {
         boolean bashIsElf = isElfBinaryInPrefix(prefixDir, bashFile);
 
         if (shIsElf && !bashIsElf) {
-            // Linux rootfs has sh (e.g. Alpine Busybox). Link bash -> sh
+            File shResolved = resolveGuestFile(prefixDir, shFile);
+            boolean shIsBusybox = shResolved != null && "busybox".equals(shResolved.getName());
             UserlandTarExtractor.deleteOrUnlink(bashFile);
-            UserlandTarExtractor.createSymlink("sh", bashFile);
+            if (shIsBusybox) {
+                // Alpine BusyBox has no "bash" applet (symlink bash -> sh exits with "bash: applet not found").
+                try (FileWriter writer = new FileWriter(bashFile)) {
+                    writer.write("#!/bin/sh\nexec /bin/sh \"$@\"\n");
+                }
+                bashFile.setExecutable(true, false);
+            } else {
+                UserlandTarExtractor.createSymlink("sh", bashFile);
+            }
         } else if (bashIsElf && !shIsElf) {
             // Linux rootfs has bash. Link sh -> bash
             UserlandTarExtractor.deleteOrUnlink(shFile);
@@ -918,11 +927,16 @@ public final class UserlandBootstrapManager {
                         }
                     }
                 }
-                if (bashFile.exists() && !bashFile.canExecute()) {
+                // Replace any bash -> sh symlink pointing to /system/bin/sh with an executable
+                // wrapper script so Android's mksh/toybox never sees argv[0]="bash" ("applet not found").
+                if (isSymbolicLinkSafe(bashFile) || (bashFile.exists() && !isValidHostShellTarget(bashFile))) {
                     UserlandTarExtractor.deleteOrUnlink(bashFile);
                 }
                 if (!bashFile.exists()) {
-                    UserlandTarExtractor.createSymlink("sh", bashFile);
+                    try (FileWriter writer = new FileWriter(bashFile)) {
+                        writer.write("#!/system/bin/sh\nexec /system/bin/sh \"$@\"\n");
+                    }
+                    bashFile.setExecutable(true, false);
                 }
             } else {
                 if (!shFile.exists()) {
@@ -1114,6 +1128,22 @@ public final class UserlandBootstrapManager {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    /**
+     * Rejects symlinks whose canonical target is a system binary with a different applet name
+     * (e.g. $PREFIX/bin/bash -> sh -> /system/bin/sh, where argv[0]="bash" triggers "applet not found").
+     */
+    private static boolean isValidHostShellTarget(@NonNull File candidate) {
+        try {
+            File canonical = candidate.getCanonicalFile();
+            String canonPath = canonical.getAbsolutePath();
+            if (canonPath.startsWith("/system/") || canonPath.startsWith("/apex/") || canonPath.startsWith("/vendor/")) {
+                return candidate.getName().equals(canonical.getName());
+            }
+        } catch (IOException ignored) {
+        }
+        return true;
     }
 
     /**
@@ -1573,11 +1603,12 @@ public final class UserlandBootstrapManager {
             return packagedSh;
         }
 
-        // Check if userland contains a Bionic bash or sh ELF runnable via the system dynamic linker
+        // Check if userland contains a Bionic bash or sh ELF runnable via the system dynamic linker.
+        // Skip symlinks whose canonical target is a different system applet (e.g. bash -> /system/bin/sh).
         File prefixDir = getPrefixDir(context);
         for (String shellName : new String[]{"bash", "sh"}) {
             File candidate = resolveUserlandBinary(context, shellName);
-            if (candidate != null && isValidElfExecutable(candidate)) {
+            if (candidate != null && isValidElfExecutable(candidate) && isValidHostShellTarget(candidate)) {
                 ensureTargetExecutable(prefixDir, candidate);
                 if (Build.VERSION.SDK_INT < 29) {
                     List<String> direct = new ArrayList<>();
@@ -1865,12 +1896,12 @@ public final class UserlandBootstrapManager {
             File prefixDir = new File(prefixPath);
             File containerSh = new File(prefixDir, "bin/sh");
             File containerBash = new File(prefixDir, "bin/bash");
-            if (isElfBinaryInPrefix(prefixDir, containerBash)) {
+            File bashResolved = resolveGuestFile(prefixDir, containerBash);
+            boolean bashIsBusybox = bashResolved != null && "busybox".equals(bashResolved.getName());
+            if (!bashIsBusybox && isElfBinaryInPrefix(prefixDir, containerBash)) {
                 prootCmd.add("/bin/bash");
             } else if (isElfBinaryInPrefix(prefixDir, containerSh)) {
                 prootCmd.add("/bin/sh");
-            } else if (containerBash.exists()) {
-                prootCmd.add("/bin/bash");
             } else {
                 prootCmd.add("/bin/sh");
             }

@@ -64,6 +64,7 @@ extern const TSLanguage *tree_sitter_json(void);
 #define FLAG_REST 4
 #define FLAG_DEFAULT 16
 #define FLAG_STATIC 32
+#define FLAG_ASYNC 64
 
 typedef struct {
     TSTree *tree;
@@ -1087,7 +1088,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         const char *src =
                 "(function_declaration name: (identifier) @name) @function\n"
                 "(generator_function_declaration name: (identifier) @name) @function\n"
-                "(class_declaration name: (identifier) @name) @class\n"
+                "(class_declaration name: (type_identifier) @name) @class\n"
                 "(method_definition name: (property_identifier) @name) @method\n"
                 "(interface_declaration name: (type_identifier) @name) @interface\n"
                 "(enum_declaration name: (identifier) @name) @enum\n"
@@ -1993,8 +1994,35 @@ static jstring scan_js_receiver_backward(JNIEnv *env, const uint8_t *buf, uint32
             cur = open_q;
             break;
         } else if (is_js_ident_byte(ch)) {
+            uint32_t ident_end = cur;
             while (cur > 0 && is_js_ident_byte(buf[cur - 1])) {
                 cur--;
+            }
+            // Recognize regex literal with flags directly before '.' (e.g. /abc/gi.)
+            if (cur > 0 && buf[cur - 1] == '/') {
+                bool valid_flags = true;
+                for (uint32_t fi = cur; fi < ident_end; fi++) {
+                    uint8_t fc = buf[fi];
+                    if (fc != 'g' && fc != 'i' && fc != 'm' && fc != 's'
+                            && fc != 'u' && fc != 'y' && fc != 'd' && fc != 'v') {
+                        valid_flags = false;
+                        break;
+                    }
+                }
+                if (valid_flags && cur >= 2) {
+                    uint32_t rk = cur - 1;
+                    while (rk > 0) {
+                        rk--;
+                        if (buf[rk] == '\n' || buf[rk] == '\r') break;
+                        if (buf[rk] == '/' && is_unescaped_byte(buf, rk, 0)) {
+                            cur = rk;
+                            break;
+                        }
+                    }
+                    if (buf[cur] == '/' && valid_flags) {
+                        break;
+                    }
+                }
             }
             uint32_t pre_ws = skip_ws_backward(buf, cur);
             // Check for `new ClassName(...)`
@@ -2014,6 +2042,21 @@ static jstring scan_js_receiver_backward(JNIEnv *env, const uint8_t *buf, uint32
                 if (cur > 0 && buf[cur - 1] == '?') cur--;
                 continue;
             }
+            break;
+        } else if (ch == '/') {
+            // Unflagged regex literal directly before '.' (e.g. /abc/.)
+            uint32_t rk = cur - 1;
+            bool found_open = false;
+            while (rk > 0) {
+                rk--;
+                if (buf[rk] == '\n' || buf[rk] == '\r') break;
+                if (buf[rk] == '/' && is_unescaped_byte(buf, rk, 0)) {
+                    cur = rk;
+                    found_open = true;
+                    break;
+                }
+            }
+            if (found_open) break;
             break;
         } else {
             break;
@@ -2096,7 +2139,10 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             break;
         }
         if (strstr(tt, "comment") != NULL || strcmp(tt, "string") == 0
-                || strcmp(tt, "template_string") == 0 || strcmp(tt, "regex") == 0) {
+                || strcmp(tt, "template_string") == 0) {
+            goto cleanup;
+        }
+        if (strcmp(tt, "regex") == 0 && offset <= ts_node_end_byte(trivia_check)) {
             goto cleanup;
         }
         trivia_check = ts_node_parent(trivia_check);
@@ -2163,17 +2209,48 @@ static TSNode find_declaration_node_at_offset(VCodeTree *vtree, uint32_t offset)
     TSNode curr = node;
     while (!ts_node_is_null(curr)) {
         const char *t = ts_node_type(curr);
+        if (strcmp(t, "variable_declarator") == 0) {
+            TSNode valNode = ts_node_child_by_field_name(curr, "value", 5);
+            if (!ts_node_is_null(valNode) && offset >= ts_node_start_byte(valNode)) {
+                // Cursor is on the initializer expression (e.g. a callee on the RHS), not the LHS name.
+                break;
+            }
+            declNode = curr;
+            break;
+        }
+        if (strcmp(t, "lexical_declaration") == 0 || strcmp(t, "variable_declaration") == 0) {
+            // Only treat as declaration hover if cursor is before/on the declarator name, not inside RHS.
+            uint32_t ccount = ts_node_child_count(curr);
+            bool inside_rhs = false;
+            for (uint32_t c = 0; c < ccount; c++) {
+                TSNode ch = ts_node_child(curr, c);
+                if (strcmp(ts_node_type(ch), "variable_declarator") == 0) {
+                    TSNode valNode = ts_node_child_by_field_name(ch, "value", 5);
+                    if (!ts_node_is_null(valNode) && offset >= ts_node_start_byte(valNode)) {
+                        inside_rhs = true;
+                        break;
+                    }
+                }
+            }
+            if (inside_rhs) break;
+            declNode = curr;
+            break;
+        }
         if (strcmp(t, "function_declaration") == 0 ||
             strcmp(t, "function_signature") == 0 ||
             strcmp(t, "method_definition") == 0 ||
-            strcmp(t, "arrow_function") == 0 ||
-            strcmp(t, "class_declaration") == 0 ||
-            strcmp(t, "variable_declarator") == 0 ||
-            strcmp(t, "interface_declaration") == 0 ||
+            strcmp(t, "class_declaration") == 0) {
+            TSNode bodyNode = ts_node_child_by_field_name(curr, "body", 4);
+            if (!ts_node_is_null(bodyNode) && offset >= ts_node_start_byte(bodyNode)) {
+                // Inside body statements/calls: let symbol lookup resolve the identifier under cursor.
+                break;
+            }
+            declNode = curr;
+            break;
+        }
+        if (strcmp(t, "interface_declaration") == 0 ||
             strcmp(t, "type_alias_declaration") == 0 ||
-            strcmp(t, "enum_declaration") == 0 ||
-            strcmp(t, "lexical_declaration") == 0 ||
-            strcmp(t, "variable_declaration") == 0) {
+            strcmp(t, "enum_declaration") == 0) {
             declNode = curr;
             break;
         }
@@ -2181,21 +2258,6 @@ static TSNode find_declaration_node_at_offset(VCodeTree *vtree, uint32_t offset)
             break;
         }
         curr = ts_node_parent(curr);
-    }
-
-    if (ts_node_is_null(declNode)) {
-        curr = node;
-        while (!ts_node_is_null(curr)) {
-            TSNode p = ts_node_parent(curr);
-            if (!ts_node_is_null(p)) {
-                const char *pt = ts_node_type(p);
-                if (strcmp(pt, "program") == 0 || strcmp(pt, "statement_block") == 0 || strcmp(pt, "class_body") == 0) {
-                    declNode = curr;
-                    break;
-                }
-            }
-            curr = p;
-        }
     }
 
     return declNode;
@@ -2728,9 +2790,22 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             }
             break;
         } else if (strcmp(t, "block") == 0) {
-            ctxType = "PROPERTY_NAME";
-        } else if (strcmp(t, "media_statement") == 0) {
+            TSNode bParent = ts_node_parent(curr);
+            const char *bParentType = !ts_node_is_null(bParent) ? ts_node_type(bParent) : "";
+            if (strcmp(bParentType, "media_statement") == 0
+                    || strcmp(bParentType, "supports_statement") == 0
+                    || strcmp(bParentType, "keyframes_statement") == 0
+                    || strcmp(bParentType, "at_rule") == 0) {
+                ctxType = "SELECTOR";
+            } else {
+                ctxType = "PROPERTY_NAME";
+            }
+            break;
+        } else if (strcmp(t, "rule_set") == 0) {
+            break;
+        } else if (strcmp(t, "media_statement") == 0 || strcmp(t, "supports_statement") == 0) {
             ctxType = "MEDIA";
+            break;
         }
         curr = ts_node_parent(curr);
     }
@@ -3137,6 +3212,55 @@ static jstring infer_js_value_type_hint(JNIEnv *env, const uint8_t *source, uint
     if (ts_node_is_null(val_node)) return NULL;
     const char *vt = ts_node_type(val_node);
     if (!vt) return NULL;
+    if (strcmp(vt, "array") == 0 && source) {
+        uint32_t cc = ts_node_named_child_count(val_node);
+        if (cc > 0) {
+            TSNode firstElem = ts_node_named_child(val_node, 0);
+            const char *et = ts_node_type(firstElem);
+            if (et && strcmp(et, "object") == 0) {
+                char shapeBuf[512];
+                memcpy(shapeBuf, "@ARRAY_OF_INLINE_SHAPE:", 23);
+                size_t pos = 23;
+                uint32_t occ = ts_node_named_child_count(firstElem);
+                bool hasKey = false;
+                for (uint32_t i = 0; i < occ && i < 24; i++) {
+                    TSNode prop = ts_node_named_child(firstElem, i);
+                    const char *pt = ts_node_type(prop);
+                    if (!pt) continue;
+                    TSNode keyNode = prop;
+                    if (strcmp(pt, "pair") == 0) {
+                        keyNode = ts_node_child_by_field_name(prop, "key", 3);
+                    } else if (strcmp(pt, "shorthand_property_identifier") != 0
+                            && strcmp(pt, "method_definition") != 0) {
+                        continue;
+                    } else if (strcmp(pt, "method_definition") == 0) {
+                        keyNode = ts_node_child_by_field_name(prop, "name", 4);
+                    }
+                    if (ts_node_is_null(keyNode)) continue;
+                    uint32_t ksb = ts_node_start_byte(keyNode);
+                    uint32_t keb = ts_node_end_byte(keyNode);
+                    if (keb >= ksb + 2 && keb <= source_len &&
+                            (source[ksb] == '\'' || source[ksb] == '"' || source[ksb] == '`')) {
+                        ksb++;
+                        keb--;
+                    }
+                    if (ksb < keb && keb <= source_len) {
+                        uint32_t klen = keb - ksb;
+                        if (klen > 0 && pos + klen + 2 < sizeof(shapeBuf)) {
+                            if (hasKey) shapeBuf[pos++] = ',';
+                            memcpy(shapeBuf + pos, source + ksb, klen);
+                            pos += klen;
+                            hasKey = true;
+                        }
+                    }
+                }
+                if (hasKey) {
+                    shapeBuf[pos] = '\0';
+                    return (*env)->NewStringUTF(env, shapeBuf);
+                }
+            }
+        }
+    }
     const char *cstr = infer_literal_type_hint_cstr(val_node);
     if (cstr) return (*env)->NewStringUTF(env, cstr);
 
@@ -3156,6 +3280,40 @@ static jstring infer_js_value_type_hint(JNIEnv *env, const uint8_t *source, uint
                 if (len == 8 && memcmp(source + sb, "FormData", 8) == 0) return (*env)->NewStringUTF(env, "@FORMDATA");
                 if (len == 5 && memcmp(source + sb, "Array", 5) == 0) return (*env)->NewStringUTF(env, "@ARRAY");
                 return extract_node_string(env, source, source_len, ctor);
+            }
+        }
+    } else if (strcmp(vt, "call_expression") == 0 && source) {
+        TSNode fn = ts_node_child_by_field_name(val_node, "function", 8);
+        if (!ts_node_is_null(fn)) {
+            uint32_t fsb = ts_node_start_byte(fn);
+            uint32_t feb = ts_node_end_byte(fn);
+            if (fsb < feb && feb <= source_len) {
+                uint32_t flen = feb - fsb;
+                if (flen == 7 && memcmp(source + fsb, "require", 7) == 0) {
+                    TSNode argsNode = ts_node_child_by_field_name(val_node, "arguments", 9);
+                    if (!ts_node_is_null(argsNode) && ts_node_named_child_count(argsNode) > 0) {
+                        TSNode firstArg = ts_node_named_child(argsNode, 0);
+                        const char *at = ts_node_type(firstArg);
+                        if (at && strcmp(at, "string") == 0) {
+                            uint32_t asb = ts_node_start_byte(firstArg);
+                            uint32_t aeb = ts_node_end_byte(firstArg);
+                            if (aeb >= asb + 2 && aeb <= source_len) {
+                                uint32_t plen = aeb - asb - 2;
+                                char reqBuf[512];
+                                if (plen > 0 && plen < sizeof(reqBuf) - 16) {
+                                    memcpy(reqBuf, "@REQUIRE:", 9);
+                                    memcpy(reqBuf + 9, source + asb + 1, plen);
+                                    reqBuf[9 + plen] = '\0';
+                                    return (*env)->NewStringUTF(env, reqBuf);
+                                }
+                            }
+                        }
+                    }
+                } else if (flen == 5 && memcmp(source + fsb, "fetch", 5) == 0) {
+                    return (*env)->NewStringUTF(env, "@PROMISE<@RESPONSE>");
+                } else if (flen >= 10 && memcmp(source + fsb, "Promise.", 8) == 0) {
+                    return (*env)->NewStringUTF(env, "@PROMISE");
+                }
             }
         }
     } else if (strcmp(vt, "parenthesized_expression") == 0 && ts_node_named_child_count(val_node) > 0) {
@@ -3352,6 +3510,14 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         if (strcmp(type_name, "function_declaration") == 0 ||
             strcmp(type_name, "generator_function_declaration") == 0) {
             target_type = N_FUNC_DECL;
+            uint32_t fcc = ts_node_child_count(node);
+            for (uint32_t ci = 0; ci < fcc; ci++) {
+                const char *ct = ts_node_type(ts_node_child(node, ci));
+                if (ct && strcmp(ct, "async") == 0) {
+                    target_extra |= FLAG_ASYNC;
+                    break;
+                }
+            }
             TSNode name_node = ts_node_child_by_field_name(node, "name", 4);
             if (!ts_node_is_null(name_node)) {
                 j_name = extract_node_string(env, source, source_len, name_node);
@@ -3362,6 +3528,14 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             }
         } else if (strcmp(type_name, "arrow_function") == 0) {
             target_type = N_ARROW_FUNC;
+            uint32_t acc = ts_node_child_count(node);
+            for (uint32_t ci = 0; ci < acc; ci++) {
+                const char *ct = ts_node_type(ts_node_child(node, ci));
+                if (ct && strcmp(ct, "async") == 0) {
+                    target_extra |= FLAG_ASYNC;
+                    break;
+                }
+            }
             TSNode ret_node = ts_node_child_by_field_name(node, "return_type", 11);
             if (!ts_node_is_null(ret_node)) {
                 j_type_ann = extract_node_string(env, source, source_len, ret_node);
@@ -3419,7 +3593,10 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             if (!ts_node_is_null(ret_node)) {
                 j_type_ann = extract_node_string(env, source, source_len, ret_node);
             }
-        } else if (strcmp(type_name, "field_definition") == 0 || strcmp(type_name, "public_field_definition") == 0 || strcmp(type_name, "class_field") == 0) {
+        } else if (strcmp(type_name, "field_definition") == 0 ||
+                   strcmp(type_name, "public_field_definition") == 0 ||
+                   strcmp(type_name, "class_field") == 0 ||
+                   strcmp(type_name, "property_signature") == 0) {
             target_type = N_PROPERTY;
             uint32_t child_count = ts_node_child_count(node);
             for (uint32_t ci = 0; ci < child_count; ci++) {
@@ -3442,6 +3619,16 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             } else {
                 TSNode val_node = ts_node_child_by_field_name(node, "value", 5);
                 j_type_ann = infer_js_value_type_hint(env, source, source_len, val_node);
+            }
+        } else if (strcmp(type_name, "method_signature") == 0) {
+            target_type = N_METHOD;
+            TSNode name_node = ts_node_child_by_field_name(node, "name", 4);
+            if (!ts_node_is_null(name_node)) {
+                j_name = extract_node_string(env, source, source_len, name_node);
+            }
+            TSNode ret_node = ts_node_child_by_field_name(node, "return_type", 11);
+            if (!ts_node_is_null(ret_node)) {
+                j_type_ann = extract_node_string(env, source, source_len, ret_node);
             }
         } else if (strcmp(type_name, "lexical_declaration") == 0) {
             uint32_t child_count = ts_node_child_count(node);
@@ -3502,6 +3689,16 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                     j_name = extract_node_string(env, source, source_len, name_node);
                 }
                 TSNode type_node = ts_node_child_by_field_name(node, "type", 4);
+                if (ts_node_is_null(type_node)) {
+                    uint32_t vc_count = ts_node_child_count(node);
+                    for (uint32_t ci = 0; ci < vc_count; ci++) {
+                        TSNode vc = ts_node_child(node, ci);
+                        if (strcmp(ts_node_type(vc), "type_annotation") == 0) {
+                            type_node = vc;
+                            break;
+                        }
+                    }
+                }
                 if (!ts_node_is_null(type_node)) {
                     j_type_ann = extract_node_string(env, source, source_len, type_node);
                 } else {
@@ -3541,11 +3738,112 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         } else if (strcmp(type_name, "statement_block") == 0) {
             target_type = N_BLOCK;
         } else if (strcmp(type_name, "import_statement") == 0) {
-            target_type = N_IMPORT;
             TSNode src_node = ts_node_child_by_field_name(node, "source", 6);
-            if (!ts_node_is_null(src_node)) {
-                j_name = extract_node_string(env, source, source_len, src_node);
+            char modBuf[512] = {0};
+            if (!ts_node_is_null(src_node) && source) {
+                uint32_t ssb = ts_node_start_byte(src_node);
+                uint32_t seb = ts_node_end_byte(src_node);
+                if (seb >= ssb + 2 && seb <= source_len &&
+                        (source[ssb] == '\'' || source[ssb] == '"' || source[ssb] == '`')) {
+                    ssb++;
+                    seb--;
+                }
+                if (seb > ssb && seb <= source_len) {
+                    uint32_t mlen = seb - ssb;
+                    if (mlen >= sizeof(modBuf)) mlen = sizeof(modBuf) - 1;
+                    memcpy(modBuf, source + ssb, mlen);
+                    modBuf[mlen] = '\0';
+                }
             }
+            jstring j_mod = (modBuf[0] != '\0') ? (*env)->NewStringUTF(env, modBuf) : NULL;
+            int sb16 = utf8_to_utf16((int)ts_node_start_byte(node), u8_to_u16, is_ascii, source_len);
+            int eb16 = utf8_to_utf16((int)ts_node_end_byte(node), u8_to_u16, is_ascii, source_len);
+            int imp_id = (*env)->CallIntMethod(
+                    env, targetTree, midAddNode,
+                    N_IMPORT, sb16, eb16, parent_id, j_mod, NULL, FLAG_NONE);
+            if (j_mod) (*env)->DeleteLocalRef(env, j_mod);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+
+            if (modBuf[0] != '\0' && source) {
+                uint32_t icc = ts_node_child_count(node);
+                for (uint32_t i = 0; i < icc; i++) {
+                    TSNode clause = ts_node_child(node, i);
+                    const char *ct = ts_node_type(clause);
+                    if (!ct || strcmp(ct, "import_clause") != 0) continue;
+                    uint32_t ccc = ts_node_named_child_count(clause);
+                    for (uint32_t j = 0; j < ccc; j++) {
+                        TSNode item = ts_node_named_child(clause, j);
+                        const char *it = ts_node_type(item);
+                        if (!it) continue;
+                        if (strcmp(it, "identifier") == 0) {
+                            jstring j_loc = extract_node_string(env, source, source_len, item);
+                            char annBuf[600];
+                            snprintf(annBuf, sizeof(annBuf), "@IMPORT:%s:default", modBuf);
+                            jstring j_ann = (*env)->NewStringUTF(env, annBuf);
+                            int cs = utf8_to_utf16((int)ts_node_start_byte(item), u8_to_u16, is_ascii, source_len);
+                            int ce = utf8_to_utf16((int)ts_node_end_byte(item), u8_to_u16, is_ascii, source_len);
+                            (*env)->CallIntMethod(env, targetTree, midAddNode,
+                                    N_VAR_DECL, cs, ce, imp_id, j_loc, j_ann, FLAG_CONST);
+                            if (j_loc) (*env)->DeleteLocalRef(env, j_loc);
+                            if (j_ann) (*env)->DeleteLocalRef(env, j_ann);
+                            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                        } else if (strcmp(it, "namespace_import") == 0) {
+                            uint32_t ncc = ts_node_named_child_count(item);
+                            for (uint32_t k = 0; k < ncc; k++) {
+                                TSNode nc = ts_node_named_child(item, k);
+                                const char *nct = ts_node_type(nc);
+                                if (nct && strcmp(nct, "identifier") == 0) {
+                                    jstring j_loc = extract_node_string(env, source, source_len, nc);
+                                    char annBuf[600];
+                                    snprintf(annBuf, sizeof(annBuf), "@IMPORT:%s:*", modBuf);
+                                    jstring j_ann = (*env)->NewStringUTF(env, annBuf);
+                                    int cs = utf8_to_utf16((int)ts_node_start_byte(nc), u8_to_u16, is_ascii, source_len);
+                                    int ce = utf8_to_utf16((int)ts_node_end_byte(nc), u8_to_u16, is_ascii, source_len);
+                                    (*env)->CallIntMethod(env, targetTree, midAddNode,
+                                            N_VAR_DECL, cs, ce, imp_id, j_loc, j_ann, FLAG_CONST);
+                                    if (j_loc) (*env)->DeleteLocalRef(env, j_loc);
+                                    if (j_ann) (*env)->DeleteLocalRef(env, j_ann);
+                                    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                                }
+                            }
+                        } else if (strcmp(it, "named_imports") == 0) {
+                            uint32_t nic = ts_node_named_child_count(item);
+                            for (uint32_t k = 0; k < nic; k++) {
+                                TSNode spec = ts_node_named_child(item, k);
+                                const char *st = ts_node_type(spec);
+                                if (!st || strcmp(st, "import_specifier") != 0) continue;
+                                TSNode name_n = ts_node_child_by_field_name(spec, "name", 4);
+                                TSNode alias_n = ts_node_child_by_field_name(spec, "alias", 5);
+                                TSNode local_n = !ts_node_is_null(alias_n) ? alias_n : name_n;
+                                if (!ts_node_is_null(name_n) && !ts_node_is_null(local_n)) {
+                                    uint32_t nsb = ts_node_start_byte(name_n);
+                                    uint32_t neb = ts_node_end_byte(name_n);
+                                    char expBuf[256] = {0};
+                                    if (nsb < neb && neb <= source_len) {
+                                        uint32_t elen = neb - nsb;
+                                        if (elen >= sizeof(expBuf)) elen = sizeof(expBuf) - 1;
+                                        memcpy(expBuf, source + nsb, elen);
+                                        expBuf[elen] = '\0';
+                                    }
+                                    jstring j_loc = extract_node_string(env, source, source_len, local_n);
+                                    char annBuf[800];
+                                    snprintf(annBuf, sizeof(annBuf), "@IMPORT:%s:%s", modBuf, expBuf);
+                                    jstring j_ann = (*env)->NewStringUTF(env, annBuf);
+                                    int cs = utf8_to_utf16((int)ts_node_start_byte(local_n), u8_to_u16, is_ascii, source_len);
+                                    int ce = utf8_to_utf16((int)ts_node_end_byte(local_n), u8_to_u16, is_ascii, source_len);
+                                    (*env)->CallIntMethod(env, targetTree, midAddNode,
+                                            N_VAR_DECL, cs, ce, imp_id, j_loc, j_ann, FLAG_CONST);
+                                    if (j_loc) (*env)->DeleteLocalRef(env, j_loc);
+                                    if (j_ann) (*env)->DeleteLocalRef(env, j_ann);
+                                    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            custom_children_pushed = true;
+            target_type = N_NONE;
         } else if (strcmp(type_name, "export_statement") == 0 ||
                    strcmp(type_name, "export_default_declaration") == 0) {
             target_type = N_EXPORT;
@@ -3567,9 +3865,28 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             if (!ts_node_is_null(name_node)) {
                 j_name = extract_node_string(env, source, source_len, name_node);
             }
-            TSNode type_params = ts_node_child_by_field_name(node, "type_parameters", 15);
-            if (!ts_node_is_null(type_params)) {
-                j_type_ann = extract_node_string(env, source, source_len, type_params);
+            uint32_t icc = ts_node_child_count(node);
+            for (uint32_t ci = 0; ci < icc; ci++) {
+                TSNode ch = ts_node_child(node, ci);
+                const char *cht = ts_node_type(ch);
+                if (cht && strcmp(cht, "extends_type_clause") == 0) {
+                    uint32_t ecc = ts_node_named_child_count(ch);
+                    for (uint32_t ei = 0; ei < ecc; ei++) {
+                        TSNode ech = ts_node_named_child(ch, ei);
+                        const char *et = ts_node_type(ech);
+                        if (et && (strcmp(et, "type_identifier") == 0 || strcmp(et, "identifier") == 0)) {
+                            j_type_ann = extract_node_string(env, source, source_len, ech);
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+            if (j_type_ann == NULL) {
+                TSNode type_params = ts_node_child_by_field_name(node, "type_parameters", 15);
+                if (!ts_node_is_null(type_params)) {
+                    j_type_ann = extract_node_string(env, source, source_len, type_params);
+                }
             }
         } else if (strcmp(type_name, "type_alias_declaration") == 0) {
             target_type = N_TYPE_ALIAS;
@@ -3595,6 +3912,15 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 target_type = N_PROPERTY;
                 j_name = extract_node_string(env, source, source_len, node);
             }
+        } else if (strcmp(type_name, "property_identifier") == 0) {
+            TSNode pnode = ts_node_parent(node);
+            if (!ts_node_is_null(pnode)) {
+                const char *ptype = ts_node_type(pnode);
+                if (ptype && strcmp(ptype, "enum_body") == 0) {
+                    target_type = N_PROPERTY;
+                    j_name = extract_node_string(env, source, source_len, node);
+                }
+            }
         } else if (strcmp(type_name, "pair") == 0 || strcmp(type_name, "enum_assignment") == 0) {
             target_type = N_PROPERTY;
             TSNode key_node = ts_node_child_by_field_name(node, "key", 3);
@@ -3609,9 +3935,113 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         } else if (strcmp(type_name, "for_statement") == 0 ||
                    strcmp(type_name, "for_in_statement") == 0 ||
                    strcmp(type_name, "for_of_statement") == 0) {
-            target_type = N_FOR_STMT;
+            if (strcmp(type_name, "for_in_statement") == 0 || strcmp(type_name, "for_of_statement") == 0) {
+                int fsb16 = utf8_to_utf16((int)ts_node_start_byte(node), u8_to_u16, is_ascii, source_len);
+                int feb16 = utf8_to_utf16((int)ts_node_end_byte(node), u8_to_u16, is_ascii, source_len);
+                int for_id = (*env)->CallIntMethod(
+                        env, targetTree, midAddNode,
+                        N_FOR_STMT, fsb16, feb16, parent_id, NULL, NULL, FLAG_NONE);
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+
+                TSNode op_node = ts_node_child_by_field_name(node, "operator", 8);
+                TSNode left_node = ts_node_child_by_field_name(node, "left", 4);
+                TSNode right_node = ts_node_child_by_field_name(node, "right", 5);
+                bool is_for_of = false;
+                if (!ts_node_is_null(op_node) && source) {
+                    uint32_t osb = ts_node_start_byte(op_node);
+                    uint32_t oeb = ts_node_end_byte(op_node);
+                    if (oeb - osb == 2 && memcmp(source + osb, "of", 2) == 0) {
+                        is_for_of = true;
+                    }
+                }
+                if (is_for_of && !ts_node_is_null(left_node) && strcmp(ts_node_type(left_node), "identifier") == 0
+                        && !ts_node_is_null(right_node) && source) {
+                    uint32_t rsb = ts_node_start_byte(right_node);
+                    uint32_t reb = ts_node_end_byte(right_node);
+                    if (rsb < reb && reb <= source_len) {
+                        uint32_t rlen = reb - rsb;
+                        char iterBuf[256];
+                        if (rlen >= sizeof(iterBuf) - 14) rlen = sizeof(iterBuf) - 15;
+                        memcpy(iterBuf, "@ELEMENT_OF:", 12);
+                        memcpy(iterBuf + 12, source + rsb, rlen);
+                        iterBuf[12 + rlen] = '\0';
+                        jstring j_var = extract_node_string(env, source, source_len, left_node);
+                        jstring j_ann = (*env)->NewStringUTF(env, iterBuf);
+                        int lsb16 = utf8_to_utf16((int)ts_node_start_byte(left_node), u8_to_u16, is_ascii, source_len);
+                        int leb16 = utf8_to_utf16((int)ts_node_end_byte(left_node), u8_to_u16, is_ascii, source_len);
+                        (*env)->CallIntMethod(env, targetTree, midAddNode,
+                                N_VAR_DECL, lsb16, leb16, for_id, j_var, j_ann, FLAG_CONST);
+                        if (j_var) (*env)->DeleteLocalRef(env, j_var);
+                        if (j_ann) (*env)->DeleteLocalRef(env, j_ann);
+                        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+                    }
+                }
+
+                uint32_t fcc = ts_node_child_count(node);
+                if (fcc > 0) {
+                    if (stack_top + (int)fcc >= stack_capacity) {
+                        stack_capacity = (stack_capacity * 2) + (int)fcc;
+                        TraversalFrame *new_stack = (TraversalFrame *)realloc(stack, stack_capacity * sizeof(TraversalFrame));
+                        if (!new_stack) goto cleanup;
+                        stack = new_stack;
+                    }
+                    for (int ci = (int)fcc - 1; ci >= 0; ci--) {
+                        TSNode ch = ts_node_child(node, (uint32_t)ci);
+                        if (is_for_of && !ts_node_is_null(left_node) && strcmp(ts_node_type(left_node), "identifier") == 0
+                                && ts_node_eq(ch, left_node)) {
+                            continue;
+                        }
+                        stack[stack_top].node = ch;
+                        stack[stack_top].parent_java_id = for_id;
+                        stack[stack_top].inherited_flag = next_inherited_flag;
+                        stack_top++;
+                    }
+                }
+                custom_children_pushed = true;
+                target_type = N_NONE;
+            } else {
+                target_type = N_FOR_STMT;
+            }
         } else if (strcmp(type_name, "catch_clause") == 0) {
-            target_type = N_CATCH_CLAUSE;
+            int csb16 = utf8_to_utf16((int)ts_node_start_byte(node), u8_to_u16, is_ascii, source_len);
+            int ceb16 = utf8_to_utf16((int)ts_node_end_byte(node), u8_to_u16, is_ascii, source_len);
+            int catch_id = (*env)->CallIntMethod(
+                    env, targetTree, midAddNode,
+                    N_CATCH_CLAUSE, csb16, ceb16, parent_id, NULL, NULL, FLAG_NONE);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+
+            TSNode param_node = ts_node_child_by_field_name(node, "parameter", 9);
+            if (!ts_node_is_null(param_node) && strcmp(ts_node_type(param_node), "identifier") == 0 && source) {
+                jstring j_p = extract_node_string(env, source, source_len, param_node);
+                jstring j_err = (*env)->NewStringUTF(env, "@ERROR");
+                int ps = utf8_to_utf16((int)ts_node_start_byte(param_node), u8_to_u16, is_ascii, source_len);
+                int pe = utf8_to_utf16((int)ts_node_end_byte(param_node), u8_to_u16, is_ascii, source_len);
+                (*env)->CallIntMethod(env, targetTree, midAddNode,
+                        N_PARAM, ps, pe, catch_id, j_p, j_err, FLAG_NONE);
+                if (j_p) (*env)->DeleteLocalRef(env, j_p);
+                if (j_err) (*env)->DeleteLocalRef(env, j_err);
+                if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            }
+
+            uint32_t ccc = ts_node_child_count(node);
+            if (ccc > 0) {
+                if (stack_top + (int)ccc >= stack_capacity) {
+                    stack_capacity = (stack_capacity * 2) + (int)ccc;
+                    TraversalFrame *new_stack = (TraversalFrame *)realloc(stack, stack_capacity * sizeof(TraversalFrame));
+                    if (!new_stack) goto cleanup;
+                    stack = new_stack;
+                }
+                for (int ci = (int)ccc - 1; ci >= 0; ci--) {
+                    TSNode ch = ts_node_child(node, (uint32_t)ci);
+                    if (!ts_node_is_null(param_node) && ts_node_eq(ch, param_node)) continue;
+                    stack[stack_top].node = ch;
+                    stack[stack_top].parent_java_id = catch_id;
+                    stack[stack_top].inherited_flag = next_inherited_flag;
+                    stack_top++;
+                }
+            }
+            custom_children_pushed = true;
+            target_type = N_NONE;
         } else if (strcmp(type_name, "if_statement") == 0) {
             target_type = N_IF_STMT;
         } else if (strcmp(type_name, "while_statement") == 0) {

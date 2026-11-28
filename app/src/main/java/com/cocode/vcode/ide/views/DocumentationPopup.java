@@ -18,6 +18,7 @@ import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
@@ -68,6 +69,28 @@ public class DocumentationPopup {
     private int lastScreenY;
     private int lastPopupX;
     private int lastPopupY;
+
+    @VisibleForTesting
+    protected DocumentationPopup() {
+        this.context = null;
+        this.popupWindow = null;
+        this.container = null;
+        this.tvHeader = null;
+        this.vDivider = null;
+        this.scrollView = null;
+        this.tvParamDoc = null;
+        this.tvContent = null;
+        this.colorFunction = 0;
+        this.colorParam = 0;
+        this.colorActiveParam = 0;
+        this.colorKeyword = 0;
+        this.colorType = 0;
+        this.colorString = 0;
+        this.colorNumber = 0;
+        this.colorOperator = 0;
+        this.colorPunctuation = 0;
+        this.colorComment = 0;
+    }
 
     public DocumentationPopup(Context context) {
         this.context = context;
