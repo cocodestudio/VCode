@@ -5,7 +5,7 @@ import android.view.View;
 import androidx.fragment.app.FragmentActivity;
 
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
@@ -54,7 +54,7 @@ public class GitConflictBottomSheetTest {
     @Before
     public void setUp() {
         closeAllOpenDocuments();
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         WorkspaceIndexService.getInstance().clear();
         RuntimeEnvironment.getApplication().setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
         DefaultVirtualFileSystem.getInstance().setSafContentPort(
@@ -68,7 +68,7 @@ public class GitConflictBottomSheetTest {
             activeEditor = null;
         }
         closeAllOpenDocuments();
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         WorkspaceIndexService.getInstance().clear();
     }
 

@@ -19,13 +19,11 @@ import com.cocode.vcode.ide.data.repository.ProjectStateRepository;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
-import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.refactor.FileReferenceUpdater;
 import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.ui.editor.helper.EditorGitHelper;
@@ -378,7 +376,7 @@ public class EditorViewModel extends ViewModel {
     public void loadProject(File root) {
         if (root == null) return;
         initProject(root, root.getName(), root.getName());
-        WorkspaceIndexService.getInstance().indexProjectIncremental(root);
+        WorkspaceIndex.getInstance().indexProjectIncremental(root);
     }
 
     public void initProject(File root, String pId, String pName) {
@@ -613,7 +611,7 @@ public class EditorViewModel extends ViewModel {
         if (projectRoot == null) return;
 
         if (events == null || events.isEmpty()) {
-            ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+            WorkspaceIndex.getInstance().indexProjectIncremental(projectRoot);
             return;
         }
 
@@ -627,7 +625,7 @@ public class EditorViewModel extends ViewModel {
             }
         }
 
-        ProjectIndex.getInstance().indexFilesDelta(projectRoot, dirtyFiles, deletedFiles);
+        WorkspaceIndex.getInstance().indexFilesDelta(projectRoot, dirtyFiles, deletedFiles);
     }
 
     public void startFileWatcher() {
@@ -674,7 +672,7 @@ public class EditorViewModel extends ViewModel {
         refreshFileTree();
         validateOpenFilesWithDisk(forceReloadCanonicalPaths);
         if (!alreadyDeltaIndexed && projectRoot != null) {
-            ProjectIndex.getInstance().indexProjectIncremental(projectRoot);
+            WorkspaceIndex.getInstance().indexProjectIncremental(projectRoot);
         }
         refreshGitStatuses();
     }
@@ -828,12 +826,12 @@ public class EditorViewModel extends ViewModel {
                 }
 
                 String langId = FileType.fromFileName(name).getLspLanguageId();
-                WorkspaceIndexService.getInstance().updateDocument(
+                WorkspaceIndex.getInstance().updateDocument(
                         new TextSnapshot(newFile.getAbsolutePath(), 1, langId, content)
                 );
-                ProjectSymbolIndex.getInstance().updateFileSilently(newFile);
+                WorkspaceIndex.getInstance().updateFileSilently(newFile);
                 if (projectRoot != null) {
-                    ProjectIndex.getInstance().indexFilesDelta(
+                    WorkspaceIndex.getInstance().indexFilesDelta(
                             projectRoot,
                             Collections.singletonList(newFile),
                             Collections.emptyList()
@@ -931,7 +929,7 @@ public class EditorViewModel extends ViewModel {
                 );
 
                 if (projectRoot != null) {
-                    ProjectIndex.getInstance().indexFilesDelta(
+                    WorkspaceIndex.getInstance().indexFilesDelta(
                             projectRoot,
                             Collections.singletonList(renamedFile),
                             Collections.singletonList(file)
@@ -965,9 +963,9 @@ public class EditorViewModel extends ViewModel {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
                 if (destination.isDirectory()) {
-                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().onDirectoryDeleted(source);
+                    WorkspaceIndex.getInstance().onDirectoryDeleted(source);
                 } else {
-                    com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService.getInstance().removeFileFromIndex(source);
+                    WorkspaceIndex.getInstance().removeFileFromIndex(source);
                 }
                 List<EditorFile> currentDocs = getOpenFilesList();
                 FileReferenceUpdater.RefactorResult result = FileReferenceUpdater.updateReferences(
@@ -981,7 +979,7 @@ public class EditorViewModel extends ViewModel {
                 }
 
                 if (projectRoot != null) {
-                    ProjectIndex.getInstance().indexFilesDelta(
+                    WorkspaceIndex.getInstance().indexFilesDelta(
                             projectRoot,
                             Collections.singletonList(destination),
                             Collections.singletonList(source)
@@ -1367,7 +1365,7 @@ public class EditorViewModel extends ViewModel {
 
     /**
      * Pushes the latest in-memory content of every open {@link EditorFile} into
-     * {@link com.cocode.vcode.ide.core.lsp.ProjectIndex}.
+     * {@link WorkspaceIndex}.
      *
      * <p>Must be called on the <strong>main thread</strong> immediately before (or after)
      * a tab switch, so the index always reflects what's in the editor buffers rather than
@@ -1385,16 +1383,16 @@ public class EditorViewModel extends ViewModel {
             if (ef.isBinaryAsset() || ef.getFile() == null) continue;
             // Only push if content has actually been loaded into the editor buffer.
             // A file restored from session state that was never activated has content
-            // loaded from disk by ProjectIndex already — skip it to avoid overwriting.
+            // loaded from disk by WorkspaceIndex already — skip it to avoid overwriting.
             if (!ef.isContentLoaded()) continue;
             String content = ef.getContent();
             if (content == null || content.isEmpty()) continue;
             String langId = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-            // Use version 1 so ProjectIndex.indexFile() knows this is a live editor snapshot
+            // Use version 1 so WorkspaceIndex.indexFile() knows this is a live editor snapshot
             // and will not overwrite it with a disk-read (version 0) document.
             TextSnapshot doc =
                     new TextSnapshot(ef.getFile().getAbsolutePath(), 1, langId, content);
-            com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().updateDocument(doc);
+            WorkspaceIndex.getInstance().updateDocument(doc);
         }
     }
 
@@ -1475,7 +1473,7 @@ public class EditorViewModel extends ViewModel {
                     refreshGitStatuses();
 
                     // Update symbol index silently so catalog timestamp remains in sync with disk
-                    ProjectSymbolIndex.getInstance().updateFileSilently(ef.getFile());
+                    WorkspaceIndex.getInstance().updateFileSilently(ef.getFile());
 
                     if (ef.getFile() != null) {
                         String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";

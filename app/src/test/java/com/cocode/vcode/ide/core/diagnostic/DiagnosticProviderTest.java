@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.diagnostic;
 
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 
@@ -34,7 +34,7 @@ public class DiagnosticProviderTest {
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index) {
                 if (content != null && content.contains("disallowedPattern")) {
                     return Collections.singletonList(
                             new Problem(file, 1, 1, 17, "disallowedPattern is forbidden", Problem.Severity.ERROR)

@@ -31,11 +31,10 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * Pure-JVM regression tests for Phase 5 hardening:
- * post-publication immutability of {@link JsDocumentAnalysis} and stale-version suppression
- * in {@link CompletionCoordinator}.
+ * Verifies post-publication immutability of {@link JsDocumentAnalysis} snapshots
+ * and stale-version result suppression in {@link CompletionCoordinator}.
  */
-public class Phase5HardeningTest {
+public class CompletionCoordinatorAndAnalysisImmutabilityTest {
 
     private IdeScheduler schedulerBackend;
     private LanguageHub hub;
@@ -121,12 +120,12 @@ public class Phase5HardeningTest {
                 store, scheduler, hub, SyntaxTreeManager.getInstance());
         CompletionCoordinator coordinator = new CompletionCoordinator(scheduler, hub, docSync);
 
-        hub.registerDescriptor(LanguageDescriptor.builder("phase5test").addExtension("p5").build());
+        hub.registerDescriptor(LanguageDescriptor.builder("customlang").addExtension("cl").build());
         CountDownLatch providerFinished = new CountDownLatch(1);
-        hub.registerCompletionProvider("phase5test", (snapshot, position, token) -> {
+        hub.registerCompletionProvider("customlang", (snapshot, position, token) -> {
             if (snapshot.getVersion() == 1) {
                 // Advance document version while v1 completion is still computing.
-                store.openDocument(uri, "phase5test", 2, "const v = 2;");
+                store.openDocument(uri, "customlang", 2, "const v = 2;");
             }
             providerFinished.countDown();
             return Collections.singletonList(
@@ -134,7 +133,7 @@ public class Phase5HardeningTest {
                             CompletionItemKind.VARIABLE, "test"));
         });
 
-        store.openDocument(uri, "phase5test", 1, "const v = 1;");
+        store.openDocument(uri, "customlang", 1, "const v = 1;");
         AtomicInteger staleCallbacks = new AtomicInteger(0);
         coordinator.requestCompletion(uri, new LspPosition(0, 1), null, new Callback<List<CompletionItem>>() {
             @Override

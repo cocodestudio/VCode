@@ -65,7 +65,7 @@ public class WorkspaceIndexMemoryEvictionTest {
         }
 
         // Bounded retention check: documents map should be empty for closed files
-        assertEquals(0, indexService.documents.size());
+        assertEquals(0, indexService.getDocuments().size());
 
         // Verify extracted symbol metadata is preserved
         File firstFile = testFiles.get(0);
@@ -80,7 +80,7 @@ public class WorkspaceIndexMemoryEvictionTest {
         assertTrue(readDoc.getText().contains("func0"));
 
         // Confirm lazy read does not re-pollute the resident documents map
-        assertEquals(0, indexService.documents.size());
+        assertEquals(0, indexService.getDocuments().size());
     }
 
     @Test
@@ -89,11 +89,11 @@ public class WorkspaceIndexMemoryEvictionTest {
         String uri = file.getAbsolutePath();
 
         indexService.updateDocumentSnapshot(uri, "function activeEdit() {\n  return 999;\n}\n", "javascript");
-        assertTrue(indexService.documents.containsKey(uri));
+        assertTrue(indexService.hasDocument(file));
 
         // When closed, verify document text is evicted from memory
         indexService.closeDocument(uri);
-        assertFalse(indexService.documents.containsKey(uri));
+        assertFalse(indexService.hasDocument(file));
 
         // Verify fallback reader accurately returns disk content
         TextSnapshot diskDoc = indexService.getDocument(uri);
@@ -107,7 +107,7 @@ public class WorkspaceIndexMemoryEvictionTest {
         indexService.indexFile(file);
 
         // Single pipeline truth: documents map never retains full text in RAM for closed files
-        assertFalse(indexService.documents.containsKey(file.getAbsolutePath()));
+        assertFalse(indexService.hasDocument(file));
         List<SymbolEntry> symbols = indexService.getFileSymbols(file.getAbsolutePath());
         assertNotNull(symbols);
         assertFalse(symbols.isEmpty());

@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -34,12 +35,12 @@ public class ProjectIndexExportTableTest {
 
     @After
     public void cleanup() {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     @Test
     public void updateParseResultPopulatesExportTable() throws Exception {
-        ProjectIndex idx = ProjectIndex.getInstance();
+        WorkspaceIndex idx = WorkspaceIndex.getInstance();
         String src = "export function fetchData() {}\nexport class Foo {}";
         TokenStream stream = JsLexer.tokenize(src);
         JsSyntaxTree tree = JsParser.parseTopLevel(src, stream);
@@ -55,7 +56,7 @@ public class ProjectIndexExportTableTest {
 
     @Test
     public void getExportsByPrefixReturnsMatchingExports() throws Exception {
-        ProjectIndex idx = ProjectIndex.getInstance();
+        WorkspaceIndex idx = WorkspaceIndex.getInstance();
         // File A exports fetchData and fetchUser.
         String srcA = "export function fetchData() {}\nexport function fetchUser() {}";
         idx.updateParseResult(URI,
@@ -66,13 +67,13 @@ public class ProjectIndexExportTableTest {
         String srcB = "export function saveRecord() {}";
         idx.updateParseResult(uriB, buildResult(uriB, srcB));
 
-        List<ProjectIndex.ExportRef> results = idx.getExportsByPrefix("fetch");
+        List<WorkspaceIndex.ExportRef> results = idx.getExportsByPrefix("fetch");
         assertEquals("expected 2 fetch* matches across the project", 2, results.size());
     }
 
     @Test
     public void nullParseResultClearsExportTable() throws Exception {
-        ProjectIndex idx = ProjectIndex.getInstance();
+        WorkspaceIndex idx = WorkspaceIndex.getInstance();
         idx.updateParseResult(URI,
                 buildResult(URI, "export function foo() {}"));
         assertNotNull(idx.getExportTable(URI));
@@ -84,7 +85,7 @@ public class ProjectIndexExportTableTest {
 
     @Test
     public void reparseReplacesTableAtomically() throws Exception {
-        ProjectIndex idx = ProjectIndex.getInstance();
+        WorkspaceIndex idx = WorkspaceIndex.getInstance();
         // First parse: one export.
         idx.updateParseResult(URI,
                 buildResult(URI, "export function foo() {}"));
@@ -109,7 +110,7 @@ public class ProjectIndexExportTableTest {
         // We verify by passing a source string that references a
         // file path which does not exist on disk, and confirming
         // the table is still built correctly.
-        ProjectIndex idx = ProjectIndex.getInstance();
+        WorkspaceIndex idx = WorkspaceIndex.getInstance();
         String bogusUri = "/virtual/does-not-exist-12345.js";
         String src = "export function works() {}";
         TokenStream stream = JsLexer.tokenize(src);
@@ -125,7 +126,7 @@ public class ProjectIndexExportTableTest {
 
     @Test
     public void clearRemovesAllExportTables() throws Exception {
-        ProjectIndex idx = ProjectIndex.getInstance();
+        WorkspaceIndex idx = WorkspaceIndex.getInstance();
         idx.updateParseResult(URI,
                 buildResult(URI, "export function foo() {}"));
         assertNotNull(idx.getExportTable(URI));

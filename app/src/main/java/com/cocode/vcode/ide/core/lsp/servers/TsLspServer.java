@@ -2,7 +2,6 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
@@ -24,9 +23,9 @@ import com.cocode.vcode.ide.core.language.ts.TsParser;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
@@ -107,7 +106,7 @@ public final class TsLspServer implements LspServer {
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private final JsLspServer jsLspServer;
     private volatile boolean ready = false;
-    private ProjectIndex projectIndex;
+    private WorkspaceIndex projectIndex;
 
     public TsLspServer(Context context) {
         this.autoCompleteEngine = new TsAutoCompleteEngine(context);
@@ -123,7 +122,7 @@ public final class TsLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     @Override
-    public void initialize(ProjectIndex index) {
+    public void initialize(WorkspaceIndex index) {
         this.projectIndex = index;
         jsLspServer.initialize(index);
         ready = true;
@@ -268,7 +267,7 @@ public final class TsLspServer implements LspServer {
             if (problems.isEmpty()) {
                 problems.addAll(BracketMatcher.findMismatches(file, text));
             }
-            List<Problem> tsProblems = TsLinter.analyze(file, text, ProjectIndex.getInstance());
+            List<Problem> tsProblems = TsLinter.analyze(file, text, WorkspaceIndex.getInstance());
             if (tsProblems != null) problems.addAll(tsProblems);
             List<Problem> raw = DiagnosticEngine.deduplicateAndSort(file, problems);
             if (raw == null || raw.isEmpty()) return Collections.emptyList();
@@ -358,7 +357,7 @@ public final class TsLspServer implements LspServer {
             }
         }
 
-        List<LspLocation> defs = ProjectIndex.getInstance().findDefinitions(word);
+        List<LspLocation> defs = WorkspaceIndex.getInstance().findDefinitions(word);
         return !defs.isEmpty() ? defs.get(0) : null;
     }
 
@@ -407,7 +406,7 @@ public final class TsLspServer implements LspServer {
             }
         }
 
-        List<LspLocation> defs = ProjectIndex.getInstance().findDefinitions(targetType);
+        List<LspLocation> defs = WorkspaceIndex.getInstance().findDefinitions(targetType);
         if (!defs.isEmpty()) {
             for (LspLocation loc : defs) {
                 if (loc.uri != null && (loc.uri.endsWith(".d.ts") || loc.uri.endsWith(".ts") || loc.uri.endsWith(".tsx"))) {
@@ -417,7 +416,7 @@ public final class TsLspServer implements LspServer {
             return Collections.singletonList(defs.get(0));
         }
 
-        String rootPath = ProjectIndex.getInstance().getProjectRoot();
+        String rootPath = WorkspaceIndex.getInstance().getProjectRoot();
         File projectRoot = rootPath != null ? new File(rootPath) : null;
         if (projectRoot != null) {
             File dts = TypeDefinitionIndexer.resolveTypeDefinitionFile(projectRoot, targetType);
@@ -886,7 +885,7 @@ public final class TsLspServer implements LspServer {
 
         String word = extractWord(text, offset);
         if (!word.isEmpty()) {
-            ProjectSymbolIndex psi = ProjectIndex.getInstance() != null ? ProjectSymbolIndex.getInstance() : null;
+            WorkspaceIndex psi = WorkspaceIndex.getInstance();
             if (psi != null) {
                 Map<String, List<CompletionItem>> depExports = psi.getDependencyExports();
                 for (Map.Entry<String, List<CompletionItem>> entry : depExports.entrySet()) {
@@ -987,7 +986,7 @@ public final class TsLspServer implements LspServer {
         List<LspLocation> result = new ArrayList<>();
         if (word == null || word.trim().isEmpty()) return result;
         String trimmed = word.trim();
-        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
         List<LspLocation> defs = pIndex.findDefinitions(trimmed);
 
         final int MAX_REFS = 100;

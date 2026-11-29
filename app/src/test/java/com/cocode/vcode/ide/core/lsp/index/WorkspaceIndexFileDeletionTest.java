@@ -1,6 +1,5 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -116,9 +115,9 @@ public class WorkspaceIndexFileDeletionTest {
 
         assertTrue("File symbols map must be purged", indexService.getFileSymbols(jsFile.getAbsolutePath()).isEmpty());
 
-        // Delete CSS file and notify index via ProjectSymbolIndex facade
+        // Delete CSS file and notify index
         assertTrue("CSS file deletion must succeed", cssFile.delete());
-        ProjectSymbolIndex.getInstance().onFileDeleted(cssFile);
+        WorkspaceIndex.getInstance().onFileDeleted(cssFile);
 
         boolean hasCardAfter = false;
         for (CompletionItem item : indexService.getCssClassItems()) {

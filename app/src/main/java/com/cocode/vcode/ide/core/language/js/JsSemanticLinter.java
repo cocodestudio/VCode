@@ -7,8 +7,8 @@ import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.Problem;
 
 import java.io.File;
@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 /**
  * Semantic diagnostics analyzer for JavaScript and TypeScript source files.
  * Performs deep semantic validation using the AST {@link JsSyntaxTree}, lexical {@link ScopeTree},
- * and workspace-wide {@link ProjectIndex}. Detects duplicate declarations, const reassignments,
+ * and workspace-wide {@link WorkspaceIndex}. Detects duplicate declarations, const reassignments,
  * function call arity mismatches, undefined symbols, and language structural violations.
  */
 public class JsSemanticLinter {
@@ -33,7 +33,7 @@ public class JsSemanticLinter {
     private static final Pattern PAT_REQUIRE_VAR = Pattern.compile("(?:const|let|var)\\s+([a-zA-Z0-9_$]+)\\s*=\\s*require\\s*\\(");
     private static final Pattern PAT_REQUIRE_DESTRUCTURE = Pattern.compile("(?:const|let|var)\\s*\\{([^}]+)\\}\\s*=\\s*require\\s*\\(");
 
-    public static void analyze(File file, String text, TokenStream mask, JsSyntaxTree tree, ScopeTree scopeTree, ProjectIndex index, List<Problem> problems) {
+    public static void analyze(File file, String text, TokenStream mask, JsSyntaxTree tree, ScopeTree scopeTree, WorkspaceIndex index, List<Problem> problems) {
         if (text == null || text.trim().isEmpty() || tree == null || scopeTree == null) return;
 
         KnownElements.ensureLoaded();
@@ -284,7 +284,7 @@ public class JsSemanticLinter {
         }
     }
 
-    private static ResolvedImport resolveImportedSymbol(File currentFile, String typeAnn, ProjectIndex index) {
+    private static ResolvedImport resolveImportedSymbol(File currentFile, String typeAnn, WorkspaceIndex index) {
         if (typeAnn == null || index == null) return null;
         String modulePath = null;
         String exportName = null;
@@ -381,7 +381,7 @@ public class JsSemanticLinter {
             String methodName,
             File currentFile,
             ScopeTree sTree,
-            ProjectIndex index,
+            WorkspaceIndex index,
             boolean isCrossFile) {
         if (t == null || classNode <= 0 || methodName == null) return null;
         int mNode = findMethodInClass(t, classNode, methodName);
@@ -435,7 +435,7 @@ public class JsSemanticLinter {
             String source,
             JsSyntaxTree tree,
             ScopeTree scopeTree,
-            ProjectIndex index) {
+            WorkspaceIndex index) {
         if (receiver == null || receiver.isEmpty() || methodName == null || methodName.isEmpty())
             return null;
 
@@ -546,7 +546,7 @@ public class JsSemanticLinter {
             }
         }
 
-        // Check cross-file declarations in ProjectIndex
+        // Check cross-file declarations in WorkspaceIndex
         if (index != null) {
             List<LspLocation> defs = index.findDefinitions(className);
             if (defs != null) {
@@ -593,7 +593,7 @@ public class JsSemanticLinter {
         return name != null && name.contains("=");
     }
 
-    private static void checkArity(File file, String text, TokenStream mask, ProjectIndex index, ScopeTree scopeTree, JsSyntaxTree tree, List<Problem> problems) {
+    private static void checkArity(File file, String text, TokenStream mask, WorkspaceIndex index, ScopeTree scopeTree, JsSyntaxTree tree, List<Problem> problems) {
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == JsSyntaxTree.N_CALL_EXPR) {
                 String identifier = tree.nodeName[i];
@@ -938,11 +938,11 @@ public class JsSemanticLinter {
         }
     }
 
-    private static int[] resolveClassConstructorParams(JsSyntaxTree tree, int classNodeId, ScopeTree scopeTree, int scopeId, ProjectIndex index) {
+    private static int[] resolveClassConstructorParams(JsSyntaxTree tree, int classNodeId, ScopeTree scopeTree, int scopeId, WorkspaceIndex index) {
         return resolveClassConstructorParams(tree, classNodeId, scopeTree, scopeId, index, null);
     }
 
-    private static int[] resolveClassConstructorParams(JsSyntaxTree tree, int classNodeId, ScopeTree scopeTree, int scopeId, ProjectIndex index, List<String> paramNames) {
+    private static int[] resolveClassConstructorParams(JsSyntaxTree tree, int classNodeId, ScopeTree scopeTree, int scopeId, WorkspaceIndex index, List<String> paramNames) {
         if (tree == null || classNodeId <= 0 || classNodeId >= tree.nodeCount) {
             return new int[]{0, 0, 0};
         }

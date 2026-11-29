@@ -128,6 +128,14 @@ public interface LanguagePlugin {
         return Collections.emptyList();
     }
 
+    /**
+     * Returns the unified workspace symbol extractor for this language, if supported.
+     */
+    @Nullable
+    default SymbolIndexExtractor indexExtractor() {
+        return null;
+    }
+
     @Nullable
     default CompletionProvider createCompletionProvider() {
         return null;

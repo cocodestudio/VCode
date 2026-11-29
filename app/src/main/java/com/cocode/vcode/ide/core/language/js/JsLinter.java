@@ -3,6 +3,9 @@ package com.cocode.vcode.ide.core.language.js;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 
@@ -21,11 +24,11 @@ public class JsLinter {
         return analyze(file, text, null);
     }
 
-    public static List<Problem> analyze(File file, String text, com.cocode.vcode.ide.core.lsp.ProjectIndex index) {
+    public static List<Problem> analyze(File file, String text, WorkspaceIndex index) {
         return analyze(file, text, null, index);
     }
 
-    public static AnalysisContext prepareContext(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index) {
+    public static AnalysisContext prepareContext(File file, String text, TokenStream mask, WorkspaceIndex index) {
         return prepareContext(file, text, mask, index, null);
     }
 
@@ -33,7 +36,7 @@ public class JsLinter {
      * Prepares the lexical and AST analysis context for JavaScript and TypeScript files.
      * Reuses an existing pre-parsed JsSyntaxTree when supplied to avoid redundant parsing.
      */
-    public static AnalysisContext prepareContext(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index, JsSyntaxTree existingTree) {
+    public static AnalysisContext prepareContext(File file, String text, TokenStream mask, WorkspaceIndex index, JsSyntaxTree existingTree) {
         if (mask == null) {
             mask = JsLexer.tokenize(text);
         }
@@ -90,11 +93,11 @@ public class JsLinter {
         return new AnalysisContext(tree, scopeTree, mask);
     }
 
-    public static List<Problem> analyze(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index) {
+    public static List<Problem> analyze(File file, String text, TokenStream mask, WorkspaceIndex index) {
         return analyze(file, text, mask, index, null);
     }
 
-    public static List<Problem> analyze(File file, String text, TokenStream mask, com.cocode.vcode.ide.core.lsp.ProjectIndex index, JsSyntaxTree existingTree) {
+    public static List<Problem> analyze(File file, String text, TokenStream mask, WorkspaceIndex index, JsSyntaxTree existingTree) {
         if (text == null || text.trim().isEmpty()) return java.util.Collections.emptyList();
 
         List<Problem> problems = new ArrayList<>();

@@ -6,13 +6,13 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.EmmetParser;
 import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -281,7 +281,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     for (CompletionItem ci : cachedClasses) {
                         seenClassNames.add(ci.getLabel().toLowerCase(Locale.ROOT));
                     }
-                    for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssClassItems()) {
+                    for (CompletionItem ci : WorkspaceIndex.getInstance().getCssClassItems()) {
                         String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
                         if (seenClassNames.add(clean.toLowerCase(Locale.ROOT))) {
                             classSource.add(ci);
@@ -326,7 +326,7 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     for (CompletionItem ci : cachedIds) {
                         seenIdNames.add(ci.getLabel().toLowerCase(Locale.ROOT));
                     }
-                    for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+                    for (CompletionItem ci : WorkspaceIndex.getInstance().getCssIdItems()) {
                         String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
                         if (seenIdNames.add(clean.toLowerCase(Locale.ROOT))) {
                             idSource.add(ci);

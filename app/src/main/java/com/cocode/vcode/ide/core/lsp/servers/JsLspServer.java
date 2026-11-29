@@ -28,12 +28,12 @@ import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvide
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
@@ -107,7 +107,7 @@ public final class JsLspServer implements LspServer {
     private final JsAutoCompleteEngine autoCompleteEngine;
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
-    private ProjectIndex projectIndex;
+    private WorkspaceIndex projectIndex;
 
     public JsLspServer(Context context) {
         this.autoCompleteEngine = new JsAutoCompleteEngine(context);
@@ -122,7 +122,7 @@ public final class JsLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     @Override
-    public void initialize(ProjectIndex index) {
+    public void initialize(WorkspaceIndex index) {
         this.projectIndex = index;
         ready = true;
     }
@@ -277,7 +277,7 @@ public final class JsLspServer implements LspServer {
             if (problems.isEmpty()) {
                 problems.addAll(BracketMatcher.findMismatches(file, text));
             }
-            List<Problem> jsProblems = JsLinter.analyze(file, text, ProjectIndex.getInstance());
+            List<Problem> jsProblems = JsLinter.analyze(file, text, WorkspaceIndex.getInstance());
             if (jsProblems != null) problems.addAll(jsProblems);
             List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(file, problems);
             if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
@@ -891,7 +891,7 @@ public final class JsLspServer implements LspServer {
             }
         }
 
-        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
         List<LspLocation> defs = pIndex != null ? pIndex.findDefinitions(word) : Collections.emptyList();
         return (defs != null && !defs.isEmpty()) ? defs.get(0) : null;
     }
@@ -964,7 +964,7 @@ public final class JsLspServer implements LspServer {
         List<LspLocation> result = new ArrayList<>();
         if (word == null || word.trim().isEmpty()) return result;
         String trimmed = word.trim();
-        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
         List<LspLocation> defs = pIndex != null ? pIndex.findDefinitions(trimmed) : Collections.emptyList();
 
         final int MAX_REFS = 100;
@@ -1322,7 +1322,7 @@ public final class JsLspServer implements LspServer {
             }
 
             // Cross-file symbol definition
-            ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+            WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
             if (pIndex != null) {
                 List<LspLocation> defs = pIndex.findDefinitions(word);
                 if (defs != null && !defs.isEmpty()) {
@@ -1353,7 +1353,7 @@ public final class JsLspServer implements LspServer {
         if (docUri == null || modPath == null || expName == null) return null;
         LspLocation targetLoc = ModuleResolver.resolveModulePath(docUri, modPath);
         if (targetLoc == null || targetLoc.uri == null) return null;
-        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
         ParseResult targetPr = getTargetParseResult(pIndex, targetLoc.uri);
         if (targetPr == null || targetPr.tree == null || targetPr.source == null) {
             return null;
@@ -1379,7 +1379,15 @@ public final class JsLspServer implements LspServer {
         LspLocation targetLoc = ModuleResolver.resolveModulePath(doc.getUri(), modPath);
         if (targetLoc == null || targetLoc.uri == null) return null;
 
-        ProjectIndex pIndex = projectIndex != null ? projectIndex : ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
+        ParseResult targetPr = getTargetParseResult(pIndex, targetLoc.uri);
+        if (targetPr != null && targetPr.tree != null && targetPr.source != null) {
+            int targetNode = findSymbolNodeInTarget(targetPr.tree, expName);
+            if (targetNode > 0) {
+                return buildHoverInfoFromNode(doc, s, e, targetPr, targetNode, displayName);
+            }
+        }
+
         if (pIndex != null) {
             String lookupPrefix = SymbolKey.PREFIX_JS_SYMBOL + expName.trim().toLowerCase(Locale.ROOT) + "#";
             List<IndexSymbolEntry> indexed = pIndex.queryPrefix(lookupPrefix, 10);
@@ -1399,14 +1407,6 @@ public final class JsLspServer implements LspServer {
                     }
                 }
             }
-        }
-
-        ParseResult targetPr = getTargetParseResult(pIndex, targetLoc.uri);
-        if (targetPr == null || targetPr.tree == null || targetPr.source == null) return null;
-
-        int targetNode = findSymbolNodeInTarget(targetPr.tree, expName);
-        if (targetNode > 0) {
-            return buildHoverInfoFromNode(doc, s, e, targetPr, targetNode, displayName);
         }
         return null;
     }
@@ -1437,7 +1437,7 @@ public final class JsLspServer implements LspServer {
         return Math.max(expNode, 0);
     }
 
-    private ParseResult getTargetParseResult(ProjectIndex pIndex, String uri) {
+    private ParseResult getTargetParseResult(WorkspaceIndex pIndex, String uri) {
         if (pIndex == null || uri == null) return null;
         File docFile = FileUtils.fileFromUri(uri);
         String cleanUri = docFile != null ? docFile.getAbsolutePath() : (uri.startsWith("file://") ? uri.substring(7) : uri);
@@ -1450,6 +1450,12 @@ public final class JsLspServer implements LspServer {
             targetDoc = DocumentStore.getInstance().getSnapshot(uri);
             if (targetDoc == null) {
                 targetDoc = DocumentStore.getInstance().getSnapshot(cleanUri);
+            }
+            if (targetDoc == null && !f.exists()) {
+                targetDoc = pIndex.getDocument(uri);
+                if (targetDoc == null) {
+                    targetDoc = pIndex.getDocument(cleanUri);
+                }
             }
         }
         ParseResult pr = pIndex.getParseResult(uri);

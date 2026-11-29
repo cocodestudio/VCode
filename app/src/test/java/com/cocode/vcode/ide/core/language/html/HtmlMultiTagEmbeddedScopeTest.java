@@ -2,9 +2,8 @@ package com.cocode.vcode.ide.core.language.html;
 
 import org.robolectric.RuntimeEnvironment;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
@@ -54,16 +53,16 @@ public class HtmlMultiTagEmbeddedScopeTest {
         // Register mock external script app.js
         String appJs = "function calculateTotal(price, tax) { return price + tax; }\n" +
                        "const APP_VERSION = '2.1.0';\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockAppJsFile.getAbsolutePath(), 1, "javascript", appJs));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockAppJsFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockAppJsFile.getAbsolutePath(), 1, "javascript", appJs));
+        WorkspaceIndex.getInstance().invalidateFile(mockAppJsFile.getAbsolutePath());
 
         // Register mock external stylesheet styles.css
         String stylesCss = ":root {\n" +
                            "  --brand-color: #ff6600;\n" +
                            "  --nav-height: 48px;\n" +
                            "}\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockStylesCssFile.getAbsolutePath(), 1, "css", stylesCss));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockStylesCssFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockStylesCssFile.getAbsolutePath(), 1, "css", stylesCss));
+        WorkspaceIndex.getInstance().invalidateFile(mockStylesCssFile.getAbsolutePath());
     }
 
     private boolean containsLabel(List<CompletionItem> items, String label) {

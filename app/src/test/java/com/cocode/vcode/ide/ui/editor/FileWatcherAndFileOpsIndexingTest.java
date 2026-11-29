@@ -2,10 +2,9 @@ package com.cocode.vcode.ide.ui.editor;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.data.model.ProjectState;
 import com.cocode.vcode.ide.data.repository.FileRepository;
@@ -48,7 +47,7 @@ public class FileWatcherAndFileOpsIndexingTest {
 
     @Before
     public void setUp() throws Exception {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
 
@@ -74,7 +73,7 @@ public class FileWatcherAndFileOpsIndexingTest {
         if (viewModel != null) {
             viewModel.stopFileWatcher();
         }
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     private void pumpEvents() {
@@ -114,10 +113,10 @@ public class FileWatcherAndFileOpsIndexingTest {
 
         // Verify ProjectSymbolIndex has parsed JS symbols
         assertTrue("ProjectSymbolIndex must contain symbols for newly created file",
-                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("calculateTotal"));
+                WorkspaceIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("calculateTotal"));
 
         // Verify ProjectIndex has indexed symbols
-        List<SymbolEntry> symbols = ProjectIndex.getInstance().findSymbolsByPrefix("calculateTotal");
+        List<SymbolEntry> symbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("calculateTotal");
         assertFalse("ProjectIndex must find symbol created via createFile", symbols.isEmpty());
         assertEquals("calculateTotal", symbols.get(0).name);
     }
@@ -132,7 +131,7 @@ public class FileWatcherAndFileOpsIndexingTest {
         viewModel.onFileSystemChanged();
         pumpEvents();
 
-        List<SymbolEntry> symbols = ProjectIndex.getInstance().findSymbolsByPrefix("fetchExternalData");
+        List<SymbolEntry> symbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("fetchExternalData");
         assertFalse("Incremental indexing triggered by onFileSystemChanged must index external file",
                 symbols.isEmpty());
         assertEquals("fetchExternalData", symbols.get(0).name);
@@ -146,7 +145,7 @@ public class FileWatcherAndFileOpsIndexingTest {
         viewModel.onFileSystemChanged();
         pumpEvents();
 
-        assertFalse(ProjectIndex.getInstance().findSymbolsByPrefix("executeServiceV1").isEmpty());
+        assertFalse(WorkspaceIndex.getInstance().findSymbolsByPrefix("executeServiceV1").isEmpty());
 
         // Modify file on disk
         FileUtils.writeFile(serviceFile, "function executeServiceV2() {}");
@@ -155,7 +154,7 @@ public class FileWatcherAndFileOpsIndexingTest {
         viewModel.onFileSystemChanged();
         pumpEvents();
 
-        List<SymbolEntry> v2Symbols = ProjectIndex.getInstance().findSymbolsByPrefix("executeServiceV2");
+        List<SymbolEntry> v2Symbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("executeServiceV2");
         assertFalse("Incremental indexing must re-index modified file symbols on file system change",
                 v2Symbols.isEmpty());
         assertEquals("executeServiceV2", v2Symbols.get(0).name);

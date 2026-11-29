@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
 import com.cocode.vcode.ide.core.lsp.model.ColorInformation;
@@ -59,15 +60,15 @@ public interface LspServer {
     // -------------------------------------------------------------------------
 
     /**
-     * Legacy initialization hook using {@link ProjectIndex}.
+     * Initializes the server with the authoritative {@link WorkspaceIndex}.
      */
-    void initialize(ProjectIndex index);
+    void initialize(WorkspaceIndex index);
 
     /**
-     * Initialization hook using the authoritative {@link com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService}.
+     * Initializes the server with {@link com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService}.
      */
     default void initialize(com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService index) {
-        initialize(ProjectIndex.getInstance());
+        initialize((WorkspaceIndex) index);
     }
 
     /**

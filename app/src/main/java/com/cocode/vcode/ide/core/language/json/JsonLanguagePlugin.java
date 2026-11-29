@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
 import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
+import com.cocode.vcode.ide.core.language.api.SymbolIndexExtractor;
 import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.language.base.DomNode;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
@@ -103,6 +104,11 @@ public final class JsonLanguagePlugin implements LanguagePlugin {
         JsonTokenStream stream = JsonLexer.tokenize(text);
         JsonSyntaxTree tree = JsonParser.parse(stream, text);
         return new ParseResult(file, text, stream, tree);
+    }
+
+    @Override
+    public SymbolIndexExtractor indexExtractor() {
+        return new JsonSymbolIndexExtractor();
     }
 
     @NonNull

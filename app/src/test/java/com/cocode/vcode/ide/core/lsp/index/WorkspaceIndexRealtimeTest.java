@@ -2,10 +2,9 @@ package com.cocode.vcode.ide.core.lsp.index;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.data.model.ProjectState;
 import com.cocode.vcode.ide.data.repository.FileRepository;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
@@ -73,7 +72,7 @@ public class WorkspaceIndexRealtimeTest {
         if (viewModel != null) {
             viewModel.stopFileWatcher();
         }
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     private void pumpEvents() {
@@ -110,7 +109,7 @@ public class WorkspaceIndexRealtimeTest {
                 liveKeystrokeText, liveRetrieved.getText());
 
         // 3. Verify ProjectIndex reflects live document text
-        TextSnapshot projectDoc = ProjectIndex.getInstance().getDocument(scriptFile.getAbsolutePath());
+        TextSnapshot projectDoc = WorkspaceIndex.getInstance().getDocument(scriptFile.getAbsolutePath());
         assertNotNull(projectDoc);
         assertTrue(projectDoc.getText().contains("liveTypingFunc"));
     }
@@ -132,18 +131,18 @@ public class WorkspaceIndexRealtimeTest {
         assertEquals(content, doc.getText());
 
         // Verify declared symbols are immediately queryable
-        List<SymbolEntry> funcSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("trackEvent");
+        List<SymbolEntry> funcSymbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("trackEvent");
         assertFalse("Created file symbols must be discoverable immediately", funcSymbols.isEmpty());
         assertEquals("trackEvent", funcSymbols.get(0).name);
 
-        List<SymbolEntry> func2Symbols = ProjectIndex.getInstance().findSymbolsByPrefix("processEvent");
+        List<SymbolEntry> func2Symbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("processEvent");
         assertFalse("Second declared function must be discoverable immediately", func2Symbols.isEmpty());
         assertEquals("processEvent", func2Symbols.get(0).name);
 
         assertTrue("ProjectSymbolIndex must contain trackEvent",
-                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("trackEvent"));
+                WorkspaceIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("trackEvent"));
         assertTrue("ProjectSymbolIndex must contain EVENT_CLICK",
-                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("EVENT_CLICK"));
+                WorkspaceIndex.getInstance().getJsSymbolsForFile(createdFile).containsKey("EVENT_CLICK"));
     }
 
     @Test
@@ -155,10 +154,10 @@ public class WorkspaceIndexRealtimeTest {
         FileUtils.writeFile(buttonJs, "function renderButton() { return '<button>Submit</button>'; }");
 
         // Trigger incremental index scan
-        ProjectIndex.getInstance().indexProjectIncremental(projectDir);
+        WorkspaceIndex.getInstance().indexProjectIncremental(projectDir);
         pumpEvents();
 
-        List<SymbolEntry> symbols = ProjectIndex.getInstance().findSymbolsByPrefix("renderButton");
+        List<SymbolEntry> symbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("renderButton");
         assertFalse("Incrementally indexed pasted file symbols must be discoverable", symbols.isEmpty());
         assertEquals("renderButton", symbols.get(0).name);
     }
@@ -172,7 +171,7 @@ public class WorkspaceIndexRealtimeTest {
         pumpEvents();
 
         assertFalse("External file must be indexed by file watcher event",
-                ProjectIndex.getInstance().findSymbolsByPrefix("loadConfigV1").isEmpty());
+                WorkspaceIndex.getInstance().findSymbolsByPrefix("loadConfigV1").isEmpty());
 
         // External modification
         FileUtils.writeFile(configFile, "function loadConfigV2() {}");
@@ -181,7 +180,7 @@ public class WorkspaceIndexRealtimeTest {
         viewModel.onFileSystemChanged();
         pumpEvents();
 
-        List<SymbolEntry> v2Symbols = ProjectIndex.getInstance().findSymbolsByPrefix("loadConfigV2");
+        List<SymbolEntry> v2Symbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("loadConfigV2");
         assertFalse("Modified file must have updated symbols after file watcher event", v2Symbols.isEmpty());
         assertEquals("loadConfigV2", v2Symbols.get(0).name);
     }
@@ -248,7 +247,7 @@ public class WorkspaceIndexRealtimeTest {
         assertTrue("Previous symbol must not be wiped synchronously on keystroke",
                 WorkspaceIndexService.getInstance().getJsSymbolsForFile(liveFile).containsKey("stableAlpha"));
         assertFalse("Inverted index must retain previous symbol synchronously until background swap",
-                ProjectIndex.getInstance().findSymbolsByPrefix("stableAlpha").isEmpty());
+                WorkspaceIndex.getInstance().findSymbolsByPrefix("stableAlpha").isEmpty());
 
         // Wait > 150ms for debounced CPU symbol extraction and atomic swap
         Thread.sleep(240);
@@ -271,7 +270,7 @@ public class WorkspaceIndexRealtimeTest {
         WorkspaceIndexService.getInstance().onFileSaved(liveFile.getAbsolutePath());
         pumpEvents();
 
-        List<SymbolEntry> persisted = ProjectIndex.getInstance().findSymbolsByPrefix("typedBeta");
+        List<SymbolEntry> persisted = WorkspaceIndex.getInstance().findSymbolsByPrefix("typedBeta");
         assertFalse("Saved file symbols must be persisted and queryable after onFileSaved", persisted.isEmpty());
     }
 }

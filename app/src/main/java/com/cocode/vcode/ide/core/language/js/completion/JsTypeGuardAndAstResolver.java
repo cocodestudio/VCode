@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
@@ -412,7 +412,7 @@ public final class JsTypeGuardAndAstResolver {
             }
         }
 
-        List<CompletionItem> crossFileMembers = ProjectSymbolIndex.getInstance().getClassMembers(typeName);
+        List<CompletionItem> crossFileMembers = WorkspaceIndex.getInstance().getClassMembers(typeName);
         if (crossFileMembers != null && !crossFileMembers.isEmpty()) {
             for (CompletionItem ci : crossFileMembers) {
                 String label = JsBuiltinMemberCatalog.getBaseMemberName(ci.getLabel());

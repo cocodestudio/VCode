@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.language.js;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.After;
 import org.junit.Test;
@@ -36,7 +36,7 @@ public class JsImportPrefixCompletionTest extends BaseJsAstTest {
 
     @After
     public void cleanup() {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     @Test
@@ -161,7 +161,7 @@ public class JsImportPrefixCompletionTest extends BaseJsAstTest {
     }
 
     private void publishParseResult(String uri, String source) {
-        ProjectIndex.getInstance().updateParseResult(
+        WorkspaceIndex.getInstance().updateParseResult(
                 uri, parseFile(uri, source));
     }
 

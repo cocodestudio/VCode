@@ -3,8 +3,8 @@ package com.cocode.vcode.ide.data.npm;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.data.npm.extractor.NpmTarballExtractor;
 import com.cocode.vcode.ide.data.npm.model.NpmPackageInfo;
@@ -439,7 +439,7 @@ public class PackageManagerService {
 
     /**
      * Uninstalls a package by removing its folder from node_modules, updating package.json,
-     * and purging its symbols from ProjectSymbolIndex.
+     * and purging its symbols from {@link WorkspaceIndex}.
      */
     public void uninstallPackage(@NonNull File projectRoot,
                                  @NonNull String packageName,
@@ -685,7 +685,7 @@ public class PackageManagerService {
                         lockModified = true;
                     }
 
-                    ProjectSymbolIndex.getInstance().unregisterDependencySymbols(orphan);
+                    WorkspaceIndex.getInstance().unregisterDependencySymbols(orphan);
                     TypeDefinitionIndexer.invalidatePackage(projectRoot, orphan);
                 }
             }

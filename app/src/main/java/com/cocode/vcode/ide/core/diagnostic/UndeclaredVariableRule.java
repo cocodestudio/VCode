@@ -5,7 +5,6 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
 
 import com.cocode.vcode.ide.core.autocomplete.PathStyleDetector;
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.JsKeywords;
@@ -15,11 +14,11 @@ import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
@@ -155,14 +154,14 @@ public class UndeclaredVariableRule implements DiagnosticRule {
             return true;
         }
 
-        ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+        WorkspaceIndex symIndex = WorkspaceIndex.getInstance();
         if (symIndex.getDependencyExports().containsKey(id)
                 || symIndex.getDependencyMembers().containsKey(id)) {
             return true;
         }
 
         try {
-            WorkspaceIndexService workspaceIndex = WorkspaceIndexService.getInstance();
+            WorkspaceIndex workspaceIndex = WorkspaceIndex.getInstance();
             if (workspaceIndex != null) {
                 String currentRelPath = resolveCurrentRelativePath(
                         workspaceIndex.getProjectRoot(), currentVFile, currentFile);
@@ -406,7 +405,7 @@ public class UndeclaredVariableRule implements DiagnosticRule {
                 if (importedSymbols.contains(id)) continue;
                 if (isKnownGlobalOrWorkspaceSymbol(file, null, id)) continue;
 
-                // Check ProjectIndex for auto-import suggestion
+                // Check WorkspaceIndex for auto-import suggestion
                 String suggestedModule = resolveSuggestedModule(file, id);
                 Map<String, Object> data = null;
                 if (suggestedModule != null) {
@@ -431,7 +430,7 @@ public class UndeclaredVariableRule implements DiagnosticRule {
     @Nullable
     private String resolveSuggestedModule(@NonNull VirtualFile currentFile, @NonNull String symbol) {
         try {
-            ProjectIndex index = ProjectIndex.getInstance();
+            WorkspaceIndex index = WorkspaceIndex.getInstance();
             if (index != null) {
                 List<LspLocation> defs = index.findDefinitions(symbol);
                 if (defs != null && !defs.isEmpty()) {
@@ -439,7 +438,7 @@ public class UndeclaredVariableRule implements DiagnosticRule {
                     if (fromFile == null) {
                         fromFile = new File(cleanUri(currentFile.getPath()));
                     }
-                    File projectRoot = ProjectSymbolIndex.getProjectRoot(fromFile);
+                    File projectRoot = WorkspaceIndexService.getProjectRoot(fromFile);
                     for (LspLocation loc : defs) {
                         if (loc == null || loc.uri == null) continue;
                         if (!loc.uri.equals(currentFile.getPath())) {

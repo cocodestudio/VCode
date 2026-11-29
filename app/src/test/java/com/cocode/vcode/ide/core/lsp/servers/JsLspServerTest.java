@@ -4,7 +4,7 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -27,7 +27,7 @@ public class JsLspServerTest {
     @Before
     public void setup() {
         server = new JsLspServer(RuntimeEnvironment.getApplication());
-        server.initialize(ProjectIndex.getInstance());
+        server.initialize(WorkspaceIndex.getInstance());
     }
 
     @Test

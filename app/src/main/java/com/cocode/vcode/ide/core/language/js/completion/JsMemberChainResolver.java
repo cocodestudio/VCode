@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
@@ -570,7 +570,7 @@ public final class JsMemberChainResolver {
             }
         }
 
-        List<CompletionItem> classMembers = ProjectSymbolIndex.getInstance().getClassMembers(typeName);
+        List<CompletionItem> classMembers = WorkspaceIndex.getInstance().getClassMembers(typeName);
         if (!classMembers.isEmpty()) {
             List<CompletionItem> filtered = new ArrayList<>();
             for (CompletionItem ci : classMembers) {
@@ -604,7 +604,7 @@ public final class JsMemberChainResolver {
                     if (colon != -1) modPath = state.baseImportAnn.substring(8, colon);
                 }
                 if (modPath != null && !modPath.isEmpty()) {
-                    List<CompletionItem> modExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, modPath);
+                    List<CompletionItem> modExports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, modPath);
                     if (modExports != null && !modExports.isEmpty()) {
                         return CompletionRanker.filterAndRank(modExports, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
                     }
@@ -633,9 +633,9 @@ public final class JsMemberChainResolver {
                 || inferredType.startsWith("module:"))) {
             if (inferredType.startsWith("module:")) {
                 String modName = inferredType.substring(7);
-                List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, modName);
+                List<CompletionItem> depExports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, modName);
                 if (depExports != null && !depExports.isEmpty()) return CompletionRanker.filterAndRank(depExports, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
-                List<CompletionItem> depMembers = ProjectSymbolIndex.getInstance().getDependencyMembers(currentFile, modName);
+                List<CompletionItem> depMembers = WorkspaceIndex.getInstance().getDependencyMembers(currentFile, modName);
                 if (depMembers != null && !depMembers.isEmpty()) return CompletionRanker.filterAndRank(depMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             } else if (inferredType.startsWith("@PROMISE") || "promise".equals(inferredType)) {
                 String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get("promise");
@@ -694,8 +694,8 @@ public final class JsMemberChainResolver {
         } else if (inferredType != null) {
             if (inferredType.startsWith("module:")) {
                 String path = inferredType.substring(7);
-                List<CompletionItem> exports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, path);
-                List<CompletionItem> members = ProjectSymbolIndex.getInstance().getDependencyMembers().get(path);
+                List<CompletionItem> exports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, path);
+                List<CompletionItem> members = WorkspaceIndex.getInstance().getDependencyMembers().get(path);
                 Map<String, CompletionItem> merged = new LinkedHashMap<>();
                 int rLen = word != null ? word.length() : 0;
                 if (exports != null) {
@@ -721,7 +721,7 @@ public final class JsMemberChainResolver {
                 if (!merged.isEmpty()) return CompletionRanker.filterAndRank(new ArrayList<>(merged.values()), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
 
-            List<CompletionItem> classMembers = ProjectSymbolIndex.getInstance().getClassMembers(inferredType);
+            List<CompletionItem> classMembers = WorkspaceIndex.getInstance().getClassMembers(inferredType);
             List<CompletionItem> localMembers = JsClassMemberResolver.getLocalClassMembers(cachedTree, inferredType);
             if (!classMembers.isEmpty() || !localMembers.isEmpty()) {
                 Map<String, CompletionItem> merged = new LinkedHashMap<>();

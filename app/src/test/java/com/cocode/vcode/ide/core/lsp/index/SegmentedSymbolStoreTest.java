@@ -7,7 +7,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.language.api.SymbolSyntaxUtils;
+import com.cocode.vcode.ide.core.language.css.CssSymbolIndexExtractor;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
@@ -444,7 +445,7 @@ public class SegmentedSymbolStoreTest {
         Set<String> cssIds = new HashSet<>();
 
         // Test normal class and ID selectors
-        ProjectSymbolIndex.extractCssClassesAndIds(".btn.btn-primary #main-nav:hover", classNames, cssIds);
+        CssSymbolIndexExtractor.extractCssClassesAndIds(".btn.btn-primary #main-nav:hover", classNames, cssIds);
         assertTrue(classNames.contains("btn"));
         assertTrue(classNames.contains("btn-primary"));
         assertTrue(cssIds.contains("main-nav"));
@@ -453,7 +454,7 @@ public class SegmentedSymbolStoreTest {
         cssIds.clear();
 
         // Test hex colors rejection (e.g. #fff, #ffffff, #1a2b3c)
-        ProjectSymbolIndex.extractCssClassesAndIds("color: #fff; background: #1a2b3c; border-color: #ffffff; #000", classNames, cssIds);
+        CssSymbolIndexExtractor.extractCssClassesAndIds("color: #fff; background: #1a2b3c; border-color: #ffffff; #000", classNames, cssIds);
         assertFalse(cssIds.contains("fff"));
         assertFalse(cssIds.contains("1a2b3c"));
         assertFalse(cssIds.contains("ffffff"));
@@ -463,7 +464,7 @@ public class SegmentedSymbolStoreTest {
         cssIds.clear();
 
         // Test units, decimals and numbers rejection (.5rem, .25em, .5px, .2s)
-        ProjectSymbolIndex.extractCssClassesAndIds("margin: .5rem; padding: 0.25rem; font-size: 1.5rem; transition: .2s;", classNames, cssIds);
+        CssSymbolIndexExtractor.extractCssClassesAndIds("margin: .5rem; padding: 0.25rem; font-size: 1.5rem; transition: .2s;", classNames, cssIds);
         assertFalse(classNames.contains("5rem"));
         assertFalse(classNames.contains("25rem"));
         assertFalse(classNames.contains("2s"));
@@ -473,7 +474,7 @@ public class SegmentedSymbolStoreTest {
         cssIds.clear();
 
         // Test attribute selector contents skipping [href$=".png"] [fill="#ffffff"]
-        ProjectSymbolIndex.extractCssClassesAndIds("a[href$='.png'] svg[fill='#ffffff']", classNames, cssIds);
+        CssSymbolIndexExtractor.extractCssClassesAndIds("a[href$='.png'] svg[fill='#ffffff']", classNames, cssIds);
         assertFalse(classNames.contains("png"));
         assertFalse(cssIds.contains("ffffff"));
 
@@ -481,7 +482,7 @@ public class SegmentedSymbolStoreTest {
         cssIds.clear();
 
         // Test Tailwind classes with arbitrary units
-        ProjectSymbolIndex.extractCssClassesAndIds(".w-[2.5rem] .p-[10px] .text-[#3b82f6]", classNames, cssIds);
+        CssSymbolIndexExtractor.extractCssClassesAndIds(".w-[2.5rem] .p-[10px] .text-[#3b82f6]", classNames, cssIds);
         assertTrue(classNames.contains("w"));
         assertTrue(classNames.contains("p"));
         assertTrue(classNames.contains("text"));
@@ -492,7 +493,7 @@ public class SegmentedSymbolStoreTest {
         cssIds.clear();
 
         // Test at-rule skipping
-        ProjectSymbolIndex.extractCssClassesAndIds("@media (max-width: 768.5px)", classNames, cssIds);
+        CssSymbolIndexExtractor.extractCssClassesAndIds("@media (max-width: 768.5px)", classNames, cssIds);
         assertTrue(classNames.isEmpty());
         assertTrue(cssIds.isEmpty());
     }
@@ -500,34 +501,34 @@ public class SegmentedSymbolStoreTest {
     @Test
     public void testJsIdentifierValidation() {
         // Valid identifiers
-        assertTrue(ProjectSymbolIndex.isValidJsIdentifier("foo"));
-        assertTrue(ProjectSymbolIndex.isValidJsIdentifier("_bar"));
-        assertTrue(ProjectSymbolIndex.isValidJsIdentifier("$baz"));
-        assertTrue(ProjectSymbolIndex.isValidJsIdentifier("camelCase"));
-        assertTrue(ProjectSymbolIndex.isValidJsIdentifier("PascalCase"));
-        assertTrue(ProjectSymbolIndex.isValidJsIdentifier("func1"));
+        assertTrue(SymbolSyntaxUtils.isValidJsIdentifier("foo"));
+        assertTrue(SymbolSyntaxUtils.isValidJsIdentifier("_bar"));
+        assertTrue(SymbolSyntaxUtils.isValidJsIdentifier("$baz"));
+        assertTrue(SymbolSyntaxUtils.isValidJsIdentifier("camelCase"));
+        assertTrue(SymbolSyntaxUtils.isValidJsIdentifier("PascalCase"));
+        assertTrue(SymbolSyntaxUtils.isValidJsIdentifier("func1"));
 
         // Invalid: digits at start, operators, hyphens, dots
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("123"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("1foo"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("foo-bar"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("foo.bar"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("foo()"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("foo,bar"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("123"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("1foo"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("foo-bar"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("foo.bar"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("foo()"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("foo,bar"));
 
         // Invalid: JS reserved keywords
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("default"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("export"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("import"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("class"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("function"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("const"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("let"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("var"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("null"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("true"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("false"));
-        assertFalse(ProjectSymbolIndex.isValidJsIdentifier("this"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("default"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("export"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("import"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("class"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("function"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("const"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("let"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("var"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("null"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("true"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("false"));
+        assertFalse(SymbolSyntaxUtils.isValidJsIdentifier("this"));
     }
 
     @Test

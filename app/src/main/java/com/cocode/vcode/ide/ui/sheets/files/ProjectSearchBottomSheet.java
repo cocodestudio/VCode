@@ -15,8 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
-import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
@@ -300,7 +299,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
         ExecutorProvider.getInstance().runOnCpu(() -> {
             List<FileGroup> allResults = new ArrayList<>();
             if (!isRegex && SearchEngine.isSymbolQuery(query)) {
-                Set<String> candidatePaths = WorkspaceIndexService.getInstance().getInvertedIndex().findCandidateFiles(query);
+                Set<String> candidatePaths = WorkspaceIndex.getInstance().getInvertedIndex().findCandidateFiles(query);
                 if (!candidatePaths.isEmpty()) {
                     for (String path : candidatePaths) {
                         File candidate = new File(path);
@@ -428,7 +427,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
     }
 
     private List<String> getFileLines(File file) {
-        TextSnapshot doc = ProjectIndex.getInstance().getDocument(file.getAbsolutePath());
+        TextSnapshot doc = WorkspaceIndex.getInstance().getDocument(file.getAbsolutePath());
         if (doc != null) {
             String[] split = doc.getText().split("\r?\n", -1);
             return Arrays.asList(split);

@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
@@ -213,11 +213,11 @@ public final class JsImportCompletionProvider {
             }
         }
 
-        List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, path);
+        List<CompletionItem> depExports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, path);
         if (depExports != null && !depExports.isEmpty()) {
             return cleanImportSpecifierItems(depExports);
         }
-        List<CompletionItem> depMembers = ProjectSymbolIndex.getInstance().getDependencyMembers(currentFile, path);
+        List<CompletionItem> depMembers = WorkspaceIndex.getInstance().getDependencyMembers(currentFile, path);
         if (depMembers != null && !depMembers.isEmpty()) {
             return cleanImportSpecifierItems(depMembers);
         }
@@ -289,9 +289,9 @@ public final class JsImportCompletionProvider {
     private List<CompletionItem> getExportsProjectWide(String word, @Nullable File currentFile) {
         String safeWord = word != null ? word : "";
         List<CompletionItem> out = new ArrayList<>();
-        List<WorkspaceIndexService.ExportRef> refs = WorkspaceIndexService.getInstance().getExportsByPrefix(safeWord);
+        List<WorkspaceIndex.ExportRef> refs = WorkspaceIndex.getInstance().getExportsByPrefix(safeWord);
         if (refs != null) {
-            for (WorkspaceIndexService.ExportRef ref : refs) {
+            for (WorkspaceIndex.ExportRef ref : refs) {
                 if (currentFile != null && ref.sourceUri != null
                         && ref.sourceUri.equals(currentFile.getAbsolutePath())) {
                     continue;
@@ -299,7 +299,7 @@ public final class JsImportCompletionProvider {
                 out.add(new CompletionItem(ref.name, ref.name, "Export", CompletionItem.Type.VALUE, 0, ref.sourceUri));
             }
         }
-        Map<String, List<CompletionItem>> depExports = ProjectSymbolIndex.getInstance().getDependencyExports();
+        Map<String, List<CompletionItem>> depExports = WorkspaceIndex.getInstance().getDependencyExports();
         for (List<CompletionItem> list : depExports.values()) {
             for (CompletionItem item : list) {
                 if (safeWord.isEmpty() || item.getLabel().toLowerCase(Locale.ROOT).startsWith(safeWord.toLowerCase(Locale.ROOT))) {

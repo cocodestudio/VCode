@@ -9,8 +9,8 @@ import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.EditorBridgeCallback;
 import com.cocode.vcode.ide.core.lsp.EditorHost;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -221,7 +221,7 @@ public final class EditorIntelligenceController implements BridgeContext {
                     if (prevSnap != null) {
                         TextSnapshot doc = buildSnapshotFromContent(
                                 prevSnap, prevVersion, prevFile.getAbsolutePath(), prevFileType, false);
-                        if (doc != null) ProjectIndex.getInstance().updateDocument(doc);
+                        if (doc != null) WorkspaceIndex.getInstance().updateDocument(doc);
                     }
                     if (isSwitchingFile) {
                         WorkspaceIndexService.getInstance().flushFileSegmentToDisk(prevFile);
@@ -237,9 +237,9 @@ public final class EditorIntelligenceController implements BridgeContext {
         if (file != null) {
             String uri = file.getAbsolutePath();
             boolean incrementalWillRun = !hasIndexedProject.get();
-            if (!incrementalWillRun && ProjectIndex.getInstance().getDocument(uri) == null) {
+            if (!incrementalWillRun && WorkspaceIndex.getInstance().getDocument(uri) == null) {
                 final File fileRef = file;
-                ExecutorProvider.getInstance().runOnIo(() -> ProjectIndex.getInstance().indexFile(fileRef));
+                ExecutorProvider.getInstance().runOnIo(() -> WorkspaceIndex.getInstance().indexFile(fileRef));
             }
         }
 
@@ -524,7 +524,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         IdeScheduler.getInstance().runOnCompute(() -> {
             if (capturedVersion != docVersion.get() || !attached) return;
             TextSnapshot doc = buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
-            if (doc != null) ProjectIndex.getInstance().updateDocument(doc);
+            if (doc != null) WorkspaceIndex.getInstance().updateDocument(doc);
         });
     }
 

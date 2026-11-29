@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.hover.HtmlHoverProvider;
 import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
+import com.cocode.vcode.ide.core.language.api.SymbolIndexExtractor;
 import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.language.base.DomNode;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
@@ -114,6 +115,12 @@ public final class HtmlLanguagePlugin implements LanguagePlugin {
     @Override
     public List<SymbolEntry> extractSymbols(@NonNull TextSnapshot snapshot) {
         return SymbolExtractor.extractHtmlSymbols(snapshot);
+    }
+
+    @NonNull
+    @Override
+    public SymbolIndexExtractor indexExtractor() {
+        return new HtmlSymbolIndexExtractor();
     }
 
     @NonNull

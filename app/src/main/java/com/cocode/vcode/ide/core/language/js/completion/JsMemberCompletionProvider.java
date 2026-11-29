@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
@@ -71,11 +71,11 @@ public final class JsMemberCompletionProvider {
         List<CompletionItem> resolved = JsMemberChainResolver.resolveFinalTypeMembers(state, baseToken, word, text, analysis, currentFile);
         if (resolved != null) return resolved;
 
-        List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, objectToken);
+        List<CompletionItem> depExports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, objectToken);
         if (depExports != null && !depExports.isEmpty()) {
             return CompletionRanker.filterAndRank(depExports, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
         }
-        List<CompletionItem> depMembers = ProjectSymbolIndex.getInstance().getDependencyMembers().get(objectToken);
+        List<CompletionItem> depMembers = WorkspaceIndex.getInstance().getDependencyMembers().get(objectToken);
         if (depMembers != null && !depMembers.isEmpty()) {
             return CompletionRanker.filterAndRank(depMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
         }
@@ -190,11 +190,11 @@ public final class JsMemberCompletionProvider {
 
         if (!objectIsMethod) {
             int rLen = word != null ? word.length() : 0;
-            List<CompletionItem> depExports = ProjectSymbolIndex.getInstance().getExportsForPath(currentFile, objectToken);
+            List<CompletionItem> depExports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, objectToken);
             if (depExports != null && !depExports.isEmpty()) {
                 return CompletionRanker.filterAndRank(copyWithReplaceLength(depExports, rLen), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
-            List<CompletionItem> depMembers = ProjectSymbolIndex.getInstance().getDependencyMembers(currentFile, objectToken);
+            List<CompletionItem> depMembers = WorkspaceIndex.getInstance().getDependencyMembers(currentFile, objectToken);
             if (depMembers != null && !depMembers.isEmpty()) {
                 return CompletionRanker.filterAndRank(copyWithReplaceLength(depMembers, rLen), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
@@ -311,7 +311,7 @@ public final class JsMemberCompletionProvider {
                 String baseChainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(baseToken);
                 if (baseChainType != null) state.inferredType = "@" + baseChainType.toUpperCase();
             } else if (!baseIsMethod) {
-                ProjectSymbolIndex symIdx = ProjectSymbolIndex.getInstance();
+                WorkspaceIndex symIdx = WorkspaceIndex.getInstance();
                 if (symIdx.getDependencyMembers().containsKey(baseToken) || symIdx.getDependencyExports().containsKey(baseToken)) {
                     state.inferredType = "module:" + baseToken;
                 }

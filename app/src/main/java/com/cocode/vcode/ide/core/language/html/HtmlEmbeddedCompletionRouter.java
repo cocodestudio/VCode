@@ -1,12 +1,14 @@
 package com.cocode.vcode.ide.core.language.html;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
+import com.cocode.vcode.ide.core.language.api.SymbolSyntaxUtils;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.js.JsSymbolIndexExtractor;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
@@ -211,7 +213,7 @@ public final class HtmlEmbeddedCompletionRouter {
             Set<String> fClasses = new LinkedHashSet<>();
             Set<String> fIds = new LinkedHashSet<>();
             Map<String, String> fVars = new LinkedHashMap<>();
-            ProjectSymbolIndex.getInstance().collectCssSelectorsRecursively(linkedFile, fClasses, fIds, fVars, visitedFiles);
+            WorkspaceIndex.getInstance().collectCssSelectorsRecursively(linkedFile, fClasses, fIds, fVars, visitedFiles);
             for (String c : fClasses) {
                 if (!classOrigins.containsKey(c)) {
                     classOrigins.put(c, fileName);
@@ -234,7 +236,7 @@ public final class HtmlEmbeddedCompletionRouter {
         Set<String> styleClasses = new LinkedHashSet<>();
         Set<String> styleIds = new LinkedHashSet<>();
         Map<String, String> styleVars = new LinkedHashMap<>();
-        WorkspaceIndexService.extractEmbeddedStyleSymbolsFromText(fullText, styleClasses, styleIds, styleVars);
+        HtmlSymbolIndexExtractor.extractEmbeddedStyleSymbolsFromText(fullText, styleClasses, styleIds, styleVars);
 
         for (String c : styleClasses) {
             String prev = classOrigins.get(c);
@@ -293,7 +295,7 @@ public final class HtmlEmbeddedCompletionRouter {
         Map<String, CompletionItem> combinedSymbols = new LinkedHashMap<>();
         Set<String> visitedFiles = new HashSet<>();
         for (File linkedFile : linkedFiles) {
-            ProjectSymbolIndex.getInstance().collectJsSymbolsRecursively(linkedFile, combinedSymbols, visitedFiles);
+            WorkspaceIndex.getInstance().collectJsSymbolsRecursively(linkedFile, combinedSymbols, visitedFiles);
         }
         extractEmbeddedScriptSymbols(fullText, combinedSymbols);
 
@@ -321,7 +323,7 @@ public final class HtmlEmbeddedCompletionRouter {
                 }
                 String tag = html.substring(p, tagEnd);
                 String idVal = extractAttributeValue(tag, "id");
-                if (idVal != null && !idVal.trim().isEmpty() && ProjectSymbolIndex.isValidHtmlId(idVal.trim())) {
+                if (idVal != null && !idVal.trim().isEmpty() && SymbolSyntaxUtils.isValidHtmlId(idVal.trim())) {
                     String cleanId = idVal.trim();
                     String prev = idOrigins.get(cleanId);
                     if (prev != null) {
@@ -364,7 +366,7 @@ public final class HtmlEmbeddedCompletionRouter {
                         if (clean.startsWith(".")) {
                             clean = clean.substring(1);
                         }
-                        if (!clean.isEmpty() && ProjectSymbolIndex.isValidCssClassName(clean)) {
+                        if (!clean.isEmpty() && SymbolSyntaxUtils.isValidCssClassName(clean)) {
                             String prev = classOrigins.get(clean);
                             if (prev != null) {
                                 if (!prev.contains("HTML")) {
@@ -566,7 +568,7 @@ public final class HtmlEmbeddedCompletionRouter {
                         int contentStart = tagEnd + 1;
                         int closeIdx = indexOfIgnoreCase(html, "</script", contentStart);
                         if (closeIdx > contentStart) {
-                            ProjectSymbolIndex.extractSymbolsFromJsText(
+                            JsSymbolIndexExtractor.extractSymbolsFromJsText(
                                     html.substring(contentStart, closeIdx), targetSymbols, "<script>");
                         }
                     }
@@ -695,7 +697,7 @@ public final class HtmlEmbeddedCompletionRouter {
 
         File resolved;
         if (path.startsWith("/")) {
-            File root = currentHtmlFile != null ? ProjectSymbolIndex.getProjectRoot(currentHtmlFile) : null;
+            File root = currentHtmlFile != null ? WorkspaceIndexService.getProjectRoot(currentHtmlFile) : null;
             resolved = new File(root != null ? root : parentDir, path.substring(1));
         } else if (parentDir != null) {
             resolved = new File(parentDir, path);

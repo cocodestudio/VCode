@@ -8,8 +8,8 @@ import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -228,7 +228,7 @@ public final class JsSymbolRenamer {
         }
 
         // Cross-file renaming: search project for files importing from docUri
-        ProjectIndex pIndex = ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
         List<String> uris = pIndex != null ? pIndex.getAllUris() : Collections.emptyList();
         Set<String> visitedCanonicalFiles = new HashSet<>();
         String docCanonical = canonicalUriKey(docUri);
@@ -358,11 +358,7 @@ public final class JsSymbolRenamer {
     private static TextSnapshot resolveWorkspaceDocument(String uri) {
         TextSnapshot snap = DocumentStore.getInstance().getSnapshot(uri);
         if (snap != null) return snap;
-        if (ProjectIndex.getInstance() != null) {
-            snap = ProjectIndex.getInstance().getDocument(uri);
-            if (snap != null) return snap;
-        }
-        snap = WorkspaceIndexService.getInstance().getDocument(uri);
+        snap = WorkspaceIndex.getInstance().getDocument(uri);
         if (snap != null) return snap;
         File f = FileUtils.uriToFile(uri);
         if (f != null && f.exists() && f.isFile()) {

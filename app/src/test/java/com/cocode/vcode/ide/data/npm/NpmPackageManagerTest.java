@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.data.npm;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.data.npm.extractor.NpmTarballExtractor;
@@ -219,7 +219,7 @@ public class NpmPackageManagerTest {
         assertTrue("math-lib should be indexed successfully", indexed);
 
         // Verify symbols in ProjectSymbolIndex
-        List<CompletionItem> exports = ProjectSymbolIndex.getInstance().getExportsForPath("math-lib");
+        List<CompletionItem> exports = WorkspaceIndex.getInstance().getExportsForPath("math-lib");
         assertNotNull(exports);
         assertFalse(exports.isEmpty());
 
@@ -240,11 +240,11 @@ public class NpmPackageManagerTest {
         assertTrue("deps_symbols.idx cache file should exist", cacheFile.exists());
 
         // Clear in-memory symbols and test cold-start cache restore
-        ProjectSymbolIndex.getInstance().clearInMemorySymbols();
+        WorkspaceIndex.getInstance().clearInMemorySymbols();
         boolean loaded = TypeDefinitionIndexer.loadCachedDependencySymbols(projectRoot);
         assertTrue("Should reload from cache", loaded);
 
-        List<CompletionItem> reloadedExports = ProjectSymbolIndex.getInstance().getExportsForPath("math-lib");
+        List<CompletionItem> reloadedExports = WorkspaceIndex.getInstance().getExportsForPath("math-lib");
         assertNotNull(reloadedExports);
         assertFalse(reloadedExports.isEmpty());
     }
@@ -433,7 +433,7 @@ public class NpmPackageManagerTest {
         boolean indexed = TypeDefinitionIndexer.indexDependency(projectRoot, "complex-lib");
         assertTrue("complex-lib should be indexed via multi-file @types reference", indexed);
 
-        List<CompletionItem> exports = ProjectSymbolIndex.getInstance().getExportsForPath("complex-lib");
+        List<CompletionItem> exports = WorkspaceIndex.getInstance().getExportsForPath("complex-lib");
         assertNotNull(exports);
         assertFalse(exports.isEmpty());
 

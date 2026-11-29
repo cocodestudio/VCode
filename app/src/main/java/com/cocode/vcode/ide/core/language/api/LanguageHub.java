@@ -22,6 +22,7 @@ import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.json.JsonLanguagePlugin;
 import com.cocode.vcode.ide.core.language.md.MarkdownLanguagePlugin;
 import com.cocode.vcode.ide.core.language.ts.TsLanguagePlugin;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -44,6 +45,7 @@ import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.platform.VfsUri;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.vfs.VirtualFile;
@@ -543,6 +545,25 @@ public final class LanguageHub {
             return plugin.extractSymbols(snapshot);
         }
         return Collections.emptyList();
+    }
+
+    /**
+     * Extracts unified index and live-overlay symbols via the registered {@link SymbolIndexExtractor}.
+     */
+    @NonNull
+    public ExtractedFileSymbols extractIndexSymbols(@NonNull VfsUri uri,
+                                                    @NonNull String relPath,
+                                                    @NonNull TextSnapshot snapshot,
+                                                    @Nullable CstLease cst) {
+        LanguagePlugin plugin = getPlugin(snapshot.getLanguageId());
+        if (plugin == null) {
+            plugin = getPluginForUri(uri.getRaw());
+        }
+        SymbolIndexExtractor extractor = plugin != null ? plugin.indexExtractor() : null;
+        if (extractor == null) {
+            return ExtractedFileSymbols.EMPTY;
+        }
+        return extractor.extract(uri, relPath, snapshot, cst);
     }
 
     @Nullable

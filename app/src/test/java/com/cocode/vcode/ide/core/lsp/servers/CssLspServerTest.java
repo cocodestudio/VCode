@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.lsp.servers;
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -31,7 +31,7 @@ public class CssLspServerTest {
     @Before
     public void setup() {
         server = new CssLspServer(RuntimeEnvironment.getApplication());
-        server.initialize(ProjectIndex.getInstance());
+        server.initialize(WorkspaceIndex.getInstance());
     }
 
     @Test

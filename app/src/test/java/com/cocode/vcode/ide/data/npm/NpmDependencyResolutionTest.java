@@ -2,9 +2,9 @@ package com.cocode.vcode.ide.data.npm;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.service.DocumentStore;
@@ -72,7 +72,7 @@ public class NpmDependencyResolutionTest {
     @Before
     public void setUp() throws Exception {
         projectRoot = tempFolder.newFolder("pipeline12_project");
-        ProjectSymbolIndex.getInstance().clearInMemorySymbols();
+        WorkspaceIndex.getInstance().clearInMemorySymbols();
         TypeDefinitionIndexer.clearIndexedPackages();
         closeAllOpenDocuments();
 
@@ -98,7 +98,7 @@ public class NpmDependencyResolutionTest {
             activeEditor = null;
         }
         closeAllOpenDocuments();
-        ProjectSymbolIndex.getInstance().clearInMemorySymbols();
+        WorkspaceIndex.getInstance().clearInMemorySymbols();
         TypeDefinitionIndexer.clearIndexedPackages();
     }
 
@@ -295,8 +295,8 @@ public class NpmDependencyResolutionTest {
                 "export function subpathClientHelper(): string;\n");
 
         assertTrue(TypeDefinitionIndexer.indexPackage(projectRoot, "modern-exports"));
-        assertTrue(hasSymbol(ProjectSymbolIndex.getInstance().getExportsForPath("modern-exports"), "createModernClient"));
-        assertTrue(hasSymbol(ProjectSymbolIndex.getInstance().getExportsForPath("modern-exports"), "subpathClientHelper"));
+        assertTrue(hasSymbol(WorkspaceIndex.getInstance().getExportsForPath("modern-exports"), "createModernClient"));
+        assertTrue(hasSymbol(WorkspaceIndex.getInstance().getExportsForPath("modern-exports"), "subpathClientHelper"));
 
         // 2. Recursive /// <reference path /> and export * from './...' up to depth 4 (excluding depth 5)
         File deepPkg = new File(nodeModules, "deep-types");
@@ -317,7 +317,7 @@ public class NpmDependencyResolutionTest {
                 "export function depth5ExcludedFn(): void;\n");
 
         assertTrue(TypeDefinitionIndexer.indexPackage(projectRoot, "deep-types"));
-        List<CompletionItem> deepExports = ProjectSymbolIndex.getInstance().getExportsForPath("deep-types");
+        List<CompletionItem> deepExports = WorkspaceIndex.getInstance().getExportsForPath("deep-types");
         assertTrue(hasSymbol(deepExports, "depth0Fn"));
         assertTrue(hasSymbol(deepExports, "depth1Fn"));
         assertTrue(hasSymbol(deepExports, "depth2Fn"));
@@ -341,7 +341,7 @@ public class NpmDependencyResolutionTest {
                         + "function unexportedInternalHelper() { return 0; }\n");
 
         assertTrue(TypeDefinitionIndexer.indexPackage(projectRoot, "untyped-esm"));
-        List<CompletionItem> jsExports = ProjectSymbolIndex.getInstance().getExportsForPath("untyped-esm");
+        List<CompletionItem> jsExports = WorkspaceIndex.getInstance().getExportsForPath("untyped-esm");
         assertTrue(hasSymbol(jsExports, "fetchData"));
         assertTrue(hasSymbol(jsExports, "DataClient"));
         assertFalse("Unexported helper must not appear in package exports",

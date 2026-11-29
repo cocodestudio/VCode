@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.navigation;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.servers.JsLspServer;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -108,8 +108,8 @@ public class ImportNavigationTest {
         TextSnapshot utilsDoc = new TextSnapshot(utilsFile.getAbsolutePath(), 1, "javascript", utilsCode);
         TextSnapshot mainDoc = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", mainCode);
 
-        ProjectIndex.getInstance().updateDocument(utilsDoc);
-        ProjectIndex.getInstance().updateDocument(mainDoc);
+        WorkspaceIndex.getInstance().updateDocument(utilsDoc);
+        WorkspaceIndex.getInstance().updateDocument(mainDoc);
 
         int symOffset = mainCode.indexOf("calculateTotal");
         LspPosition symPos = mainDoc.toPosition(symOffset);
@@ -156,8 +156,8 @@ public class ImportNavigationTest {
         TextSnapshot utilsDoc = new TextSnapshot(utilsFile.getAbsolutePath(), 1, "javascript", utilsCode);
         TextSnapshot mainDoc = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", mainCode);
 
-        ProjectIndex.getInstance().updateDocument(utilsDoc);
-        ProjectIndex.getInstance().updateDocument(mainDoc);
+        WorkspaceIndex.getInstance().updateDocument(utilsDoc);
+        WorkspaceIndex.getInstance().updateDocument(mainDoc);
 
         int calcOffset = mainCode.indexOf("calculateTotal");
         LspPosition calcPos = mainDoc.toPosition(calcOffset);
@@ -196,7 +196,7 @@ public class ImportNavigationTest {
         FileUtils.writeFile(mainFile, mainCode);
 
         TextSnapshot mainDoc = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", mainCode);
-        ProjectIndex.getInstance().updateDocument(mainDoc);
+        WorkspaceIndex.getInstance().updateDocument(mainDoc);
 
         // Initial resolution using disk file
         int offset = mainCode.indexOf("calculateTotal");
@@ -238,8 +238,8 @@ public class ImportNavigationTest {
         TextSnapshot mathDoc = new TextSnapshot(mathFile.getAbsolutePath(), 1, "javascript", mathCode);
         TextSnapshot appDoc = new TextSnapshot(appFile.getAbsolutePath(), 1, "javascript", appCode);
 
-        ProjectIndex.getInstance().updateDocument(mathDoc);
-        ProjectIndex.getInstance().updateDocument(appDoc);
+        WorkspaceIndex.getInstance().updateDocument(mathDoc);
+        WorkspaceIndex.getInstance().updateDocument(appDoc);
 
         // 1. Verify cross-file definition jump targeting symbol on line 0 returns non-empty range
         int symOffset = appCode.indexOf("add");

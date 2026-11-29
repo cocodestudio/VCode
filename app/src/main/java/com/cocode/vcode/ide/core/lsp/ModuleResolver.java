@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -57,7 +58,7 @@ public class ModuleResolver {
             }
         }
 
-        ProjectIndex index = ProjectIndex.getInstance();
+        WorkspaceIndex index = WorkspaceIndex.getInstance();
         if (index != null) {
             String targetNorm = normalize(target);
             if (index.getParseResult(targetNorm) != null || index.getDocument(targetNorm) != null) {

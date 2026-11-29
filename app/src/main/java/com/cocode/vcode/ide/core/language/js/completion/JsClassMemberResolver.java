@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
@@ -250,7 +250,7 @@ public final class JsClassMemberResolver {
             }
         }
         if (!foundLocal) {
-            List<CompletionItem> externalMembers = ProjectSymbolIndex.getInstance().getClassMembers(superName);
+            List<CompletionItem> externalMembers = WorkspaceIndex.getInstance().getClassMembers(superName);
             if (externalMembers != null && !externalMembers.isEmpty()) {
                 for (CompletionItem m : externalMembers) {
                     String name = JsBuiltinMemberCatalog.getBaseMemberName(m.getLabel());
@@ -399,7 +399,7 @@ public final class JsClassMemberResolver {
                 }
             }
             if (!found && depth <= 10) {
-                List<CompletionItem> externalMembers = ProjectSymbolIndex.getInstance().getClassMembers(superName);
+                List<CompletionItem> externalMembers = WorkspaceIndex.getInstance().getClassMembers(superName);
                 if (externalMembers != null && !externalMembers.isEmpty()) {
                     for (CompletionItem m : externalMembers) {
                         String name = JsBuiltinMemberCatalog.getBaseMemberName(m.getLabel());

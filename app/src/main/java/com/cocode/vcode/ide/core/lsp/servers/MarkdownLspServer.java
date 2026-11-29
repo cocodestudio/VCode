@@ -17,8 +17,8 @@ import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
@@ -90,7 +90,7 @@ public final class MarkdownLspServer implements LspServer {
     private final MarkdownAutoCompleteEngine markdownEngine;
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
-    private ProjectIndex projectIndex;
+    private WorkspaceIndex projectIndex;
 
     public MarkdownLspServer(Context context) {
         this.markdownEngine = new MarkdownAutoCompleteEngine(context);
@@ -105,7 +105,7 @@ public final class MarkdownLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     @Override
-    public void initialize(ProjectIndex index) {
+    public void initialize(WorkspaceIndex index) {
         this.projectIndex = index;
         this.ready = true;
     }

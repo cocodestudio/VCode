@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.core.language.js;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.After;
 import org.junit.Before;
@@ -28,12 +28,12 @@ public class JsExportAliasTest extends BaseJsAstTest {
 
     @Before
     public void setup() {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     @After
     public void cleanup() {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     private JsAutoCompleteEngine newEngine(String currentFileUri) {
@@ -44,7 +44,7 @@ public class JsExportAliasTest extends BaseJsAstTest {
     }
 
     private void publish(String uri, String source) {
-        ProjectIndex.getInstance().updateParseResult(uri, parseFile(uri, source));
+        WorkspaceIndex.getInstance().updateParseResult(uri, parseFile(uri, source));
     }
 
     private static Set<String> labels(List<CompletionItem> items) {

@@ -6,13 +6,13 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.EmmetParser;
 import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.CssStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
@@ -191,7 +191,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
 
         Set<String> classNames = new HashSet<>();
         Set<String> cssIds = new HashSet<>();
-        ProjectSymbolIndex.extractSelectorsFromCssText(text, classNames, cssIds);
+        CssSymbolIndexExtractor.extractSelectorsFromCssText(text, classNames, cssIds);
 
         for (String c : classNames) {
             cachedDocClasses.add(new CompletionItem("." + c, "." + c, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
@@ -439,7 +439,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                     }
                 }
             }
-            List<CompletionItem> workspaceVars = ProjectSymbolIndex.getInstance().getCssVariableItems();
+            List<CompletionItem> workspaceVars = WorkspaceIndex.getInstance().getCssVariableItems();
             for (CompletionItem ci : workspaceVars) {
                 if (seenVars.add(ci.getLabel())) {
                     CompletionItem copy = new CompletionItem(ci);
@@ -471,7 +471,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                     }
                 }
             }
-            List<CompletionItem> workspaceVars = ProjectSymbolIndex.getInstance().getCssVariableItems();
+            List<CompletionItem> workspaceVars = WorkspaceIndex.getInstance().getCssVariableItems();
             for (CompletionItem ci : workspaceVars) {
                 if (seen.add(ci.getLabel())) {
                     CompletionItem copy = new CompletionItem(ci);
@@ -598,7 +598,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                     all.add(copy);
                 }
             }
-            List<CompletionItem> wsVars = ProjectSymbolIndex.getInstance().getCssVariableItems();
+            List<CompletionItem> wsVars = WorkspaceIndex.getInstance().getCssVariableItems();
             List<CompletionItem> wsVarMatches = fuzzyFilter(wsVars, word);
             for (CompletionItem ci : wsVarMatches) {
                 CompletionItem copy = new CompletionItem(ci);
@@ -612,7 +612,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             if (scopedCustomProps != null) {
                 fallback.addAll(scopedCustomProps);
             }
-            fallback.addAll(ProjectSymbolIndex.getInstance().getCssVariableItems());
+            fallback.addAll(WorkspaceIndex.getInstance().getCssVariableItems());
             List<CompletionItem> filtered = fuzzyFilter(fallback, word);
             List<CompletionItem> outFallback = new ArrayList<>(filtered.size());
             for (CompletionItem ci : filtered) {
@@ -706,7 +706,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 list.add(ci);
             }
         }
-        List<CompletionItem> classes = ProjectSymbolIndex.getInstance().getCssClassItems();
+        List<CompletionItem> classes = WorkspaceIndex.getInstance().getCssClassItems();
         for (CompletionItem ci : classes) {
             String label = ci.getLabel().startsWith(".") ? ci.getLabel() : ("." + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
@@ -714,7 +714,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 list.add(new CompletionItem(label, insert, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
             }
         }
-        List<CompletionItem> htmlClasses = ProjectSymbolIndex.getInstance().getHtmlClassItems();
+        List<CompletionItem> htmlClasses = WorkspaceIndex.getInstance().getHtmlClassItems();
         for (CompletionItem ci : htmlClasses) {
             String label = ci.getLabel().startsWith(".") ? ci.getLabel() : ("." + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
@@ -759,7 +759,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 list.add(ci);
             }
         }
-        List<CompletionItem> cssIds = ProjectSymbolIndex.getInstance().getCssIdItems();
+        List<CompletionItem> cssIds = WorkspaceIndex.getInstance().getCssIdItems();
         for (CompletionItem ci : cssIds) {
             String label = ci.getLabel().startsWith("#") ? ci.getLabel() : ("#" + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText() : ("#" + ci.getEffectiveInsertText());
@@ -767,7 +767,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 list.add(new CompletionItem(label, insert, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
             }
         }
-        List<CompletionItem> htmlIds = ProjectSymbolIndex.getInstance().getHtmlIdItems();
+        List<CompletionItem> htmlIds = WorkspaceIndex.getInstance().getHtmlIdItems();
         for (CompletionItem ci : htmlIds) {
             String label = ci.getLabel().startsWith("#") ? ci.getLabel() : ("#" + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText() : ("#" + ci.getEffectiveInsertText());

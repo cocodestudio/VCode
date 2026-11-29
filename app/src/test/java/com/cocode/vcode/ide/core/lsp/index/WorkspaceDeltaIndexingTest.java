@@ -2,9 +2,8 @@ package com.cocode.vcode.ide.core.lsp.index;
 
 import android.content.Context;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.data.model.ProjectState;
 import com.cocode.vcode.ide.data.repository.FileRepository;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
@@ -50,7 +49,7 @@ public class WorkspaceDeltaIndexingTest {
 
     @Before
     public void setUp() throws Exception {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
 
@@ -82,7 +81,7 @@ public class WorkspaceDeltaIndexingTest {
         if (viewModel != null) {
             viewModel.stopFileWatcher();
         }
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     private void pumpEvents() {
@@ -101,14 +100,14 @@ public class WorkspaceDeltaIndexingTest {
         FileUtils.writeFile(helperJs, "function initialHelper() { return 1; }");
 
         // Delta index newly added file directly
-        ProjectIndex.getInstance().indexFilesDelta(
+        WorkspaceIndex.getInstance().indexFilesDelta(
                 projectDir,
                 Collections.singletonList(helperJs),
                 Collections.emptyList()
         );
         pumpEvents();
 
-        List<SymbolEntry> initialSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("initialHelper");
+        List<SymbolEntry> initialSymbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("initialHelper");
         assertFalse("Delta indexing must index newly introduced file symbols", initialSymbols.isEmpty());
         assertEquals("initialHelper", initialSymbols.get(0).name);
 
@@ -116,21 +115,21 @@ public class WorkspaceDeltaIndexingTest {
         FileUtils.writeFile(helperJs, "function updatedHelper() { return 2; }\nconst HELPER_MAX = 100;");
         helperJs.setLastModified(System.currentTimeMillis() + 2000L);
 
-        ProjectIndex.getInstance().indexFilesDelta(
+        WorkspaceIndex.getInstance().indexFilesDelta(
                 projectDir,
                 Collections.singletonList(helperJs),
                 Collections.emptyList()
         );
         pumpEvents();
 
-        List<SymbolEntry> updatedSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("updatedHelper");
+        List<SymbolEntry> updatedSymbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("updatedHelper");
         assertFalse("Delta indexing must re-index updated function definition", updatedSymbols.isEmpty());
         assertEquals("updatedHelper", updatedSymbols.get(0).name);
 
-        assertTrue("ProjectSymbolIndex must contain updated symbols",
-                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(helperJs).containsKey("updatedHelper"));
-        assertTrue("ProjectSymbolIndex must contain new constants",
-                ProjectSymbolIndex.getInstance().getJsSymbolsForFile(helperJs).containsKey("HELPER_MAX"));
+        assertTrue("WorkspaceIndex must contain updated symbols",
+                WorkspaceIndex.getInstance().getJsSymbolsForFile(helperJs).containsKey("updatedHelper"));
+        assertTrue("WorkspaceIndex must contain new constants",
+                WorkspaceIndex.getInstance().getJsSymbolsForFile(helperJs).containsKey("HELPER_MAX"));
     }
 
     @Test
@@ -138,7 +137,7 @@ public class WorkspaceDeltaIndexingTest {
         File tempModule = new File(projectDir, "tempModule.js");
         FileUtils.writeFile(tempModule, "function temporaryOperation() { return 'temp'; }");
 
-        ProjectIndex.getInstance().indexFilesDelta(
+        WorkspaceIndex.getInstance().indexFilesDelta(
                 projectDir,
                 Collections.singletonList(tempModule),
                 Collections.emptyList()
@@ -146,18 +145,18 @@ public class WorkspaceDeltaIndexingTest {
         pumpEvents();
 
         assertFalse("Precondition: temporary symbol must exist in index",
-                ProjectIndex.getInstance().findSymbolsByPrefix("temporaryOperation").isEmpty());
+                WorkspaceIndex.getInstance().findSymbolsByPrefix("temporaryOperation").isEmpty());
 
         // Delete file and notify delta index
         assertTrue(tempModule.delete());
-        ProjectIndex.getInstance().indexFilesDelta(
+        WorkspaceIndex.getInstance().indexFilesDelta(
                 projectDir,
                 Collections.emptyList(),
                 Collections.singletonList(tempModule)
         );
         pumpEvents();
 
-        List<SymbolEntry> symbolsAfterDeletion = ProjectIndex.getInstance().findSymbolsByPrefix("temporaryOperation");
+        List<SymbolEntry> symbolsAfterDeletion = WorkspaceIndex.getInstance().findSymbolsByPrefix("temporaryOperation");
         assertTrue("Delta index must cleanly purge symbols for deleted file", symbolsAfterDeletion.isEmpty());
     }
 

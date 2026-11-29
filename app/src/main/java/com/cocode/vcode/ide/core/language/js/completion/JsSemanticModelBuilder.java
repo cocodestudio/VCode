@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.language.api.SymbolSyntaxUtils;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
@@ -644,7 +644,7 @@ public final class JsSemanticModelBuilder {
 
         while (varMatcher.find()) {
             String name = varMatcher.group(1);
-            if (name == null || name.isEmpty() || ProjectSymbolIndex.isJsReservedWord(name)) continue;
+            if (name == null || name.isEmpty() || SymbolSyntaxUtils.isJsReservedWord(name)) continue;
             bufferDeclarations.put(name, new CompletionItem(name, name, "Variable", CompletionItem.Type.VALUE, 0));
 
             String rhs = varMatcher.group(2);
@@ -680,7 +680,7 @@ public final class JsSemanticModelBuilder {
                 int colon = trimmed.indexOf(':');
                 String propName = (colon != -1) ? trimmed.substring(0, colon).trim() : trimmed;
                 String varName = (colon != -1) ? trimmed.substring(colon + 1).trim() : trimmed;
-                if (!varName.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(varName)) {
+                if (!varName.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(varName)) {
                     bufferDeclarations.put(varName, new CompletionItem(varName, varName, "Variable", CompletionItem.Type.VALUE, 0));
                     varTypeMap.putIfAbsent(varName, "@DESTRUCTURE_PROP:" + propName);
                 }
@@ -690,7 +690,7 @@ public final class JsSemanticModelBuilder {
         Matcher fnMatcher = Pattern.compile("\\bfunction\\s*\\*?\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(").matcher(text);
         while (fnMatcher.find()) {
             String name = fnMatcher.group(1);
-            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+            if (name != null && !name.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(name)) {
                 bufferDeclarations.put(name, new CompletionItem(name, name, "Function", CompletionItem.Type.FUNCTION, 0));
             }
         }
@@ -698,7 +698,7 @@ public final class JsSemanticModelBuilder {
         Matcher classMatcher = Pattern.compile("\\bclass\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(text);
         while (classMatcher.find()) {
             String name = classMatcher.group(1);
-            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+            if (name != null && !name.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(name)) {
                 bufferDeclarations.put(name, new CompletionItem(name, name, "Class", CompletionItem.Type.KEYWORD, 0));
             }
         }
@@ -706,7 +706,7 @@ public final class JsSemanticModelBuilder {
         Matcher typeMatcher = Pattern.compile("\\b(?:interface|type|enum)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(text);
         while (typeMatcher.find()) {
             String name = typeMatcher.group(1);
-            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+            if (name != null && !name.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(name)) {
                 bufferDeclarations.put(name, new CompletionItem(name, name, "Type", CompletionItem.Type.VALUE, 0));
             }
         }
@@ -825,7 +825,7 @@ public final class JsSemanticModelBuilder {
                 while (peek < len && Character.isWhitespace(objBody.charAt(peek))) peek++;
                 if (peek < len) {
                     char pc = objBody.charAt(peek);
-                    if ((pc == ':' || pc == '(') && !ProjectSymbolIndex.isJsReservedWord(word) && !keys.contains(word)) {
+                    if ((pc == ':' || pc == '(') && !SymbolSyntaxUtils.isJsReservedWord(word) && !keys.contains(word)) {
                         keys.add(word);
                     }
                 }

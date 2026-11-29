@@ -22,7 +22,7 @@ import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
@@ -103,7 +103,7 @@ public final class CssLspServer implements LspServer {
     private final CssAutoCompleteEngine completeEngine;
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
-    private ProjectIndex projectIndex;
+    private WorkspaceIndex projectIndex;
 
     public CssLspServer(Context context) {
         this.completeEngine = new CssAutoCompleteEngine(context);
@@ -118,7 +118,7 @@ public final class CssLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     @Override
-    public void initialize(ProjectIndex index) {
+    public void initialize(WorkspaceIndex index) {
         this.projectIndex = index;
         ready = true;
     }

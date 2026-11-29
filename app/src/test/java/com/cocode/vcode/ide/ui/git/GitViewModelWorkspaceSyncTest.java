@@ -3,9 +3,9 @@ package com.cocode.vcode.ide.ui.git;
 import android.content.Context;
 
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.service.DocumentStore;
@@ -56,7 +56,7 @@ public class GitViewModelWorkspaceSyncTest {
     @Before
     public void setUp() {
         closeAllOpenDocuments();
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         WorkspaceIndexService.getInstance().clear();
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight);
@@ -72,7 +72,7 @@ public class GitViewModelWorkspaceSyncTest {
             activeEditor = null;
         }
         closeAllOpenDocuments();
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         WorkspaceIndexService.getInstance().clear();
     }
 
@@ -466,7 +466,7 @@ public class GitViewModelWorkspaceSyncTest {
     }
 
     private static boolean hasProjectSymbol(String name) {
-        List<SymbolEntry> matches = ProjectIndex.getInstance().findSymbolsByPrefix(name);
+        List<SymbolEntry> matches = WorkspaceIndex.getInstance().findSymbolsByPrefix(name);
         for (SymbolEntry entry : matches) {
             if (name.equals(entry.name)) {
                 return true;

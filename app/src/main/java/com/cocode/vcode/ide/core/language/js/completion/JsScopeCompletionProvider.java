@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoImportHelper;
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.JsStaticCompletionDispatcher;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
@@ -502,11 +502,11 @@ public final class JsScopeCompletionProvider {
                 if (!clean.isEmpty()) byCleanName.putIfAbsent(clean, entry.toCompletionItem(null));
             }
         }
-        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlIdItems()) {
+        for (CompletionItem ci : WorkspaceIndex.getInstance().getHtmlIdItems()) {
             String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
             if (!clean.isEmpty()) byCleanName.putIfAbsent(clean, ci);
         }
-        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
+        for (CompletionItem ci : WorkspaceIndex.getInstance().getCssIdItems()) {
             String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
             if (!clean.isEmpty()) byCleanName.putIfAbsent(clean, ci);
         }
@@ -529,11 +529,11 @@ public final class JsScopeCompletionProvider {
                 if (!clean.isEmpty()) byCleanName.putIfAbsent(clean, entry.toCompletionItem(null));
             }
         }
-        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssClassItems()) {
+        for (CompletionItem ci : WorkspaceIndex.getInstance().getCssClassItems()) {
             String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
             if (!clean.isEmpty()) byCleanName.putIfAbsent(clean, ci);
         }
-        for (CompletionItem ci : ProjectSymbolIndex.getInstance().getHtmlClassItems()) {
+        for (CompletionItem ci : WorkspaceIndex.getInstance().getHtmlClassItems()) {
             String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
             if (!clean.isEmpty()) byCleanName.putIfAbsent(clean, ci);
         }

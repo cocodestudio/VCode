@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.autocomplete;
 
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.events.ProjectEvent;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
@@ -17,11 +18,11 @@ import static org.junit.Assert.assertTrue;
 
 public class PartitionedSymbolIndexTest {
 
-    private ProjectSymbolIndex symbolIndex;
+    private WorkspaceIndex symbolIndex;
 
     @Before
     public void setUp() {
-        symbolIndex = ProjectSymbolIndex.getInstance();
+        symbolIndex = WorkspaceIndex.getInstance();
         symbolIndex.clearInMemorySymbols();
     }
 

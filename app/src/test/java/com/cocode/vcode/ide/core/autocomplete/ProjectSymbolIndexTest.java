@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
@@ -22,11 +22,11 @@ import static org.junit.Assert.assertTrue;
 @RunWith(RobolectricTestRunner.class)
 public class ProjectSymbolIndexTest {
 
-    private ProjectSymbolIndex index;
+    private WorkspaceIndex index;
 
     @Before
     public void setup() {
-        index = ProjectSymbolIndex.getInstance();
+        index = WorkspaceIndex.getInstance();
     }
 
     @Test
@@ -50,7 +50,7 @@ public class ProjectSymbolIndexTest {
             mockFile = new File("src/Car.js").getAbsoluteFile();
         }
         TextSnapshot doc = new TextSnapshot(mockFile.getAbsolutePath(), 1, "javascript", js);
-        ProjectIndex.getInstance().updateDocument(doc);
+        WorkspaceIndex.getInstance().updateDocument(doc);
 
         index.invalidateFile(mockFile.getAbsolutePath());
         index.getExportsForPath(new File(mockFile.getParentFile(), "other.js"), "./Car.js");
@@ -118,7 +118,7 @@ public class ProjectSymbolIndexTest {
 
         File mockFile = new File("src/styles.css").getAbsoluteFile();
         TextSnapshot doc = new TextSnapshot(mockFile.getAbsolutePath(), 1, "css", css);
-        ProjectIndex.getInstance().updateDocument(doc);
+        WorkspaceIndex.getInstance().updateDocument(doc);
 
         Set<String> classes = new HashSet<>();
         Set<String> ids = new HashSet<>();

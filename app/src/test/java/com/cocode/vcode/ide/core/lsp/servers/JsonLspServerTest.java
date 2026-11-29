@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionContext;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
@@ -47,7 +48,7 @@ public class JsonLspServerTest {
     @Before
     public void setUp() {
         server = new JsonLspServer(RuntimeEnvironment.getApplication());
-        server.initialize((com.cocode.vcode.ide.core.lsp.ProjectIndex) null);
+        server.initialize((WorkspaceIndex) null);
     }
 
     @Test

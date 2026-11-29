@@ -10,7 +10,7 @@ import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.language.ts.TsLinter;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -168,14 +168,14 @@ public class DiagnosticEngine {
      * Tier 2: Semantic checks executed after a typing pause (e.g. 400ms idle).
      * Executes all applicable registered {@link DiagnosticProvider} instances.
      */
-    public static List<Problem> runSemanticLint(File file, String text, FileType type, ProjectIndex index) {
+    public static List<Problem> runSemanticLint(File file, String text, FileType type, WorkspaceIndex index) {
         return runSemanticLint(file, text, type, index, null);
     }
 
     /**
      * Tier 2: Semantic checks executed after a typing pause with cooperative cancellation.
      */
-    public static List<Problem> runSemanticLint(File file, String text, FileType type, ProjectIndex index, com.cocode.vcode.ide.core.lsp.CancellationToken token) {
+    public static List<Problem> runSemanticLint(File file, String text, FileType type, WorkspaceIndex index, CancellationToken token) {
         if (text == null || text.isEmpty()) return new ArrayList<>();
         if (token != null && token.isCancelled()) return new ArrayList<>();
         List<Problem> problems = new ArrayList<>();
@@ -205,15 +205,15 @@ public class DiagnosticEngine {
         return analyze(file, text, type, null, null);
     }
 
-    public static List<Problem> analyze(File file, String text, FileType type, ProjectIndex index) {
+    public static List<Problem> analyze(File file, String text, FileType type, WorkspaceIndex index) {
         return analyze(file, text, type, index, null);
     }
 
-    public static List<Problem> analyze(File file, String text, FileType type, com.cocode.vcode.ide.core.lsp.CancellationToken token) {
+    public static List<Problem> analyze(File file, String text, FileType type, CancellationToken token) {
         return analyze(file, text, type, null, token);
     }
 
-    public static List<Problem> analyze(File file, String text, FileType type, ProjectIndex index, com.cocode.vcode.ide.core.lsp.CancellationToken token) {
+    public static List<Problem> analyze(File file, String text, FileType type, WorkspaceIndex index, CancellationToken token) {
         if (text == null || text.isEmpty()) return new ArrayList<>();
         if (token != null && token.isCancelled()) return new ArrayList<>();
 
@@ -286,7 +286,7 @@ public class DiagnosticEngine {
         }
 
         @Override
-        public List<Problem> lint(File file, String text, FileType fileType, ProjectIndex index) {
+        public List<Problem> lint(File file, String text, FileType fileType, WorkspaceIndex index) {
             List<Problem> problems = new ArrayList<>();
             com.cocode.vcode.ide.core.language.js.ParseResult parseResult = (index != null && file != null)
                     ? index.getParseResult(file.getAbsolutePath()) : null;
@@ -337,7 +337,7 @@ public class DiagnosticEngine {
         }
 
         @Override
-        public List<Problem> lint(File file, String text, FileType fileType, ProjectIndex index) {
+        public List<Problem> lint(File file, String text, FileType fileType, WorkspaceIndex index) {
             List<Problem> problems = new ArrayList<>();
             com.cocode.vcode.ide.core.language.js.ParseResult parseResult = (index != null && file != null)
                     ? index.getParseResult(file.getAbsolutePath()) : null;
@@ -362,7 +362,7 @@ public class DiagnosticEngine {
         }
 
         @Override
-        public List<Problem> lint(File file, String text, FileType fileType, ProjectIndex index) {
+        public List<Problem> lint(File file, String text, FileType fileType, WorkspaceIndex index) {
             return new ArrayList<>(JsLinter.analyze(file, text, index));
         }
     }
@@ -379,7 +379,7 @@ public class DiagnosticEngine {
         }
 
         @Override
-        public List<Problem> lint(File file, String text, FileType fileType, ProjectIndex index) {
+        public List<Problem> lint(File file, String text, FileType fileType, WorkspaceIndex index) {
             return new ArrayList<>(TsLinter.analyze(file, text, index));
         }
     }
@@ -396,7 +396,7 @@ public class DiagnosticEngine {
         }
 
         @Override
-        public List<Problem> lint(File file, String text, FileType fileType, ProjectIndex index) {
+        public List<Problem> lint(File file, String text, FileType fileType, WorkspaceIndex index) {
             return new ArrayList<>(com.cocode.vcode.ide.core.language.md.MarkdownLinter.analyze(file, text));
         }
     }

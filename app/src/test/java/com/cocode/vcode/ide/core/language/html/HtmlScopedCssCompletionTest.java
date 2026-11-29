@@ -2,9 +2,8 @@ package com.cocode.vcode.ide.core.language.html;
 
 import org.robolectric.RuntimeEnvironment;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
@@ -48,14 +47,14 @@ public class HtmlScopedCssCompletionTest {
                            ".shared-selector { font-size: 14px; }\n" +
                            "#linked-header { display: flex; }\n" +
                            "#shared-id { position: absolute; }\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockLinkedCssFile.getAbsolutePath(), 1, "css", linkedCss));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockLinkedCssFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockLinkedCssFile.getAbsolutePath(), 1, "css", linkedCss));
+        WorkspaceIndex.getInstance().invalidateFile(mockLinkedCssFile.getAbsolutePath());
 
         // Populate mock unlinked CSS
         String unlinkedCss = ".unlinked-card { padding: 10px; }\n" +
                              "#unlinked-modal { display: none; }\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockUnlinkedCssFile.getAbsolutePath(), 1, "css", unlinkedCss));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockUnlinkedCssFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockUnlinkedCssFile.getAbsolutePath(), 1, "css", unlinkedCss));
+        WorkspaceIndex.getInstance().invalidateFile(mockUnlinkedCssFile.getAbsolutePath());
     }
 
     @Test

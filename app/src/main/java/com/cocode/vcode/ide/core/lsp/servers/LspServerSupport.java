@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
@@ -49,7 +49,7 @@ public final class LspServerSupport {
                                       @Nullable List<TextDocumentContentChangeEvent> contentChanges,
                                       String defaultLanguageId,
                                       Map<String, TextSnapshot> openDocs,
-                                      @Nullable ProjectIndex projectIndex,
+                                      @Nullable WorkspaceIndex projectIndex,
                                       boolean preferDocumentStoreSnapshot) {
         if (document == null || document.uri == null || contentChanges == null) {
             return;
@@ -103,7 +103,7 @@ public final class LspServerSupport {
     public static void applyDidSave(@Nullable TextDocumentIdentifier document,
                                     String defaultLanguageId,
                                     Map<String, TextSnapshot> openDocs,
-                                    @Nullable ProjectIndex projectIndex) {
+                                    @Nullable WorkspaceIndex projectIndex) {
         if (document == null || document.uri == null) {
             return;
         }
@@ -120,7 +120,7 @@ public final class LspServerSupport {
     public static TextSnapshot resolveDocument(@Nullable String uri,
                                                String defaultLanguageId,
                                                Map<String, TextSnapshot> openDocs,
-                                               @Nullable ProjectIndex projectIndex) {
+                                               @Nullable WorkspaceIndex projectIndex) {
         if (uri == null) {
             return null;
         }

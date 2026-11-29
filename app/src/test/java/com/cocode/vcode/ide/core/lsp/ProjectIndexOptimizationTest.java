@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.lsp;
 
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 
 import org.junit.After;
 import org.junit.Before;
@@ -11,15 +12,15 @@ import java.io.File;
 import static org.junit.Assert.*;
 
 /**
- * Unit tests verifying memory-bounded AST cache lifecycle (LRU eviction) in {@link ProjectIndex}.
+ * Unit tests verifying memory-bounded AST cache lifecycle (LRU eviction) in {@link WorkspaceIndex}.
  */
 public class ProjectIndexOptimizationTest {
 
-    private ProjectIndex projectIndex;
+    private WorkspaceIndex projectIndex;
 
     @Before
     public void setUp() {
-        projectIndex = ProjectIndex.getInstance();
+        projectIndex = WorkspaceIndex.getInstance();
         projectIndex.clear();
     }
 

@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import java.io.File;
 import java.io.IOException;
@@ -475,7 +475,7 @@ public class SegmentedSymbolStore {
     private void triggerBackgroundCompaction() {
         if (closed) return;
         if (isCompacting.compareAndSet(false, true)) {
-            ExecutorProvider.getInstance().runOnIo(() -> {
+            IdeScheduler.getInstance().runOnIo(() -> {
                 try {
                     if (!closed) {
                         compactSegments();

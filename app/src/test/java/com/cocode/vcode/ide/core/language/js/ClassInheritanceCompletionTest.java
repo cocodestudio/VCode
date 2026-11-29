@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.language.js;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.After;
@@ -20,7 +20,7 @@ public class ClassInheritanceCompletionTest extends BaseJsAstTest {
 
     @After
     public void tearDown() {
-        ProjectSymbolIndex.getInstance().clearInMemorySymbols();
+        WorkspaceIndex.getInstance().clearInMemorySymbols();
     }
 
     @Test
@@ -205,7 +205,7 @@ public class ClassInheritanceCompletionTest extends BaseJsAstTest {
         baseMembers.add(new CompletionItem("stopEngine", "stopEngine(|)", "Engine method", CompletionItem.Type.FUNCTION, 0));
         baseMembers.add(new CompletionItem("horsepower", "horsepower", "Engine property", CompletionItem.Type.VALUE, 0));
 
-        ProjectSymbolIndex.getInstance().registerDependencySymbols("Engine", baseMembers, new ArrayList<>());
+        WorkspaceIndex.getInstance().registerDependencySymbols("Engine", baseMembers, new ArrayList<>());
 
         String code = "class SportsCar extends Engine {\n"
                 + "    turboBoost() {}\n"

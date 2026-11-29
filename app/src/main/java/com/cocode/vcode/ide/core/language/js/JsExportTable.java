@@ -1,5 +1,8 @@
 package com.cocode.vcode.ide.core.language.js;
 
+import com.cocode.vcode.ide.core.language.api.SymbolSyntaxUtils;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+
 import java.util.HashSet;
 import java.util.Set;
 
@@ -14,7 +17,7 @@ import java.util.Set;
  * rely on this ordering.
  *
  * <p>The table is rebuilt from scratch every time a file's parse
- * cycle completes (the {@link com.cocode.vcode.ide.core.lsp.ProjectIndex}
+ * cycle completes (the {@link WorkspaceIndex}
  * update hook calls {@link #build(JsSyntaxTree, String)}). The old
  * table is replaced atomically; no incremental diffing is performed.
  */
@@ -86,7 +89,7 @@ public final class JsExportTable {
                 int cType = tree.nodeType[child];
                 String cName = tree.nodeName[child];
                 if (isNamedExportChild(cType) && cName != null && !cName.isEmpty()
-                        && com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.isValidJsIdentifier(cName)) {
+                        && SymbolSyntaxUtils.isValidJsIdentifier(cName)) {
                     // De-duplicate within a file: a parser bug could
                     // emit the same export name twice. Keep the first
                     // occurrence and discard the rest.

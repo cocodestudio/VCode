@@ -4,14 +4,13 @@ import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 
 import org.junit.Before;
 import org.junit.Test;
 
 import java.util.List;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.io.File;
@@ -32,7 +31,7 @@ public class HtmlLspServerTest {
     @Before
     public void setup() {
         server = new HtmlLspServer(RuntimeEnvironment.getApplication());
-        server.initialize(ProjectIndex.getInstance());
+        server.initialize(WorkspaceIndex.getInstance());
     }
 
     @Test
@@ -55,8 +54,8 @@ public class HtmlLspServerTest {
         File htmlFile = new File("src/test_project/index.html").getAbsoluteFile();
         File cssFile = new File("src/test_project/styles.css").getAbsoluteFile();
 
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(cssFile.getAbsolutePath(), 1, "css", ".container { display: flex; }\n#unlinked-id { color: red; }"));
-        ProjectSymbolIndex.getInstance().invalidateFile(cssFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(cssFile.getAbsolutePath(), 1, "css", ".container { display: flex; }\n#unlinked-id { color: red; }"));
+        WorkspaceIndex.getInstance().invalidateFile(cssFile.getAbsolutePath());
 
         // HTML without linked CSS
         String html = "<!DOCTYPE html>\n<html><head></head><body><div class=\"\"></div></body></html>";
@@ -92,10 +91,10 @@ public class HtmlLspServerTest {
         File htmlFile = new File("src/test_project/linked_test_index.html").getAbsoluteFile();
         File linkedJsFile = new File("src/test_project/linked_helper.js").getAbsoluteFile();
 
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(
                 linkedJsFile.getAbsolutePath(), 1, "javascript",
                 "function linkedCompute(x) { return x * 2; }\nconst linkedSettings = { retryLimit: 4 };\n"));
-        ProjectSymbolIndex.getInstance().invalidateFile(linkedJsFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().invalidateFile(linkedJsFile.getAbsolutePath());
 
         String html = "<!DOCTYPE html>\n<html><head>\n  <script src=\"linked_helper.js\"></script>\n</head><body>\n  <script>\n    linkedCom\n  </script>\n</body></html>\n";
         TextSnapshot doc = new TextSnapshot(htmlFile.getAbsolutePath(), 1, "html", html);

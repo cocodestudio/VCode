@@ -3,10 +3,11 @@ package com.cocode.vcode.ide.core.autocomplete.types;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.language.api.SymbolSyntaxUtils;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -162,8 +163,8 @@ public final class TypeDefinitionIndexer {
 
         sIndexedPackages.add(indexKey);
 
-        // Register into ProjectSymbolIndex for instant IDE autocomplete
-        ProjectSymbolIndex.getInstance().registerDependencySymbols(packageName, members, exports);
+        // Register into WorkspaceIndex for instant IDE autocomplete
+        WorkspaceIndex.getInstance().registerDependencySymbols(packageName, members, exports);
 
         // Update persistent on-disk dependency symbols cache
         saveDependencyToCache(projectRoot, packageName, members, exports);
@@ -216,7 +217,7 @@ public final class TypeDefinitionIndexer {
                 List<CompletionItem> members = deserializeItems(pkgObj.optJSONArray("members"));
                 List<CompletionItem> exports = deserializeItems(pkgObj.optJSONArray("exports"));
 
-                ProjectSymbolIndex.getInstance().registerDependencySymbols(pkgName, members, exports);
+                WorkspaceIndex.getInstance().registerDependencySymbols(pkgName, members, exports);
             }
             return true;
         } catch (Exception e) {
@@ -542,7 +543,7 @@ public final class TypeDefinitionIndexer {
         Matcher fnMatcher = PAT_EXPORT_FUNC.matcher(content);
         while (fnMatcher.find()) {
             String name = fnMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+            if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
                 String sig = extractMethodSignature(content.substring(fnMatcher.start()), name);
                 String fnDetail = (sig != null) ? sig : detail;
                 CompletionItem item = new CompletionItem(name, name + "(|)", fnDetail, CompletionItem.Type.FUNCTION, 0);
@@ -557,7 +558,7 @@ public final class TypeDefinitionIndexer {
         Matcher classMatcher = PAT_EXPORT_CLASS.matcher(content);
         while (classMatcher.find()) {
             String name = classMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+            if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
                 CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.FUNCTION, 0);
                 exports.add(item);
                 if (seenMembers.add(name)) {
@@ -570,7 +571,7 @@ public final class TypeDefinitionIndexer {
         Matcher varMatcher = PAT_EXPORT_VAR.matcher(content);
         while (varMatcher.find()) {
             String name = varMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+            if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
                 CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
                 exports.add(item);
                 if (seenMembers.add(name)) {
@@ -583,7 +584,7 @@ public final class TypeDefinitionIndexer {
         Matcher defaultMatcher = PAT_EXPORT_DEFAULT.matcher(content);
         while (defaultMatcher.find()) {
             String name = defaultMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name)
+            if (SymbolSyntaxUtils.isValidJsIdentifier(name)
                     && !"function".equals(name) && !"class".equals(name)
                     && seenExports.add(name)) {
                 CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
@@ -626,7 +627,7 @@ public final class TypeDefinitionIndexer {
                 Matcher methodMatcher = PAT_MEMBER_METHOD.matcher(trimmed);
                 if (methodMatcher.find()) {
                     String memName = methodMatcher.group(1);
-                    if (ProjectSymbolIndex.isValidJsIdentifier(memName)
+                    if (SymbolSyntaxUtils.isValidJsIdentifier(memName)
                             && !"constructor".equals(memName) && !"new".equals(memName)) {
                         String sig = extractMethodSignature(trimmed, memName);
                         String memDetail = (sig != null) ? sig : detail;
@@ -644,7 +645,7 @@ public final class TypeDefinitionIndexer {
                 Matcher propMatcher = PAT_MEMBER_PROP.matcher(trimmed);
                 if (propMatcher.find()) {
                     String memName = propMatcher.group(1);
-                    if (ProjectSymbolIndex.isValidJsIdentifier(memName)) {
+                    if (SymbolSyntaxUtils.isValidJsIdentifier(memName)) {
                         String propType = propMatcher.group(2).trim();
                         if (propType.endsWith(";")) propType = propType.substring(0, propType.length() - 1).trim();
                         String propDetail = !propType.isEmpty() ? propType : detail;
@@ -691,7 +692,7 @@ public final class TypeDefinitionIndexer {
                 int extLen = fileName.endsWith(".mjs") ? 4 : (fileName.endsWith(".js") ? 3 : 0);
                 if (f.isFile() && extLen > 0) {
                     String baseName = fileName.substring(0, fileName.length() - extLen);
-                    if (ProjectSymbolIndex.isValidJsIdentifier(baseName)
+                    if (SymbolSyntaxUtils.isValidJsIdentifier(baseName)
                             && !"index".equals(baseName) && !"main".equals(baseName)
                             && !packageName.equalsIgnoreCase(baseName)) {
                         String fnSig = extractJsFileSignature(f);
@@ -734,7 +735,7 @@ public final class TypeDefinitionIndexer {
                     continue;
                 }
                 String name = entry.getName();
-                if (!ProjectSymbolIndex.isValidJsIdentifier(name)
+                if (!SymbolSyntaxUtils.isValidJsIdentifier(name)
                         || "function".equals(name)
                         || "class".equals(name)) {
                     continue;
@@ -863,7 +864,7 @@ public final class TypeDefinitionIndexer {
         Matcher propAssignMatcher = PAT_JS_PROP_ASSIGN.matcher(content);
         while (propAssignMatcher.find()) {
             String name = propAssignMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+            if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
                 CompletionItem item = new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0);
                 exports.add(item);
                 if (seenMembers.add(name)) {
@@ -876,7 +877,7 @@ public final class TypeDefinitionIndexer {
         Matcher esExportMatcher = PAT_JS_ES_EXPORT.matcher(content);
         while (esExportMatcher.find()) {
             String name = esExportMatcher.group(1);
-            if (ProjectSymbolIndex.isValidJsIdentifier(name) && seenExports.add(name)) {
+            if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
                 CompletionItem item = new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0);
                 exports.add(item);
                 if (seenMembers.add(name)) {

@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.diagnostic;
 
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 
@@ -59,13 +59,13 @@ public class DiagnosticCancellationTest {
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index, CancellationToken token) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index, CancellationToken token) {
                 providerExecuted.set(true);
                 return Collections.emptyList();
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index) {
                 return lint(file, content, fileType, index, null);
             }
         };
@@ -103,7 +103,7 @@ public class DiagnosticCancellationTest {
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index, CancellationToken t) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index, CancellationToken t) {
                 runs.incrementAndGet();
                 // Simulate detecting a keystroke / abort request mid-lint
                 if (t != null) {
@@ -113,7 +113,7 @@ public class DiagnosticCancellationTest {
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index) {
                 return lint(file, content, fileType, index, null);
             }
         };
@@ -130,13 +130,13 @@ public class DiagnosticCancellationTest {
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index, CancellationToken t) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index, CancellationToken t) {
                 runs.incrementAndGet();
                 return Collections.emptyList();
             }
 
             @Override
-            public List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index) {
+            public List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index) {
                 return lint(file, content, fileType, index, null);
             }
         };

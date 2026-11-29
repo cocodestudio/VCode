@@ -2,9 +2,8 @@ package com.cocode.vcode.ide.core.language.html;
 
 import org.robolectric.RuntimeEnvironment;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import org.junit.Before;
@@ -52,19 +51,19 @@ public class HtmlScopedJsCompletionTest {
                           "const API_ENDPOINT = 'https://api.example.com';\n" +
                           "class SessionManager {}\n" +
                           "function sharedAction() { console.log('linked'); }\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockLinkedJsFile.getAbsolutePath(), 1, "javascript", linkedJs));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockLinkedJsFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockLinkedJsFile.getAbsolutePath(), 1, "javascript", linkedJs));
+        WorkspaceIndex.getInstance().invalidateFile(mockLinkedJsFile.getAbsolutePath());
 
         // Populate mock nested helper JS
         String nestedJs = "function nestedHelper() { return 42; }\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockNestedJsFile.getAbsolutePath(), 1, "javascript", nestedJs));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockNestedJsFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockNestedJsFile.getAbsolutePath(), 1, "javascript", nestedJs));
+        WorkspaceIndex.getInstance().invalidateFile(mockNestedJsFile.getAbsolutePath());
 
         // Populate mock unlinked JS
         String unlinkedJs = "function unlinkedSecretFunction() { return 'secret'; }\n" +
                             "const UNLINKED_TOKEN = 'secret_token_123';\n";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockUnlinkedJsFile.getAbsolutePath(), 1, "javascript", unlinkedJs));
-        ProjectSymbolIndex.getInstance().invalidateFile(mockUnlinkedJsFile.getAbsolutePath());
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockUnlinkedJsFile.getAbsolutePath(), 1, "javascript", unlinkedJs));
+        WorkspaceIndex.getInstance().invalidateFile(mockUnlinkedJsFile.getAbsolutePath());
     }
 
     @Test
@@ -278,7 +277,7 @@ public class HtmlScopedJsCompletionTest {
     public void testScopedGetElementByIdInsideScriptTag() {
         File mockOtherHtmlFile = new File("src/test_project/other.html").getAbsoluteFile();
         String otherHtml = "<div id=\"other-unlinked-button\"></div>";
-        ProjectIndex.getInstance().updateDocument(new TextSnapshot(mockOtherHtmlFile.getAbsolutePath(), 1, "html", otherHtml));
+        WorkspaceIndex.getInstance().updateDocument(new TextSnapshot(mockOtherHtmlFile.getAbsolutePath(), 1, "html", otherHtml));
 
         String html = "<!DOCTYPE html>\n" +
                       "<html>\n" +

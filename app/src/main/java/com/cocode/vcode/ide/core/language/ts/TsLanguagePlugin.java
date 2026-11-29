@@ -9,12 +9,14 @@ import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
+import com.cocode.vcode.ide.core.language.api.SymbolIndexExtractor;
 import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.language.base.DomNode;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.base.SyntaxTreeDomAdapter;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
+import com.cocode.vcode.ide.core.language.js.JsSymbolIndexExtractor;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
@@ -115,6 +117,12 @@ public final class TsLanguagePlugin implements LanguagePlugin {
     @Override
     public List<SymbolEntry> extractSymbols(@NonNull TextSnapshot snapshot) {
         return SymbolExtractor.extractJsSymbols(snapshot);
+    }
+
+    @NonNull
+    @Override
+    public SymbolIndexExtractor indexExtractor() {
+        return new JsSymbolIndexExtractor();
     }
 
     @NonNull

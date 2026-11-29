@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.language.js;
 
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -19,7 +20,7 @@ public class JsFunctionArgsAutoCompleteTest {
 
     @Before
     public void setUp() {
-        com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
         engine = new JsAutoCompleteEngine(null);
         lspServer = new JsLspServer();
     }
@@ -145,7 +146,7 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "  return price + (price * taxRate);\n"
                 + "}\n";
 
-        com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import { calculateTotal } from './math';\n\ncalculateTotal(100, 0.05);\n";
@@ -178,7 +179,7 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "  return price + (price * taxRate);\n"
                 + "}\n";
 
-        com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import { calculateTotal } from './math';\n\ncalculateTotal(100, 0.05);\n";
@@ -207,7 +208,7 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "  return price * 1.1;\n"
                 + "}\n";
 
-        com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import { calculateTotal as total } from './math';\n\ntotal(100);\n";
@@ -234,7 +235,7 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "  return '$' + amount;\n"
                 + "}\n";
 
-        com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
         pIndex.updateDocumentSnapshot("file:///workspace/currency.js", currCode, "javascript");
 
         String mainCode = "import formatCurrency from './currency';\n\nformatCurrency(50);\n";
@@ -263,7 +264,7 @@ public class JsFunctionArgsAutoCompleteTest {
                 + "  return a * b;\n"
                 + "}\n";
 
-        com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
         pIndex.updateDocumentSnapshot("file:///workspace/math.js", mathCode, "javascript");
 
         String mainCode = "import * as math from './math';\n\nmath.multiply(10, 20);\n";

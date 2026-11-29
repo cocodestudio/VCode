@@ -3,7 +3,7 @@ package com.cocode.vcode.ide.core.lsp;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 
 /**
- * An entry in the {@link ProjectIndex} symbol table.
+ * An entry in the {@link com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex} symbol table.
  * <p>
  * Represents a named declaration (variable, function, class, CSS rule, HTML id/class, etc.)
  * found anywhere in the project during indexing.

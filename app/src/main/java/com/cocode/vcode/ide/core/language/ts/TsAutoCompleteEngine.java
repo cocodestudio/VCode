@@ -4,7 +4,6 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
@@ -13,6 +12,7 @@ import com.cocode.vcode.ide.core.language.js.JsKeywords;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.ArrayList;
@@ -211,7 +211,7 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         }
 
         // Project-wide symbols from index
-        Set<String> projectClasses = ProjectSymbolIndex.getInstance().getAllClassNames();
+        Set<String> projectClasses = WorkspaceIndex.getInstance().getAllClassNames();
         if (projectClasses != null) {
             for (String cls : projectClasses) {
                 if (cls != null && !cls.isEmpty() && !items.containsKey(cls)) {

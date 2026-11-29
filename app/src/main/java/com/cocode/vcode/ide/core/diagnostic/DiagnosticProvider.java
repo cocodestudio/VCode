@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.diagnostic;
 
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 
@@ -38,7 +38,7 @@ public interface DiagnosticProvider {
      * @param index optional workspace symbol and parse index
      * @return list of diagnostics or problems found
      */
-    List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index);
+    List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index);
 
     /**
      * Executes linting on the file content with cooperative cancellation support.
@@ -52,7 +52,7 @@ public interface DiagnosticProvider {
      * @param token optional cancellation token
      * @return list of diagnostics or problems found
      */
-    default List<Problem> lint(File file, String content, FileType fileType, ProjectIndex index, CancellationToken token) {
+    default List<Problem> lint(File file, String content, FileType fileType, WorkspaceIndex index, CancellationToken token) {
         if (token != null && token.isCancelled()) {
             return Collections.emptyList();
         }

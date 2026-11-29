@@ -1,6 +1,5 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
@@ -14,8 +13,8 @@ import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
@@ -174,7 +173,7 @@ public class JsSignatureParser {
             } else if (declType == JsSyntaxTree.N_VAR_DECL) {
                 String typeAnn = tree.nodeTypeAnn[declNodeId];
                 if (typeAnn != null && (typeAnn.startsWith("@IMPORT:") || typeAnn.startsWith("@REQUIRE:") || typeAnn.startsWith("@REQUIRE_PROP:"))) {
-                    com.cocode.vcode.ide.core.lsp.ProjectIndex pIndex = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance();
+                    WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
                     String modPath = null;
                     String expName = null;
                     if (typeAnn.startsWith("@IMPORT:")) {
@@ -238,7 +237,7 @@ public class JsSignatureParser {
                             }
                         } else {
                             // Check npm dependency package symbols (e.g. `import { debounce } from 'lodash'`)
-                            ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+                            WorkspaceIndex symIndex = WorkspaceIndex.getInstance();
                             File currentFile = (doc != null) ? new File(doc.getUri()) : null;
                             symIndex.ensureDependencyLoaded(currentFile, modPath);
                             List<CompletionItem> pkgExports = symIndex.getDependencyExports().get(modPath);
@@ -359,7 +358,7 @@ public class JsSignatureParser {
             File currentFile = new File(doc.getUri());
             JsSemanticLinter.ResolvedMethod rm =
                     JsSemanticLinter.resolveInstanceMethod(
-                            receiver, baseIdentifier, activeOpenParen, currentFile, text, tree, scopeTree, ProjectIndex.getInstance());
+                            receiver, baseIdentifier, activeOpenParen, currentFile, text, tree, scopeTree, WorkspaceIndex.getInstance());
             if (rm != null) {
                 parsedParamNames = extractParamNames(rm.tree, rm.methodNode);
                 signature = String.join(", ", parsedParamNames);
@@ -387,7 +386,7 @@ public class JsSignatureParser {
                     }
                 }
             }
-            ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+            WorkspaceIndex symIndex = WorkspaceIndex.getInstance();
             File currentFile = new File(doc.getUri());
             if (modPath == null) {
                 symIndex.ensureDependencyLoaded(currentFile, receiver);
@@ -455,7 +454,7 @@ public class JsSignatureParser {
 
         // Fallback to ProjectIndex definitions for cross-file and project symbols
         if (signature == null) {
-            ProjectIndex index = ProjectIndex.getInstance();
+            WorkspaceIndex index = WorkspaceIndex.getInstance();
             List<LspLocation> defs = index.findDefinitions(baseIdentifier);
             SymbolEntry targetEntry = null;
 
@@ -499,7 +498,7 @@ public class JsSignatureParser {
                     }
                 }
                 if (docInfo == null && targetEntry.uri != null) {
-                    ProjectIndex pIndex = ProjectIndex.getInstance();
+                    WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
                     if (pIndex != null) {
                         ParseResult defPr = pIndex.getOrParseJsFile(new File(targetEntry.uri));
                         if (defPr != null && defPr.tree != null && defPr.source != null) {
@@ -517,7 +516,7 @@ public class JsSignatureParser {
 
         // Fallback: search across all indexed npm dependency symbols
         if (signature == null) {
-            ProjectSymbolIndex symIndex = ProjectSymbolIndex.getInstance();
+            WorkspaceIndex symIndex = WorkspaceIndex.getInstance();
             for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyExports().entrySet()) {
                 for (CompletionItem item : entry.getValue()) {
                     if (baseIdentifier.equals(item.getLabel())) {

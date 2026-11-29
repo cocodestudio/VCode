@@ -40,7 +40,10 @@ import com.cocode.vcode.ide.ui.settings.SettingsActivity;
 import com.cocode.vcode.ide.ui.sheets.editor.KeyboardShortcutsBottomSheet;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.events.ProjectEvent;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -212,10 +215,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         setupFloatingPreviewStyles();
         setupListeners();
         setupObservers();
-        com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().buildIndex(projectDirectory);
-        com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
-                new com.cocode.vcode.ide.core.events.ProjectEvent.ProjectLoadedEvent(
-                        projectDirectory, projectName));
+        WorkspaceIndex.getInstance().buildIndex(projectDirectory);
+        IdeEventBus.getInstance().publish(
+                new ProjectEvent.ProjectLoadedEvent(projectDirectory, projectName));
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -1103,7 +1105,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             viewModel.closeFile(index);
             // Revert LSP index to disk state since the live editor buffer is gone
             if (!file.isBinaryAsset() && file.getFile() != null) {
-                com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().revertToDisk(file.getFile());
+                WorkspaceIndex.getInstance().revertToDisk(file.getFile());
             }
         };
 
@@ -1640,14 +1642,14 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     @Override
     protected void onDestroy() {
         if (indexingProgressListener != null) {
-            com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().removeProgressListener(indexingProgressListener);
+            WorkspaceIndex.getInstance().removeProgressListener(indexingProgressListener);
         }
         if (binding != null && binding.cardIndexingStatus != null) {
             binding.cardIndexingStatus.getRoot().removeCallbacks(hideIndexingCardRunnable);
         }
         if (projectDirectory != null) {
-            com.cocode.vcode.ide.core.events.IdeEventBus.getInstance().publish(
-                    new com.cocode.vcode.ide.core.events.ProjectEvent.ProjectClosedEvent(projectDirectory));
+            IdeEventBus.getInstance().publish(
+                    new ProjectEvent.ProjectClosedEvent(projectDirectory));
         }
         super.onDestroy();
         if (localWebServer != null) localWebServer.stop();
@@ -1866,6 +1868,6 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             }
         };
 
-        com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex.getInstance().addProgressListener(indexingProgressListener);
+        WorkspaceIndex.getInstance().addProgressListener(indexingProgressListener);
     }
 }

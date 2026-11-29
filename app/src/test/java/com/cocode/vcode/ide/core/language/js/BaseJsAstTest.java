@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.Problem;
 
 import java.io.File;
@@ -16,12 +16,12 @@ public abstract class BaseJsAstTest {
     protected JsSyntaxTree tree;
     protected ScopeTree scopeTree;
     protected List<Problem> problems;
-    protected ProjectIndex mockIndex;
+    protected WorkspaceIndex mockIndex;
     protected File mockFile;
 
     @org.junit.Before
     public void initBase() {
-        this.mockIndex = ProjectIndex.getInstance();
+        this.mockIndex = WorkspaceIndex.getInstance();
         this.mockFile = new File("test.js");
         this.problems = new ArrayList<>();
     }
@@ -35,7 +35,7 @@ public abstract class BaseJsAstTest {
         }
         this.scopeTree = ScopeTree.build(this.tree);
         
-        this.mockIndex = ProjectIndex.getInstance();
+        this.mockIndex = WorkspaceIndex.getInstance();
         this.mockFile = new File("test.js");
         this.problems = new ArrayList<>();
         

@@ -39,7 +39,8 @@ import com.cocode.vcode.ide.databinding.ItemCustomPopupBinding;
 import com.cocode.vcode.ide.databinding.LayoutCustomPopupBinding;
 import com.cocode.vcode.ide.ui.dialogs.ImportDestinationDialog;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.ui.filetree.helper.FileClipboardHelper;
 import com.cocode.vcode.ide.ui.filetree.helper.FileImportHelper;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
@@ -246,7 +247,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         FileImportHelper.copyUrisToProject(requireContext(), uris, root, () -> {
             viewModel.refreshFileTree();
             if (viewModel.getProjectRoot() != null) {
-                ProjectIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+                WorkspaceIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
             }
         });
     }
@@ -259,7 +260,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         FileImportHelper.copyFolderToProject(requireContext(), treeUri, root, () -> {
             viewModel.refreshFileTree();
             if (viewModel.getProjectRoot() != null) {
-                ProjectIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+                WorkspaceIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
             }
         });
     }
@@ -362,7 +363,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
             if (!file.isDirectory()) {
                 addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_usages), () -> {
-                    List<com.cocode.vcode.ide.core.lsp.model.LspLocation> usages = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().findFileUsages(file.getName());
+                    List<LspLocation> usages = WorkspaceIndex.getInstance().findFileUsages(file.getName());
                     if (usages == null || usages.isEmpty()) {
                         Toast.makeText(getContext(), R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
                         return;
@@ -524,7 +525,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                 } else {
                     viewModel.refreshFileTree();
                     if (viewModel.getProjectRoot() != null) {
-                        ProjectIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+                        WorkspaceIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
                     }
                 }
             } else {

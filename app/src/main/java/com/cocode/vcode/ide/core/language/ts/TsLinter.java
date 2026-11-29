@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsLinter;
 import com.cocode.vcode.ide.core.language.js.JsSemanticLinter;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.Problem;
 
 import java.io.File;
@@ -26,7 +27,7 @@ public class TsLinter {
         return analyze(file, text, null);
     }
 
-    public static List<Problem> analyze(File file, String text, com.cocode.vcode.ide.core.lsp.ProjectIndex index) {
+    public static List<Problem> analyze(File file, String text, WorkspaceIndex index) {
         if (text == null || text.trim().isEmpty()) return Collections.emptyList();
         if (text.contains("@ts-nocheck")) return Collections.emptyList();
 

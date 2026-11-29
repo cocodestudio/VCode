@@ -6,8 +6,8 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionContext;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionParams;
@@ -60,7 +60,7 @@ public class MarkdownLspServerTest {
     public void setUp() throws Exception {
         context = RuntimeEnvironment.getApplication();
         server = new MarkdownLspServer(context);
-        server.initialize((ProjectIndex) null);
+        server.initialize((WorkspaceIndex) null);
         projectRoot = tempFolder.newFolder("project");
         new File(projectRoot, "image.png").createNewFile();
         new File(projectRoot, "folder").mkdirs();
