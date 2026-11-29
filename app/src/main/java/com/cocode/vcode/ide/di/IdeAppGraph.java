@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.platform.AssetProvider;
@@ -214,6 +215,7 @@ public final class IdeAppGraph {
     public static synchronized void install(@NonNull IdeAppGraph graph) {
         Objects.requireNonNull(graph, "graph");
         if (activeGraph != null && activeGraph != graph) {
+            activeGraph.workspaceIndexService.close();
             activeGraph.getScheduler().shutdown();
         }
         activeGraph = graph;
@@ -259,6 +261,7 @@ public final class IdeAppGraph {
         IdeAppGraph prev = activeGraph;
         activeGraph = null;
         if (prev != null) {
+            prev.workspaceIndexService.close();
             prev.scheduler.shutdown();
         }
         LanguageServiceFacade.resetForTest();
@@ -338,6 +341,11 @@ public final class IdeAppGraph {
     @NonNull
     public LanguageHub getLanguageHub() {
         return languageHub;
+    }
+
+    @NonNull
+    public WorkspaceIndex getWorkspaceIndex() {
+        return workspaceIndexService;
     }
 
     @NonNull

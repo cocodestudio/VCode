@@ -47,8 +47,21 @@ public class WorkspaceIndexService implements WorkspaceIndex {
         return sInstance;
     }
 
-    public static void installInstance(@NonNull WorkspaceIndexService custom) { sInstance = custom; }
-    public static void resetForTest() { sInstance = null; }
+    public static void installInstance(@NonNull WorkspaceIndexService custom) {
+        WorkspaceIndexService prev = sInstance;
+        sInstance = custom;
+        if (prev != null && prev != custom) {
+            prev.close();
+        }
+    }
+
+    public static void resetForTest() {
+        WorkspaceIndexService prev = sInstance;
+        sInstance = null;
+        if (prev != null) {
+            prev.close();
+        }
+    }
     public static File getProjectRoot(@Nullable File file) { return ProjectRepository.findProjectRoot(file); }
 
     @NonNull public WorkspaceIndexCoordinator getCoordinator() { return coordinator; }

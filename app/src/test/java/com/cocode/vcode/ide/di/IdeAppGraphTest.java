@@ -12,6 +12,8 @@ import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.service.DocumentStore;
@@ -56,6 +58,8 @@ public class IdeAppGraphTest {
         assertNotNull(graph.getDocumentStore());
         assertNotNull(graph.getVirtualFileSystem());
         assertNotNull(graph.getLanguageHub());
+        assertNotNull(graph.getWorkspaceIndex());
+        assertSame(graph.getWorkspaceIndexService(), graph.getWorkspaceIndex());
         assertNotNull(graph.getWorkspaceIndexService());
         assertNotNull(graph.getDiagnosticEngine());
         assertNotNull(graph.getLanguageServiceFacade());
@@ -89,9 +93,14 @@ public class IdeAppGraphTest {
 
         graph1.getDocumentStore().openDocument("/tmp/demo.js", "javascript", 1, "const x = 1;");
         graph1.getCommandRegistry().registerCommand("demo.cmd", "Demo", args -> {});
+        graph1.getWorkspaceIndexService().getCoordinator()
+                .setSegmentedStoreForTesting(new SegmentedSymbolStore(dir1), dir1.getAbsolutePath());
+        graph1.getWorkspaceIndex().updateDocumentSnapshot(new File(dir1, "live.js").getAbsolutePath(), "export const y = 2;", "javascript");
         assertNotNull(DocumentStore.getInstance().getSnapshot("/tmp/demo.js"));
 
         IdeAppGraph.resetForTest();
+        assertNull("resetForTest must close SegmentedDiskIndex so channels and catalog detach cleanly",
+                graph1.getWorkspaceIndex().getSegmentedStore());
 
         File dir2 = tempFolder.newFolder("graph_two");
         IdeAppGraph graph2 = IdeAppGraph.createForTest(dir2);

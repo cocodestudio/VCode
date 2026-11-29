@@ -40,6 +40,14 @@ public class HtmlParser {
      * @return A populated ParseResult
      */
     public static ParseResult parse(String source, HtmlTokenStream stream) {
+        return parse(source, stream, true);
+    }
+
+    /**
+     * Parses the given token stream into a flat-array syntax tree, optionally skipping
+     * embedded {@code <script>}/{@code <style>} fallback parses when a native CST is supplied.
+     */
+    public static ParseResult parse(String source, HtmlTokenStream stream, boolean parseEmbedded) {
         HtmlSyntaxTree tree = new HtmlSyntaxTree(Math.max(256, stream.length / 4));
         int p = 0;
         int currentParent = 0;
@@ -237,7 +245,9 @@ public class HtmlParser {
 
         tree.buildNodesByOffset();
         ParseResult result = new ParseResult(null, source, stream, tree);
-        embedSubLanguages(tree, source, result.embeddedResults);
+        if (parseEmbedded) {
+            embedSubLanguages(tree, source, result.embeddedResults);
+        }
         return result;
     }
 

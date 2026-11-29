@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
  *
  * <p>Instead of scanning 50,000 files in {@code node_modules}, reads only the declared
  * {@code "types"} / {@code "typings"} entry point from the package manifest (e.g. {@code index.d.ts}),
- * extracts member and export declarations, and registers them directly into {@link ProjectSymbolIndex}.
+ * extracts member and export declarations, and registers them directly into {@link WorkspaceIndex}.
  *
  * <p>Caches resolved symbols to {@code .vcode/cache/deps_symbols.idx} for instantaneous cold-start
  * autocomplete in under 2ms.
@@ -131,7 +131,7 @@ public final class TypeDefinitionIndexer {
 
     /**
      * Resolves declaration entry points ({@code types}, {@code typings}, {@code exports}) or falls back
-     * to extracting exported JS/MJS symbols for the given package, registering them into {@link ProjectSymbolIndex}.
+     * to extracting exported JS/MJS symbols for the given package, registering them into {@link WorkspaceIndex}.
      *
      * @param projectRoot the root directory of the workspace
      * @param packageName the name of the installed npm package

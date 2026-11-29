@@ -452,7 +452,7 @@ public class JsSignatureParser {
             }
         }
 
-        // Fallback to ProjectIndex definitions for cross-file and project symbols
+        // Fallback to WorkspaceIndex definitions for cross-file and project symbols
         if (signature == null) {
             WorkspaceIndex index = WorkspaceIndex.getInstance();
             List<LspLocation> defs = index.findDefinitions(baseIdentifier);

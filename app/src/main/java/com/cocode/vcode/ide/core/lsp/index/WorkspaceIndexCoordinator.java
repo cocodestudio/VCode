@@ -459,8 +459,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                     : file.getName();
 
             if (existing != null && existing.getVersion() > 0) {
-                ExtractedFileSymbols extracted = LanguageHub.getInstance().extractIndexSymbols(
-                        VfsUri.fromFile(file), rel, existing, null);
+                ExtractedFileSymbols extracted = live.extractWithSharedCst(uri, rel, existing);
                 live.applyExtractedUnderWriteLock(existing, file, projectRoot, disk.getStore(), extracted);
                 return;
             }

@@ -65,7 +65,12 @@ public final class HtmlSymbolIndexExtractor implements SymbolIndexExtractor {
         List<IndexSymbolEntry> entries = new ArrayList<>();
 
         HtmlTokenStream stream = HtmlLexer.tokenize(text);
-        ParseResult parseResult = HtmlParser.parse(text, stream);
+        boolean hasNativeCst = NativeTreeSitterBridge.isAvailable()
+                && cst != null
+                && !cst.isClosed()
+                && cst.snapshot().getText().length() == text.length();
+        // Skip HTML's fallback sub-language JsParser/CssParser pass when native Tree-sitter CSTs are already active.
+        ParseResult parseResult = HtmlParser.parse(text, stream, !hasNativeCst);
         HtmlSyntaxTree tree = parseResult != null ? parseResult.htmlTree : null;
         if (tree != null) {
             extractAttributes(docUri, text, cleanRel, tree, htmlIds, htmlClasses, symbolEntries, entries);
