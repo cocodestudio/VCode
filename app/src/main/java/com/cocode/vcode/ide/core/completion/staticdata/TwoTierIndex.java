@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
-import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 
 import java.util.ArrayList;
@@ -128,9 +128,9 @@ public final class TwoTierIndex {
                 if (matchStart != -1 && i >= matchStart && i < matchEnd) {
                     continue;
                 }
-                int score = AutoCompleteEngine.computeFuzzyScore(items[i].getLabel(), lowerPrefix);
+                int score = CompletionRanker.computeFuzzyScore(items[i].getLabel(), lowerPrefix);
                 if (items[i].getFilterText() != null && !items[i].getFilterText().isEmpty()) {
-                    int filterScore = AutoCompleteEngine.computeFuzzyScore(items[i].getFilterText(), lowerPrefix);
+                    int filterScore = CompletionRanker.computeFuzzyScore(items[i].getFilterText(), lowerPrefix);
                     if (filterScore > score) {
                         score = filterScore;
                     }

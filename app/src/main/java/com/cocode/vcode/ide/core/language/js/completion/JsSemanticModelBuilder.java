@@ -1,0 +1,838 @@
+package com.cocode.vcode.ide.core.language.js.completion;
+
+import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
+import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
+import com.cocode.vcode.ide.core.language.js.JsLexer;
+import com.cocode.vcode.ide.core.language.js.JsParser;
+import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Builds and caches immutable {@link JsDocumentAnalysis} snapshots from native Tree-sitter CST
+ * leases or the incremental JS parser, including class field/constructor scanning and buffer fallback.
+ */
+public final class JsSemanticModelBuilder {
+
+    private static final int MAX_ANALYSIS_CACHE_SIZE = 64;
+    private static final Map<String, JsDocumentAnalysis> ANALYSIS_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, JsDocumentAnalysis>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, JsDocumentAnalysis> eldest) {
+                    return size() > MAX_ANALYSIS_CACHE_SIZE;
+                }
+            }
+    );
+
+    public static String resolveAnalysisCacheKey(
+            String text,
+            @Nullable CompletionRequestContext requestContext,
+            @Nullable File currentFile) {
+        int textLength = text != null ? text.length() : 0;
+        int textHash = text != null ? (text.hashCode() ^ (textLength << 16)) : 0;
+        if (requestContext != null && requestContext.getNormalizedUri() != null && !requestContext.getNormalizedUri().isEmpty()) {
+            return requestContext.getNormalizedUri() + "#" + requestContext.getDocVersion() + "#"
+                    + textLength + "#" + textHash
+                    + (requestContext.isClassicScriptMode() ? ":classic" : ":mod");
+        }
+        String path = (requestContext != null && requestContext.getCurrentFile() != null)
+                ? requestContext.getCurrentFile().getAbsolutePath()
+                : (currentFile != null ? currentFile.getAbsolutePath() : "");
+        return path + "#" + textLength + "#" + textHash;
+    }
+
+    public static void clearAnalysisCache() {
+        ANALYSIS_CACHE.clear();
+    }
+
+    @NonNull
+    public JsDocumentAnalysis ensureDocumentIndexed(
+            String text,
+            @Nullable CompletionRequestContext requestContext,
+            @Nullable File currentFile,
+            boolean fallbackClassicMode,
+            @Nullable List<CompletionItem> fallbackHtmlSymbols,
+            @Nullable List<CompletionItem> fallbackHtmlIds,
+            @Nullable List<CompletionItem> fallbackHtmlClasses,
+            @NonNull List<CompletionItem> builtinItems,
+            @NonNull Function<String, CstLease> cstLeaseAcquirer) {
+        String cacheKey = resolveAnalysisCacheKey(text, requestContext, currentFile);
+        boolean reqClassic = requestContext != null ? requestContext.isClassicScriptMode() : fallbackClassicMode;
+
+        JsDocumentAnalysis cached = ANALYSIS_CACHE.get(cacheKey);
+        if (cached != null && cached.matchesSource(text) && cached.isClassicScriptMode() == reqClassic) {
+            return cached;
+        }
+
+        JsDocumentAnalysis analysis = buildDocumentAnalysis(
+                text, requestContext, currentFile, fallbackClassicMode,
+                fallbackHtmlSymbols, fallbackHtmlIds, fallbackHtmlClasses, builtinItems, cstLeaseAcquirer)
+                .freeze();
+        ANALYSIS_CACHE.put(cacheKey, analysis);
+        return analysis;
+    }
+
+    @NonNull
+    public JsDocumentAnalysis buildDocumentAnalysis(
+            String text,
+            @Nullable CompletionRequestContext requestContext,
+            @Nullable File currentFile,
+            boolean fallbackClassicMode,
+            @Nullable List<CompletionItem> fallbackHtmlSymbols,
+            @Nullable List<CompletionItem> fallbackHtmlIds,
+            @Nullable List<CompletionItem> fallbackHtmlClasses,
+            @NonNull List<CompletionItem> builtinItems,
+            @NonNull Function<String, CstLease> cstLeaseAcquirer) {
+        int textLength = text.length();
+        int textHash = text.hashCode() ^ (textLength << 16);
+
+        ConcurrentHashMap<String, String> varTypeMap = new ConcurrentHashMap<>();
+        ConcurrentHashMap<String, List<String>> bufferObjectShapes = new ConcurrentHashMap<>();
+        Map<String, CompletionItem> bufferDeclarations = new LinkedHashMap<>();
+        List<CompletionItem> genericSymbols = new ArrayList<>();
+
+        scanBufferDeclarations(text, bufferDeclarations, bufferObjectShapes, varTypeMap);
+
+        boolean parsedViaCst = false;
+        JsSyntaxTree syntaxTree = null;
+        TokenStream tokens = null;
+        ScopeTree scopeTree = null;
+        final List<String> cstExtractedNames = new ArrayList<>();
+
+        try (CstLease activeLease = cstLeaseAcquirer.apply(text)) {
+            if (activeLease != null && !activeLease.isClosed()
+                    && activeLease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
+                JsSyntaxTree tree = activeLease.getJsSyntaxTree();
+                if (tree != null && tree.nodeCount > 1) {
+                    syntaxTree = tree;
+                    scopeTree = ScopeTree.build(syntaxTree);
+                    parsedViaCst = true;
+                }
+            }
+
+            if (!parsedViaCst) {
+                tokens = JsLexer.tokenize(text);
+                syntaxTree = JsParser.parseFull(text, tokens);
+                if (syntaxTree != null) {
+                    syntaxTree.buildNodesByOffset();
+                }
+                scopeTree = ScopeTree.build(syntaxTree);
+            }
+
+            CstContextResolver.populateScopeAndTypesFromLease(
+                    parsedViaCst ? activeLease : null,
+                    text,
+                    scopeTree,
+                    varTypeMap,
+                    syntaxTree
+            );
+
+            if (parsedViaCst && activeLease.nativeTreePtr() != 0L) {
+                try {
+                    NativeTreeSitterBridge.nativeExtractSymbols(activeLease.nativeTreePtr(), (descriptors, names) -> {
+                        if (names != null) {
+                            Collections.addAll(cstExtractedNames, names);
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        Set<String> builtinNames = new HashSet<>();
+        for (CompletionItem item : builtinItems) builtinNames.add(item.getLabel());
+
+        if (syntaxTree != null) {
+            ensureClassDeclarationsIndexed(syntaxTree, text, varTypeMap);
+            for (int id = 1; id < syntaxTree.nodeCount; id++) {
+                int type = syntaxTree.nodeType[id];
+                String name = syntaxTree.nodeName[id];
+                if (name == null || name.isEmpty() || builtinNames.contains(name)) continue;
+
+                if (type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_PARAM) {
+                    int parentId = syntaxTree.nodeParent[id];
+                    if (parentId > 0 && parentId < syntaxTree.nodeCount && "{destructure}".equals(syntaxTree.nodeName[parentId])) {
+                        String dType = JsTypeResolver.resolveDestructuredType(syntaxTree, scopeTree, id, syntaxTree.nodeStart[id], 0, currentFile);
+                        if (dType != null) varTypeMap.put(name, dType);
+                    } else if (syntaxTree.nodeTypeAnn[id] != null) {
+                        String ann = syntaxTree.nodeTypeAnn[id];
+                        if (ann.startsWith("@ELEMENT_OF:") || ann.startsWith("@AWAIT_ELEMENT_OF:")) {
+                            ann = JsTypeResolver.resolveElementType(text, ann, syntaxTree.nodeStart[id], syntaxTree, scopeTree, varTypeMap);
+                        }
+                        varTypeMap.put(name, ann);
+                    } else {
+                        String jsDocType = JsTypeResolver.extractJsDocType(text, syntaxTree.nodeStart[id]);
+                        if (jsDocType != null) {
+                            varTypeMap.put(name, jsDocType.toLowerCase());
+                        } else if (type == JsSyntaxTree.N_VAR_DECL) {
+                            int declPos = syntaxTree.nodeStart[id] + name.length();
+                            JsTypeResolver.inferVariableType(text, declPos, name, text.length(), syntaxTree, scopeTree, varTypeMap, currentFile);
+                        }
+                    }
+                } else if (type == JsSyntaxTree.N_IMPORT) {
+                    int child = syntaxTree.nodeChild[id];
+                    int childLoop = 0;
+                    while (child > 0 && child < syntaxTree.nodeCount && ++childLoop <= syntaxTree.nodeCount) {
+                        String cName = syntaxTree.nodeName[child];
+                        if (cName != null && !cName.isEmpty()) {
+                            genericSymbols.add(new CompletionItem(cName, cName, "Module", CompletionItem.Type.KEYWORD, 0));
+                        }
+                        child = syntaxTree.nodeSibling[child];
+                    }
+                }
+            }
+        }
+
+        List<int[]> classRanges = new ArrayList<>();
+        Set<String> classMembers = new HashSet<>();
+        if (syntaxTree != null) {
+            for (int i = 1; i < syntaxTree.nodeCount; i++) {
+                if (syntaxTree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL || syntaxTree.nodeType[i] == JsSyntaxTree.N_INTERFACE) {
+                    classRanges.add(new int[]{syntaxTree.nodeStart[i], syntaxTree.nodeEnd[i]});
+                }
+            }
+            if (syntaxTree.shapeTable != null) {
+                for (String[] members : syntaxTree.shapeTable.values()) {
+                    if (members != null) {
+                        for (String m : members) {
+                            if (m != null && !m.isEmpty()) classMembers.add(m);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (String symName : cstExtractedNames) {
+            if (symName != null && !symName.isEmpty() && !builtinNames.contains(symName)
+                    && !classMembers.contains(symName) && (scopeTree == null || !scopeTree.symbols.containsKey(symName))) {
+                genericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
+            }
+        }
+
+        TokenStream tokensToScan = tokens;
+        if (tokensToScan == null) {
+            try {
+                tokensToScan = JsLexer.tokenize(text);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (tokensToScan != null) {
+            for (int t = 0; t < tokensToScan.length; t++) {
+                if (tokensToScan.types[t] == TokenStream.TK_IDENTIFIER) {
+                    int start = tokensToScan.tokenStart[t];
+                    int pre = start - 1;
+                    while (pre >= 0 && Character.isWhitespace(text.charAt(pre))) pre--;
+                    if (pre >= 0 && (text.charAt(pre) == '.' || text.charAt(pre) == '#')) continue;
+
+                    boolean insideClass = false;
+                    for (int[] range : classRanges) {
+                        if (start >= range[0] && start <= range[1]) {
+                            insideClass = true;
+                            break;
+                        }
+                    }
+                    if (insideClass) continue;
+
+                    int end = (t + 1 < tokensToScan.length) ? tokensToScan.tokenStart[t + 1] : text.length();
+                    while (end > start && !JsChainResolver.isWordChar(text.charAt(end - 1))) end--;
+                    if (end - start >= 1) {
+                        String w = text.substring(start, end);
+                        if (!builtinNames.contains(w) && !classMembers.contains(w)
+                                && (scopeTree == null || !scopeTree.symbols.containsKey(w))) {
+                            genericSymbols.add(new CompletionItem(w, w, "Word", CompletionItem.Type.VALUE, 0));
+                        }
+                    }
+                }
+            }
+        }
+
+        boolean classicScriptMode = (requestContext != null) ? requestContext.isClassicScriptMode() : fallbackClassicMode;
+        List<CompletionItem> scopedHtmlSymbols = (requestContext != null && requestContext.getScopedHtmlSymbols() != null)
+                ? requestContext.getScopedHtmlSymbols() : fallbackHtmlSymbols;
+        List<CompletionItem> scopedHtmlIds = (requestContext != null && requestContext.getScopedHtmlIds() != null)
+                ? requestContext.getScopedHtmlIds() : fallbackHtmlIds;
+        List<CompletionItem> scopedHtmlClasses = (requestContext != null && requestContext.getScopedHtmlClasses() != null)
+                ? requestContext.getScopedHtmlClasses() : fallbackHtmlClasses;
+
+        return new JsDocumentAnalysis(
+                scopeTree, varTypeMap, bufferObjectShapes, classicScriptMode,
+                scopedHtmlSymbols, scopedHtmlIds, scopedHtmlClasses,
+                syntaxTree, tokens, bufferDeclarations, genericSymbols, textHash, textLength);
+    }
+
+    private void ensureClassDeclarationsIndexed(JsSyntaxTree tree, String text, @Nullable ConcurrentHashMap<String, String> varTypeMap) {
+        if (tree == null || text == null || tree.nodeCount <= 1) return;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL) {
+                indexSingleClassDeclaration(tree, i, text, varTypeMap);
+            }
+        }
+    }
+
+    private void indexSingleClassDeclaration(JsSyntaxTree tree, int classNodeId, String text, @Nullable ConcurrentHashMap<String, String> varTypeMap) {
+        int classStart = tree.nodeStart[classNodeId];
+        int classEnd = tree.nodeEnd[classNodeId];
+        if (classStart < 0 || classStart >= text.length()) return;
+        if (classEnd <= classStart || classEnd > text.length()) classEnd = text.length();
+
+        String superName = tree.nodeTypeAnn[classNodeId];
+        if (superName == null || superName.isEmpty()) {
+            int openBrace = findClassOpeningBrace(text, classStart, classEnd);
+            if (openBrace > classStart) {
+                String parsedExtends = extractExtendsClause(text.substring(classStart, openBrace));
+                if (parsedExtends != null && !parsedExtends.isEmpty()) {
+                    tree.nodeTypeAnn[classNodeId] = parsedExtends;
+                }
+            }
+        }
+
+        Set<String> existingMembers = new HashSet<>();
+        int constructorNodeId = -1;
+        int child = tree.nodeChild[classNodeId];
+        int childGuard = 0;
+        while (child > 0 && child < tree.nodeCount && ++childGuard <= tree.nodeCount) {
+            String cName = tree.nodeName[child];
+            if (cName != null && !cName.isEmpty()) {
+                existingMembers.add(cName);
+                if ("constructor".equals(cName)) constructorNodeId = child;
+            }
+            if ((tree.nodeExtra[child] & JsSyntaxTree.FLAG_STATIC) == 0 && cName != null && !cName.isEmpty()) {
+                int cStart = tree.nodeStart[child];
+                if (cStart > classStart && isPrecededByStaticKeyword(text, cStart)) {
+                    tree.nodeExtra[child] |= JsSyntaxTree.FLAG_STATIC;
+                }
+            }
+            child = tree.nodeSibling[child];
+        }
+
+        int cBodyStart = -1;
+        int cBodyEnd = -1;
+        if (constructorNodeId > 0) {
+            int cStart = tree.nodeStart[constructorNodeId];
+            int cEnd = tree.nodeEnd[constructorNodeId];
+            if (cStart >= 0 && cStart < text.length()) {
+                if (cEnd <= cStart || cEnd > text.length()) cEnd = classEnd;
+                int bOpen = text.indexOf('{', cStart);
+                if (bOpen >= 0 && bOpen < cEnd) {
+                    cBodyStart = bOpen + 1;
+                    cBodyEnd = findMatchingBraceForward(text, bOpen, cEnd);
+                }
+            }
+        } else {
+            int cPos = findConstructorInText(text, classStart, classEnd);
+            if (cPos >= 0) {
+                int bOpen = text.indexOf('{', cPos);
+                if (bOpen >= 0 && bOpen < classEnd) {
+                    cBodyStart = bOpen + 1;
+                    cBodyEnd = findMatchingBraceForward(text, bOpen, classEnd);
+                }
+            }
+        }
+
+        List<String> constructorProps = new ArrayList<>();
+        if (cBodyStart >= 0 && cBodyEnd > cBodyStart) {
+            scanThisAssignments(tree, classNodeId, text, cBodyStart, cBodyEnd, existingMembers, constructorProps, varTypeMap);
+        }
+
+        List<String> shapeKeys = new ArrayList<>();
+        String[] existingShape = tree.shapeTable.get(classNodeId);
+        if (existingShape != null) {
+            for (String k : existingShape) {
+                if (k != null && !k.isEmpty() && !shapeKeys.contains(k)
+                        && !JsBuiltinMemberCatalog.isIgnoredClassMember(k)
+                        && !JsClassMemberResolver.isStaticMemberOfClass(tree, classNodeId, k)) {
+                    shapeKeys.add(k);
+                }
+            }
+        }
+
+        child = tree.nodeChild[classNodeId];
+        childGuard = 0;
+        while (child > 0 && child < tree.nodeCount && ++childGuard <= tree.nodeCount) {
+            int cType = tree.nodeType[child];
+            if (cType == JsSyntaxTree.N_METHOD || cType == JsSyntaxTree.N_PROPERTY
+                    || cType == JsSyntaxTree.N_GETTER || cType == JsSyntaxTree.N_SETTER) {
+                if ((tree.nodeExtra[child] & JsSyntaxTree.FLAG_STATIC) == 0) {
+                    String name = tree.nodeName[child];
+                    if (name != null && !name.isEmpty() && !shapeKeys.contains(name)
+                            && !JsBuiltinMemberCatalog.isIgnoredClassMember(name)) {
+                        shapeKeys.add(name);
+                    }
+                }
+            }
+            child = tree.nodeSibling[child];
+        }
+
+        for (String cp : constructorProps) {
+            if (!shapeKeys.contains(cp)) shapeKeys.add(cp);
+        }
+        if (!shapeKeys.isEmpty()) {
+            tree.shapeTable.put(classNodeId, shapeKeys.toArray(new String[0]));
+        }
+    }
+
+    private void scanThisAssignments(
+            JsSyntaxTree tree,
+            int classNodeId,
+            String text,
+            int start,
+            int end,
+            Set<String> existingMembers,
+            List<String> constructorProps,
+            @Nullable ConcurrentHashMap<String, String> varTypeMap) {
+        String className = tree.nodeName[classNodeId];
+        int i = start;
+        while (i < end) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < end) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    int nl = text.indexOf('\n', i + 2);
+                    i = nl == -1 ? end : nl + 1;
+                    continue;
+                } else if (next == '*') {
+                    int cEnd = text.indexOf("*/", i + 2);
+                    i = cEnd == -1 ? end : cEnd + 2;
+                    continue;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteral(text, i, end, c);
+                continue;
+            }
+
+            if (c == 't' && i + 5 <= end && text.startsWith("this.", i)) {
+                int propStart = i + 5;
+                int propEnd = propStart;
+                while (propEnd < end && JsChainResolver.isWordChar(text.charAt(propEnd))) propEnd++;
+                if (propEnd > propStart) {
+                    String propName = text.substring(propStart, propEnd);
+                    int eqPos = propEnd;
+                    while (eqPos < end && Character.isWhitespace(text.charAt(eqPos))) eqPos++;
+                    if (eqPos < end && text.charAt(eqPos) == '=') {
+                        int rhsStart = eqPos + 1;
+                        while (rhsStart < end && Character.isWhitespace(text.charAt(rhsStart))) rhsStart++;
+                        int rhsEnd = rhsStart;
+                        int parenDepth = 0;
+                        int bracketDepth = 0;
+                        int braceDepth = 0;
+                        while (rhsEnd < end) {
+                            char rc = text.charAt(rhsEnd);
+                            if (rc == '(') parenDepth++;
+                            else if (rc == ')') parenDepth--;
+                            else if (rc == '[') bracketDepth++;
+                            else if (rc == ']') bracketDepth--;
+                            else if (rc == '{') braceDepth++;
+                            else if (rc == '}') braceDepth--;
+                            else if ((rc == ';' || rc == '\n') && parenDepth <= 0 && bracketDepth <= 0 && braceDepth <= 0) break;
+                            rhsEnd++;
+                        }
+                        String rhs = text.substring(rhsStart, rhsEnd).trim();
+                        String inferredType = inferClassFieldType(rhs);
+                        if (!existingMembers.contains(propName)) {
+                            existingMembers.add(propName);
+                            constructorProps.add(propName);
+                            tree.addNode(JsSyntaxTree.N_PROPERTY, propStart, propEnd, classNodeId, propName, inferredType, 0);
+                        } else {
+                            updateExistingMemberType(tree, classNodeId, propName, inferredType);
+                        }
+                        if (className != null && varTypeMap != null) {
+                            varTypeMap.put(className + "." + propName, inferredType);
+                        }
+                        i = rhsEnd;
+                        continue;
+                    }
+                }
+            }
+            i++;
+        }
+    }
+
+    private static String inferClassFieldType(String rhs) {
+        if (rhs == null || rhs.isEmpty()) return "any";
+        if (rhs.startsWith("[") && rhs.endsWith("]")) return "@ARRAY";
+        if (rhs.startsWith("{") && rhs.endsWith("}")) return "@OBJECT";
+        if ((rhs.startsWith("\"") && rhs.endsWith("\"")) || (rhs.startsWith("'") && rhs.endsWith("'")) || (rhs.startsWith("`") && rhs.endsWith("`"))) {
+            return "@STRING";
+        }
+        if (rhs.matches("^-?\\d+(\\.\\d+)?$")) return "@NUMBER";
+        if ("true".equals(rhs) || "false".equals(rhs)) return "@BOOLEAN";
+        if (rhs.startsWith("new ")) {
+            String afterNew = rhs.substring(4).trim();
+            int paren = afterNew.indexOf('(');
+            String cls = paren != -1 ? afterNew.substring(0, paren).trim() : afterNew;
+            if (!cls.isEmpty() && (Character.isJavaIdentifierPart(cls.charAt(0)) || cls.charAt(0) == '$')) return cls;
+        }
+        return "any";
+    }
+
+    private static int findClassOpeningBrace(String text, int start, int end) {
+        int i = start;
+        while (i < end) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < end) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    int nl = text.indexOf('\n', i + 2);
+                    i = nl == -1 ? end : nl + 1;
+                    continue;
+                } else if (next == '*') {
+                    int cEnd = text.indexOf("*/", i + 2);
+                    i = cEnd == -1 ? end : cEnd + 2;
+                    continue;
+                }
+            } else if (c == '{') {
+                return i;
+            }
+            i++;
+        }
+        return -1;
+    }
+
+    @Nullable
+    private static String extractExtendsClause(String header) {
+        if (header == null) return null;
+        int extIdx = header.indexOf("extends");
+        if (extIdx != -1) {
+            int before = extIdx - 1;
+            int after = extIdx + 7;
+            boolean beforeWord = before >= 0 && Character.isJavaIdentifierPart(header.charAt(before));
+            boolean afterWord = after < header.length() && Character.isJavaIdentifierPart(header.charAt(after));
+            if (!beforeWord && !afterWord) {
+                int idStart = after;
+                while (idStart < header.length() && Character.isWhitespace(header.charAt(idStart))) idStart++;
+                int idEnd = idStart;
+                while (idEnd < header.length() && (Character.isJavaIdentifierPart(header.charAt(idEnd)) || header.charAt(idEnd) == '.')) {
+                    idEnd++;
+                }
+                if (idEnd > idStart) return header.substring(idStart, idEnd).trim();
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPrecededByStaticKeyword(String text, int pos) {
+        if (text == null || pos <= 0 || pos > text.length()) return false;
+        int p = pos - 1;
+        while (p >= 0 && Character.isWhitespace(text.charAt(p))) p--;
+        int wordEnd = p + 1;
+        while (p >= 0 && Character.isJavaIdentifierPart(text.charAt(p))) p--;
+        int wordStart = p + 1;
+        return wordEnd > wordStart && "static".equals(text.substring(wordStart, wordEnd));
+    }
+
+    private static int findConstructorInText(String text, int start, int end) {
+        int i = start;
+        while (i < end) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < end) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    int nl = text.indexOf('\n', i + 2);
+                    i = nl == -1 ? end : nl + 1;
+                    continue;
+                } else if (next == '*') {
+                    int cEnd = text.indexOf("*/", i + 2);
+                    i = cEnd == -1 ? end : cEnd + 2;
+                    continue;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteral(text, i, end, c);
+                continue;
+            } else if (c == 'c' && i + 11 <= end && text.startsWith("constructor", i)) {
+                int before = i - 1;
+                int after = i + 11;
+                boolean bWord = before >= 0 && Character.isJavaIdentifierPart(text.charAt(before));
+                boolean aWord = after < end && Character.isJavaIdentifierPart(text.charAt(after));
+                if (!bWord && !aWord) return i;
+            }
+            i++;
+        }
+        return -1;
+    }
+
+    private static int findMatchingBraceForward(String text, int openPos, int maxEnd) {
+        int depth = 0;
+        int i = openPos;
+        while (i < maxEnd) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < maxEnd) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    int nl = text.indexOf('\n', i + 2);
+                    i = nl == -1 ? maxEnd : nl + 1;
+                    continue;
+                } else if (next == '*') {
+                    int cEnd = text.indexOf("*/", i + 2);
+                    i = cEnd == -1 ? maxEnd : cEnd + 2;
+                    continue;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteral(text, i, maxEnd, c);
+                continue;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) return i + 1;
+            }
+            i++;
+        }
+        return maxEnd;
+    }
+
+    private static int skipStringLiteral(String text, int start, int maxEnd, char quote) {
+        int i = start + 1;
+        while (i < maxEnd) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i += 2;
+                continue;
+            }
+            if (c == quote) return i + 1;
+            i++;
+        }
+        return maxEnd;
+    }
+
+    private static void updateExistingMemberType(JsSyntaxTree tree, int classNodeId, String propName, String inferredType) {
+        if (inferredType == null || "any".equals(inferredType)) return;
+        int child = tree.nodeChild[classNodeId];
+        int guard = 0;
+        while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+            if (propName.equals(tree.nodeName[child])) {
+                String existing = tree.nodeTypeAnn[child];
+                if (existing == null || existing.isEmpty() || "any".equals(existing)) {
+                    tree.nodeTypeAnn[child] = inferredType;
+                }
+                break;
+            }
+            child = tree.nodeSibling[child];
+        }
+    }
+
+    public static void scanBufferDeclarations(
+            String text,
+            @NonNull Map<String, CompletionItem> bufferDeclarations,
+            @NonNull ConcurrentHashMap<String, List<String>> bufferObjectShapes,
+            @NonNull ConcurrentHashMap<String, String> varTypeMap) {
+        if (text == null || text.isEmpty()) return;
+
+        Matcher varMatcher = Pattern.compile(
+                "\\b(?:const|let|var)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\\s*:\\s*[^=;\\n]+)?(?:\\s*=\\s*([^;\\n]+))?",
+                Pattern.MULTILINE
+        ).matcher(text);
+
+        while (varMatcher.find()) {
+            String name = varMatcher.group(1);
+            if (name == null || name.isEmpty() || ProjectSymbolIndex.isJsReservedWord(name)) continue;
+            bufferDeclarations.put(name, new CompletionItem(name, name, "Variable", CompletionItem.Type.VALUE, 0));
+
+            String rhs = varMatcher.group(2);
+            if (rhs != null) {
+                rhs = rhs.trim();
+                if (rhs.startsWith("{")) {
+                    int braceStart = text.indexOf('{', varMatcher.end(1));
+                    if (braceStart != -1) {
+                        int braceEnd = findClosingBrace(text, braceStart);
+                        if (braceEnd > braceStart) {
+                            List<String> keys = extractObjectLiteralKeys(text.substring(braceStart + 1, braceEnd));
+                            if (!keys.isEmpty()) bufferObjectShapes.put(name, keys);
+                        }
+                    }
+                } else if (rhs.startsWith("new ")) {
+                    Matcher cm = Pattern.compile("^([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(rhs.substring(4).trim());
+                    if (cm.find()) varTypeMap.put(name, cm.group(1));
+                }
+            }
+        }
+
+        Matcher desMatcher = Pattern.compile(
+                "\\b(?:const|let|var)\\s*\\{([^}]+)\\}\\s*=\\s*([^;\\n]+)", Pattern.MULTILINE
+        ).matcher(text);
+        while (desMatcher.find()) {
+            String inner = desMatcher.group(1);
+            if (inner == null || inner.isEmpty()) continue;
+            for (String part : inner.split(",")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) continue;
+                int eq = trimmed.indexOf('=');
+                if (eq != -1) trimmed = trimmed.substring(0, eq).trim();
+                int colon = trimmed.indexOf(':');
+                String propName = (colon != -1) ? trimmed.substring(0, colon).trim() : trimmed;
+                String varName = (colon != -1) ? trimmed.substring(colon + 1).trim() : trimmed;
+                if (!varName.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(varName)) {
+                    bufferDeclarations.put(varName, new CompletionItem(varName, varName, "Variable", CompletionItem.Type.VALUE, 0));
+                    varTypeMap.putIfAbsent(varName, "@DESTRUCTURE_PROP:" + propName);
+                }
+            }
+        }
+
+        Matcher fnMatcher = Pattern.compile("\\bfunction\\s*\\*?\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(").matcher(text);
+        while (fnMatcher.find()) {
+            String name = fnMatcher.group(1);
+            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+                bufferDeclarations.put(name, new CompletionItem(name, name, "Function", CompletionItem.Type.FUNCTION, 0));
+            }
+        }
+
+        Matcher classMatcher = Pattern.compile("\\bclass\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(text);
+        while (classMatcher.find()) {
+            String name = classMatcher.group(1);
+            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+                bufferDeclarations.put(name, new CompletionItem(name, name, "Class", CompletionItem.Type.KEYWORD, 0));
+            }
+        }
+
+        Matcher typeMatcher = Pattern.compile("\\b(?:interface|type|enum)\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)").matcher(text);
+        while (typeMatcher.find()) {
+            String name = typeMatcher.group(1);
+            if (name != null && !name.isEmpty() && !ProjectSymbolIndex.isJsReservedWord(name)) {
+                bufferDeclarations.put(name, new CompletionItem(name, name, "Type", CompletionItem.Type.VALUE, 0));
+            }
+        }
+    }
+
+    public static int findClosingBrace(String text, int openBraceIdx) {
+        int depth = 0;
+        int len = text.length();
+        boolean inStr = false;
+        char strQuote = 0;
+        for (int i = openBraceIdx; i < len; i++) {
+            char c = text.charAt(i);
+            if (inStr) {
+                if (c == '\\') i++;
+                else if (c == strQuote) inStr = false;
+                continue;
+            }
+            if (c == '"' || c == '\'' || c == '`') {
+                inStr = true;
+                strQuote = c;
+            } else if (c == '{') depth++;
+            else if (c == '}') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    public static List<String> extractObjectLiteralKeys(String objBody) {
+        List<String> keys = new ArrayList<>();
+        if (objBody == null || objBody.isEmpty()) return keys;
+        int len = objBody.length();
+        int braceDepth = 0;
+        int bracketDepth = 0;
+        int parenDepth = 0;
+        boolean inStr = false;
+        char strQuote = 0;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+
+        int i = 0;
+        while (i < len) {
+            char c = objBody.charAt(i);
+            if (inLineComment) {
+                if (c == '\n') inLineComment = false;
+                i++;
+                continue;
+            }
+            if (inBlockComment) {
+                if (c == '*' && i + 1 < len && objBody.charAt(i + 1) == '/') {
+                    inBlockComment = false;
+                    i += 2;
+                    continue;
+                }
+                i++;
+                continue;
+            }
+            if (inStr) {
+                if (c == '\\') {
+                    i += 2;
+                    continue;
+                }
+                if (c == strQuote) inStr = false;
+                i++;
+                continue;
+            }
+            if (c == '/' && i + 1 < len) {
+                char next = objBody.charAt(i + 1);
+                if (next == '/') {
+                    inLineComment = true;
+                    i += 2;
+                    continue;
+                } else if (next == '*') {
+                    inBlockComment = true;
+                    i += 2;
+                    continue;
+                }
+            }
+            if (c == '"' || c == '\'' || c == '`') {
+                inStr = true;
+                strQuote = c;
+                i++;
+                continue;
+            }
+            if (c == '{') {
+                braceDepth++;
+                i++;
+                continue;
+            } else if (c == '}') {
+                if (braceDepth > 0) braceDepth--;
+                i++;
+                continue;
+            } else if (c == '[') {
+                bracketDepth++;
+                i++;
+                continue;
+            } else if (c == ']') {
+                if (bracketDepth > 0) bracketDepth--;
+                i++;
+                continue;
+            } else if (c == '(') {
+                parenDepth++;
+                i++;
+                continue;
+            } else if (c == ')') {
+                if (parenDepth > 0) parenDepth--;
+                i++;
+                continue;
+            }
+            if (braceDepth == 0 && bracketDepth == 0 && parenDepth == 0 && Character.isJavaIdentifierStart(c)) {
+                int start = i;
+                while (i < len && Character.isJavaIdentifierPart(objBody.charAt(i))) i++;
+                String word = objBody.substring(start, i);
+                int peek = i;
+                while (peek < len && Character.isWhitespace(objBody.charAt(peek))) peek++;
+                if (peek < len) {
+                    char pc = objBody.charAt(peek);
+                    if ((pc == ':' || pc == '(') && !ProjectSymbolIndex.isJsReservedWord(word) && !keys.contains(word)) {
+                        keys.add(word);
+                    }
+                }
+                continue;
+            }
+            i++;
+        }
+        return keys;
+    }
+}

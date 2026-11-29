@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.databinding.ItemAutocompleteSuggestionBinding;
 import com.cocode.vcode.ide.databinding.PopupAutocompleteBinding;
@@ -256,62 +256,25 @@ public class AutoCompletePopup {
                 item.setSortScore(baseScore + item.getProximityBoost());
                 filtered.add(item);
             }
-            Collections.sort(filtered, (a, b) -> {
-                int scoreDiff = b.getSortScore() - a.getSortScore();
-                if (scoreDiff != 0) return scoreDiff;
-                int boostDiff = b.getProximityBoost() - a.getProximityBoost();
-                if (boostDiff != 0) return boostDiff;
-                return b.getTypePriority() - a.getTypePriority();
-            });
-            if (filtered.size() > 35) {
-                filtered = filtered.subList(0, 35);
+            CompletionRanker.sortByRank(filtered);
+            if (filtered.size() > CompletionRanker.DEFAULT_MAX_SUGGESTIONS) {
+                filtered = filtered.subList(0, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
         } else {
             String lowerPrefix = currentPrefix.toLowerCase(Locale.ROOT);
             filtered = new ArrayList<>();
             for (CompletionItem item : sourceItems) {
-                if (item == null || item.getLabel() == null) continue;
-                if ("Word".equals(item.getDetail()) && item.getLabel().equalsIgnoreCase(currentPrefix)) {
-                    continue;
-                }
-                String label = item.getLabel();
-                String filterText = item.getFilterText();
-                int score = AutoCompleteEngine.computeFuzzyScore(label, lowerPrefix);
-                if (filterText != null && !filterText.isEmpty()) {
-                    int filterScore = AutoCompleteEngine.computeFuzzyScore(filterText, lowerPrefix);
-                    if (filterScore > score) {
-                        score = filterScore;
-                    }
-                }
-                // Normalize HTML/XML tag matching (e.g. <h2 vs h2)
-                if (score == 0 && (lowerPrefix.startsWith("<") || label.startsWith("<"))) {
-                    String cleanPrefix = lowerPrefix.startsWith("<") ? lowerPrefix.substring(1) : lowerPrefix;
-                    String cleanLabel = label.startsWith("<")
-                            ? (label.endsWith(">") ? label.substring(1, label.length() - 1) : label.substring(1))
-                            : label;
-                    score = AutoCompleteEngine.computeFuzzyScore(cleanLabel, cleanPrefix);
-                    if (filterText != null && !filterText.isEmpty()) {
-                        String cleanFilter = filterText.startsWith("<") ? filterText.substring(1) : filterText;
-                        int s2 = AutoCompleteEngine.computeFuzzyScore(cleanFilter, cleanPrefix);
-                        if (s2 > score) score = s2;
-                    }
-                }
+                if (item == null) continue;
+                int score = CompletionRanker.scoreCandidate(item, currentPrefix, lowerPrefix, true);
                 if (score > 0) {
                     updateItemReplaceLength(item, prefixLen, delta);
-                    int totalScore = score + item.getProximityBoost();
-                    item.setSortScore(totalScore);
+                    item.setSortScore(score + item.getProximityBoost());
                     filtered.add(item);
                 }
             }
-            Collections.sort(filtered, (a, b) -> {
-                int scoreDiff = b.getSortScore() - a.getSortScore();
-                if (scoreDiff != 0) return scoreDiff;
-                int boostDiff = b.getProximityBoost() - a.getProximityBoost();
-                if (boostDiff != 0) return boostDiff;
-                return b.getTypePriority() - a.getTypePriority();
-            });
-            if (filtered.size() > 35) {
-                filtered = filtered.subList(0, 35);
+            CompletionRanker.sortByRank(filtered);
+            if (filtered.size() > CompletionRanker.DEFAULT_MAX_SUGGESTIONS) {
+                filtered = filtered.subList(0, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
         }
         return filtered;

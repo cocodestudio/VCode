@@ -5,6 +5,7 @@ import android.content.Context;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
+import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsContextScanner;
@@ -172,11 +173,7 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
             }
         }
         List<CompletionItem> result = new ArrayList<>(dedup.values());
-        Collections.sort(result, (a, b) -> {
-            int scoreDiff = b.getSortScore() - a.getSortScore();
-            if (scoreDiff != 0) return scoreDiff;
-            return b.getTypePriority() - a.getTypePriority();
-        });
+        CompletionRanker.sortByRank(result);
         return result.size() > MAX_SUGGESTIONS ? result.subList(0, MAX_SUGGESTIONS) : result;
     }
 

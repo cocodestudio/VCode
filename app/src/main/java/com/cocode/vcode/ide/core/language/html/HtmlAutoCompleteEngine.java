@@ -13,22 +13,14 @@ import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.NativeTreeSitterBridge;
-import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
-import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
-import com.cocode.vcode.ide.data.repository.ProjectRepository;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,17 +53,17 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     private final HtmlTagParser tagParser = new HtmlTagParser();
     private final Map<String, List<CompletionItem>> attrMap = new HashMap<>();
 
-    private final CssAutoCompleteEngine cssEngine;
-    private final JsAutoCompleteEngine jsEngine;
     private final PathAutoCompleteEngine pathEngine;
+    private final HtmlEmbeddedCompletionRouter embeddedRouter;
     private File currentFile;
     private String htmlBoilerplate;
 
     public HtmlAutoCompleteEngine(Context context) {
         super(context);
         loadTags();
-        this.cssEngine = new CssAutoCompleteEngine(context);
-        this.jsEngine = new JsAutoCompleteEngine(context);
+        CssAutoCompleteEngine cssEngine = new CssAutoCompleteEngine(context);
+        JsAutoCompleteEngine jsEngine = new JsAutoCompleteEngine(context);
+        this.embeddedRouter = new HtmlEmbeddedCompletionRouter(cssEngine, jsEngine);
         this.pathEngine = new PathAutoCompleteEngine(context);
     }
 
@@ -89,16 +81,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     public void setCurrentFile(File file) {
         super.setCurrentFile(file);
         this.currentFile = file;
-        this.lastHtmlSelectorsHash = 0;
-        this.lastHtmlJsHash = 0;
-        jsEngine.setCurrentFile(file);
-        cssEngine.setCurrentFile(file);
-        if (pathEngine != null) pathEngine.setCurrentFile(file);
-        cssEngine.setScopedHtmlSelectors(null, null);
-        cssEngine.setScopedCustomProperties(null);
-        jsEngine.setScopedHtmlSymbols(null);
-        jsEngine.setScopedHtmlIdsAndClasses(null, null);
-        jsEngine.setClassicScriptMode(false);
+        if (pathEngine != null) {
+            pathEngine.setCurrentFile(file);
+        }
+        embeddedRouter.setCurrentFile(file);
     }
 
     // Tag loading
@@ -135,48 +121,14 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
         // 1. Embedded <script>...</script> and <style>...</style> delegation MUST run first,
         // before HTML '>', comment, DOCTYPE, or entity checks can intercept embedded syntax.
-        List<HtmlEmbeddedProjector.EmbeddedRegion> embeddedRegions = HtmlEmbeddedProjector.findEmbeddedRegions(fullText);
-        HtmlEmbeddedProjector.EmbeddedRegion activeRegion = HtmlEmbeddedProjector.getRegionAt(embeddedRegions, cursorPos);
         HtmlTagParser.HtmlContext cstHtmlCtx = null;
         try (CstLease lease = acquireActiveCstLease(fullText, "html")) {
-            if (activeRegion == null && lease != null) {
-                String cstTag = CstContextResolver.findEmbeddedElementTagFromLease(lease, fullText, cursorPos);
-                if ("style".equals(cstTag)) {
-                    activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "style", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
-                } else if ("script".equals(cstTag)) {
-                    activeRegion = findFallbackEmbeddedRegion(fullText, cursorPos, "script", HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
-                }
+            List<CompletionItem> embeddedItems = embeddedRouter.tryEmbeddedRegionCompletions(fullText, cursorPos, lineBefore, lease);
+            if (embeddedItems != null) {
+                return embeddedItems;
             }
-            if (activeRegion == null && lease != null && lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
+            if (lease != null && lease.nativeTreePtr() != 0L && NativeTreeSitterBridge.isAvailable()) {
                 cstHtmlCtx = CstContextResolver.resolveHtmlContextFromLease(lease, fullText, cursorPos);
-            }
-        }
-        if (activeRegion != null && !isTypingRawBlockCloseTag(lineBefore, activeRegion.tag)) {
-            ensureHtmlSelectorsResolved(fullText);
-            ensureHtmlJsSymbolsResolved(fullText);
-            if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
-                String vCss = HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS);
-                if (vCss == null) {
-                    vCss = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
-                }
-                if (vCss != null) {
-                    cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
-                    if (!cachedHtmlCssVariables.isEmpty()) {
-                        cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
-                    }
-                    return cssEngine.getSuggestions(vCss, cursorPos);
-                }
-            } else if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                String vJs = activeRegion.isModule
-                        ? HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion)
-                        : HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
-                if (vJs == null) {
-                    vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
-                }
-                if (vJs != null) {
-                    CompletionRequestContext reqCtx = buildEmbeddedJsContext(fullText, !activeRegion.isModule, null, 0);
-                    return jsEngine.getSuggestions(vJs, cursorPos, reqCtx);
-                }
             }
         }
 
@@ -192,48 +144,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         }
 
         // 3. Inline style="..." and on*="..." attributes delegate immediately before '>' or '&' checks
-        if (ctx.isInsideOpenTag && ctx.isInsideAttributeValue && ctx.currentAttributeName != null) {
-            String attrName = ctx.currentAttributeName;
-            if ("style".equals(attrName)) {
-                String typedValue = ctx.currentAttributeValue != null ? ctx.currentAttributeValue : "";
-                ensureHtmlSelectorsResolved(fullText);
-                cssEngine.setScopedHtmlSelectors(cachedHtmlClassItems, cachedHtmlIdItems);
-                if (!cachedHtmlCssVariables.isEmpty()) {
-                    cssEngine.setScopedCustomProperties(cachedHtmlCssVariables);
-                }
-                return cssEngine.getSuggestions(typedValue, typedValue.length(), true);
-            }
-            if (attrName.startsWith("on")) {
-                String typedValue = ctx.currentAttributeValue != null ? ctx.currentAttributeValue : "";
-                ensureHtmlSelectorsResolved(fullText);
-                ensureHtmlJsSymbolsResolved(fullText);
-                CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
-                        .currentFile(currentFile)
-                        .classicScriptMode(true)
-                        .scopedHtmlSymbols(cachedHtmlJsSymbols)
-                        .scopedHtmlIds(cachedHtmlIdItems)
-                        .scopedHtmlClasses(cachedHtmlClassItems)
-                        .build();
-                List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length(), reqCtx));
-                String eventWord = getWordBeforeCursor(typedValue, typedValue.length());
-                Set<String> seen = new HashSet<>();
-                for (CompletionItem ci : jsItems) {
-                    seen.add(ci.getLabel());
-                }
-                List<CompletionItem> idCandidates = new ArrayList<>();
-                for (CompletionItem idItem : cachedHtmlIdItems) {
-                    if (seen.add(idItem.getLabel())) {
-                        CompletionItem copy = new CompletionItem(idItem.getLabel(), idItem.getEffectiveInsertText(), "HTML Element #" + idItem.getLabel(), CompletionItem.Type.VALUE, 0);
-                        copy.setReplaceLength(eventWord.length());
-                        copy.setProximityBoost(95);
-                        idCandidates.add(copy);
-                    }
-                }
-                if (!idCandidates.isEmpty()) {
-                    jsItems.addAll(fuzzyFilter(idCandidates, eventWord));
-                }
-                return jsItems;
-            }
+        List<CompletionItem> inlineItems = embeddedRouter.tryInlineAttributeDelegation(fullText, ctx);
+        if (inlineItems != null) {
+            return inlineItems;
         }
 
         // Tag closure '>': directly after typing '>', suppress completion popup for HTML tags
@@ -362,10 +275,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
                 // class="..."
                 if ("class".equals(attrName)) {
-                    ensureHtmlSelectorsResolved(fullText);
-                    List<CompletionItem> classSource = new ArrayList<>(cachedHtmlClassItems);
+                    List<CompletionItem> cachedClasses = embeddedRouter.getCachedHtmlClassItems(fullText);
+                    List<CompletionItem> classSource = new ArrayList<>(cachedClasses);
                     Set<String> seenClassNames = new HashSet<>();
-                    for (CompletionItem ci : cachedHtmlClassItems) {
+                    for (CompletionItem ci : cachedClasses) {
                         seenClassNames.add(ci.getLabel().toLowerCase(Locale.ROOT));
                     }
                     for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssClassItems()) {
@@ -407,10 +320,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
                 // id="..."
                 if ("id".equals(attrName)) {
-                    ensureHtmlSelectorsResolved(fullText);
-                    List<CompletionItem> idSource = new ArrayList<>(cachedHtmlIdItems);
+                    List<CompletionItem> cachedIds = embeddedRouter.getCachedHtmlIdItems(fullText);
+                    List<CompletionItem> idSource = new ArrayList<>(cachedIds);
                     Set<String> seenIdNames = new HashSet<>();
-                    for (CompletionItem ci : cachedHtmlIdItems) {
+                    for (CompletionItem ci : cachedIds) {
                         seenIdNames.add(ci.getLabel().toLowerCase(Locale.ROOT));
                     }
                     for (CompletionItem ci : ProjectSymbolIndex.getInstance().getCssIdItems()) {
@@ -700,47 +613,6 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         return depth > 0;
     }
 
-    // Embedded block content extraction
-
-    /**
-     * Finds the content start position of the last unclosed &lt;style&gt; or &lt;script&gt; block
-     * before the cursor. Returns the position right after the closing '>' of the opening tag.
-     *
-     * @param tag "style" or "script"
-     * @return index of first char of content, or -1 if not found
-     */
-    private int findBlockContentStart(String text, int cursorPos, String tag) {
-        String searchText = text.substring(0, Math.min(cursorPos, text.length()));
-        // Find last opening <style...> or <script...> tag
-        String openPattern = "<" + tag;
-        int lastOpen = -1;
-        int pos = 0;
-        while (true) {
-            int idx = searchText.indexOf(openPattern, pos);
-            if (idx < 0) break;
-            // Verify it's a proper tag (not e.g. <styled>)
-            int afterTag = idx + openPattern.length();
-            if (afterTag < searchText.length()) {
-                char next = searchText.charAt(afterTag);
-                if (next == '>' || next == ' ' || next == '\n' || next == '\r' || next == '\t') {
-                    // Find the closing > of this opening tag
-                    int closeAngle = searchText.indexOf('>', afterTag);
-                    if (closeAngle >= 0) {
-                        // Make sure there isn't a </style> or </script> between this open and cursor
-                        String closeTag = "</" + tag;
-                        int closeIdx = searchText.indexOf(closeTag, closeAngle);
-                        if (closeIdx < 0) {
-                            // No closing tag found before cursor — this is the active block
-                            lastOpen = closeAngle + 1;
-                        }
-                    }
-                }
-            }
-            pos = idx + 1;
-        }
-        return lastOpen;
-    }
-
     // File / folder path suggestions
 
     /**
@@ -806,173 +678,12 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         return true;
     }
 
-    // CSS and JS symbol completions for HTML
-    private final List<CompletionItem> cachedHtmlClassItems = new ArrayList<>();
-    private final List<CompletionItem> cachedHtmlIdItems = new ArrayList<>();
-    private final List<CompletionItem> cachedHtmlCssVariables = new ArrayList<>();
-    private int lastHtmlSelectorsHash = 0;
-
-    private final List<CompletionItem> cachedHtmlJsSymbols = new ArrayList<>();
-    private int lastHtmlJsHash = 0;
-    private String lastHtmlJsPath = null;
-
-    private void ensureHtmlSelectorsResolved(String fullText) {
-        if (fullText == null) return;
-        int docHash = fullText.hashCode();
-        if (docHash == lastHtmlSelectorsHash) {
-            return;
-        }
-        lastHtmlSelectorsHash = docHash;
-        cachedHtmlClassItems.clear();
-        cachedHtmlIdItems.clear();
-        cachedHtmlCssVariables.clear();
-
-        Map<String, String> classOrigins = new LinkedHashMap<>();
-        Map<String, String> idOrigins = new LinkedHashMap<>();
-        Map<String, String> varOrigins = new LinkedHashMap<>();
-        Set<String> visitedFiles = new HashSet<>();
-
-        // 1. Linked CSS files (<link rel="stylesheet" href="...">)
-        List<File> linkedFiles = extractLinkedCssFiles(fullText, currentFile);
-        for (File linkedFile : linkedFiles) {
-            String fileName = linkedFile.getName();
-            Set<String> fClasses = new LinkedHashSet<>();
-            Set<String> fIds = new LinkedHashSet<>();
-            Map<String, String> fVars = new LinkedHashMap<>();
-            ProjectSymbolIndex.getInstance().collectCssSelectorsRecursively(linkedFile, fClasses, fIds, fVars, visitedFiles);
-            for (String c : fClasses) {
-                if (!classOrigins.containsKey(c)) {
-                    classOrigins.put(c, fileName);
-                }
-            }
-            for (String id : fIds) {
-                if (!idOrigins.containsKey(id)) {
-                    idOrigins.put(id, fileName);
-                }
-            }
-            for (Map.Entry<String, String> v : fVars.entrySet()) {
-                if (!varOrigins.containsKey(v.getKey())) {
-                    varOrigins.put(v.getKey(), (v.getValue() != null && !v.getValue().isEmpty()) ? v.getValue() + " (" + fileName + ")" : fileName);
-                }
-            }
-        }
-
-        // 2. Embedded <style> tags in fullText
-        Set<String> styleClasses = new LinkedHashSet<>();
-        Set<String> styleIds = new LinkedHashSet<>();
-        Map<String, String> styleVars = new LinkedHashMap<>();
-        WorkspaceIndexService.extractEmbeddedStyleSymbolsFromText(fullText, styleClasses, styleIds, styleVars);
-
-        for (String c : styleClasses) {
-            String prev = classOrigins.get(c);
-            if (prev != null) {
-                classOrigins.put(c, "<style>, " + prev);
-            } else {
-                classOrigins.put(c, "<style>");
-            }
-        }
-        for (String id : styleIds) {
-            String prev = idOrigins.get(id);
-            if (prev != null) {
-                idOrigins.put(id, "<style>, " + prev);
-            } else {
-                idOrigins.put(id, "<style>");
-            }
-        }
-        for (Map.Entry<String, String> v : styleVars.entrySet()) {
-            String prev = varOrigins.get(v.getKey());
-            if (prev != null) {
-                varOrigins.put(v.getKey(), "<style>, " + prev);
-            } else {
-                varOrigins.put(v.getKey(), (v.getValue() != null && !v.getValue().isEmpty()) ? v.getValue() + " (<style>)" : "<style>");
-            }
-        }
-
-        // 3. HTML element id="..." and class="..." attributes declared in fullText
-        extractHtmlDocumentIds(fullText, idOrigins);
-        extractHtmlDocumentClasses(fullText, classOrigins);
-
-        for (Map.Entry<String, String> entry : classOrigins.entrySet()) {
-            cachedHtmlClassItems.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0));
-        }
-        for (Map.Entry<String, String> entry : idOrigins.entrySet()) {
-            cachedHtmlIdItems.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0));
-        }
-        for (Map.Entry<String, String> entry : varOrigins.entrySet()) {
-            cachedHtmlCssVariables.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_PROPERTY, 0));
-        }
-    }
-
     public static void extractHtmlDocumentIds(String html, Map<String, String> idOrigins) {
-        if (html == null || !html.contains("id")) return;
-        int len = html.length();
-        int p = 0;
-        while (p < len) {
-            if (html.startsWith("<!--", p)) {
-                int end = html.indexOf("-->", p + 4);
-                p = (end == -1) ? len : end + 3;
-                continue;
-            }
-            if (html.charAt(p) == '<') {
-                int tagEnd = html.indexOf('>', p + 1);
-                if (tagEnd == -1) break;
-                String tag = html.substring(p, tagEnd);
-                String idVal = extractAttributeValue(tag, "id");
-                if (idVal != null && !idVal.trim().isEmpty() && ProjectSymbolIndex.isValidHtmlId(idVal.trim())) {
-                    String cleanId = idVal.trim();
-                    String prev = idOrigins.get(cleanId);
-                    if (prev != null) {
-                        if (!prev.contains("HTML")) {
-                            idOrigins.put(cleanId, prev + ", HTML");
-                        }
-                    } else {
-                        idOrigins.put(cleanId, "HTML");
-                    }
-                }
-                p = tagEnd + 1;
-                continue;
-            }
-            p++;
-        }
+        HtmlEmbeddedCompletionRouter.extractHtmlDocumentIds(html, idOrigins);
     }
 
     public static void extractHtmlDocumentClasses(String html, Map<String, String> classOrigins) {
-        if (html == null || !html.contains("class")) return;
-        int len = html.length();
-        int p = 0;
-        while (p < len) {
-            if (html.startsWith("<!--", p)) {
-                int end = html.indexOf("-->", p + 4);
-                p = (end == -1) ? len : end + 3;
-                continue;
-            }
-            if (html.charAt(p) == '<') {
-                int tagEnd = html.indexOf('>', p + 1);
-                if (tagEnd == -1) break;
-                String tag = html.substring(p, tagEnd);
-                String classVal = extractAttributeValue(tag, "class");
-                if (classVal != null && !classVal.trim().isEmpty()) {
-                    String[] tokens = classVal.split("\\s+");
-                    for (String token : tokens) {
-                        String clean = token.trim();
-                        if (clean.startsWith(".")) clean = clean.substring(1);
-                        if (!clean.isEmpty() && ProjectSymbolIndex.isValidCssClassName(clean)) {
-                            String prev = classOrigins.get(clean);
-                            if (prev != null) {
-                                if (!prev.contains("HTML")) {
-                                    classOrigins.put(clean, prev + ", HTML");
-                                }
-                            } else {
-                                classOrigins.put(clean, "HTML");
-                            }
-                        }
-                    }
-                }
-                p = tagEnd + 1;
-                continue;
-            }
-            p++;
-        }
+        HtmlEmbeddedCompletionRouter.extractHtmlDocumentClasses(html, classOrigins);
     }
 
     /**
@@ -989,497 +700,30 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     public static List<File> extractLinkedCssFiles(String html, File currentHtmlFile) {
-        if (html == null || html.isEmpty()) return Collections.emptyList();
-        List<File> files = new ArrayList<>();
-        Set<String> seenPaths = new HashSet<>();
-        File parentDir = currentHtmlFile != null ? currentHtmlFile.getParentFile() : null;
-
-        int len = html.length();
-        int p = 0;
-        while (p < len) {
-            // Skip HTML comments
-            if (html.startsWith("<!--", p)) {
-                int end = html.indexOf("-->", p + 4);
-                p = (end == -1) ? len : end + 3;
-                continue;
-            }
-
-            // Check for <link
-            if (p + 5 < len && html.charAt(p) == '<' &&
-                    (html.charAt(p + 1) == 'l' || html.charAt(p + 1) == 'L') &&
-                    (html.charAt(p + 2) == 'i' || html.charAt(p + 2) == 'I') &&
-                    (html.charAt(p + 3) == 'n' || html.charAt(p + 3) == 'N') &&
-                    (html.charAt(p + 4) == 'k' || html.charAt(p + 4) == 'K') &&
-                    (Character.isWhitespace(html.charAt(p + 5)) || html.charAt(p + 5) == '/' || html.charAt(p + 5) == '>')) {
-
-                int tagEnd = html.indexOf('>', p + 5);
-                if (tagEnd == -1) tagEnd = len;
-                String tagContent = html.substring(p, tagEnd);
-
-                String rel = extractAttributeValue(tagContent, "rel");
-                String as = extractAttributeValue(tagContent, "as");
-                String type = extractAttributeValue(tagContent, "type");
-                boolean isStylesheet = (rel != null && rel.toLowerCase().contains("stylesheet"))
-                        || ("style".equalsIgnoreCase(as))
-                        || ("text/css".equalsIgnoreCase(type));
-
-                if (isStylesheet) {
-                    String href = extractAttributeValue(tagContent, "href");
-                    if (href != null && !href.trim().isEmpty()) {
-                        int q = href.indexOf('?');
-                        if (q != -1) href = href.substring(0, q);
-                        int h = href.indexOf('#');
-                        if (h != -1) href = href.substring(0, h);
-                        href = href.trim();
-
-                        if (!href.startsWith("http://") && !href.startsWith("https://")
-                                && !href.startsWith("//") && !href.startsWith("data:")
-                                && !href.startsWith("javascript:") && !href.startsWith("#")) {
-
-                            File resolved = null;
-                            if (href.startsWith("/")) {
-                                File root = currentHtmlFile != null ? ProjectSymbolIndex.getProjectRoot(currentHtmlFile) : null;
-                                resolved = new File(root != null ? root : parentDir, href.substring(1));
-                            } else if (parentDir != null) {
-                                resolved = new File(parentDir, href);
-                            } else {
-                                resolved = new File(href);
-                            }
-
-                            if (resolved != null) {
-                                try {
-                                    resolved = resolved.getCanonicalFile();
-                                } catch (Exception e) {
-                                    resolved = resolved.getAbsoluteFile();
-                                }
-                                String canonical = resolved.getAbsolutePath();
-                                if (seenPaths.add(canonical)) {
-                                    files.add(resolved);
-                                }
-                            }
-                        }
-                    }
-                }
-                p = (tagEnd < len) ? tagEnd + 1 : len;
-                continue;
-            }
-            p++;
-        }
-        return files;
-    }
-
-    private void extractEmbeddedStyleSelectors(String html, Set<String> classNames, Set<String> cssIds, File currentHtmlFile, Set<String> visited) {
-        if (html == null || html.isEmpty()) return;
-        int len = html.length();
-        int p = 0;
-        while (p < len) {
-            if (html.startsWith("<!--", p)) {
-                int end = html.indexOf("-->", p + 4);
-                p = (end == -1) ? len : end + 3;
-                continue;
-            }
-
-            if (p + 6 <= len && html.charAt(p) == '<' &&
-                    (html.charAt(p + 1) == 's' || html.charAt(p + 1) == 'S') &&
-                    (html.charAt(p + 2) == 't' || html.charAt(p + 2) == 'T') &&
-                    (html.charAt(p + 3) == 'y' || html.charAt(p + 3) == 'Y') &&
-                    (html.charAt(p + 4) == 'l' || html.charAt(p + 4) == 'L') &&
-                    (html.charAt(p + 5) == 'e' || html.charAt(p + 5) == 'E') &&
-                    (p + 6 == len || Character.isWhitespace(html.charAt(p + 6)) || html.charAt(p + 6) == '>')) {
-
-                int openTagEnd = html.indexOf('>', p + 6);
-                if (openTagEnd == -1) break;
-
-                int contentStart = openTagEnd + 1;
-                int closeTagStart = indexOfIgnoreCase(html, "</style", contentStart);
-                int contentEnd = (closeTagStart != -1) ? closeTagStart : len;
-
-                if (contentEnd > contentStart) {
-                    String cssSnippet = html.substring(contentStart, contentEnd);
-                    ProjectSymbolIndex.extractSelectorsFromCssText(cssSnippet, classNames, cssIds);
-
-                    // Check for @import inside <style>
-                    if (currentHtmlFile != null && cssSnippet.contains("@import")) {
-                        List<File> imported = ProjectSymbolIndex.extractCssImports(cssSnippet, currentHtmlFile);
-                        for (File imp : imported) {
-                            ProjectSymbolIndex.getInstance().collectCssSelectorsRecursively(imp, classNames, cssIds, visited);
-                        }
-                    }
-                }
-
-                if (closeTagStart != -1) {
-                    int closeTagEnd = html.indexOf('>', closeTagStart);
-                    p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
-                } else {
-                    p = len;
-                }
-                continue;
-            }
-            p++;
-        }
+        return HtmlEmbeddedCompletionRouter.extractLinkedCssFiles(html, currentHtmlFile);
     }
 
     public static String extractAttributeValue(String tagContent, String attrName) {
-        if (tagContent == null || attrName == null) return null;
-        int len = tagContent.length();
-        int nameLen = attrName.length();
-        int p = 0;
-        while (p < len) {
-            int idx = indexOfIgnoreCase(tagContent, attrName, p);
-            if (idx == -1) break;
-            if (idx > 0) {
-                char before = tagContent.charAt(idx - 1);
-                if (!Character.isWhitespace(before) && before != '<') {
-                    p = idx + nameLen;
-                    continue;
-                }
-            }
-            int after = idx + nameLen;
-            while (after < len && Character.isWhitespace(tagContent.charAt(after))) after++;
-            if (after < len && tagContent.charAt(after) == '=') {
-                after++;
-                while (after < len && Character.isWhitespace(tagContent.charAt(after))) after++;
-                if (after < len) {
-                    char quote = tagContent.charAt(after);
-                    if (quote == '"' || quote == '\'') {
-                        int valEnd = tagContent.indexOf(quote, after + 1);
-                        if (valEnd != -1) {
-                            return tagContent.substring(after + 1, valEnd);
-                        } else {
-                            return tagContent.substring(after + 1);
-                        }
-                    } else {
-                        int valEnd = after;
-                        while (valEnd < len && !Character.isWhitespace(tagContent.charAt(valEnd))
-                                && tagContent.charAt(valEnd) != '>' && tagContent.charAt(valEnd) != '/') {
-                            valEnd++;
-                        }
-                        return tagContent.substring(after, valEnd);
-                    }
-                }
-            }
-            p = idx + nameLen;
-        }
-        return null;
-    }
-
-    private static int indexOfIgnoreCase(String haystack, String needle, int from) {
-        if (haystack == null || needle == null) return -1;
-        int hLen = haystack.length();
-        int nLen = needle.length();
-        if (from >= hLen || nLen == 0) return -1;
-        for (int i = Math.max(0, from); i <= hLen - nLen; i++) {
-            boolean match = true;
-            for (int j = 0; j < nLen; j++) {
-                if (Character.toLowerCase(haystack.charAt(i + j)) != Character.toLowerCase(needle.charAt(j))) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) return i;
-        }
-        return -1;
+        return HtmlEmbeddedCompletionRouter.extractAttributeValue(tagContent, attrName);
     }
 
     public CompletionRequestContext buildEmbeddedJsContext(String fullText,
                                                            boolean classicScriptMode,
                                                            @Nullable String normalizedUri,
                                                            int docVersion) {
-        ensureHtmlSelectorsResolved(fullText);
-        ensureHtmlJsSymbolsResolved(fullText);
-        return new CompletionRequestContext.Builder()
-                .normalizedUri(normalizedUri)
-                .docVersion(docVersion)
-                .currentFile(currentFile)
-                .classicScriptMode(classicScriptMode)
-                .scopedHtmlSymbols(new ArrayList<>(cachedHtmlJsSymbols))
-                .scopedHtmlIds(new ArrayList<>(cachedHtmlIdItems))
-                .scopedHtmlClasses(new ArrayList<>(cachedHtmlClassItems))
-                .build();
-    }
-
-    private void ensureHtmlJsSymbolsResolved(String fullText) {
-        if (fullText == null) return;
-        List<File> linkedFiles = extractLinkedJsFiles(fullText, currentFile);
-        int linkedVersionHash = 1;
-        for (File lf : linkedFiles) {
-            if (lf != null && lf.exists()) {
-                linkedVersionHash = 31 * linkedVersionHash + Long.hashCode(lf.lastModified());
-            }
-        }
-        int docHash = 31 * fullText.hashCode() + linkedVersionHash;
-        String filePath = currentFile != null ? currentFile.getAbsolutePath() : null;
-        if (docHash == lastHtmlJsHash
-                && (filePath == null ? lastHtmlJsPath == null : filePath.equals(lastHtmlJsPath))) {
-            return;
-        }
-        lastHtmlJsHash = docHash;
-        lastHtmlJsPath = filePath;
-        cachedHtmlJsSymbols.clear();
-
-        Map<String, CompletionItem> combinedSymbols = new LinkedHashMap<>();
-        Set<String> visitedFiles = new HashSet<>();
-
-        // 1. Linked JS files (<script src="...">)
-        for (File linkedFile : linkedFiles) {
-            ProjectSymbolIndex.getInstance().collectJsSymbolsRecursively(linkedFile, combinedSymbols, visitedFiles);
-        }
-
-        // 2. Embedded <script> tags in fullText
-        extractEmbeddedScriptSymbols(fullText, combinedSymbols, currentFile);
-
-        cachedHtmlJsSymbols.addAll(combinedSymbols.values());
-        jsEngine.setScopedHtmlSymbols(cachedHtmlJsSymbols);
-        jsEngine.setScopedHtmlIdsAndClasses(cachedHtmlIdItems, cachedHtmlClassItems);
+        return embeddedRouter.buildEmbeddedJsContext(fullText, classicScriptMode, normalizedUri, docVersion);
     }
 
     public static List<File> extractLinkedJsFiles(String html, File currentHtmlFile) {
-        List<LinkedJsScript> scripts = extractLinkedJsScripts(html, currentHtmlFile);
-        if (scripts.isEmpty()) return Collections.emptyList();
-        List<File> files = new ArrayList<>(scripts.size());
-        Set<String> seenPaths = new HashSet<>();
-        for (LinkedJsScript script : scripts) {
-            String canonical = script.file.getAbsolutePath();
-            if (seenPaths.add(canonical)) {
-                files.add(script.file);
-            }
-        }
-        return files;
+        return HtmlEmbeddedCompletionRouter.extractLinkedJsFiles(html, currentHtmlFile);
     }
 
-    /**
-     * Scans {@code <script src="...">} tags in HTML while skipping comments and non-JS script types,
-     * preserving whether each reference uses {@code type="module"}.
-     */
     public static List<LinkedJsScript> extractLinkedJsScripts(String html, File currentHtmlFile) {
-        if (html == null || html.isEmpty()) return Collections.emptyList();
-        List<LinkedJsScript> scripts = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        File parentDir = currentHtmlFile != null ? currentHtmlFile.getParentFile() : null;
-
-        int len = html.length();
-        int p = 0;
-        while (p < len) {
-            // Skip HTML comments
-            if (html.startsWith("<!--", p)) {
-                int end = html.indexOf("-->", p + 4);
-                p = (end == -1) ? len : end + 3;
-                continue;
-            }
-
-            // Check for <script
-            if (p + 7 < len && html.charAt(p) == '<' &&
-                    (html.charAt(p + 1) == 's' || html.charAt(p + 1) == 'S') &&
-                    (html.charAt(p + 2) == 'c' || html.charAt(p + 2) == 'C') &&
-                    (html.charAt(p + 3) == 'r' || html.charAt(p + 3) == 'R') &&
-                    (html.charAt(p + 4) == 'i' || html.charAt(p + 4) == 'I') &&
-                    (html.charAt(p + 5) == 'p' || html.charAt(p + 5) == 'P') &&
-                    (html.charAt(p + 6) == 't' || html.charAt(p + 6) == 'T') &&
-                    (Character.isWhitespace(html.charAt(p + 7)) || html.charAt(p + 7) == '/' || html.charAt(p + 7) == '>')) {
-
-                int tagEnd = html.indexOf('>', p + 7);
-                if (tagEnd == -1) tagEnd = len;
-                String tagContent = html.substring(p, tagEnd);
-
-                String src = extractAttributeValue(tagContent, "src");
-                if (src != null && !src.trim().isEmpty()) {
-                    String type = extractAttributeValue(tagContent, "type");
-                    boolean isJs = isJavaScriptType(type);
-                    if (isJs) {
-                        boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
-                        int q = src.indexOf('?');
-                        if (q != -1) src = src.substring(0, q);
-                        int h = src.indexOf('#');
-                        if (h != -1) src = src.substring(0, h);
-                        src = src.trim();
-
-                        if (!src.startsWith("http://") && !src.startsWith("https://")
-                                && !src.startsWith("//") && !src.startsWith("data:")
-                                && !src.startsWith("javascript:") && !src.startsWith("#")) {
-
-                            File resolved = null;
-                            if (src.startsWith("/")) {
-                                File root = currentHtmlFile != null ? ProjectSymbolIndex.getProjectRoot(currentHtmlFile) : null;
-                                resolved = new File(root != null ? root : parentDir, src.substring(1));
-                            } else if (parentDir != null) {
-                                resolved = new File(parentDir, src);
-                            } else {
-                                resolved = new File(src);
-                            }
-
-                            if (resolved != null) {
-                                try {
-                                    resolved = resolved.getCanonicalFile();
-                                } catch (Exception e) {
-                                    resolved = resolved.getAbsoluteFile();
-                                }
-                                String key = resolved.getAbsolutePath() + "#" + isModule;
-                                if (seen.add(key)) {
-                                    scripts.add(new LinkedJsScript(resolved, isModule));
-                                }
-                            }
-                        }
-                    }
-                }
-                p = (tagEnd < len) ? tagEnd + 1 : len;
-                continue;
-            }
-            p++;
-        }
-        return scripts;
+        return HtmlEmbeddedCompletionRouter.extractLinkedJsScripts(html, currentHtmlFile);
     }
 
     public static boolean isJavaScriptType(String type) {
-        if (type == null || type.trim().isEmpty()) return true;
-        String t = type.trim().toLowerCase();
-        return t.equals("text/javascript") || t.equals("application/javascript")
-                || t.equals("module") || t.equals("text/ecmascript")
-                || t.equals("application/ecmascript") || t.equals("javascript");
-    }
-
-    private void extractEmbeddedScriptSymbols(String html, Map<String, CompletionItem> targetSymbols, File currentHtmlFile) {
-        if (html == null || !html.contains("<script")) return;
-        int len = html.length();
-        int p = 0;
-        while (p < len) {
-            if (html.startsWith("<!--", p)) {
-                int end = html.indexOf("-->", p + 4);
-                p = (end == -1) ? len : end + 3;
-                continue;
-            }
-
-            if (p + 7 < len && html.charAt(p) == '<' &&
-                    (html.charAt(p + 1) == 's' || html.charAt(p + 1) == 'S') &&
-                    (html.charAt(p + 2) == 'c' || html.charAt(p + 2) == 'C') &&
-                    (html.charAt(p + 3) == 'r' || html.charAt(p + 3) == 'R') &&
-                    (html.charAt(p + 4) == 'i' || html.charAt(p + 4) == 'I') &&
-                    (html.charAt(p + 5) == 'p' || html.charAt(p + 5) == 'P') &&
-                    (html.charAt(p + 6) == 't' || html.charAt(p + 6) == 'T') &&
-                    (Character.isWhitespace(html.charAt(p + 7)) || html.charAt(p + 7) == '/' || html.charAt(p + 7) == '>')) {
-
-                int tagEnd = html.indexOf('>', p + 7);
-                if (tagEnd == -1) break;
-                String tagContent = html.substring(p, tagEnd);
-                String src = extractAttributeValue(tagContent, "src");
-                if (src == null || src.trim().isEmpty()) {
-                    String type = extractAttributeValue(tagContent, "type");
-                    boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
-                    if (isJavaScriptType(type) && !isModule) {
-                        int contentStart = tagEnd + 1;
-                        int closeIdx = indexOfIgnoreCase(html, "</script", contentStart);
-                        if (closeIdx > contentStart) {
-                            String js = html.substring(contentStart, closeIdx);
-                            ProjectSymbolIndex.extractSymbolsFromJsText(js, targetSymbols, "<script>");
-                        }
-                    }
-                }
-                p = tagEnd + 1;
-                continue;
-            }
-            p++;
-        }
-    }
-
-    /**
-     * Checks whether the cursor line is currently typing the closing tag (e.g. {@code </} or {@code </scri})
-     * of an unclosed {@code <script>} or {@code <style>} block outside string literals.
-     */
-    private boolean isTypingRawBlockCloseTag(String lineBefore, String rawTag) {
-        if (lineBefore == null || rawTag == null) {
-            return false;
-        }
-        int closeIdx = lineBefore.lastIndexOf("</");
-        if (closeIdx < 0) {
-            return false;
-        }
-        String afterSlash = lineBefore.substring(closeIdx + 2);
-        if (!afterSlash.isEmpty() && !rawTag.toLowerCase(Locale.ROOT).startsWith(afterSlash.toLowerCase(Locale.ROOT))) {
-            return false;
-        }
-        // Ignore "</" inside a quoted JS/CSS string literal on the same line
-        boolean inSingle = false;
-        boolean inDouble = false;
-        boolean inBacktick = false;
-        boolean escaped = false;
-        for (int i = 0; i < closeIdx; i++) {
-            char c = lineBefore.charAt(i);
-            if (escaped) {
-                escaped = false;
-                continue;
-            }
-            if (c == '\\') {
-                escaped = true;
-                continue;
-            }
-            if (c == '\'' && !inDouble && !inBacktick) {
-                inSingle = !inSingle;
-            } else if (c == '"' && !inSingle && !inBacktick) {
-                inDouble = !inDouble;
-            } else if (c == '`' && !inSingle && !inDouble) {
-                inBacktick = !inBacktick;
-            }
-        }
-        return !inSingle && !inDouble && !inBacktick;
-    }
-
-    /**
-     * Builds a fallback embedded region when Tree-sitter identifies a {@code script_element}
-     * or {@code style_element} body whose bounds were missed by the attribute-sensitive scanner.
-     */
-    private HtmlEmbeddedProjector.EmbeddedRegion findFallbackEmbeddedRegion(
-            String html, int cursorPos, String tag, int regionType) {
-        if (html == null || cursorPos < 0) {
-            return null;
-        }
-        String needle = "<" + tag;
-        String lowerHtml = html.toLowerCase(Locale.ROOT);
-        int openStart = -1;
-        int searchFrom = cursorPos;
-        while (searchFrom >= 0) {
-            int candidate = lowerHtml.lastIndexOf(needle, searchFrom);
-            if (candidate < 0) {
-                return null;
-            }
-            int afterName = candidate + needle.length();
-            if (afterName == html.length()
-                    || Character.isWhitespace(html.charAt(afterName))
-                    || html.charAt(afterName) == '>') {
-                openStart = candidate;
-                break;
-            }
-            searchFrom = candidate - 1;
-        }
-        if (openStart < 0) {
-            return null;
-        }
-        int openEnd = html.indexOf('>', openStart + needle.length());
-        if (openEnd < 0 || cursorPos <= openEnd) {
-            return null;
-        }
-        String openTag = html.substring(openStart, openEnd + 1);
-        if ("script".equals(tag)) {
-            String src = extractAttributeValue(openTag, "src");
-            if (src != null) {
-                return null;
-            }
-            String type = extractAttributeValue(openTag, "type");
-            if (!isJavaScriptType(type)) {
-                return null;
-            }
-            boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
-            int closeIdx = indexOfIgnoreCase(html, "</script", openEnd + 1);
-            int endOffset = (closeIdx != -1) ? closeIdx : html.length();
-            if (cursorPos <= endOffset) {
-                return new HtmlEmbeddedProjector.EmbeddedRegion(regionType, openEnd + 1, endOffset, tag, isModule);
-            }
-            return null;
-        }
-        int closeIdx = indexOfIgnoreCase(html, "</style", openEnd + 1);
-        int endOffset = (closeIdx != -1) ? closeIdx : html.length();
-        if (cursorPos <= endOffset) {
-            return new HtmlEmbeddedProjector.EmbeddedRegion(regionType, openEnd + 1, endOffset, tag, false);
-        }
-        return null;
+        return HtmlEmbeddedCompletionRouter.isJavaScriptType(type);
     }
 
     /**

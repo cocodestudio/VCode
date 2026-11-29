@@ -224,25 +224,9 @@ public final class JsonLspServer implements LspServer {
         for (CompletionItem ci : suggestions) {
             if (token != null && token.isCancelled()) return Collections.emptyList();
             if (ci == null) continue;
-            result.add(ci.withResolvedTextEdit(doc, flatOffset, mapModelKind(ci.getType()), null, null));
+            result.add(ci.withResolvedTextEdit(doc, flatOffset, LspServerSupport.mapCompletionKind(ci.getType()), null, null));
         }
         return result;
-    }
-
-    private CompletionItemKind mapModelKind(CompletionItem.Type type) {
-        if (type == null) return CompletionItemKind.TEXT;
-        switch (type) {
-            case JSON_KEY:
-                return CompletionItemKind.PROPERTY;
-            case VALUE:
-                return CompletionItemKind.VALUE;
-            case SNIPPET:
-                return CompletionItemKind.SNIPPET;
-            case KEYWORD:
-                return CompletionItemKind.KEYWORD;
-            default:
-                return CompletionItemKind.TEXT;
-        }
     }
 
     // -------------------------------------------------------------------------

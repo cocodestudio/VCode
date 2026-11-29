@@ -433,9 +433,19 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 CodeEditText candidate = ((com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer).getCodeEditor();
                 if (candidate != null && (candidate.isFocused()
                         || candidate.isAutoCompletePopupShowing()
+                        || candidate.isAnyFloatingPopupShowing()
                         || candidate.isSnippetSessionActive())) {
                     focusedEditor = candidate;
                 }
+            }
+
+            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && focusedEditor != null
+                    && !focusedEditor.isFocused()
+                    && (focusedEditor.isAutoCompletePopupShowing()
+                            || focusedEditor.isAnyFloatingPopupShowing()
+                            || focusedEditor.isSnippetSessionActive())
+                    && focusedEditor.onKeyDown(KeyEvent.KEYCODE_ESCAPE, event)) {
+                return true;
             }
 
             KeybindingManager km = KeybindingManager.getInstance();

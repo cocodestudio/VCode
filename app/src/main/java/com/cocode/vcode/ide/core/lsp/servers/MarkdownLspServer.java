@@ -259,37 +259,9 @@ public final class MarkdownLspServer implements LspServer {
                     editInsertText = editInsertText.substring(1);
                 }
             }
-            results.add(ci.withResolvedTextEdit(doc, flatOffset, mapModelKind(ci.getType()), filterText, editInsertText));
+            results.add(ci.withResolvedTextEdit(doc, flatOffset, LspServerSupport.mapCompletionKind(ci.getType()), filterText, editInsertText));
         }
         return results;
-    }
-
-    private CompletionItemKind mapModelKind(CompletionItem.Type type) {
-        if (type == null) return CompletionItemKind.TEXT;
-        switch (type) {
-            case KEYWORD:
-                return CompletionItemKind.KEYWORD;
-            case VALUE:
-            case CSS_VALUE:
-                return CompletionItemKind.REFERENCE;
-            case SNIPPET:
-                return CompletionItemKind.SNIPPET;
-            case ATTRIBUTE:
-            case CSS_PROPERTY:
-            case JSON_KEY:
-                return CompletionItemKind.PROPERTY;
-            case FUNCTION:
-            case BUILTIN:
-                return CompletionItemKind.FUNCTION;
-            case TAG:
-                return CompletionItemKind.CLASS;
-            case FILE:
-                return CompletionItemKind.FILE;
-            case FOLDER:
-                return CompletionItemKind.FOLDER;
-            default:
-                return CompletionItemKind.TEXT;
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -833,16 +805,6 @@ public final class MarkdownLspServer implements LspServer {
     }
 
     public static File uriToFile(String uri) {
-        if (uri == null || uri.trim().isEmpty()) return null;
-        String path = uri.trim();
-        if (path.startsWith("file:///")) {
-            path = path.substring(7);
-            if (path.length() > 2 && path.charAt(0) == '/' && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
-                path = path.substring(1);
-            }
-        } else if (path.startsWith("file://")) {
-            path = path.substring(7);
-        }
-        return new File(path);
+        return LspServerSupport.uriToFile(uri);
     }
 }

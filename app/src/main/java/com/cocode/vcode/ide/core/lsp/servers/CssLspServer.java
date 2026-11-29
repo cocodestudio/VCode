@@ -155,55 +155,17 @@ public final class CssLspServer implements LspServer {
 
     @Override
     public void didOpen(TextDocumentItem document) {
-        if (document == null || document.uri == null) return;
-        String langId = document.languageId != null ? document.languageId : "css";
-        TextSnapshot doc = new TextSnapshot(document.uri, document.version, langId, document.text);
-        openDocs.put(document.uri, doc);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocument(doc);
-        }
+        LspServerSupport.applyDidOpen(document, "css", openDocs);
     }
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> changes) {
-        if (document == null || document.uri == null || changes == null) return;
-        TextSnapshot existing = getDocument(document.uri);
-        String currentText = existing != null ? existing.getText() : "";
-
-        for (TextDocumentContentChangeEvent change : changes) {
-            if (change.range != null && existing != null) {
-                int startOffset = existing.toOffset(change.range.start);
-                int endOffset = existing.toOffset(change.range.end);
-                if (startOffset >= 0 && endOffset >= startOffset && endOffset <= currentText.length()) {
-                    currentText = currentText.substring(0, startOffset)
-                            + (change.text != null ? change.text : "")
-                            + currentText.substring(endOffset);
-                }
-            } else if (change.text != null) {
-                currentText = change.text;
-            }
-        }
-
-        String langId = existing != null ? existing.getLanguageId() : "css";
-        TextSnapshot updated = new TextSnapshot(document.uri, document.version, langId, currentText);
-        openDocs.put(document.uri, updated);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocument(updated);
-        }
+        LspServerSupport.applyDidChange(document, changes, "css", openDocs, projectIndex, false);
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
-        if (document == null || document.uri == null) return;
-        TextSnapshot doc = getDocument(document.uri);
-        if (doc != null) {
-            WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-            if (wis != null) {
-                wis.updateDocument(doc);
-            }
-        }
+        LspServerSupport.applyDidSave(document, "css", openDocs, projectIndex);
     }
 
     @Override
@@ -1170,29 +1132,7 @@ public final class CssLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     private TextSnapshot getDocument(String uri) {
-        if (uri == null) return null;
-        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
-        if (doc != null) return doc;
-        doc = openDocs.get(uri);
-        if (doc != null) return doc;
-        if (projectIndex != null) {
-            doc = projectIndex.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            doc = wis.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        try {
-            File f = new File(uri);
-            if (f.exists() && f.isFile()) {
-                String text = FileUtils.readFile(f);
-                return new TextSnapshot(uri, 1, "css", text);
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return LspServerSupport.resolveDocument(uri, "css", openDocs, projectIndex);
     }
 
     private static String extractCssVariableAtOffset(String text, int offset) {

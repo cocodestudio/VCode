@@ -1,22 +1,15 @@
 package com.cocode.vcode.ide.core.service;
 
-import com.cocode.vcode.ide.core.platform.IdeStringProvider;
-import com.cocode.vcode.ide.core.platform.annotations.NonNull;
-import com.cocode.vcode.ide.core.platform.annotations.Nullable;
-
-import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
-import com.cocode.vcode.ide.core.language.api.LanguageHub;
-import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
-import com.cocode.vcode.ide.core.lsp.CancellationToken;
-import com.cocode.vcode.ide.core.lsp.LspServer;
-import com.cocode.vcode.ide.core.lsp.UriNormalizer;
-import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.ClientCapabilities;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
-import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
@@ -25,64 +18,30 @@ import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
-import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
-import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
-import com.cocode.vcode.ide.core.lsp.model.TextDocumentItem;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
-import com.cocode.vcode.ide.core.lsp.model.VersionedTextDocumentIdentifier;
-import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
-import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
-import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
-import com.cocode.vcode.ide.core.diagnostic.DiagnosticRuleRegistry;
-import com.cocode.vcode.ide.core.language.js.ParseResult;
-import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
-import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
-import com.cocode.vcode.ide.core.hover.CssHoverProvider;
-import com.cocode.vcode.ide.core.hover.HtmlHoverProvider;
-import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
-import com.cocode.vcode.ide.core.lsp.index.InvertedSymbolIndex;
-import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
-import com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser;
-import com.cocode.vcode.ide.core.lsp.resolution.BundlerResolutionProfile;
-import com.cocode.vcode.ide.core.lsp.servers.JsSymbolRenamer;
-import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
-import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
-import com.cocode.vcode.ide.core.vfs.VirtualFile;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
-import com.cocode.vcode.ide.core.language.treesitter.CstLease;
-import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
+import java.util.Objects;
 
 /**
- * Unified facade coordinating language intelligence operations between editor views
- * and underlying language provider modules. Enforces strict thread routing and document synchronization.
+ * Lightweight facade routing editor language intelligence requests to focused coordinators
+ * ({@link DocumentSyncCoordinator}, {@link CompletionCoordinator},
+ * {@link DiagnosticsCoordinator}, and {@link NavigationCoordinator}).
  */
 public final class LanguageServiceFacade {
 
     private static volatile LanguageServiceFacade sInstance;
 
-    private final DocumentStore documentStore;
     private final Scheduler scheduler;
     private final LanguageHub languageHub;
-    private final IdeStringProvider stringProvider;
-    private final SyntaxTreeManager syntaxTreeManager;
-    private final Map<String, List<Diagnostic>> activeDiagnostics = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, VersionedParseResult> astCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, DocumentStore.EditDiff> lastEditDiffs = new ConcurrentHashMap<>();
+    private final DocumentSyncCoordinator documentSync;
+    private final CompletionCoordinator completionCoordinator;
+    private final DiagnosticsCoordinator diagnosticsCoordinator;
+    private final NavigationCoordinator navigationCoordinator;
     private volatile ClientCapabilities capabilities;
 
     private LanguageServiceFacade() {
@@ -90,29 +49,28 @@ public final class LanguageServiceFacade {
                 IdeStringProvider.fallback(), SyntaxTreeManager.getInstance());
     }
 
-    public LanguageServiceFacade(@NonNull DocumentStore documentStore,
-                                 @NonNull Scheduler scheduler,
+    public LanguageServiceFacade(@NonNull DocumentStore documentStore, @NonNull Scheduler scheduler,
                                  @NonNull LanguageHub languageHub) {
         this(documentStore, scheduler, languageHub, IdeStringProvider.fallback(), SyntaxTreeManager.getInstance());
     }
 
-    public LanguageServiceFacade(@NonNull DocumentStore documentStore,
-                                 @NonNull Scheduler scheduler,
-                                 @NonNull LanguageHub languageHub,
-                                 @NonNull IdeStringProvider stringProvider) {
+    public LanguageServiceFacade(@NonNull DocumentStore documentStore, @NonNull Scheduler scheduler,
+                                 @NonNull LanguageHub languageHub, @NonNull IdeStringProvider stringProvider) {
         this(documentStore, scheduler, languageHub, stringProvider, SyntaxTreeManager.getInstance());
     }
 
-    public LanguageServiceFacade(@NonNull DocumentStore documentStore,
-                                 @NonNull Scheduler scheduler,
-                                 @NonNull LanguageHub languageHub,
-                                 @NonNull IdeStringProvider stringProvider,
+    public LanguageServiceFacade(@NonNull DocumentStore documentStore, @NonNull Scheduler scheduler,
+                                 @NonNull LanguageHub languageHub, @NonNull IdeStringProvider stringProvider,
                                  @NonNull SyntaxTreeManager syntaxTreeManager) {
-        this.documentStore = documentStore;
         this.scheduler = scheduler;
         this.languageHub = languageHub;
-        this.stringProvider = stringProvider != null ? stringProvider : IdeStringProvider.fallback();
-        this.syntaxTreeManager = syntaxTreeManager != null ? syntaxTreeManager : SyntaxTreeManager.getInstance();
+        IdeStringProvider strings = stringProvider != null ? stringProvider : IdeStringProvider.fallback();
+        SyntaxTreeManager trees = syntaxTreeManager != null ? syntaxTreeManager : SyntaxTreeManager.getInstance();
+        this.documentSync = new DocumentSyncCoordinator(documentStore, scheduler, languageHub, trees);
+        this.completionCoordinator = new CompletionCoordinator(scheduler, languageHub, documentSync);
+        this.diagnosticsCoordinator = new DiagnosticsCoordinator(scheduler, languageHub, documentSync);
+        this.navigationCoordinator = new NavigationCoordinator(
+                documentStore, scheduler, languageHub, strings, documentSync, diagnosticsCoordinator);
     }
 
     @NonNull
@@ -128,304 +86,64 @@ public final class LanguageServiceFacade {
     }
 
     public static void installInstance(@NonNull LanguageServiceFacade custom) {
-        sInstance = java.util.Objects.requireNonNull(custom, "custom");
+        sInstance = Objects.requireNonNull(custom, "custom");
     }
 
-    public static void resetForTest() {
-        sInstance = null;
-    }
+    public static void resetForTest() { sInstance = null; }
 
-    // -------------------------------------------------------------------------
-    // Lifecycle Operations
-    // -------------------------------------------------------------------------
+    public void initialize(@Nullable ClientCapabilities capabilities) { this.capabilities = capabilities; }
 
-    /**
-     * Initializes the language service facade with client capabilities.
-     */
-    public void initialize(@Nullable ClientCapabilities capabilities) {
-        this.capabilities = capabilities;
-    }
-
-    /**
-     * Shuts down all language service state, flushes caches, and aborts pending work.
-     */
     public void shutdown() {
         scheduler.cancelAll();
-        documentStore.clear();
-        activeDiagnostics.clear();
-        DiagnosticEngine.clearAllLaneCaches();
-        for (VersionedParseResult vpr : astCache.values()) {
-            if (vpr.parseResult != null) {
-                try {
-                    vpr.parseResult.close();
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        astCache.clear();
-        lastEditDiffs.clear();
-        syntaxTreeManager.shutdown();
+        diagnosticsCoordinator.shutdown();
+        documentSync.shutdown();
         languageHub.shutdownAllServers();
     }
 
-    /**
-     * Checks if language services are registered or available for the specified language.
-     */
-    public boolean hasLanguageSupport(@NonNull String languageId) {
-        return languageHub.hasLspServer(languageId);
-    }
+    public boolean hasLanguageSupport(@NonNull String languageId) { return languageHub.hasLspServer(languageId); }
 
-    /**
-     * Retrieves trigger characters for autocomplete for the specified language.
-     */
     @Nullable
-    public String getTriggerCharacters(@NonNull String languageId) {
-        return languageHub.getTriggerCharacters(languageId);
+    public String getTriggerCharacters(@NonNull String languageId) { return languageHub.getTriggerCharacters(languageId); }
+
+    public void didOpen(@NonNull String uri, @Nullable String languageId, int version, @Nullable CharSequence text) {
+        documentSync.didOpen(uri, languageId, version, text);
     }
 
-    /**
-     * Notifies the facade that a document was opened in the editor.
-     */
-    public void didOpen(@NonNull String uri,
-                        @Nullable String languageId,
-                        int version,
-                        @Nullable CharSequence text) {
-        TextSnapshot snapshot = documentStore.openDocument(uri, languageId, version, text);
-        String openCanon = DocumentStore.canonicalize(uri);
-        if (openCanon != null) {
-            lastEditDiffs.remove(openCanon);
-        }
-
-        scheduler.runOnCpu(() -> {
-            try {
-                try (CstLease ignored = syntaxTreeManager.onDocumentOpened(snapshot.getUri(), snapshot)) {
-                    // Warms the single authoritative CST once on document open
-                }
-                LanguagePlugin.DocumentSyncProvider sync =
-                        languageHub.getDocumentSyncProvider(snapshot.getLanguageId());
-                if (sync != null) {
-                    sync.didOpen(snapshot);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
+    public void didChange(@NonNull String uri, int version, @Nullable LspRange range, int rangeLength, @Nullable String newText) {
+        documentSync.didChange(uri, version, range, rangeLength, newText);
     }
 
-    /**
-     * Dispatches an incremental edit to the document buffer and updates language servers.
-     */
-    public void didChange(@NonNull String uri,
-                          int version,
-                          @Nullable LspRange range,
-                          int rangeLength,
-                          @Nullable String newText) {
-        DocumentStore.EditDiff diff = documentStore.applyChange(uri, version, range, rangeLength, newText);
-        String canonical = DocumentStore.canonicalize(uri);
-        if (canonical != null) {
-            if (range == null) {
-                lastEditDiffs.remove(canonical);
-            } else if (lastEditDiffs.putIfAbsent(canonical, diff) != null) {
-                // Dropping intermediate diffs across burst edits invalidates incremental tree reuse
-                lastEditDiffs.remove(canonical);
-            }
-        }
-        TextSnapshot snapshot = documentStore.getSnapshot(uri);
-        if (snapshot == null) return;
-
-        scheduler.runOnCpu(() -> {
-            try {
-                LanguagePlugin.DocumentSyncProvider sync =
-                        languageHub.getDocumentSyncProvider(snapshot.getLanguageId());
-                if (sync != null) {
-                    sync.didChange(snapshot, diff);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
+    public void didChange(@NonNull String uri, @Nullable String languageId, int version, @NonNull Content.ContentSnapshot snapshot) {
+        documentSync.didChange(uri, languageId, version, snapshot);
     }
 
-    /**
-     * Dispatches a point-in-time lazy {@link Content.ContentSnapshot} buffer change to
-     * {@link DocumentStore}, invalidates any stale entry in the AST cache, and schedules
-     * a non-blocking live buffer update on {@link WorkspaceIndexService}.
-     *
-     * @param uri document URI or filesystem path
-     * @param languageId LSP language identifier, or null to auto-resolve from URI
-     * @param version document version stamp
-     * @param snapshot point-in-time line snapshot captured from editor content
-     */
-    public void didChange(@NonNull String uri,
-                          @Nullable String languageId,
-                          int version,
-                          @NonNull Content.ContentSnapshot snapshot) {
-        String normalizedUri = UriNormalizer.normalize(uri);
-        if (normalizedUri == null) {
-            normalizedUri = uri;
-        }
-
-        TextSnapshot existing = documentStore.getSnapshot(normalizedUri);
-        String lang = (languageId != null && !languageId.isEmpty())
-                ? languageId
-                : (existing != null ? existing.getLanguageId() : resolveLanguageId(normalizedUri));
-
-        if (existing == null || ("plaintext".equals(existing.getLanguageId()) && !"plaintext".equals(lang))) {
-            documentStore.openDocument(normalizedUri, lang, version, snapshot);
-        } else {
-            documentStore.applyChange(normalizedUri, version, snapshot);
-        }
-
-        final String finalUri = normalizedUri;
-        final String canonicalKey = DocumentStore.canonicalize(normalizedUri);
-        if (canonicalKey != null) {
-            lastEditDiffs.remove(canonicalKey);
-        }
-        scheduler.runOnCpu(() -> {
-            try {
-                TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
-                if (currentSnapshot != null) {
-                    currentSnapshot.getText(); // Materialize text on background CPU worker for indexer
-                    try (CstLease ignored = syntaxTreeManager.onDocumentChanged(finalUri, currentSnapshot, (DocumentStore.EditDiff) null)) {
-                        // Full snapshot replacement cleanly reparses the document once
-                    }
-                    WorkspaceIndexService.getInstance().updateDocument(currentSnapshot);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
+    public void didChange(@NonNull String uri, @Nullable String text, int version) {
+        documentSync.didChange(uri, text, version);
     }
 
-    /**
-     * Backward-compatible overload for callers/tests that pass raw String text.
-     */
-    public void didChange(@NonNull String uri,
-                          @Nullable String text,
-                          int version) {
-        String normalizedUri = UriNormalizer.normalize(uri);
-        if (normalizedUri == null) {
-            normalizedUri = uri;
-        }
-
-        TextSnapshot existing = documentStore.getSnapshot(normalizedUri);
-        String lang = (existing != null) ? existing.getLanguageId() : resolveLanguageId(normalizedUri);
-
-        if (existing == null || ("plaintext".equals(existing.getLanguageId()) && !"plaintext".equals(lang))) {
-            documentStore.openDocument(normalizedUri, lang, version, text != null ? text : "");
-        } else {
-            documentStore.applyChange(normalizedUri, version, null, 0, text != null ? text : "");
-        }
-
-        final String finalUri = normalizedUri;
-        final String canonicalKey = DocumentStore.canonicalize(normalizedUri);
-        if (canonicalKey != null) {
-            lastEditDiffs.remove(canonicalKey);
-        }
-        scheduler.runOnCpu(() -> {
-            try {
-                TextSnapshot currentSnapshot = documentStore.getSnapshot(finalUri);
-                if (currentSnapshot != null) {
-                    currentSnapshot.getText(); // Materialize text on background CPU worker for indexer
-                    try (CstLease ignored = syntaxTreeManager.onDocumentChanged(finalUri, currentSnapshot, (DocumentStore.EditDiff) null)) {
-                        // Full snapshot replacement cleanly reparses the document once
-                    }
-                    WorkspaceIndexService.getInstance().updateDocument(currentSnapshot);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
-    }
-
-    private void invalidateAstCacheEntry(@NonNull String canonicalKey) {
-        VersionedParseResult removed = astCache.remove(canonicalKey);
-        if (removed != null && removed.parseResult != null) {
-            try {
-                removed.parseResult.close();
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
-    /**
-     * Notifies the facade that an active document was closed.
-     */
     public void didClose(@NonNull String uri) {
-        documentStore.closeDocument(uri);
-        String key = DocumentStore.canonicalize(uri);
-        DiagnosticEngine.clearLaneCache(uri);
-        if (key != null) {
-            activeDiagnostics.remove(key);
-            lastEditDiffs.remove(key);
-            invalidateAstCacheEntry(key);
-        }
-        syntaxTreeManager.onDocumentClosed(uri);
-        WorkspaceIndexService.getInstance().closeDocument(uri);
-        scheduler.runOnCpu(() -> {
-            try {
-                String langId = resolveLanguageId(uri);
-                LanguagePlugin.DocumentSyncProvider sync =
-                        languageHub.getDocumentSyncProvider(langId);
-                if (sync != null) {
-                    sync.didClose(uri);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
+        diagnosticsCoordinator.onDocumentClosed(uri);
+        documentSync.didClose(uri);
     }
 
-    /**
-     * Notifies the language engine and underlying language servers that a document was saved to disk.
-     *
-     * @param uri        canonical document URI or file path
-     * @param languageId optional LSP language identifier
-     */
     public void didSave(@NonNull String uri, @Nullable String languageId) {
-        final String langId = (languageId != null && !languageId.isEmpty()) ? languageId : resolveLanguageId(uri);
-        WorkspaceIndexService.getInstance().onFileSaved(uri);
-        scheduler.runOnCpu(() -> {
-            try {
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                LanguagePlugin.DocumentSyncProvider sync =
-                        languageHub.getDocumentSyncProvider(langId);
-                if (sync != null && snapshot != null) {
-                    sync.didSave(snapshot);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
+        documentSync.didSave(uri, languageId);
     }
 
-    private String resolveLanguageId(@NonNull String uri) {
-        return languageHub.resolveLanguageId(uri);
-    }
-
-    // -------------------------------------------------------------------------
-    // Unified AST Cache & Parser Operations
-    // -------------------------------------------------------------------------
-
-    /**
-     * Cache entry storing an active parse result keyed by document revision.
-     */
     public static final class VersionedParseResult {
         public final int version;
-        public final com.cocode.vcode.ide.core.language.ParseResult parseResult;
+        public final ParseResult parseResult;
         public final long timestamp;
         public final int textLength;
         public final int textHash;
         public final long handleId;
 
-        public VersionedParseResult(int version,
-                                    @NonNull com.cocode.vcode.ide.core.language.ParseResult parseResult,
-                                    long timestamp,
-                                    int textLength,
-                                    int textHash) {
+        public VersionedParseResult(int version, @NonNull ParseResult parseResult, long timestamp, int textLength, int textHash) {
             this(version, parseResult, timestamp, textLength, textHash, 0L);
         }
 
-        public VersionedParseResult(int version,
-                                    @NonNull com.cocode.vcode.ide.core.language.ParseResult parseResult,
-                                    long timestamp,
-                                    int textLength,
-                                    int textHash,
-                                    long handleId) {
+        public VersionedParseResult(int version, @NonNull ParseResult parseResult, long timestamp,
+                                    int textLength, int textHash, long handleId) {
             this.version = version;
             this.parseResult = parseResult;
             this.timestamp = timestamp;
@@ -435,810 +153,101 @@ public final class LanguageServiceFacade {
         }
 
         public boolean matchesSnapshot(@NonNull TextSnapshot snapshot) {
-            if (version != snapshot.getVersion() || parseResult.isClosed()) {
-                return false;
-            }
+            if (version != snapshot.getVersion() || parseResult.isClosed()) return false;
             String text = snapshot.getText();
             return text.length() == textLength && text.hashCode() == textHash;
         }
 
-        public int getVersion() {
-            return version;
-        }
-
-        @NonNull
-        public com.cocode.vcode.ide.core.language.ParseResult getParseResult() {
-            return parseResult;
-        }
-
-        public long getTimestamp() {
-            return timestamp;
-        }
-    }
-
-    /**
-     * Acquires a reference-counted {@link CstLease} from {@link SyntaxTreeManager} for the given
-     * document snapshot. Callers must release the lease via try-with-resources.
-     */
-    @Nullable
-    public CstLease acquireCstLease(@NonNull String uri,
-                                    @NonNull TextSnapshot snapshot,
-                                    @Nullable CancellationToken token) {
-        String canonicalUri = DocumentStore.canonicalize(uri);
-        if (canonicalUri == null) {
-            canonicalUri = uri;
-        }
-        DocumentStore.EditDiff diff = lastEditDiffs.remove(canonicalUri);
-        return syntaxTreeManager.acquireOrParse(canonicalUri, snapshot, diff, token);
-    }
-
-    /**
-     * Acquires a {@link CstLease} for the latest parsed CST without triggering a new parse.
-     */
-    @Nullable
-    public CstLease acquireLatestCstLease(@Nullable String uri) {
-        if (uri == null || uri.isEmpty()) {
-            return null;
-        }
-        String canonicalUri = DocumentStore.canonicalize(uri);
-        if (canonicalUri == null) {
-            canonicalUri = uri;
-        }
-        return syntaxTreeManager.acquireLatest(canonicalUri);
-    }
-
-    /**
-     * Retrieves the parsed AST snapshot for the document, backed by {@link SyntaxTreeManager}.
-     * Prefer {@link #acquireCstLease(String, TextSnapshot, CancellationToken)} for new callers.
-     */
-    @Nullable
-    public com.cocode.vcode.ide.core.language.ParseResult getOrComputeParseResult(
-            @NonNull String uri,
-            @NonNull TextSnapshot snapshot,
-            @Nullable CancellationToken token) {
-        String canonicalUri = DocumentStore.canonicalize(uri);
-        if (canonicalUri == null) {
-            canonicalUri = uri;
-        }
-
-        VersionedParseResult cached = astCache.get(canonicalUri);
-        if (cached != null && cached.matchesSnapshot(snapshot)
-                && (cached.handleId == 0L || syntaxTreeManager.isHandleActive(canonicalUri, cached.handleId))) {
-            return cached.parseResult;
-        }
-
-        try (CstLease lease = acquireCstLease(canonicalUri, snapshot, token)) {
-            if (lease == null) {
-                VersionedParseResult fallback = astCache.get(canonicalUri);
-                return (fallback != null && !fallback.parseResult.isClosed()
-                        && (fallback.handleId == 0L || syntaxTreeManager.isHandleActive(canonicalUri, fallback.handleId)))
-                        ? fallback.parseResult : null;
-            }
-
-            VersionedParseResult again = astCache.get(canonicalUri);
-            if (again != null && again.handleId == lease.handleId() && !again.parseResult.isClosed()) {
-                return again.parseResult;
-            }
-
-            String snapshotText = snapshot.getText();
-            // Do not pass a closeHook freeing nativeTreePtr because SyntaxTreeManager owns native lifetime
-            com.cocode.vcode.ide.core.language.ParseResult wrapper =
-                    new com.cocode.vcode.ide.core.language.ParseResult(
-                            lease.getJsSyntaxTree(),
-                            lease.nativeTreePtr(),
-                            lease.isIncremental(),
-                            null);
-            VersionedParseResult newEntry = new VersionedParseResult(
-                    snapshot.getVersion(), wrapper, System.currentTimeMillis(),
-                    snapshotText.length(), snapshotText.hashCode(), lease.handleId());
-            VersionedParseResult prev = astCache.put(canonicalUri, newEntry);
-            if (prev != null && prev.parseResult != wrapper) {
-                try {
-                    prev.parseResult.close();
-                } catch (Throwable ignored) {
-                }
-            }
-            return wrapper;
-        }
-    }
-
-    /**
-     * Returns the cached parse result for the given URI without triggering a re-parse,
-     * or null if not yet parsed or outdated.
-     */
-    @Nullable
-    public com.cocode.vcode.ide.core.language.ParseResult getParseResult(@Nullable String uri) {
-        return getCachedParseResult(uri);
+        public int getVersion() { return version; }
+        @NonNull public ParseResult getParseResult() { return parseResult; }
+        public long getTimestamp() { return timestamp; }
     }
 
     @Nullable
-    public com.cocode.vcode.ide.core.language.ParseResult getCachedParseResult(@Nullable String uri) {
-        String canonicalUri = DocumentStore.canonicalize(uri);
-        if (canonicalUri == null) return null;
-        VersionedParseResult cached = astCache.get(canonicalUri);
-        if (cached != null && !cached.parseResult.isClosed()
-                && (cached.handleId == 0L || syntaxTreeManager.isHandleActive(canonicalUri, cached.handleId))) {
-            return cached.parseResult;
-        }
-        try (CstLease lease = syntaxTreeManager.acquireLatest(canonicalUri)) {
-            if (lease != null && !lease.isClosed()) {
-                String text = lease.snapshot().getText();
-                com.cocode.vcode.ide.core.language.ParseResult wrapper =
-                        new com.cocode.vcode.ide.core.language.ParseResult(
-                                lease.getJsSyntaxTree(),
-                                lease.nativeTreePtr(),
-                                lease.isIncremental(),
-                                null);
-                astCache.put(canonicalUri, new VersionedParseResult(
-                        (int) lease.documentVersion(), wrapper, System.currentTimeMillis(),
-                        text.length(), text.hashCode(), lease.handleId()));
-                return wrapper;
-            }
-        }
-        return null;
+    public CstLease acquireCstLease(@NonNull String uri, @NonNull TextSnapshot snapshot, @Nullable CancellationToken token) {
+        return documentSync.acquireCstLease(uri, snapshot, token);
     }
 
-    /**
-     * Caches active diagnostics for the given document URI.
-     */
+    @Nullable
+    public CstLease acquireLatestCstLease(@Nullable String uri) { return documentSync.acquireLatestCstLease(uri); }
+
+    @Nullable
+    public ParseResult getOrComputeParseResult(@NonNull String uri, @NonNull TextSnapshot snapshot, @Nullable CancellationToken token) {
+        return documentSync.getOrComputeParseResult(uri, snapshot, token);
+    }
+
+    @Nullable public ParseResult getParseResult(@Nullable String uri) { return documentSync.getCachedParseResult(uri); }
+    @Nullable public ParseResult getCachedParseResult(@Nullable String uri) { return documentSync.getCachedParseResult(uri); }
+
     public void setActiveDiagnostics(@NonNull String uri, @Nullable List<Diagnostic> diagnostics) {
-        String key = DocumentStore.canonicalize(uri);
-        if (key == null) return;
-        if (diagnostics == null || diagnostics.isEmpty()) {
-            activeDiagnostics.remove(key);
-        } else {
-            activeDiagnostics.put(key, Collections.unmodifiableList(new ArrayList<>(diagnostics)));
-        }
+        diagnosticsCoordinator.setActiveDiagnostics(uri, diagnostics);
     }
 
-    /**
-     * Retrieves the cached active diagnostics for the given document URI.
-     */
     @NonNull
     public List<Diagnostic> getActiveDiagnostics(@NonNull String uri) {
-        String key = DocumentStore.canonicalize(uri);
-        if (key == null) return Collections.emptyList();
-        List<Diagnostic> list = activeDiagnostics.get(key);
-        return list != null ? list : Collections.emptyList();
+        return diagnosticsCoordinator.getActiveDiagnostics(uri);
     }
 
-    // -------------------------------------------------------------------------
-    // Language Feature Requests
-    // -------------------------------------------------------------------------
-
-    /**
-     * Requests autocomplete suggestions at the given position.
-     */
-    public void requestCompletion(@NonNull String uri,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<List<CompletionItem>> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                LanguagePlugin.CompletionProvider provider =
-                        resolveCompletionProvider(snapshot, uri);
-
-                if (provider != null) {
-                    List<CompletionItem> items = provider.provideCompletions(snapshot, pos, token);
-                    if (token != null && token.isCancelled()) return;
-                    deliverResult(cb, items != null ? items : Collections.emptyList());
-                } else {
-                    deliverResult(cb, Collections.emptyList());
-                }
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
+    public void requestCompletion(@NonNull String uri, @NonNull LspPosition pos,
+                                  @Nullable CancellationToken token, @NonNull Callback<List<CompletionItem>> cb) {
+        completionCoordinator.requestCompletion(uri, pos, token, cb);
     }
 
-    /**
-     * Requests diagnostics (errors and warnings) for the specified document.
-     * Executes both fast syntax and slow semantic lanes using {@link DiagnosticRuleRegistry}
-     * and stores each lane into its dedicated slot before merging.
-     */
-    public void requestDiagnostics(@NonNull String uri,
-                                   @Nullable CancellationToken token,
-                                   @NonNull Callback<List<Diagnostic>> cb) {
-        scheduler.runOnDiagnostic(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                VirtualFile vFile = resolveVirtualFile(uri);
-                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
-                if (parse == null || (token != null && token.isCancelled())) return;
-
-                File fallbackFile = resolveFallbackFile(uri, vFile);
-                List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
-                if (token != null && token.isCancelled()) return;
-
-                List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
-                if (token != null && token.isCancelled()) return;
-
-                DiagnosticEngine.updateFastLane(uri, fastProblems, token);
-                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems, token);
-                if (token != null && token.isCancelled()) return;
-                List<Diagnostic> mergedDiags = DiagnosticCollector.toDiagnostics(mergedProblems);
-                setActiveDiagnostics(uri, mergedDiags);
-                deliverResult(cb, mergedDiags);
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
+    public void requestDiagnostics(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<Diagnostic>> cb) {
+        diagnosticsCoordinator.requestDiagnostics(uri, token, cb);
     }
 
-    /**
-     * Requests fast-lane diagnostics (syntax errors) and merges them with any cached slow-lane
-     * diagnostics for the document URI so fast edits never wipe out semantic diagnostics.
-     */
-    public void requestFastDiagnostics(@NonNull String uri,
-                                       @Nullable CancellationToken token,
-                                       @NonNull Callback<List<Diagnostic>> cb) {
-        requestFastProblems(uri, token, new Callback<List<Problem>>() {
-            @Override
-            public void onResult(@Nullable List<Problem> result) {
-                cb.onResult(DiagnosticCollector.toDiagnostics(result));
-            }
-
-            @Override
-            public void onError(@Nullable String errorMessage) {
-                cb.onError(errorMessage);
-            }
-        });
+    public void requestFastDiagnostics(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<Diagnostic>> cb) {
+        diagnosticsCoordinator.requestFastDiagnostics(uri, token, cb);
     }
 
-    /**
-     * Requests slow-lane diagnostics (semantic validation) and merges them with any cached
-     * fast-lane syntax errors for the document URI so slow passes never wipe out fast errors.
-     */
-    public void requestSlowDiagnostics(@NonNull String uri,
-                                       @Nullable CancellationToken token,
-                                       @NonNull Callback<List<Diagnostic>> cb) {
-        requestSlowProblems(uri, token, new Callback<List<Problem>>() {
-            @Override
-            public void onResult(@Nullable List<Problem> result) {
-                cb.onResult(DiagnosticCollector.toDiagnostics(result));
-            }
-
-            @Override
-            public void onError(@Nullable String errorMessage) {
-                cb.onError(errorMessage);
-            }
-        });
+    public void requestSlowDiagnostics(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<Diagnostic>> cb) {
+        diagnosticsCoordinator.requestSlowDiagnostics(uri, token, cb);
     }
 
-    /**
-     * Requests fast-lane {@link Problem} entries (100 ms debounce path), updates the fast-lane cache
-     * slot, and immediately delivers the merged {@code fastLaneCache + slowLaneCache} list.
-     */
-    public void requestFastProblems(@NonNull String uri,
-                                    @Nullable CancellationToken token,
-                                    @NonNull Callback<List<Problem>> cb) {
-        scheduler.runOnDiagnostic(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                VirtualFile vFile = resolveVirtualFile(uri);
-                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
-                if (parse == null || (token != null && token.isCancelled())) return;
-
-                File fallbackFile = resolveFallbackFile(uri, vFile);
-                List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
-                if (token != null && token.isCancelled()) return;
-
-                List<Problem> mergedProblems = DiagnosticEngine.updateFastLane(uri, fastProblems, token);
-                if (token != null && token.isCancelled()) return;
-                setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
-                deliverResult(cb, mergedProblems);
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
+    public void requestFastProblems(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<Problem>> cb) {
+        diagnosticsCoordinator.requestFastProblems(uri, token, cb);
     }
 
-    /**
-     * Requests slow-lane {@link Problem} entries (300 ms debounce path), updates the slow-lane cache
-     * slot, and immediately delivers the merged {@code fastLaneCache + slowLaneCache} list.
-     */
-    public void requestSlowProblems(@NonNull String uri,
-                                    @Nullable CancellationToken token,
-                                    @NonNull Callback<List<Problem>> cb) {
-        scheduler.runOnDiagnostic(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                VirtualFile vFile = resolveVirtualFile(uri);
-                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
-                if (parse == null || (token != null && token.isCancelled())) return;
-
-                File fallbackFile = resolveFallbackFile(uri, vFile);
-                List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
-                if (token != null && token.isCancelled()) return;
-
-                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems, token);
-                if (token != null && token.isCancelled()) return;
-                setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
-                deliverResult(cb, mergedProblems);
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
+    public void requestSlowProblems(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<Problem>> cb) {
+        diagnosticsCoordinator.requestSlowProblems(uri, token, cb);
     }
 
-    /**
-     * Requests diagnostic problems mapped to legacy {@link Problem} representations for the editor view.
-     */
-    public void requestProblems(@NonNull String uri,
-                                @Nullable CancellationToken token,
-                                @NonNull Callback<List<Problem>> cb) {
-        scheduler.runOnDiagnostic(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                VirtualFile vFile = resolveVirtualFile(uri);
-                ParseResult parse = parseForDiagnostics(uri, vFile, snapshot, token);
-                if (parse == null || (token != null && token.isCancelled())) return;
-
-                File fallbackFile = resolveFallbackFile(uri, vFile);
-                List<Problem> fastProblems = collectFastProblems(snapshot, vFile, fallbackFile, parse, token);
-                if (token != null && token.isCancelled()) return;
-
-                List<Problem> slowProblems = collectSlowProblems(snapshot, vFile, fallbackFile, parse, token);
-                if (token != null && token.isCancelled()) return;
-
-                DiagnosticEngine.updateFastLane(uri, fastProblems, token);
-                List<Problem> mergedProblems = DiagnosticEngine.updateSlowLane(uri, slowProblems, token);
-                if (token != null && token.isCancelled()) return;
-                setActiveDiagnostics(uri, DiagnosticCollector.toDiagnostics(mergedProblems));
-                deliverResult(cb, mergedProblems);
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
+    public void requestProblems(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<Problem>> cb) {
+        diagnosticsCoordinator.requestProblems(uri, token, cb);
     }
 
-    @NonNull
-    private VirtualFile resolveVirtualFile(@NonNull String uri) {
-        VirtualFile vFile = DefaultVirtualFileSystem.getInstance().findFile(uri);
-        return vFile != null ? vFile : VirtualFile.fromPath(uri);
+    public void requestHover(@NonNull String uri, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<Hover> cb) {
+        navigationCoordinator.requestHover(uri, pos, token, cb);
     }
 
-    @NonNull
-    private File resolveFallbackFile(@NonNull String uri, @NonNull VirtualFile vFile) {
-        File javaFile = vFile.toJavaFile();
-        if (javaFile != null) {
-            return javaFile;
-        }
-        String normalized = DiagnosticCollector.normalizeUriKey(uri);
-        return new File(normalized != null ? normalized : uri);
+    public void requestHover(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<Hover> cb) {
+        navigationCoordinator.requestHover(snapshot, pos, token, cb);
     }
 
-    @Nullable
-    private ParseResult parseForDiagnostics(@NonNull String uri,
-                                            @NonNull VirtualFile vFile,
-                                            @NonNull TextSnapshot snapshot,
-                                            @Nullable CancellationToken token) {
-        JsSyntaxTree existingTree = null;
-        try (CstLease lease = acquireCstLease(uri, snapshot, token)) {
-            if (token != null && token.isCancelled()) {
-                return null;
-            }
-            if (lease != null && !lease.isClosed()) {
-                existingTree = lease.getJsSyntaxTree();
-            }
-        }
-        return DiagnosticRuleRegistry.getInstance().parseDocument(
-                vFile, snapshot.getText(), snapshot.getLanguageId(), existingTree);
+    public void requestDefinition(@NonNull String uri, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<LspLocation> cb) {
+        navigationCoordinator.requestDefinition(uri, pos, token, cb);
     }
 
-    @NonNull
-    private List<Problem> collectFastProblems(@NonNull TextSnapshot snapshot,
-                                              @NonNull VirtualFile vFile,
-                                              @NonNull File fallbackFile,
-                                              @NonNull ParseResult parse,
-                                              @Nullable CancellationToken token) {
-        DiagnosticCollector collector = new DiagnosticCollector();
-        DiagnosticRuleRegistry.getInstance().runRules(
-                snapshot.getLanguageId(), DiagnosticLane.FAST, vFile, parse, collector, token);
-        if (token != null && token.isCancelled()) {
-            return Collections.emptyList();
-        }
-        List<Problem> fastProblems = new ArrayList<>(
-                DiagnosticCollector.toProblems(collector.getDiagnostics(), fallbackFile));
-
-        FileType resolvedType = resolveFileTypeForDiagnostics(snapshot.getLanguageId(), vFile);
-        List<Problem> syntacticFallback = DiagnosticEngine.runSyntacticLint(fallbackFile, snapshot.getText(), resolvedType);
-        if (!syntacticFallback.isEmpty()) {
-            Set<Integer> coveredLines = new HashSet<>(fastProblems.size());
-            for (Problem existing : fastProblems) {
-                coveredLines.add(existing.getLine());
-            }
-            for (Problem p : syntacticFallback) {
-                if (p != null && !coveredLines.contains(p.getLine())) {
-                    fastProblems.add(p);
-                }
-            }
-        }
-        return fastProblems;
+    public void requestDefinition(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<LspLocation> cb) {
+        navigationCoordinator.requestDefinition(snapshot, pos, token, cb);
     }
 
-    @NonNull
-    private List<Problem> collectSlowProblems(@NonNull TextSnapshot snapshot,
-                                              @NonNull VirtualFile vFile,
-                                              @NonNull File fallbackFile,
-                                              @NonNull ParseResult parse,
-                                              @Nullable CancellationToken token) {
-        DiagnosticCollector collector = new DiagnosticCollector();
-        DiagnosticRuleRegistry.getInstance().runRules(
-                snapshot.getLanguageId(), DiagnosticLane.SLOW, vFile, parse, collector, token);
-        if (token != null && token.isCancelled()) {
-            return Collections.emptyList();
-        }
-
-        LanguagePlugin.DiagnosticProvider diagProvider =
-                languageHub.getDiagnosticProvider(snapshot.getLanguageId());
-        if (diagProvider != null) {
-            List<Diagnostic> serverDiags = diagProvider.provideDiagnostics(snapshot, token);
-            if (serverDiags != null && !serverDiags.isEmpty()) {
-                Set<Diagnostic> existing = new HashSet<>(collector.getDiagnostics());
-                for (Diagnostic d : serverDiags) {
-                    if (d != null && existing.add(d)) {
-                        collector.report(d);
-                    }
-                }
-            }
-        }
-        return DiagnosticCollector.toProblems(collector.getDiagnostics(), fallbackFile);
+    public void requestReferences(@NonNull String uri, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<List<LspLocation>> cb) {
+        navigationCoordinator.requestReferences(uri, pos, token, cb);
     }
 
-    @NonNull
-    private FileType resolveFileTypeForDiagnostics(@Nullable String languageId, @NonNull VirtualFile vFile) {
-        FileType byName = FileType.fromFileName(vFile.getName());
-        if (byName != FileType.TEXT) {
-            return byName;
-        }
-        if (languageId == null) {
-            return FileType.TEXT;
-        }
-        LanguageDescriptor descriptor = languageHub.getDescriptor(languageId);
-        return descriptor != null ? descriptor.getFileType() : FileType.TEXT;
+    public void requestReferences(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<List<LspLocation>> cb) {
+        navigationCoordinator.requestReferences(snapshot, pos, token, cb);
     }
 
-    /**
-     * Requests hover documentation at the specified caret coordinate.
-     * Routes directly to dedicated rich hover providers for HTML, CSS, and JSON before
-     * delegating to extension providers.
-     */
-    public void requestHover(@NonNull String uri,
-                             @NonNull LspPosition pos,
-                             @Nullable CancellationToken token,
-                             @NonNull Callback<Hover> cb) {
-        scheduler.runOnCpu(() -> {
-            TextSnapshot snapshot = resolveSnapshot(uri);
-            if (snapshot == null) {
-                deliverResult(cb, null);
-                return;
-            }
-            requestHoverInternal(snapshot, pos, token, cb);
-        });
+    public void requestSignatureHelp(@NonNull String uri, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<SignatureHelp> cb) {
+        navigationCoordinator.requestSignatureHelp(uri, pos, token, cb);
     }
 
-    /**
-     * Overload requesting hover info directly from a projected or virtual text snapshot.
-     */
-    public void requestHover(@NonNull TextSnapshot snapshot,
-                             @NonNull LspPosition pos,
-                             @Nullable CancellationToken token,
-                             @NonNull Callback<Hover> cb) {
-        scheduler.runOnCpu(() -> requestHoverInternal(snapshot, pos, token, cb));
+    public void requestRename(@NonNull String uri, @NonNull LspPosition pos, @Nullable CancellationToken token, @NonNull Callback<List<LspLocation>> cb) {
+        navigationCoordinator.requestRename(uri, pos, token, cb);
     }
-
-    private void requestHoverInternal(@NonNull TextSnapshot snapshot,
-                                      @NonNull LspPosition pos,
-                                      @Nullable CancellationToken token,
-                                      @NonNull Callback<Hover> cb) {
-        try {
-            if (token != null && token.isCancelled()) return;
-
-            String langId = snapshot.getLanguageId();
-            if ("plaintext".equalsIgnoreCase(langId) && !snapshot.getUri().isEmpty()) {
-                langId = languageHub.resolveLanguageId(snapshot.getUri());
-            }
-            if ("html".equalsIgnoreCase(langId)) {
-                Hover hover = new HtmlHoverProvider().provideHover(snapshot, pos, token);
-                if (hover != null) {
-                    deliverResult(cb, hover);
-                    return;
-                }
-            } else if ("css".equalsIgnoreCase(langId)) {
-                Hover hover = new CssHoverProvider().provideHover(snapshot, pos, token);
-                if (hover != null) {
-                    deliverResult(cb, hover);
-                    return;
-                }
-            } else if ("json".equalsIgnoreCase(langId)) {
-                Hover hover = new JsonHoverProvider().provideHover(snapshot, pos, token);
-                if (hover != null) {
-                    deliverResult(cb, hover);
-                    return;
-                }
-            }
-
-            LanguagePlugin.HoverProvider provider = languageHub.getHoverProvider(langId);
-            if (provider != null) {
-                Hover hover = provider.provideHover(snapshot, pos, token);
-                if (token != null && token.isCancelled()) return;
-                deliverResult(cb, hover);
-            } else {
-                deliverResult(cb, null);
-            }
-        } catch (Throwable t) {
-            deliverError(cb, t.getMessage());
-        }
-    }
-
-    /**
-     * Requests the definition location of the symbol at the given position.
-     * Executes cross-language navigation jumping from HTML class/id attributes to CSS selectors
-     * and JavaScript element lookups, as well as bundler-aware module path resolution.
-     */
-    public void requestDefinition(@NonNull String uri,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<LspLocation> cb) {
-        scheduler.runOnCpu(() -> {
-            TextSnapshot snapshot = resolveSnapshot(uri);
-            if (snapshot == null) {
-                deliverResult(cb, null);
-                return;
-            }
-            requestDefinitionInternal(snapshot, pos, token, cb);
-        });
-    }
-
-    /**
-     * Overload requesting symbol definition directly from a projected or virtual text snapshot.
-     */
-    public void requestDefinition(@NonNull TextSnapshot snapshot,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<LspLocation> cb) {
-        scheduler.runOnCpu(() -> requestDefinitionInternal(snapshot, pos, token, cb));
-    }
-
-    private void requestDefinitionInternal(@NonNull TextSnapshot snapshot,
-                                           @NonNull LspPosition pos,
-                                           @Nullable CancellationToken token,
-                                           @NonNull Callback<LspLocation> cb) {
-        try {
-            if (token != null && token.isCancelled()) return;
-
-            LspLocation crossLoc = resolveCrossLanguageDefinition(snapshot, pos, token);
-            if (crossLoc != null) {
-                deliverResult(cb, crossLoc);
-                return;
-            }
-
-            LspLocation importLoc = resolveImportDefinition(snapshot, pos);
-            if (importLoc != null) {
-                deliverResult(cb, importLoc);
-                return;
-            }
-
-            LanguagePlugin.DefinitionProvider provider =
-                    languageHub.getDefinitionProvider(snapshot.getLanguageId());
-            if (provider != null) {
-                LspLocation loc = firstLocation(provider.provideDefinition(snapshot, pos, token));
-                if (token != null && token.isCancelled()) return;
-                deliverResult(cb, loc);
-            } else {
-                deliverResult(cb, null);
-            }
-        } catch (Throwable t) {
-            deliverError(cb, t.getMessage());
-        }
-    }
-
-    /**
-     * Requests all references to the symbol at the given position across project files.
-     * Connects references across HTML, CSS, and JavaScript files via inverted symbol indexing and lexical AST analysis.
-     */
-    public void requestReferences(@NonNull String uri,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<List<LspLocation>> cb) {
-        scheduler.runOnCpu(() -> {
-            TextSnapshot snapshot = resolveSnapshot(uri);
-            if (snapshot == null) {
-                deliverResult(cb, Collections.emptyList());
-                return;
-            }
-            requestReferencesInternal(snapshot, pos, token, cb);
-        });
-    }
-
-    /**
-     * Overload requesting references directly from a projected or virtual text snapshot.
-     */
-    public void requestReferences(@NonNull TextSnapshot snapshot,
-                                  @NonNull LspPosition pos,
-                                  @Nullable CancellationToken token,
-                                  @NonNull Callback<List<LspLocation>> cb) {
-        scheduler.runOnCpu(() -> requestReferencesInternal(snapshot, pos, token, cb));
-    }
-
-    private void requestReferencesInternal(@NonNull TextSnapshot snapshot,
-                                           @NonNull LspPosition pos,
-                                           @Nullable CancellationToken token,
-                                           @NonNull Callback<List<LspLocation>> cb) {
-        try {
-            if (token != null && token.isCancelled()) return;
-
-            List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
-            if (crossRefs != null && !crossRefs.isEmpty()) {
-                deliverResult(cb, crossRefs);
-                return;
-            }
-
-            LanguagePlugin.ReferencesProvider provider =
-                    languageHub.getReferencesProvider(snapshot.getLanguageId());
-            if (provider != null) {
-                List<LspLocation> refs = provider.provideReferences(snapshot, pos, token);
-                if (token != null && token.isCancelled()) return;
-                deliverResult(cb, refs != null ? refs : Collections.emptyList());
-            } else {
-                deliverResult(cb, Collections.emptyList());
-            }
-        } catch (Throwable t) {
-            deliverError(cb, t.getMessage());
-        }
-    }
-
-    /**
-     * Requests signature help for function calls at the given position.
-     * Evaluates function parameter lists from AST scope declarations, ECMAScript built-ins,
-     * and space-padded virtual script projections.
-     */
-    public void requestSignatureHelp(@NonNull String uri,
-                                     @NonNull LspPosition pos,
-                                     @Nullable CancellationToken token,
-                                     @NonNull Callback<SignatureHelp> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, null);
-                    return;
-                }
-
-                String langId = snapshot.getLanguageId();
-                if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
-                    List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
-                            HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
-                    int offset = snapshot.toOffset(pos);
-                    HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-                    if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                        TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
-                        if (vJs != null) {
-                            deliverResult(cb, JsSignatureParser.parse(vJs, pos));
-                            return;
-                        }
-                    }
-                } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
-                        uri.endsWith(".js") || uri.endsWith(".ts")) {
-                    deliverResult(cb, JsSignatureParser.parse(snapshot, pos));
-                    return;
-                }
-
-                LanguagePlugin.SignatureHelpProvider provider =
-                        languageHub.getSignatureHelpProvider(snapshot.getLanguageId());
-                if (provider != null) {
-                    SignatureHelp help = provider.provideSignatureHelp(snapshot, pos, token);
-                    if (token != null && token.isCancelled()) return;
-                    deliverResult(cb, help);
-                } else {
-                    deliverResult(cb, null);
-                }
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
-    }
-
-    /**
-     * Requests rename candidate locations for the symbol under the caret.
-     * Supports TypeScript interfaces, generic type parameters, and cross-language HTML/CSS class and id renaming.
-     */
-    public void requestRename(@NonNull String uri,
-                              @NonNull LspPosition pos,
-                              @Nullable CancellationToken token,
-                              @NonNull Callback<List<LspLocation>> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                String langId = snapshot.getLanguageId();
-                if ("html".equalsIgnoreCase(langId) || uri.endsWith(".html") || uri.endsWith(".htm")) {
-                    List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
-                            HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
-                    int offset = snapshot.toOffset(pos);
-                    HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-                    if (reg != null && reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                        TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
-                        if (vJs != null) {
-                            List<LspLocation> renames = JsSymbolRenamer.rename(vJs, pos);
-                            deliverResult(cb, renames != null ? renames : Collections.emptyList());
-                            return;
-                        }
-                    }
-                    List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
-                    if (crossRefs != null && !crossRefs.isEmpty()) {
-                        deliverResult(cb, crossRefs);
-                        return;
-                    }
-                } else if ("javascript".equalsIgnoreCase(langId) || "typescript".equalsIgnoreCase(langId) ||
-                        uri.endsWith(".js") || uri.endsWith(".ts") || uri.endsWith(".jsx") || uri.endsWith(".tsx")) {
-                    List<LspLocation> renames = JsSymbolRenamer.renameWorkspaceLocations(snapshot, pos);
-                    deliverResult(cb, renames != null ? renames : Collections.emptyList());
-                    return;
-                } else if ("css".equalsIgnoreCase(langId) || uri.endsWith(".css")) {
-                    List<LspLocation> crossRefs = resolveCrossLanguageReferences(snapshot, pos, token);
-                    if (crossRefs != null && !crossRefs.isEmpty()) {
-                        deliverResult(cb, crossRefs);
-                        return;
-                    }
-                }
-
-                LanguagePlugin.RenameProvider provider =
-                        languageHub.getRenameProvider(snapshot.getLanguageId());
-                if (provider != null) {
-                    List<LspLocation> locs = provider.provideRename(snapshot, pos, token);
-                    if (token != null && token.isCancelled()) return;
-                    deliverResult(cb, locs != null ? locs : Collections.emptyList());
-                } else {
-                    deliverResult(cb, Collections.emptyList());
-                }
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
-    }
-
-    // -------------------------------------------------------------------------
-    // Cross-Language Navigation Internals
-    // -------------------------------------------------------------------------
 
     public static final class HtmlAttrSpan {
         public final String name;
@@ -1255,978 +264,66 @@ public final class LanguageServiceFacade {
     }
 
     @Nullable
-    private static LspLocation firstLocation(@Nullable List<LspLocation> locations) {
-        return (locations != null && !locations.isEmpty()) ? locations.get(0) : null;
+    public LspLocation resolveCrossLanguageDefinition(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos, @Nullable CancellationToken token) {
+        return navigationCoordinator.getCrossLanguageHelper().resolveCrossLanguageDefinition(snapshot, pos, token);
     }
 
-    @Nullable
-    public LspLocation resolveCrossLanguageDefinition(@NonNull TextSnapshot snapshot,
-                                                      @NonNull LspPosition pos,
-                                                      @Nullable CancellationToken token) {
-        String lang = snapshot.getLanguageId();
-        int offset = snapshot.toOffset(pos);
-        if (offset < 0) return null;
+    @Nullable public LspLocation findCssClassDefinition(@NonNull String className) { return navigationCoordinator.getCrossLanguageHelper().findCssClassDefinition(className); }
+    @Nullable public LspLocation findJsIdDefinition(@NonNull String idValue) { return navigationCoordinator.getCrossLanguageHelper().findJsIdDefinition(idValue); }
+    @Nullable public LspLocation findCssIdDefinition(@NonNull String idValue) { return navigationCoordinator.getCrossLanguageHelper().findCssIdDefinition(idValue); }
 
-        if ("html".equalsIgnoreCase(lang) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
-            // 1. Check embedded regions in HTML
-            List<HtmlEmbeddedProjector.EmbeddedRegion> regions =
-                    HtmlEmbeddedProjector.findEmbeddedRegions(snapshot.getText());
-            HtmlEmbeddedProjector.EmbeddedRegion region = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-            if (region != null) {
-                if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
-                    TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(snapshot, regions);
-                    if (vCss != null) {
-                        LanguagePlugin.DefinitionProvider cssDef = languageHub.getDefinitionProvider("css");
-                        if (cssDef != null) return firstLocation(cssDef.provideDefinition(vCss, pos, token));
-                    }
-                } else if (region.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                    TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
-                    if (vJs != null) {
-                        LanguagePlugin.DefinitionProvider jsDef = languageHub.getDefinitionProvider("javascript");
-                        if (jsDef != null) return firstLocation(jsDef.provideDefinition(vJs, pos, token));
-                    }
-                }
-            }
-
-            // 2. Check HTML attributes: class="..." or id="..."
-            HtmlAttrSpan span = findHtmlAttributeAtOffset(snapshot.getText(), offset);
-            if (span != null) {
-                if ("class".equalsIgnoreCase(span.name)) {
-                    String className = extractWordAtOffset(span.value, offset - span.valueOffset);
-                    if (className != null && !className.isEmpty()) {
-                        return findCssClassDefinition(className);
-                    }
-                } else if ("id".equalsIgnoreCase(span.name)) {
-                    String idValue = span.value.trim();
-                    if (!idValue.isEmpty()) {
-                        LspLocation jsLoc = findJsIdDefinition(idValue);
-                        if (jsLoc != null) return jsLoc;
-                        return findCssIdDefinition(idValue);
-                    }
-                } else if ("src".equalsIgnoreCase(span.name) || "href".equalsIgnoreCase(span.name)) {
-                    return resolveRelativeFileDefinition(snapshot.getUri(), span.value);
-                }
-            }
-        }
-        return null;
+    @NonNull
+    public List<LspLocation> resolveCrossLanguageReferences(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos, @Nullable CancellationToken token) {
+        return navigationCoordinator.getCrossLanguageHelper().resolveCrossLanguageReferences(snapshot, pos, token);
     }
 
-    @Nullable
-    public LspLocation findCssClassDefinition(@NonNull String className) {
-        String cleanClass = className.startsWith(".") ? className.substring(1) : className;
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        InvertedSymbolIndex invertedIndex = wis.getInvertedIndex();
-
-        // 1. Query candidate files from inverted index
-        Set<String> candidateFiles = invertedIndex.findCandidateFiles(cleanClass);
-        for (String filePath : candidateFiles) {
-            if (filePath.endsWith(".css")) {
-                LspLocation loc = findSelectorInFile(filePath, "." + cleanClass);
-                if (loc != null) return loc;
-            }
-        }
-
-        // 2. Search open documents in DocumentStore
-        for (String openUri : documentStore.getOpenUris()) {
-            if (openUri.endsWith(".css")) {
-                TextSnapshot snap = documentStore.getSnapshot(openUri);
-                if (snap != null) {
-                    LspLocation loc = findSelectorInDocument(openUri, snap.getText(), "." + cleanClass);
-                    if (loc != null) return loc;
-                }
-            }
-        }
-
-        // 3. Search all cached documents in WorkspaceIndexService
-        for (TextSnapshot doc : wis.getDocuments()) {
-            if (doc != null && doc.getUri().endsWith(".css")) {
-                LspLocation loc = findSelectorInDocument(doc.getUri(), doc.getText(), "." + cleanClass);
-                if (loc != null) return loc;
-            }
-        }
-
-        return null;
+    @NonNull public List<LspLocation> collectCrossLanguageReferences(@NonNull String name, boolean isId) {
+        return navigationCoordinator.getCrossLanguageHelper().collectCrossLanguageReferences(name, isId);
     }
 
-    @Nullable
-    public LspLocation findJsIdDefinition(@NonNull String idValue) {
-        String cleanId = idValue.startsWith("#") ? idValue.substring(1) : idValue;
-        String[] patterns = new String[]{
-                "getElementById(\"" + cleanId + "\")",
-                "getElementById('" + cleanId + "')",
-                "getElementById(`" + cleanId + "`)"
-        };
+    @Nullable public static HtmlAttrSpan findHtmlAttributeAtOffset(String text, int offset) { return CrossLanguageNavigationHelper.findHtmlAttributeAtOffset(text, offset); }
+    @Nullable public static String extractWordAtOffset(String text, int relativeOffset) { return CrossLanguageNavigationHelper.extractWordAtOffset(text, relativeOffset); }
+    @Nullable public static String extractCssSelectorAtOffset(String text, int offset) { return CrossLanguageNavigationHelper.extractCssSelectorAtOffset(text, offset); }
+    @Nullable public static LspLocation findSelectorInFile(String filePath, String selector) { return CrossLanguageNavigationHelper.findSelectorInFile(filePath, selector); }
+    @Nullable public static LspLocation findSelectorInDocument(String uri, String content, String selector) { return CrossLanguageNavigationHelper.findSelectorInDocument(uri, content, selector); }
+    @Nullable public static LspLocation findPatternsInText(String uri, String text, String[] patterns) { return CrossLanguageNavigationHelper.findPatternsInText(uri, text, patterns); }
+    @Nullable public static LspLocation resolveRelativeFileDefinition(String baseUri, String relativePath) { return CrossLanguageNavigationHelper.resolveRelativeFileDefinition(baseUri, relativePath); }
+    @Nullable public LspLocation resolveImportDefinition(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos) { return navigationCoordinator.resolveImportDefinition(snapshot, pos); }
+    @Nullable public static String findImportSpecifierOnLine(@NonNull String line, int col) { return NavigationCoordinator.findImportSpecifierOnLine(line, col); }
 
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-
-        // 1. Search open documents
-        for (String openUri : documentStore.getOpenUris()) {
-            if (openUri.endsWith(".js") || openUri.endsWith(".ts")) {
-                TextSnapshot snap = documentStore.getSnapshot(openUri);
-                if (snap != null) {
-                    LspLocation loc = findPatternsInText(openUri, snap.getText(), patterns);
-                    if (loc != null) return loc;
-                }
-            }
-        }
-
-        // 2. Search workspace documents
-        for (TextSnapshot doc : wis.getDocuments()) {
-            String dUri = doc != null ? doc.getUri() : null;
-            if (dUri != null && (dUri.endsWith(".js") || dUri.endsWith(".ts"))) {
-                LspLocation loc = findPatternsInText(dUri, doc.getText(), patterns);
-                if (loc != null) return loc;
-            }
-        }
-
-        return null;
+    @NonNull
+    public List<CodeAction> requestCodeActionSync(@NonNull String uri, @NonNull LspRange range, @NonNull List<Diagnostic> diagnostics, long timeoutMs) {
+        return navigationCoordinator.requestCodeActionSync(uri, range, diagnostics, timeoutMs);
     }
 
-    @Nullable
-    public LspLocation findCssIdDefinition(@NonNull String idValue) {
-        String cleanId = idValue.startsWith("#") ? idValue.substring(1) : idValue;
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        InvertedSymbolIndex invertedIndex = wis.getInvertedIndex();
-
-        Set<String> candidateFiles = invertedIndex.findCandidateFiles(cleanId);
-        for (String filePath : candidateFiles) {
-            if (filePath.endsWith(".css")) {
-                LspLocation loc = findSelectorInFile(filePath, "#" + cleanId);
-                if (loc != null) return loc;
-            }
-        }
-
-        for (String openUri : documentStore.getOpenUris()) {
-            if (openUri.endsWith(".css")) {
-                TextSnapshot snap = documentStore.getSnapshot(openUri);
-                if (snap != null) {
-                    LspLocation loc = findSelectorInDocument(openUri, snap.getText(), "#" + cleanId);
-                    if (loc != null) return loc;
-                }
-            }
-        }
-
-        for (TextSnapshot doc : wis.getDocuments()) {
-            if (doc != null && doc.getUri().endsWith(".css")) {
-                LspLocation loc = findSelectorInDocument(doc.getUri(), doc.getText(), "#" + cleanId);
-                if (loc != null) return loc;
-            }
-        }
-
-        return null;
+    public void requestCodeAction(@NonNull String uri, @NonNull LspRange range, @NonNull List<Diagnostic> diagnostics, @NonNull Callback<List<CodeAction>> cb) {
+        navigationCoordinator.requestCodeAction(uri, range, diagnostics, cb);
     }
 
     @NonNull
-    public List<LspLocation> resolveCrossLanguageReferences(@NonNull TextSnapshot snapshot,
-                                                           @NonNull LspPosition pos,
-                                                           @Nullable CancellationToken token) {
-        int offset = snapshot.toOffset(pos);
-        if (offset < 0) return Collections.emptyList();
-        String text = snapshot.getText();
-        String lang = snapshot.getLanguageId();
-        List<LspLocation> results = new ArrayList<>();
-
-        if ("html".equalsIgnoreCase(lang) || snapshot.getUri().endsWith(".html") || snapshot.getUri().endsWith(".htm")) {
-            // Check embedded region
-            List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
-            HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, offset);
-            if (reg != null) {
-                if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS) {
-                    TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(snapshot, regions);
-                    if (vCss != null) {
-                        LanguagePlugin.ReferencesProvider cssRefs = languageHub.getReferencesProvider("css");
-                        if (cssRefs != null) return cssRefs.provideReferences(vCss, pos, token);
-                    }
-                } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
-                    TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(snapshot, regions);
-                    if (vJs != null) {
-                        LanguagePlugin.ReferencesProvider jsRefs = languageHub.getReferencesProvider("javascript");
-                        if (jsRefs != null) return jsRefs.provideReferences(vJs, pos, token);
-                    }
-                }
-            }
-
-            HtmlAttrSpan span = findHtmlAttributeAtOffset(text, offset);
-            if (span != null) {
-                if ("class".equalsIgnoreCase(span.name)) {
-                    String className = extractWordAtOffset(span.value, offset - span.valueOffset);
-                    if (className != null && !className.isEmpty()) {
-                        results.addAll(collectCrossLanguageReferences(className, false));
-                    }
-                } else if ("id".equalsIgnoreCase(span.name)) {
-                    String idValue = span.value.trim();
-                    if (!idValue.isEmpty()) {
-                        results.addAll(collectCrossLanguageReferences(idValue, true));
-                    }
-                }
-            }
-        } else if ("css".equalsIgnoreCase(lang) || snapshot.getUri().endsWith(".css")) {
-            String word = extractCssSelectorAtOffset(text, offset);
-            if (word != null && !word.isEmpty()) {
-                if (word.startsWith(".")) {
-                    results.addAll(collectCrossLanguageReferences(word.substring(1), false));
-                } else if (word.startsWith("#")) {
-                    results.addAll(collectCrossLanguageReferences(word.substring(1), true));
-                }
-            }
-        }
-
-        return results;
+    public List<CodeAction> generateCodeKeyedQuickFixes(@NonNull String uri, @NonNull TextSnapshot snapshot, @NonNull List<Diagnostic> diagnostics) {
+        return navigationCoordinator.generateCodeKeyedQuickFixes(uri, snapshot, diagnostics);
     }
 
-    @NonNull
-    public List<LspLocation> collectCrossLanguageReferences(@NonNull String name, boolean isId) {
-        List<LspLocation> locations = new ArrayList<>();
-        String cleanName = name.startsWith(".") || name.startsWith("#") ? name.substring(1) : name;
-        if (cleanName.isEmpty()) return locations;
+    @Nullable public TextSnapshot resolveSnapshot(@NonNull String uri) { return documentSync.resolveSnapshot(uri); }
 
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        Set<String> scannedUris = new HashSet<>();
-
-        // 1. Scan open documents in DocumentStore
-        for (String uri : documentStore.getOpenUris()) {
-            TextSnapshot snap = documentStore.getSnapshot(uri);
-            if (snap != null) {
-                collectReferencesInText(uri, snap.getText(), cleanName, isId, locations);
-                scannedUris.add(uri);
-            }
-        }
-
-        // 2. Scan workspace documents
-        for (TextSnapshot doc : wis.getDocuments()) {
-            String dUri = doc != null ? doc.getUri() : null;
-            if (dUri != null && !scannedUris.contains(dUri)) {
-                collectReferencesInText(dUri, doc.getText(), cleanName, isId, locations);
-                scannedUris.add(dUri);
-            }
-        }
-
-        return locations;
+    public void requestDocumentSymbols(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<DocumentSymbol>> cb) {
+        navigationCoordinator.requestDocumentSymbols(uri, token, cb);
     }
 
-    private static void collectReferencesInText(String uri, String text, String name, boolean isId, List<LspLocation> out) {
-        if (text == null || text.isEmpty()) return;
-        int len = text.length();
-
-        if (uri.endsWith(".html") || uri.endsWith(".htm")) {
-            String term = isId ? "id=\"" + name + "\"" : name;
-            int idx = text.indexOf(term);
-            while (idx >= 0 && idx < len) {
-                int startCol = getColumnAtOffset(text, idx);
-                int line = getLineAtOffset(text, idx);
-                out.add(new LspLocation(uri, new LspRange(new LspPosition(line, startCol), new LspPosition(line, startCol + term.length()))));
-                idx = text.indexOf(term, idx + Math.max(1, term.length()));
-            }
-        } else if (uri.endsWith(".css")) {
-            String selector = isId ? "#" + name : "." + name;
-            int idx = text.indexOf(selector);
-            while (idx >= 0 && idx < len) {
-                int startCol = getColumnAtOffset(text, idx);
-                int line = getLineAtOffset(text, idx);
-                out.add(new LspLocation(uri, new LspRange(new LspPosition(line, startCol), new LspPosition(line, startCol + selector.length()))));
-                idx = text.indexOf(selector, idx + Math.max(1, selector.length()));
-            }
-        } else if (uri.endsWith(".js") || uri.endsWith(".ts")) {
-            String pattern = isId ? "getElementById(\"" + name + "\")" : "." + name;
-            int idx = text.indexOf(pattern);
-            while (idx >= 0 && idx < len) {
-                int startCol = getColumnAtOffset(text, idx);
-                int line = getLineAtOffset(text, idx);
-                out.add(new LspLocation(uri, new LspRange(new LspPosition(line, startCol), new LspPosition(line, startCol + pattern.length()))));
-                idx = text.indexOf(pattern, idx + Math.max(1, pattern.length()));
-            }
-        }
-    }
-
-    @Nullable
-    public static HtmlAttrSpan findHtmlAttributeAtOffset(String text, int offset) {
-        if (text == null || offset < 0 || offset >= text.length()) return null;
-
-        int tagStart = text.lastIndexOf('<', offset);
-        if (tagStart < 0) return null;
-        int tagEnd = text.indexOf('>', tagStart);
-        if (tagEnd < 0) tagEnd = text.length();
-        if (offset > tagEnd) return null;
-
-        String tagSub = text.substring(tagStart, tagEnd);
-        Pattern attrPattern = Pattern.compile("([a-zA-Z0-9_-]+)\\s*=\\s*([\"'])(.*?)\\2");
-        Matcher m = attrPattern.matcher(tagSub);
-        while (m.find()) {
-            int attrGlobalStart = tagStart + m.start();
-            int attrGlobalEnd = tagStart + m.end();
-            if (offset >= attrGlobalStart && offset <= attrGlobalEnd) {
-                String attrName = m.group(1);
-                String attrVal = m.group(3);
-                int valOffset = tagStart + m.start(3);
-                return new HtmlAttrSpan(attrName, attrVal, attrGlobalStart, valOffset);
-            }
-        }
-        return null;
-    }
-
-    @Nullable
-    public static String extractWordAtOffset(String text, int relativeOffset) {
-        if (text == null || relativeOffset < 0 || relativeOffset > text.length()) return null;
-        int s = Math.min(relativeOffset, Math.max(0, text.length() - 1));
-        while (s > 0 && Character.isLetterOrDigit(text.charAt(s - 1)) || (s > 0 && (text.charAt(s - 1) == '-' || text.charAt(s - 1) == '_'))) {
-            s--;
-        }
-        int e = Math.min(relativeOffset, text.length());
-        while (e < text.length() && (Character.isLetterOrDigit(text.charAt(e)) || text.charAt(e) == '-' || text.charAt(e) == '_')) {
-            e++;
-        }
-        if (s < e) {
-            return text.substring(s, e);
-        }
-        return null;
-    }
-
-    @Nullable
-    public static String extractCssSelectorAtOffset(String text, int offset) {
-        if (text == null || offset < 0 || offset >= text.length()) return null;
-        int s = offset;
-        while (s > 0 && (Character.isLetterOrDigit(text.charAt(s - 1)) || text.charAt(s - 1) == '-' || text.charAt(s - 1) == '_')) {
-            s--;
-        }
-        if (s > 0 && (text.charAt(s - 1) == '.' || text.charAt(s - 1) == '#')) {
-            s--;
-        }
-        int e = offset;
-        while (e < text.length() && (Character.isLetterOrDigit(text.charAt(e)) || text.charAt(e) == '-' || text.charAt(e) == '_')) {
-            e++;
-        }
-        if (s < e) {
-            return text.substring(s, e);
-        }
-        return null;
-    }
-
-    @Nullable
-    public static LspLocation findSelectorInFile(String filePath, String selector) {
-        try {
-            File f = new File(filePath);
-            if (!f.exists() || !f.isFile()) return null;
-            byte[] bytes = new byte[(int) f.length()];
-            try (FileInputStream fis = new FileInputStream(f)) {
-                int read = fis.read(bytes);
-                if (read <= 0) return null;
-            }
-            String content = new String(bytes, StandardCharsets.UTF_8);
-            return findSelectorInDocument(filePath, content, selector);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    @Nullable
-    public static LspLocation findSelectorInDocument(String uri, String content, String selector) {
-        if (content == null || selector == null || selector.isEmpty()) return null;
-        int idx = content.indexOf(selector);
-        if (idx >= 0) {
-            int line = getLineAtOffset(content, idx);
-            int col = getColumnAtOffset(content, idx);
-            return new LspLocation(uri, new LspRange(new LspPosition(line, col), new LspPosition(line, col + selector.length())));
-        }
-        return null;
-    }
-
-    @Nullable
-    public static LspLocation findPatternsInText(String uri, String text, String[] patterns) {
-        if (text == null || patterns == null) return null;
-        for (String pattern : patterns) {
-            int idx = text.indexOf(pattern);
-            if (idx >= 0) {
-                int line = getLineAtOffset(text, idx);
-                int col = getColumnAtOffset(text, idx);
-                return new LspLocation(uri, new LspRange(new LspPosition(line, col), new LspPosition(line, col + pattern.length())));
-            }
-        }
-        return null;
-    }
-
-    @Nullable
-    public static LspLocation resolveRelativeFileDefinition(String baseUri, String relativePath) {
-        if (baseUri == null || relativePath == null) return null;
-        String cleanPath = relativePath.trim().replace("\"", "").replace("'", "");
-        if (cleanPath.startsWith("http://") || cleanPath.startsWith("https://")) return null;
-
-        String cleanBase = baseUri.startsWith("file://") ? baseUri.substring(7) : baseUri;
-        File baseFile = new File(cleanBase);
-        File parent = baseFile.getParentFile();
-        if (parent != null) {
-            File target = new File(parent, cleanPath);
-            if (target.exists()) {
-                return new LspLocation(target.toURI().toString(), new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Resolves an import specifier at the cursor position to its target file or type definition.
-     * Uses {@link BundlerResolutionProfile} to handle relative paths, extension probing, and bare
-     * npm package imports without directory crawling.
-     */
-    @Nullable
-    public LspLocation resolveImportDefinition(@NonNull TextSnapshot snapshot, @NonNull LspPosition pos) {
-        String lang = snapshot.getLanguageId();
-        boolean isJsOrTs = "javascript".equalsIgnoreCase(lang) || "typescript".equalsIgnoreCase(lang)
-                || "javascriptreact".equalsIgnoreCase(lang) || "typescriptreact".equalsIgnoreCase(lang)
-                || snapshot.getUri().endsWith(".js") || snapshot.getUri().endsWith(".ts")
-                || snapshot.getUri().endsWith(".jsx") || snapshot.getUri().endsWith(".tsx")
-                || snapshot.getUri().endsWith(".mjs") || snapshot.getUri().endsWith(".cjs");
-        if (!isJsOrTs) {
-            return null;
-        }
-
-        if (pos.line < 0 || pos.line >= snapshot.getLineCount()) {
-            return null;
-        }
-
-        String line = snapshot.getLine(pos.line);
-        String specifier = findImportSpecifierOnLine(line, pos.character);
-        if (specifier == null || specifier.trim().isEmpty()) {
-            return null;
-        }
-
-        VirtualFile fromVf = DefaultVirtualFileSystem.getInstance().findFile(snapshot.getUri());
-        if (fromVf == null) {
-            fromVf = VirtualFile.fromPath(snapshot.getUri());
-        }
-
-        BundlerResolutionProfile profile = BundlerResolutionProfile.getInstance();
-        VirtualFile target;
-        boolean isTs = lang.toLowerCase(Locale.ROOT).contains("typescript")
-                || snapshot.getUri().endsWith(".ts")
-                || snapshot.getUri().endsWith(".tsx");
-
-        if (isTs) {
-            target = profile.resolveTypeDefinition(fromVf, specifier);
-            if (target == null) {
-                target = profile.resolveImport(fromVf, specifier);
-            }
-        } else {
-            target = profile.resolveImport(fromVf, specifier);
-            if (target == null) {
-                target = profile.resolveTypeDefinition(fromVf, specifier);
-            }
-        }
-
-        if (target != null && target.exists()) {
-            File jf = target.toJavaFile();
-            String targetUri = jf != null ? jf.getAbsolutePath() : target.getPath();
-            return new LspLocation(targetUri, new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
-        }
-
-        return null;
-    }
-
-    @Nullable
-    public static String findImportSpecifierOnLine(@NonNull String line, int col) {
-        if (line == null) return null;
-        String trimmed = line.trim();
-        boolean hasFrom = line.contains("from ") || line.contains("from\t");
-        boolean isImportExport = trimmed.startsWith("import") || trimmed.startsWith("export")
-                || line.contains("import ") || line.contains("export ")
-                || line.contains("require(") || line.contains("import(");
-        if (!hasFrom && !isImportExport) {
-            return null;
-        }
-
-        List<int[]> quotedRanges = new ArrayList<>();
-        int firstQuote = -1;
-        char quoteChar = 0;
-
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '\'' || c == '"' || c == '`') {
-                if (firstQuote == -1) {
-                    firstQuote = i;
-                    quoteChar = c;
-                } else if (c == quoteChar) {
-                    quotedRanges.add(new int[]{firstQuote, i});
-                    firstQuote = -1;
-                    quoteChar = 0;
-                }
-            }
-        }
-
-        if (quotedRanges.isEmpty()) {
-            return null;
-        }
-
-        // Locate 'from ' or 'from\t' keyword boundary if present
-        int fromIdx = -1;
-        int idx1 = line.indexOf("from ");
-        int idx2 = line.indexOf("from\t");
-        if (idx1 != -1 && idx2 != -1) {
-            fromIdx = Math.min(idx1, idx2);
-        } else if (idx1 != -1) {
-            fromIdx = idx1;
-        } else {
-            fromIdx = idx2;
-        }
-
-        if (fromIdx != -1) {
-            for (int[] r : quotedRanges) {
-                if (r[0] > fromIdx) {
-                    int startQuote = r[0];
-                    int endQuote = r[1];
-                    // If the cursor is on or around 'from <specifier>', return the clean module specifier
-                    int endThreshold = Math.min(line.length(), endQuote + 2);
-                    if (col >= fromIdx && col <= endThreshold) {
-                        return line.substring(startQuote + 1, endQuote);
-                    }
-                    if (col >= startQuote && col <= endQuote + 1) {
-                        return line.substring(startQuote + 1, endQuote);
-                    }
-                    // When the cursor is positioned before 'from', it targets imported symbol names
-                    return null;
-                }
-            }
-        }
-
-        // Handle require(...), import(...), or direct module path imports without 'from'
-        for (int[] r : quotedRanges) {
-            int startQuote = r[0];
-            int endQuote = r[1];
-            if (col >= startQuote && col <= endQuote + 1) {
-                return line.substring(startQuote + 1, endQuote);
-            }
-            if (line.contains("require(") || line.contains("import(")) {
-                int callIdx = line.indexOf("require(");
-                if (callIdx == -1) callIdx = line.indexOf("import(");
-                if (callIdx != -1 && col >= callIdx && col <= endQuote + 1) {
-                    return line.substring(startQuote + 1, endQuote);
-                }
-            }
-            if (trimmed.startsWith("import ") && !line.contains("{")) {
-                int impIdx = line.indexOf("import");
-                if (col >= impIdx && col <= endQuote + 1) {
-                    return line.substring(startQuote + 1, endQuote);
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static int getLineAtOffset(String text, int offset) {
-        int line = 0;
-        int safe = Math.min(offset, text.length());
-        for (int i = 0; i < safe; i++) {
-            if (text.charAt(i) == '\n') line++;
-        }
-        return line;
-    }
-
-    private static int getColumnAtOffset(String text, int offset) {
-        int safe = Math.min(offset, text.length());
-        int lastNewline = text.lastIndexOf('\n', safe - 1);
-        return lastNewline == -1 ? safe : (safe - 1 - lastNewline);
-    }
-
-    /**
-     * Resolves available code actions synchronously for the given range and diagnostic context.
-     * Enriches diagnostic context with cached active diagnostics if data payload is missing.
-     */
-    @NonNull
-    public List<CodeAction> requestCodeActionSync(@NonNull String uri,
-                                                  @NonNull LspRange range,
-                                                  @NonNull List<Diagnostic> diagnostics,
-                                                  long timeoutMs) {
-        TextSnapshot snapshot = resolveSnapshot(uri);
-        if (snapshot == null) {
-            return Collections.emptyList();
-        }
-
-        List<Diagnostic> enrichedDiagnostics = enrichDiagnosticsWithActiveData(uri, diagnostics);
-        List<CodeAction> actions = new ArrayList<>();
-
-        // 1. Generate code-keyed quick fixes from diagnostic payloads without re-parsing
-        actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, enrichedDiagnostics));
-
-        // 2. Query language plugin providers for refactoring intentions and edits
-        LanguagePlugin.CodeActionProvider provider =
-                languageHub.getCodeActionProvider(snapshot.getLanguageId());
-        if (provider != null) {
-            try {
-                List<CodeAction> providerActions = provider.provideCodeActions(snapshot, range, enrichedDiagnostics, null);
-                if (providerActions != null && !providerActions.isEmpty()) {
-                    actions.addAll(providerActions);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-
-        return actions;
-    }
-
-    /**
-     * Requests available code actions for the given range and diagnostic context.
-     * Generates code-keyed quick fixes directly from {@link Diagnostic#code} and
-     * {@link Diagnostic#data} payloads with zero re-parsing.
-     */
-    public void requestCodeAction(@NonNull String uri,
-                                  @NonNull LspRange range,
-                                  @NonNull List<Diagnostic> diagnostics,
-                                  @NonNull Callback<List<CodeAction>> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                List<CodeAction> actions = requestCodeActionSync(uri, range, diagnostics, 150);
-                deliverResult(cb, actions);
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
-    }
-
-    @NonNull
-    private List<Diagnostic> enrichDiagnosticsWithActiveData(@NonNull String uri,
-                                                            @NonNull List<Diagnostic> diagnostics) {
-        if (diagnostics == null || diagnostics.isEmpty()) {
-            return diagnostics != null ? diagnostics : Collections.emptyList();
-        }
-        List<Diagnostic> active = activeDiagnostics.get(DocumentStore.canonicalize(uri));
-        if (active == null || active.isEmpty()) {
-            return diagnostics;
-        }
-        List<Diagnostic> result = new ArrayList<>(diagnostics.size());
-        for (Diagnostic d : diagnostics) {
-            if (d == null) continue;
-            if (d.data != null) {
-                result.add(d);
-                continue;
-            }
-            Diagnostic matched = null;
-            for (Diagnostic act : active) {
-                if (act == null || act.data == null) continue;
-                boolean codeMatch = (d.code != null && d.code.equals(act.code))
-                        || (d.code == null && act.code == null);
-                if (codeMatch) {
-                    if (d.range != null && act.range != null) {
-                        if (d.range.start != null && act.range.start != null
-                                && d.range.start.line == act.range.start.line) {
-                            matched = act;
-                            break;
-                        }
-                    } else {
-                        matched = act;
-                        break;
-                    }
-                }
-            }
-            if (matched != null) {
-                result.add(new Diagnostic(d.range, d.severity, d.code, d.source, d.message, d.tags, matched.data));
-            } else {
-                result.add(d);
-            }
-        }
-        return result;
-    }
-
-    @NonNull
-    private String getSafeString(@NonNull String key, @NonNull String fallbackPattern, Object... args) {
-        return stringProvider.format(key, fallbackPattern, args);
-    }
-
-    /**
-     * Generates targeted code actions from diagnostic codes and data payloads without re-parsing.
-     */
-    @NonNull
-    public List<CodeAction> generateCodeKeyedQuickFixes(@NonNull String uri,
-                                                         @NonNull TextSnapshot snapshot,
-                                                         @NonNull List<Diagnostic> diagnostics) {
-        if (diagnostics == null || diagnostics.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<CodeAction> actions = new ArrayList<>();
-        for (Diagnostic diag : diagnostics) {
-            if (diag == null) continue;
-            String code = diag.code != null ? diag.code : "";
-            Object data = diag.data;
-
-            // 1. JS/TS undeclared variable -> auto-import
-            if ("JS_UNDEFINED_VARIABLE".equals(code) || "ProblemCode.JS_UNDEFINED_VARIABLE".equals(code)) {
-                if (data instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) data;
-                    String missingSymbol = (String) map.get("missingSymbol");
-                    String suggestedModule = (String) map.get("suggestedModule");
-                    if (missingSymbol != null && suggestedModule != null) {
-                        String title = getSafeString(
-                                IdeStringProvider.KEY_QUICK_FIX_ADD_IMPORT,
-                                "Add import { %1$s } from '%2$s'",
-                                missingSymbol,
-                                suggestedModule
-                        );
-                        TextEdit edit = new TextEdit(
-                                new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)),
-                                "import { " + missingSymbol + " } from '" + suggestedModule + "';\n"
-                        );
-                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                    }
-                }
-            }
-            // 2. CSS unknown property -> fuzzy replacement
-            else if ("CSS_UNKNOWN_PROPERTY".equals(code) || "ProblemCode.CSS_UNKNOWN_PROPERTY".equals(code)) {
-                if (data instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) data;
-                    String suggestedProperty = (String) map.get("suggestedProperty");
-                    if (suggestedProperty != null && diag.range != null) {
-                        String title = getSafeString(
-                                IdeStringProvider.KEY_QUICK_FIX_CHANGE_PROPERTY,
-                                "Change to '%1$s'",
-                                suggestedProperty
-                        );
-                        TextEdit edit = new TextEdit(diag.range, suggestedProperty);
-                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                    }
-                }
-            }
-            // 3. Duplicate object key -> removal
-            else if ("JS_DUPLICATE_KEY".equals(code) || "JSON_DUPLICATE_KEY".equals(code)) {
-                if (diag.range != null) {
-                    String key = (data instanceof Map) ? (String) ((Map<?, ?>) data).get("key") : "";
-                    String title = (key != null && !key.isEmpty())
-                            ? getSafeString(IdeStringProvider.KEY_QUICK_FIX_REMOVE_DUPLICATE_KEY, "Remove duplicate key '%1$s'", key)
-                            : "Remove duplicate key";
-                    TextEdit edit = new TextEdit(diag.range, "");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                    actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                }
-            }
-            // 4. HTML unclosed tag -> insert closing tag
-            else if ("HTML_UNCLOSED_TAG".equals(code) || "ProblemCode.HTML_UNCLOSED_TAG".equals(code)) {
-                if (data instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) data;
-                    String tag = (String) map.get("tag");
-                    if (tag != null && !tag.isEmpty()) {
-                        String title = getSafeString(
-                                IdeStringProvider.KEY_QUICK_FIX_INSERT_CLOSING_TAG,
-                                "Insert closing tag </%1$s>",
-                                tag
-                        );
-                        int lineCount = snapshot.getLineCount();
-                        int lastLine = Math.max(0, lineCount - 1);
-                        int lastCol = snapshot.getLine(lastLine).length();
-                        LspRange endRange = new LspRange(new LspPosition(lastLine, lastCol), new LspPosition(lastLine, lastCol));
-                        TextEdit edit = new TextEdit(endRange, "</" + tag + ">\n");
-                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                    }
-                }
-            }
-            // 5. Markdown broken link -> create missing target file
-            else if ("MD_BROKEN_LINK".equals(code) || "ProblemCode.MD_BROKEN_LINK".equals(code)) {
-                if (data instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) data;
-                    String targetPath = (String) map.get("targetPath");
-                    if (targetPath != null && !targetPath.isEmpty()) {
-                        String title = "Create missing file '" + targetPath + "'";
-                        String targetUri = resolveRelativeTargetUri(uri, targetPath);
-                        String fileName = new File(targetPath).getName();
-                        TextEdit edit = new TextEdit(new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)), "# " + fileName + "\n\n");
-                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(targetUri, Collections.singletonList(edit)));
-                        actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                    }
-                }
-            }
-            // 6. JS unreachable code -> remove unreachable statement
-            else if ("JS_UNREACHABLE_CODE".equals(code) && diag.range != null) {
-                String title = "Remove unreachable code";
-                TextEdit edit = new TextEdit(diag.range, "");
-                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                actions.add(new CodeAction(title, CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-            }
-        }
-        return actions;
-    }
-
-    private static String resolveRelativeTargetUri(String baseUri, String relativePath) {
-        String cleanBase = baseUri.startsWith("file://") ? baseUri.substring(7) : baseUri;
-        File baseFile = new File(cleanBase);
-        File parent = baseFile.getParentFile();
-        if (parent != null) {
-            File target = new File(parent, relativePath);
-            return target.toURI().toString();
-        }
-        return new File(relativePath).toURI().toString();
-    }
-
-    // -------------------------------------------------------------------------
-    // Private Helpers
-    // -------------------------------------------------------------------------
-
-    @Nullable
-    public TextSnapshot resolveSnapshot(@NonNull String uri) {
-        String canonicalUri = DocumentStore.canonicalize(uri);
-        if (canonicalUri == null || canonicalUri.isEmpty()) {
-            return null;
-        }
-        TextSnapshot snapshot = documentStore.getSnapshot(canonicalUri);
-        if (snapshot == null) {
-            try {
-                DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
-                VirtualFile vFile = vfs.findFile(canonicalUri);
-                if (vFile == null) {
-                    vFile = VirtualFile.fromPath(canonicalUri);
-                }
-                if (vFile != null && vfs.exists(vFile)) {
-                    CharSequence text = vfs.readText(vFile);
-                    String nameForType = !vFile.getName().isEmpty()
-                            ? vFile.getName()
-                            : new File(canonicalUri).getName();
-                    FileType ft = FileType.fromFileName(nameForType);
-                    String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
-                    // Use version 0 so disk fallbacks never shadow unsaved edits tracked at version >= 1.
-                    snapshot = documentStore.openDocument(canonicalUri, langId, 0, text);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return snapshot;
-    }
-
-    @Nullable
-    private LanguagePlugin.CompletionProvider resolveCompletionProvider(@NonNull TextSnapshot snapshot,
-                                                                        @NonNull String uri) {
-        LanguagePlugin.CompletionProvider provider =
-                languageHub.getCompletionProvider(snapshot.getLanguageId());
-        if (provider == null) {
-            LanguagePlugin plugin = languageHub.getPluginForUri(uri);
-            if (plugin != null) {
-                provider = languageHub.getCompletionProvider(plugin.getLanguageId());
-            }
-        }
-        return provider;
-    }
-
-    /**
-     * Requests hierarchical document symbol outlines for the specified document, walking AST
-     * structures for JavaScript, TypeScript, HTML, and CSS documents.
-     */
-    public void requestDocumentSymbols(@NonNull String uri,
-                                       @Nullable CancellationToken token,
-                                       @NonNull Callback<List<DocumentSymbol>> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                LanguagePlugin.DocumentSymbolProvider provider =
-                        languageHub.getDocumentSymbolProvider(snapshot.getLanguageId());
-                if (provider == null) {
-                    LanguagePlugin plugin = languageHub.getPluginForUri(uri);
-                    if (plugin != null) {
-                        provider = languageHub.getDocumentSymbolProvider(plugin.getLanguageId());
-                    }
-                }
-
-                if (provider != null) {
-                    List<DocumentSymbol> symbols = provider.provideDocumentSymbols(snapshot, token);
-                    if (token != null && token.isCancelled()) return;
-                    deliverResult(cb, symbols != null ? symbols : Collections.emptyList());
-                } else {
-                    deliverResult(cb, Collections.emptyList());
-                }
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
-    }
-
-    public void requestDocumentSymbols(@NonNull String uri,
-                                       @NonNull Callback<List<DocumentSymbol>> cb) {
+    public void requestDocumentSymbols(@NonNull String uri, @NonNull Callback<List<DocumentSymbol>> cb) {
         requestDocumentSymbols(uri, null, cb);
     }
 
-    /**
-     * Requests code folding ranges for the specified document, calculating
-     * foldable code, element, and comment spans for JavaScript, TypeScript, HTML, and CSS documents.
-     */
-    public void requestFoldingRanges(@NonNull String uri,
-                                     @NonNull Callback<List<FoldingRange>> cb) {
+    public void requestFoldingRanges(@NonNull String uri, @NonNull Callback<List<FoldingRange>> cb) {
         requestFoldingRanges(uri, null, cb);
     }
 
-    public void requestFoldingRanges(@NonNull String uri,
-                                     @Nullable CancellationToken token,
-                                     @NonNull Callback<List<FoldingRange>> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                if (token != null && token.isCancelled()) return;
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-
-                LanguagePlugin.FoldingRangeProvider provider =
-                        languageHub.getFoldingRangeProvider(snapshot.getLanguageId());
-                if (provider == null) {
-                    LanguagePlugin plugin = languageHub.getPluginForUri(uri);
-                    if (plugin != null) {
-                        provider = languageHub.getFoldingRangeProvider(plugin.getLanguageId());
-                    }
-                }
-
-                if (provider != null) {
-                    List<FoldingRange> ranges = provider.provideFoldingRanges(snapshot, token);
-                    if (token != null && token.isCancelled()) return;
-                    deliverResult(cb, ranges != null ? ranges : Collections.emptyList());
-                } else {
-                    deliverResult(cb, Collections.emptyList());
-                }
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
+    public void requestFoldingRanges(@NonNull String uri, @Nullable CancellationToken token, @NonNull Callback<List<FoldingRange>> cb) {
+        navigationCoordinator.requestFoldingRanges(uri, token, cb);
     }
 
-    /**
-     * Requests document formatting edits for the specified document.
-     */
-    public void requestFormatting(@NonNull String uri,
-                                  @NonNull FormattingOptions options,
-                                  @NonNull Callback<List<TextEdit>> cb) {
-        scheduler.runOnCpu(() -> {
-            try {
-                TextSnapshot snapshot = resolveSnapshot(uri);
-                if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
-                    return;
-                }
-                String langId = snapshot.getLanguageId();
-                if ("plaintext".equalsIgnoreCase(langId)) {
-                    langId = languageHub.resolveLanguageId(uri);
-                }
-                LspServer server = languageHub.getOrStartServer(langId);
-                if (server != null && server.isReady()) {
-                    List<TextEdit> edits = server.formatting(
-                            new DocumentFormattingParams(new TextDocumentIdentifier(snapshot.getUri()), options),
-                            null
-                    );
-                    deliverResult(cb, edits != null ? edits : Collections.emptyList());
-                } else {
-                    deliverResult(cb, Collections.emptyList());
-                }
-            } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
-            }
-        });
-    }
-
-    private <T> void deliverResult(@NonNull Callback<T> callback, @Nullable T result) {
-        scheduler.runOnMain(() -> callback.onResult(result));
-    }
-
-    private <T> void deliverError(@NonNull Callback<T> callback, @Nullable String message) {
-        scheduler.runOnMain(() -> callback.onError(message));
+    public void requestFormatting(@NonNull String uri, @NonNull FormattingOptions options, @NonNull Callback<List<TextEdit>> cb) {
+        navigationCoordinator.requestFormatting(uri, options, cb);
     }
 }

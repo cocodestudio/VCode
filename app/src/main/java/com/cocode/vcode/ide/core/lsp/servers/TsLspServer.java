@@ -168,55 +168,17 @@ public final class TsLspServer implements LspServer {
 
     @Override
     public void didOpen(TextDocumentItem document) {
-        if (document == null || document.uri == null) return;
-        TextSnapshot doc = new TextSnapshot(document.uri, document.version, "typescript", document.text);
-        openDocs.put(document.uri, doc);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocument(doc);
-        }
+        LspServerSupport.applyDidOpen(document, "typescript", openDocs);
     }
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> changes) {
-        if (document == null || document.uri == null || changes == null) return;
-        TextSnapshot existing = getDocument(document.uri);
-        String currentText = existing != null ? existing.getText() : "";
-
-        for (TextDocumentContentChangeEvent change : changes) {
-            if (change.range != null && existing != null) {
-                int startOff = existing.toOffset(change.range.start);
-                int endOff = existing.toOffset(change.range.end);
-                if (startOff >= 0 && endOff >= startOff && endOff <= currentText.length()) {
-                    currentText = currentText.substring(0, startOff)
-                            + (change.text != null ? change.text : "")
-                            + currentText.substring(endOff);
-                } else {
-                    currentText = change.text != null ? change.text : "";
-                }
-            } else {
-                currentText = change.text != null ? change.text : "";
-            }
-        }
-
-        TextSnapshot updated = new TextSnapshot(document.uri, document.version, "typescript", currentText);
-        openDocs.put(document.uri, updated);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocumentSnapshot(document.uri, updated.getText(), "typescript");
-        }
+        LspServerSupport.applyDidChange(document, changes, "typescript", openDocs, projectIndex, false);
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
-        if (document == null || document.uri == null) return;
-        TextSnapshot doc = getDocument(document.uri);
-        if (doc != null) {
-            WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-            if (wis != null) {
-                wis.updateDocument(doc);
-            }
-        }
+        LspServerSupport.applyDidSave(document, "typescript", openDocs, projectIndex);
     }
 
     @Override
@@ -226,31 +188,7 @@ public final class TsLspServer implements LspServer {
     }
 
     private TextSnapshot getDocument(String uri) {
-        if (uri == null) return null;
-        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
-        if (doc != null) return doc;
-        doc = openDocs.get(uri);
-        if (doc != null) return doc;
-        if (projectIndex != null) {
-            doc = projectIndex.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            doc = wis.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        try {
-            File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
-            if (f.exists() && f.isFile()) {
-                String text = FileUtils.readFile(f);
-                if (text != null) {
-                    return new TextSnapshot(uri, 1, "typescript", text);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return LspServerSupport.resolveDocument(uri, "typescript", openDocs, projectIndex);
     }
 
     // -------------------------------------------------------------------------
@@ -1196,33 +1134,18 @@ public final class TsLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     private static LspRange toModelRange(TextSnapshot doc, int startOffset, int endOffset) {
-        int len = doc.getText().length();
-        int s = Math.max(0, Math.min(startOffset, len));
-        int e = Math.max(s, Math.min(endOffset, len));
-        return doc.toRange(s, e);
+        return LspServerSupport.toModelRange(doc, startOffset, endOffset);
     }
 
     private static String extractWord(String text, int offset) {
-        if (text == null || offset < 0 || offset > text.length()) return "";
-        int start = Math.min(offset, text.length() - 1);
-        while (start > 0 && isWordChar(text.charAt(start - 1))) start--;
-        int end = offset;
-        while (end < text.length() && isWordChar(text.charAt(end))) end++;
-        return start < end ? text.substring(start, end) : "";
+        return LspServerSupport.extractWord(text, offset);
     }
 
     private static boolean isWordChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+        return LspServerSupport.isWordChar(c);
     }
 
     private static DiagnosticSeverity mapSeverity(Problem.Severity severity) {
-        if (severity == null) return DiagnosticSeverity.INFORMATION;
-        switch (severity) {
-            case ERROR: return DiagnosticSeverity.ERROR;
-            case WARNING: return DiagnosticSeverity.WARNING;
-            case INFO:
-            default:
-                return DiagnosticSeverity.INFORMATION;
-        }
+        return LspServerSupport.mapSeverity(severity);
     }
 }

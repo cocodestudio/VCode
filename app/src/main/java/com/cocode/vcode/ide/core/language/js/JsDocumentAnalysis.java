@@ -14,13 +14,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Immutable per-document syntactic and semantic analysis state.
+ * Immutable per-document syntactic and semantic analysis snapshot.
  *
  * Encapsulates the lexical scope hierarchy, inferred variable types, object shape
  * definitions, script mode, and embedded HTML symbol scopes for a specific revision
- * of a document. Thread-safe internal concurrent structures permit progressive,
- * lazy type refinement during dot-completion without causing races or corrupting
- * state across concurrent completion workers.
+ * of a document. All collections are sealed at construction and verified via
+ * {@link #freeze()} / {@link #isFrozen()} before cache publication so concurrent
+ * completion workers can never mutate published state.
  */
 public final class JsDocumentAnalysis {
 
@@ -41,8 +41,8 @@ public final class JsDocumentAnalysis {
     );
 
     private final ScopeTree scopeTree;
-    private final ConcurrentHashMap<String, String> varTypeMap;
-    private final ConcurrentHashMap<String, List<String>> bufferObjectShapes;
+    private final Map<String, String> varTypeMap;
+    private final Map<String, List<String>> bufferObjectShapes;
     private final boolean classicScriptMode;
     private final List<CompletionItem> scopedHtmlSymbols;
     private final List<CompletionItem> scopedHtmlIds;
@@ -53,10 +53,11 @@ public final class JsDocumentAnalysis {
     private final List<CompletionItem> genericSymbols;
     private final int textHash;
     private final int textLength;
+    private volatile boolean frozen;
 
     public JsDocumentAnalysis(@Nullable ScopeTree scopeTree,
-                              @NonNull ConcurrentHashMap<String, String> varTypeMap,
-                              @NonNull ConcurrentHashMap<String, List<String>> bufferObjectShapes,
+                              @NonNull Map<String, String> varTypeMap,
+                              @NonNull Map<String, List<String>> bufferObjectShapes,
                               boolean classicScriptMode,
                               @Nullable List<CompletionItem> scopedHtmlSymbols,
                               @Nullable List<CompletionItem> scopedHtmlIds,
@@ -68,8 +69,15 @@ public final class JsDocumentAnalysis {
                               int textHash,
                               int textLength) {
         this.scopeTree = scopeTree;
-        this.varTypeMap = varTypeMap;
-        this.bufferObjectShapes = bufferObjectShapes;
+        this.varTypeMap = Collections.unmodifiableMap(new ConcurrentHashMap<>(varTypeMap));
+        Map<String, List<String>> sealedShapes = new ConcurrentHashMap<>();
+        for (Map.Entry<String, List<String>> entry : bufferObjectShapes.entrySet()) {
+            List<String> keys = entry.getValue();
+            if (keys != null) {
+                sealedShapes.put(entry.getKey(), Collections.unmodifiableList(new ArrayList<>(keys)));
+            }
+        }
+        this.bufferObjectShapes = Collections.unmodifiableMap(sealedShapes);
         this.classicScriptMode = classicScriptMode;
         this.scopedHtmlSymbols = scopedHtmlSymbols != null
                 ? Collections.unmodifiableList(new ArrayList<>(scopedHtmlSymbols))
@@ -90,6 +98,21 @@ public final class JsDocumentAnalysis {
                 : Collections.emptyList();
         this.textHash = textHash;
         this.textLength = textLength;
+        this.frozen = true;
+    }
+
+    /**
+     * Explicitly seals this analysis snapshot prior to cache publication. Idempotent because
+     * all backing collections are copied and wrapped as unmodifiable on construction.
+     */
+    @NonNull
+    public JsDocumentAnalysis freeze() {
+        this.frozen = true;
+        return this;
+    }
+
+    public boolean isFrozen() {
+        return frozen;
     }
 
     @Nullable
@@ -99,11 +122,6 @@ public final class JsDocumentAnalysis {
 
     @NonNull
     public Map<String, String> getVarTypeMap() {
-        return Collections.unmodifiableMap(varTypeMap);
-    }
-
-    @NonNull
-    ConcurrentHashMap<String, String> getVarTypeMapInternal() {
         return varTypeMap;
     }
 
@@ -113,21 +131,8 @@ public final class JsDocumentAnalysis {
         return varTypeMap.get(name);
     }
 
-    public void putVarType(@NonNull String name, @NonNull String type) {
-        varTypeMap.put(name, type);
-    }
-
-    public void putVarTypeIfAbsent(@NonNull String name, @NonNull String type) {
-        varTypeMap.putIfAbsent(name, type);
-    }
-
     @NonNull
     public Map<String, List<String>> getBufferObjectShapes() {
-        return Collections.unmodifiableMap(bufferObjectShapes);
-    }
-
-    @NonNull
-    ConcurrentHashMap<String, List<String>> getBufferObjectShapesInternal() {
         return bufferObjectShapes;
     }
 
@@ -135,10 +140,6 @@ public final class JsDocumentAnalysis {
     public List<String> getBufferObjectShape(@Nullable String objectName) {
         if (objectName == null) return null;
         return bufferObjectShapes.get(objectName);
-    }
-
-    public void putBufferObjectShape(@NonNull String objectName, @NonNull List<String> keys) {
-        bufferObjectShapes.put(objectName, Collections.unmodifiableList(new ArrayList<>(keys)));
     }
 
     public boolean isClassicScriptMode() {

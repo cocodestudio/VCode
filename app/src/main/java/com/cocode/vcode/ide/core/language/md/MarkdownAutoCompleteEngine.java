@@ -5,6 +5,7 @@ import android.content.Context;
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.completion.staticdata.TwoTierIndex;
+import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -433,7 +434,7 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        Collections.sort(result, (a, b) -> Integer.compare(b.getSortScore(), a.getSortScore()));
+        CompletionRanker.sortByRank(result);
         if (result.size() > MAX_SUGGESTIONS) {
             return new ArrayList<>(result.subList(0, MAX_SUGGESTIONS));
         }

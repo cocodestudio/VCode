@@ -42,6 +42,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -699,6 +700,7 @@ public class EditorViewModel extends ViewModel {
 
             java.util.Set<String> missingPaths = new java.util.HashSet<>();
             java.util.Map<String, String> updatedContent = new java.util.HashMap<>();
+            java.util.Map<String, String> expectedDocContent = new java.util.HashMap<>();
 
             for (EditorFile doc : currentDocs) {
                 if (doc.isVirtual()) continue;
@@ -715,11 +717,15 @@ public class EditorViewModel extends ViewModel {
                     long diskSize = fileOnDisk.length();
 
                     try {
+                        String currentDocContent = doc.getContent();
                         String diskContent = com.cocode.vcode.ide.utils.FileUtils.readFile(fileOnDisk);
                         doc.setLastDiskModified(diskMod);
                         doc.setLastDiskSize(diskSize);
-                        if (!diskContent.equals(doc.getContent()) || (forceReload && doc.isDirty())) {
+                        boolean matches = !forceReload
+                                && FileUtils.matchesDiskContent(fileOnDisk, diskContent, currentDocContent);
+                        if (!matches || (forceReload && doc.isDirty())) {
                             updatedContent.put(fileOnDisk.getAbsolutePath(), diskContent);
+                            expectedDocContent.put(fileOnDisk.getAbsolutePath(), currentDocContent);
                         }
                     } catch (Exception ignored) {
                     }
@@ -749,6 +755,12 @@ public class EditorViewModel extends ViewModel {
                             actuallyAltered = true;
                         } else {
                             if (updatedContent.containsKey(path)) {
+                                // Re-check on main thread so edits made while the IO read was in flight are never overwritten.
+                                boolean forceReload = isForceReloadTarget(doc.getFile(), forceReloadCanonicalPaths);
+                                String captured = expectedDocContent.get(path);
+                                if (!forceReload && (doc.isDirty() || !Objects.equals(doc.getContent(), captured))) {
+                                    continue;
+                                }
                                 doc.setContent(updatedContent.get(path));
                                 doc.markSaved();
                                 actuallyAltered = true;

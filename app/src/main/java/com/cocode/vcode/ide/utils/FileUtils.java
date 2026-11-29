@@ -66,6 +66,59 @@ public class FileUtils {
     }
 
     /**
+     * Reads UTF-8 text from disk with LF normalization while preserving any trailing newline.
+     */
+    public static String readFileExact(File file) throws IOException {
+        if (file == null || !file.exists()) throw new IOException("File not found: " + file);
+        long length = file.length();
+        int initialCapacity = (length > 0 && length <= (16 * 1024 * 1024)) ? (int) length : 16;
+        StringBuilder sb = new StringBuilder(initialCapacity);
+        try (InputStreamReader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
+            char[] buf = new char[4096];
+            int n;
+            boolean pendingCr = false;
+            while ((n = reader.read(buf)) != -1) {
+                for (int i = 0; i < n; i++) {
+                    char c = buf[i];
+                    if (pendingCr) {
+                        if (c == '\n') {
+                            sb.append('\n');
+                            pendingCr = false;
+                            continue;
+                        }
+                        sb.append('\n');
+                        pendingCr = false;
+                    }
+                    if (c == '\r') {
+                        pendingCr = true;
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+            if (pendingCr) {
+                sb.append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Returns true when {@code inMemoryContent} still matches what is on disk.
+     *
+     * <p>{@link #readFile(File)} strips a single trailing newline while {@link #writeFile(File, String)}
+     * writes the buffer verbatim; checking {@link #readFileExact(File)} on mismatch avoids
+     * spurious external-reload events right after an auto-save of a trailing-newline buffer.
+     */
+    public static boolean matchesDiskContent(File file, String readFileContent, String inMemoryContent)
+            throws IOException {
+        if (readFileContent != null && readFileContent.equals(inMemoryContent)) {
+            return true;
+        }
+        return readFileExact(file).equals(inMemoryContent);
+    }
+
+    /**
      * Determines whether two File objects point to the same physical file on disk,
      * comparing canonical paths when possible and falling back to absolute paths.
      */

@@ -159,68 +159,17 @@ public final class JsLspServer implements LspServer {
 
     @Override
     public void didOpen(TextDocumentItem document) {
-        if (document == null || document.uri == null) return;
-        String langId = document.languageId != null ? document.languageId : "javascript";
-        TextSnapshot doc = new TextSnapshot(document.uri, document.version, langId, document.text);
-        openDocs.put(document.uri, doc);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocument(doc);
-        }
+        LspServerSupport.applyDidOpen(document, "javascript", openDocs);
     }
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> contentChanges) {
-        if (document == null || document.uri == null || contentChanges == null) return;
-        TextSnapshot existing = DocumentStore.getInstance().getSnapshot(document.uri);
-        if (existing != null) {
-            openDocs.put(document.uri, existing);
-            WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-            if (wis != null) {
-                wis.updateDocumentSnapshot(document.uri, existing.getText(), "javascript");
-            }
-            return;
-        }
-
-        TextSnapshot prev = openDocs.get(document.uri);
-        String currentText = prev != null ? prev.getText() : "";
-
-        for (TextDocumentContentChangeEvent change : contentChanges) {
-            if (change.range == null) {
-                currentText = change.text != null ? change.text : "";
-            } else if (prev != null) {
-                int startOffset = prev.toOffset(change.range.start);
-                int endOffset = prev.toOffset(change.range.end);
-                if (startOffset >= 0 && endOffset >= startOffset && endOffset <= currentText.length()) {
-                    currentText = currentText.substring(0, startOffset)
-                            + (change.text != null ? change.text : "")
-                            + currentText.substring(endOffset);
-                } else {
-                    currentText = change.text != null ? change.text : "";
-                }
-            } else {
-                currentText = change.text != null ? change.text : "";
-            }
-        }
-
-        TextSnapshot updated = new TextSnapshot(document.uri, document.version, "javascript", currentText);
-        openDocs.put(document.uri, updated);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocumentSnapshot(document.uri, updated.getText(), "javascript");
-        }
+        LspServerSupport.applyDidChange(document, contentChanges, "javascript", openDocs, projectIndex, true);
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
-        if (document == null || document.uri == null) return;
-        TextSnapshot doc = getDocument(document.uri);
-        if (doc != null) {
-            WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-            if (wis != null) {
-                wis.updateDocument(doc);
-            }
-        }
+        LspServerSupport.applyDidSave(document, "javascript", openDocs, projectIndex);
     }
 
     @Override
@@ -230,31 +179,7 @@ public final class JsLspServer implements LspServer {
     }
 
     private TextSnapshot getDocument(String uri) {
-        if (uri == null) return null;
-        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
-        if (doc != null) return doc;
-        doc = openDocs.get(uri);
-        if (doc != null) return doc;
-        if (projectIndex != null) {
-            doc = projectIndex.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            doc = wis.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        try {
-            File f = new File(uri.startsWith("file://") ? uri.substring(7) : uri);
-            if (f.exists() && f.isFile()) {
-                String text = FileUtils.readFile(f);
-                if (text != null) {
-                    return new TextSnapshot(uri, 1, "javascript", text);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return LspServerSupport.resolveDocument(uri, "javascript", openDocs, projectIndex);
     }
 
     // -------------------------------------------------------------------------
@@ -292,7 +217,7 @@ public final class JsLspServer implements LspServer {
         int offset = pos != null ? doc.toOffset(pos) : docText.length();
         if (offset < 0) offset = docText.length();
 
-        String cleanPath = canonicalize(doc.getUri());
+        String cleanPath = LspServerSupport.canonicalize(doc.getUri());
         File resolvedFile = (overrideCtx != null && overrideCtx.getCurrentFile() != null)
                 ? overrideCtx.getCurrentFile()
                 : (cleanPath != null ? new File(cleanPath) : null);
@@ -311,7 +236,7 @@ public final class JsLspServer implements LspServer {
         for (CompletionItem item : suggestions) {
             if (token != null && token.isCancelled()) break;
             if (item == null) continue;
-            out.add(item.withResolvedTextEdit(doc, offset, CompletionItem.mapKind(item.getType()), null, null));
+            out.add(item.withResolvedTextEdit(doc, offset, LspServerSupport.mapCompletionKind(item.getType()), null, null));
         }
         return out;
     }
@@ -1706,34 +1631,15 @@ public final class JsLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     private static String extractWord(String text, int offset) {
-        if (text == null || offset < 0 || offset > text.length()) return "";
-        int start = Math.min(offset, text.length() - 1);
-        while (start > 0 && isWordChar(text.charAt(start - 1))) start--;
-        int end = offset;
-        while (end < text.length() && isWordChar(text.charAt(end))) end++;
-        return start < end ? text.substring(start, end) : "";
+        return LspServerSupport.extractWord(text, offset);
     }
 
     private static boolean isWordChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+        return LspServerSupport.isWordChar(c);
     }
 
     private static boolean isSameUri(String u1, String u2) {
-        if (u1 == null || u2 == null) return false;
-        if (u1.equals(u2)) return true;
-        String c1 = canonicalize(u1);
-        String c2 = canonicalize(u2);
-        return c1 != null && c1.equals(c2);
-    }
-
-    private static String canonicalize(String uri) {
-        if (uri == null) return null;
-        String clean = uri.startsWith("file://") ? uri.substring(7) : uri;
-        try {
-            return new File(clean).getAbsolutePath();
-        } catch (Exception e) {
-            return clean;
-        }
+        return LspServerSupport.isSameUri(u1, u2);
     }
 
     private static String getVarKindPrefix(JsSyntaxTree tree, int nodeIndex, String source) {

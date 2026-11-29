@@ -151,66 +151,17 @@ public final class HtmlLspServer implements LspServer {
 
     @Override
     public void didOpen(TextDocumentItem document) {
-        if (document == null || document.uri == null) return;
-        String langId = document.languageId != null ? document.languageId : "html";
-        TextSnapshot doc = new TextSnapshot(document.uri, document.version, langId, document.text);
-        openDocs.put(document.uri, doc);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocument(doc);
-        }
+        LspServerSupport.applyDidOpen(document, "html", openDocs);
     }
 
     @Override
     public void didChange(VersionedTextDocumentIdentifier document, List<TextDocumentContentChangeEvent> contentChanges) {
-        if (document == null || document.uri == null || contentChanges == null) return;
-        TextSnapshot existing = DocumentStore.getInstance().getSnapshot(document.uri);
-        if (existing != null) {
-            openDocs.put(document.uri, existing);
-            WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-            if (wis != null) {
-                wis.updateDocument(existing);
-            }
-            return;
-        }
-
-        TextSnapshot prev = openDocs.get(document.uri);
-        String currentText = prev != null ? prev.getText() : "";
-
-        for (TextDocumentContentChangeEvent change : contentChanges) {
-            if (change.range == null) {
-                currentText = change.text;
-            } else if (prev != null) {
-                int startOffset = prev.toOffset(change.range.start);
-                int endOffset = prev.toOffset(change.range.end);
-                if (startOffset >= 0 && endOffset >= startOffset && endOffset <= currentText.length()) {
-                    currentText = currentText.substring(0, startOffset) + change.text + currentText.substring(endOffset);
-                } else {
-                    currentText = change.text;
-                }
-            } else {
-                currentText = change.text;
-            }
-        }
-
-        TextSnapshot updated = new TextSnapshot(document.uri, document.version, "html", currentText);
-        openDocs.put(document.uri, updated);
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            wis.updateDocument(updated);
-        }
+        LspServerSupport.applyDidChange(document, contentChanges, "html", openDocs, projectIndex, true);
     }
 
     @Override
     public void didSave(TextDocumentIdentifier document) {
-        if (document == null || document.uri == null) return;
-        TextSnapshot doc = getDocument(document.uri);
-        if (doc != null) {
-            WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-            if (wis != null) {
-                wis.updateDocument(doc);
-            }
-        }
+        LspServerSupport.applyDidSave(document, "html", openDocs, projectIndex);
     }
 
     @Override
@@ -220,31 +171,7 @@ public final class HtmlLspServer implements LspServer {
     }
 
     private TextSnapshot getDocument(String uri) {
-        if (uri == null) return null;
-        TextSnapshot doc = DocumentStore.getInstance().getSnapshot(uri);
-        if (doc != null) return doc;
-        doc = openDocs.get(uri);
-        if (doc != null) return doc;
-        if (projectIndex != null) {
-            doc = projectIndex.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        WorkspaceIndexService wis = WorkspaceIndexService.getInstance();
-        if (wis != null) {
-            doc = wis.getDocument(uri);
-            if (doc != null) return doc;
-        }
-        try {
-            File f = uriToFile(uri);
-            if (f != null && f.exists() && f.isFile()) {
-                String text = FileUtils.readFile(f);
-                if (text != null) {
-                    return new TextSnapshot(uri, 1, "html", text);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return LspServerSupport.resolveDocument(uri, "html", openDocs, projectIndex);
     }
 
     // -------------------------------------------------------------------------
@@ -981,17 +908,7 @@ public final class HtmlLspServer implements LspServer {
     // -------------------------------------------------------------------------
 
     public static File uriToFile(String uri) {
-        if (uri == null || uri.trim().isEmpty()) return null;
-        String path = uri.trim();
-        if (path.startsWith("file:///")) {
-            path = path.substring(7);
-            if (path.length() > 2 && path.charAt(0) == '/' && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
-                path = path.substring(1);
-            }
-        } else if (path.startsWith("file://")) {
-            path = path.substring(7);
-        }
-        return new File(path);
+        return LspServerSupport.uriToFile(uri);
     }
 
     private static String stripQuotes(String str) {

@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.autocomplete;
 
 import android.content.Context;
 
+import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
@@ -39,7 +40,7 @@ public abstract class AutoCompleteEngine {
     /**
      * Maximum number of suggestions shown in the popup.
      */
-    protected static final int MAX_SUGGESTIONS = 35;
+    protected static final int MAX_SUGGESTIONS = CompletionRanker.DEFAULT_MAX_SUGGESTIONS;
 
     protected final Context context;
     protected File currentFile;
@@ -537,151 +538,12 @@ public abstract class AutoCompleteEngine {
         return 0;
     }
 
-    /**
-     * Performs fuzzy matching and score-based ranking against a candidate list.
-     *
-     * <p>Scoring tiers (higher = better):
-     * <ol>
-     *   <li>Exact full match</li>
-     *   <li>Prefix match (starts with query)</li>
-     *   <li>Word-boundary / CamelCase hit match</li>
-     *   <li>Fuzzy subsequence match with consecutive-run and boundary bonuses</li>
-     * </ol>
-     * <p>
-     * Results are sorted descending by (sortScore + typePriority) then returned up to MAX_SUGGESTIONS.
-     */
     protected List<CompletionItem> fuzzyFilter(List<CompletionItem> all, String prefix) {
-        if (all == null) return new ArrayList<>();
-
-        // Empty prefix → return top items ordered by proximity boost
-        if (prefix == null || prefix.isEmpty()) {
-            List<CompletionItem> copy = new ArrayList<>(all);
-            for (CompletionItem item : copy) item.setSortScore(item.getProximityBoost());
-            Collections.sort(copy, (a, b) -> {
-                int scoreDiff = b.getSortScore() - a.getSortScore();
-                if (scoreDiff != 0) return scoreDiff;
-                return b.getTypePriority() - a.getTypePriority();
-            });
-            return copy.size() > MAX_SUGGESTIONS ? copy.subList(0, MAX_SUGGESTIONS) : copy;
-        }
-
-        String lowerPrefix = prefix.toLowerCase();
-        List<CompletionItem> matched = new ArrayList<>();
-
-        for (CompletionItem item : all) {
-            if (item.getLabel() == null) continue;
-            // Skip raw word completions that merely mirror the already typed prefix
-            if ("Word".equals(item.getDetail()) && item.getLabel().equalsIgnoreCase(prefix)) {
-                continue;
-            }
-            int score = computeFuzzyScore(item.getLabel(), lowerPrefix);
-            if (item.getFilterText() != null && !item.getFilterText().isEmpty()) {
-                int filterScore = computeFuzzyScore(item.getFilterText(), lowerPrefix);
-                if (filterScore > score) {
-                    score = filterScore;
-                }
-            }
-            if (score > 0) {
-                int totalScore = score + item.getProximityBoost();
-                item.setSortScore(totalScore);
-                matched.add(item);
-            }
-        }
-
-        // Stable sort: higher score first, with type priority tie-breaker
-        Collections.sort(matched, (a, b) -> {
-            int scoreDiff = b.getSortScore() - a.getSortScore();
-            if (scoreDiff != 0) return scoreDiff;
-            return b.getTypePriority() - a.getTypePriority();
-        });
-
-        return matched.size() > MAX_SUGGESTIONS ? matched.subList(0, MAX_SUGGESTIONS) : matched;
+        return CompletionRanker.filterAndRank(all, prefix, MAX_SUGGESTIONS);
     }
 
-    /**
-     * Computes a fuzzy match score between a candidate label and a lowercase query prefix.
-     * Returns 0 if the query is not a subsequence of the label (no match).
-     *
-     * <p>Scoring bonuses:
-     * <ul>
-     *   <li>+100 exact full match</li>
-     *   <li>+80  prefix match (label starts with query)</li>
-     *   <li>+60  word-boundary prefix (e.g. query="log" matches "console.log")</li>
-     *   <li>+40  consecutive character run of length ≥ 2</li>
-     *   <li>+10  each word-boundary or CamelCase hit</li>
-     *   <li>+5   consecutive run continuation</li>
-     *   <li>-3   each non-consecutive gap character (distance penalty)</li>
-     * </ul>
-     */
     public static int computeFuzzyScore(String label, String lowerQuery) {
-        if (label == null || lowerQuery == null || lowerQuery.isEmpty()) return 0;
-
-        String lowerLabel = label.toLowerCase();
-        int queryLen = lowerQuery.length();
-        int labelLen = lowerLabel.length();
-
-        // Exact match
-        if (lowerLabel.equals(lowerQuery)) return 825;
-
-        // Prefix match
-        if (lowerLabel.startsWith(lowerQuery)) {
-            // Prefer shorter labels (more precise match)
-            return 800 - (labelLen - queryLen);
-        }
-
-        // Word-boundary prefix (e.g. "log" matching "console.log")
-        for (int i = 1; i < labelLen; i++) {
-            char prev = label.charAt(i - 1);
-            char curr = label.charAt(i);
-            boolean isBoundary = prev == '.' || prev == '_' || prev == '-' || prev == ' '
-                    || (Character.isLowerCase(prev) && Character.isUpperCase(curr));
-            if (isBoundary && lowerLabel.startsWith(lowerQuery, i)) {
-                return 600 - i; // Earlier boundary hit → higher score
-            }
-        }
-
-        // Fuzzy subsequence with bonuses
-        int qi = 0; // query index
-        int score = 0;
-        int consecutive = 0;
-        int lastMatchIdx = -1;
-
-        for (int li = 0; li < labelLen && qi < queryLen; li++) {
-            if (lowerLabel.charAt(li) == lowerQuery.charAt(qi)) {
-                // Boundary hit bonus
-                boolean atBoundary = li == 0;
-                if (!atBoundary && li > 0) {
-                    char prev = label.charAt(li - 1);
-                    char curr = label.charAt(li);
-                    atBoundary = prev == '.' || prev == '_' || prev == '-' || prev == ' '
-                            || (Character.isLowerCase(prev) && Character.isUpperCase(curr));
-                }
-                score += atBoundary ? 15 : 5;
-
-                // Consecutive run bonus
-                if (lastMatchIdx == li - 1) {
-                    consecutive++;
-                    score += 5 + consecutive; // accelerating bonus for longer runs
-                } else {
-                    consecutive = 0;
-                    // Gap penalty
-                    if (lastMatchIdx >= 0) {
-                        score -= Math.min(3, (li - lastMatchIdx - 1));
-                    }
-                }
-
-                lastMatchIdx = li;
-                qi++;
-            }
-        }
-
-        // Full query must be consumed (query is a subsequence of label)
-        if (qi < queryLen) return 0;
-
-        // Consecutive run bonus for long runs (≥2 consecutive chars)
-        if (consecutive >= 1) score += consecutive * 3;
-
-        return Math.max(1, score);
+        return CompletionRanker.computeFuzzyScore(label, lowerQuery);
     }
 
     // Asset loading helpers

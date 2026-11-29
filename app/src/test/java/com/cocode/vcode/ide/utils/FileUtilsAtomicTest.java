@@ -191,6 +191,29 @@ public class FileUtilsAtomicTest {
         }
     }
 
+    @Test
+    public void testReadFileExactPreservesTrailingNewlineAndMatchesDiskContent() throws IOException {
+        File target = new File(tempFolder.getRoot(), "trailing_newline.js");
+        String bufferText = "const x = 1;\nexport default x;\n";
+        FileUtils.writeFile(target, bufferText);
+
+        String normalizedRead = FileUtils.readFile(target);
+        assertEquals("const x = 1;\nexport default x;", normalizedRead);
+        assertEquals(bufferText, FileUtils.readFileExact(target));
+        assertTrue(FileUtils.matchesDiskContent(target, normalizedRead, bufferText));
+        assertFalse(FileUtils.matchesDiskContent(target, normalizedRead, "const x = 2;\nexport default x;\n"));
+
+        File crlfTarget = new File(tempFolder.getRoot(), "crlf_trailing.js");
+        try (FileOutputStream fos = new FileOutputStream(crlfTarget)) {
+            fos.write("const a = 1;\r\nconst b = 2;\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        assertEquals("const a = 1;\nconst b = 2;\n", FileUtils.readFileExact(crlfTarget));
+        assertTrue(FileUtils.matchesDiskContent(
+                crlfTarget,
+                FileUtils.readFile(crlfTarget),
+                "const a = 1;\nconst b = 2;\n"));
+    }
+
     public static class TestAtomicSafProvider extends ContentProvider {
         static final String AUTHORITY = "com.cocode.vcode.fileutils.testprovider";
         static volatile File backingFile;

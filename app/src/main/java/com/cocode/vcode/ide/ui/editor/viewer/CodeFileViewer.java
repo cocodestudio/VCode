@@ -33,6 +33,7 @@ import com.cocode.vcode.ide.views.CodeEditorLayout;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 
 /**
@@ -340,12 +341,16 @@ public class CodeFileViewer implements IFileViewer {
             try {
                 long diskMod = fileOnDisk.lastModified();
                 long diskSize = fileOnDisk.length();
+                String expectedContent = currentFile.getContent();
                 String diskContent = com.cocode.vcode.ide.utils.FileUtils.readFile(fileOnDisk);
                 currentFile.setLastDiskModified(diskMod);
                 currentFile.setLastDiskSize(diskSize);
-                if (!diskContent.equals(currentFile.getContent())) {
+                if (!FileUtils.matchesDiskContent(fileOnDisk, diskContent, expectedContent)) {
                     ExecutorProvider.getInstance().runOnMain(() -> {
-                        if (currentFile != null && com.cocode.vcode.ide.utils.FileUtils.isSameFile(fileOnDisk, currentFile.getFile())) {
+                        if (currentFile != null
+                                && !currentFile.isDirty()
+                                && Objects.equals(currentFile.getContent(), expectedContent)
+                                && com.cocode.vcode.ide.utils.FileUtils.isSameFile(fileOnDisk, currentFile.getFile())) {
                             reloadExternalContent(diskContent);
                         }
                     });
