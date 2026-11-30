@@ -80,6 +80,10 @@ public final class ClasspathOrFileAssetProvider implements AssetProvider {
         }
         // Fallback when running Gradle test tasks from repository root vs module root.
         File fromRepoRoot = new File("app/src/main/assets", assetPath);
-        return fromRepoRoot.isFile() ? fromRepoRoot : null;
+        if (fromRepoRoot.isFile()) {
+            return fromRepoRoot;
+        }
+        File fromSubmodule = new File("../app/src/main/assets", assetPath);
+        return fromSubmodule.isFile() ? fromSubmodule : null;
     }
 }

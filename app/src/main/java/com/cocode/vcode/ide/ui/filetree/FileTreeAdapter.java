@@ -570,9 +570,9 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
             binding.ivChevron.setRotation(node.isExpanded() ? 90f : 0f);
 
             binding.ivIcon.setVisibility(View.VISIBLE);
-            binding.ivIcon.setImageResource(node.isExpanded() ? R.drawable.ic_folder_open : R.drawable.ic_folder);
+            binding.ivIcon.setImageResource(node.isExpanded() ? R.drawable.ic_folder_open : com.cocode.vcode.ide.editor.ui.R.drawable.ic_folder);
 
-            int folderColor = ContextCompat.getColor(itemView.getContext(), R.color.vcode_accent_primary);
+            int folderColor = ContextCompat.getColor(itemView.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
             binding.ivIcon.setColorFilter(folderColor, PorterDuff.Mode.SRC_IN);
 
             binding.tvLangBadge.setVisibility(View.GONE);

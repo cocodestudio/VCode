@@ -102,8 +102,8 @@ public class GitRemoteFragment extends Fragment {
         binding.btnLinkAccount.setTypeface(FontManager.getInstance().getUiSemiBold(context));
         binding.btnCreateOnGithub.setTypeface(FontManager.getInstance().getUiSemiBold(context));
 
-        com.cocode.vcode.ide.ui.util.UiUtils.setViewRounded(binding.etRemoteUrl, com.cocode.vcode.ide.ui.util.UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, R.color.vcode_bg_elevated));
-        com.cocode.vcode.ide.ui.util.UiUtils.setViewRounded(binding.tvTargetBranchSelector, com.cocode.vcode.ide.ui.util.UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, R.color.vcode_bg_elevated));
+        com.cocode.vcode.ide.ui.util.UiUtils.setViewRounded(binding.etRemoteUrl, com.cocode.vcode.ide.ui.util.UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        com.cocode.vcode.ide.ui.util.UiUtils.setViewRounded(binding.tvTargetBranchSelector, com.cocode.vcode.ide.ui.util.UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     /**
@@ -320,7 +320,7 @@ public class GitRemoteFragment extends Fragment {
 
         binding.layoutStatusArea.setVisibility(View.VISIBLE);
         binding.progressIndicator.setVisibility(View.VISIBLE);
-        setHUDStatus("Creating GitHub repository...", R.color.vcode_accent_primary);
+        setHUDStatus("Creating GitHub repository...", com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
         toggleFormInputState(false);
 
         ExecutorProvider.getInstance().runOnIo(() -> {
@@ -342,7 +342,7 @@ public class GitRemoteFragment extends Fragment {
                 ExecutorProvider.getInstance().runOnMain(() -> {
                     if (binding != null) {
                         binding.progressIndicator.setVisibility(View.GONE);
-                        setHUDStatus("Failed to create repository: " + e.getMessage(), R.color.vcode_accent_error);
+                        setHUDStatus("Failed to create repository: " + e.getMessage(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error);
                         toggleFormInputState(true);
                     }
                 });
@@ -438,7 +438,7 @@ public class GitRemoteFragment extends Fragment {
         // Show progress HUD and disable form inputs to prevent concurrent modification
         binding.layoutStatusArea.setVisibility(View.VISIBLE);
         binding.progressIndicator.setVisibility(View.VISIBLE);
-        setHUDStatus("Initializing background " + operation + " operations stream...", R.color.vcode_accent_primary);
+        setHUDStatus("Initializing background " + operation + " operations stream...", com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
         toggleFormInputState(false);
 
         final String finalToken = globalPatToken;
@@ -489,7 +489,7 @@ public class GitRemoteFragment extends Fragment {
                             binding.btnStatusReviewAction.setVisibility(View.GONE);
                         }
 
-                        setHUDStatus(displayStatus, R.color.vcode_accent_primary);
+                        setHUDStatus(displayStatus, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
                         toggleFormInputState(true);
                         viewModel.refreshAll();
                     }
@@ -499,14 +499,14 @@ public class GitRemoteFragment extends Fragment {
                 ExecutorProvider.getInstance().runOnMain(() -> {
                     if (binding == null || !isAdded()) return;
                     binding.progressIndicator.setVisibility(View.GONE);
-                    setHUDStatus("Merge conflicts detected — resolve them to complete the pull.", R.color.vcode_accent_warning);
+                    setHUDStatus("Merge conflicts detected — resolve them to complete the pull.", com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning);
                     toggleFormInputState(true);
                     GitConflictBottomSheet.show(getChildFragmentManager(),
                             viewModel.getRepository(),
                             e.getConflictingFiles(),
                             () -> {
                                 if (binding != null)
-                                    setHUDStatus("Conflicts resolved. Stage and commit the changes.", R.color.vcode_accent_primary);
+                                    setHUDStatus("Conflicts resolved. Stage and commit the changes.", com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
                                 viewModel.refreshAll();
                             });
                 });
@@ -515,7 +515,7 @@ public class GitRemoteFragment extends Fragment {
                 ExecutorProvider.getInstance().runOnMain(() -> {
                     if (binding != null) {
                         binding.progressIndicator.setVisibility(View.GONE);
-                        setHUDStatus("Operational Error: " + errorMessage, R.color.vcode_accent_error);
+                        setHUDStatus("Operational Error: " + errorMessage, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error);
                         toggleFormInputState(true);
                     }
                     if (isAdded() && getContext() != null) {

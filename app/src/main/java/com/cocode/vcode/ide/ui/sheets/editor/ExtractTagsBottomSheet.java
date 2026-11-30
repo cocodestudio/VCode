@@ -68,7 +68,7 @@ public class ExtractTagsBottomSheet extends BaseBottomSheetDialogFragment {
         binding.etProjectName.setTypeface(fm.getUiMedium(ctx));
         binding.btnRenameProject.setTypeface(fm.getUiSemiBold(ctx));
 
-        UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     private void setupDynamicUI() {

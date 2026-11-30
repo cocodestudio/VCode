@@ -73,7 +73,7 @@ public class NewFolderBottomSheet extends BaseBottomSheetDialogFragment {
         viewModel = new ViewModelProvider(requireActivity()).get(EditorViewModel.class);
 
         // Apply visual styling
-        UiUtils.setViewRounded(binding.etFolderName, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etFolderName, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         setupTypefaces(context);
         setupBreadcrumb();
         setupInitialState();

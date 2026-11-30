@@ -145,7 +145,7 @@ public class UiUtils {
     public static void applyAccentToEditText(EditText editText) {
         if (editText == null) return;
         Context context = editText.getContext();
-        int selectionColor = ContextCompat.getColor(context, R.color.vcode_selection_color);
+        int selectionColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_selection_color);
         editText.setHighlightColor(selectionColor);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

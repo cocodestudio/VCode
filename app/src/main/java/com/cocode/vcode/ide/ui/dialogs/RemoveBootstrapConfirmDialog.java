@@ -75,7 +75,7 @@ public final class RemoveBootstrapConfirmDialog {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = context.getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+            int maxWidth = context.getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
             int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
             dialog.getWindow().setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
         }

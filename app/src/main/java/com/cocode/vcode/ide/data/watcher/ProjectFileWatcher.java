@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.data.watcher;
 import android.os.Build;
 import android.os.FileObserver;
 
+import com.cocode.vcode.ide.core.events.Disposable;
+import com.cocode.vcode.ide.core.platform.FileWatcherPort;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
@@ -410,6 +412,58 @@ public class ProjectFileWatcher {
     private static boolean sameRoot(File a, String bCanon) {
         if (a == null || bCanon == null) return false;
         return canonicalPath(a).equals(bCanon);
+    }
+
+    @NonNull
+    public static FileWatcherPort asPort() {
+        return new FileWatcherPort() {
+            @Override
+            public void pauseWatching() {
+                getInstance().pauseWatching();
+            }
+
+            @Override
+            public void resumeWatching() {
+                getInstance().resumeWatching();
+            }
+
+            @Override
+            public void pauseWatchingForRoot(@Nullable File projectRoot) {
+                ProjectFileWatcher.pauseWatchingForRoot(projectRoot);
+            }
+
+            @Override
+            public void resumeWatchingForRoot(@Nullable File projectRoot, boolean suppressDeltaFlush) {
+                ProjectFileWatcher.resumeWatchingForRoot(projectRoot, suppressDeltaFlush);
+            }
+
+            @NonNull
+            @Override
+            public Disposable watchFile(@NonNull File targetFile, @NonNull Runnable onChanged) {
+                FileObserver observer = createSingleFileObserver(targetFile, onChanged);
+                observer.startWatching();
+                return observer::stopWatching;
+            }
+        };
+    }
+
+    @SuppressWarnings("deprecation")
+    private static FileObserver createSingleFileObserver(@NonNull File targetFile, @NonNull Runnable onChanged) {
+        int mask = FileObserver.CLOSE_WRITE | FileObserver.MODIFY | FileObserver.MOVED_TO | FileObserver.CREATE;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return new FileObserver(targetFile, mask) {
+                @Override
+                public void onEvent(int event, @Nullable String path) {
+                    onChanged.run();
+                }
+            };
+        }
+        return new FileObserver(targetFile.getAbsolutePath(), mask) {
+            @Override
+            public void onEvent(int event, @Nullable String path) {
+                onChanged.run();
+            }
+        };
     }
 
     public void startWatching() {

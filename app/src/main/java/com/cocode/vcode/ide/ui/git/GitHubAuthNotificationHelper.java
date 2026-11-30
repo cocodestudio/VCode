@@ -92,7 +92,7 @@ public class GitHubAuthNotificationHelper {
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText))
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .addAction(R.drawable.ic_copy, context.getString(R.string.vcode_github_action_copy_code), pendingCopyIntent);
+                .addAction(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, context.getString(R.string.vcode_github_action_copy_code), pendingCopyIntent);
 
         if (pendingContentIntent != null) {
             builder.setContentIntent(pendingContentIntent);

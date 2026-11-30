@@ -76,7 +76,7 @@ public class LanguageHubTest {
             }
 
             @Override
-            public LspServer createLspServer(@NonNull Context context) {
+            public LspServer createLspServer() {
                 return null;
             }
         };

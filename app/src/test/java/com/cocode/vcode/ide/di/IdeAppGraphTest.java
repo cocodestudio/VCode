@@ -20,6 +20,7 @@ import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.data.npm.PackageManagerService;
+import com.cocode.vcode.ide.data.preferences.ConfigurationRegistry;
 
 import org.junit.After;
 import org.junit.Rule;
@@ -80,6 +81,8 @@ public class IdeAppGraphTest {
         assertSame(graph.getKeybindingManager(), KeybindingManager.getInstance());
         assertSame(graph.getPackageManifestCache(), PackageManifestCache.getInstance());
         assertSame(graph.getPackageManagerService(), PackageManagerService.getInstance());
+        assertSame(graph.getSettingsService(), graph.getSettingsRepository().getSettingsService());
+        assertSame(graph.getSettingsService(), ConfigurationRegistry.getInstance().getSettingsService());
 
         graph.getSecretStore().put("gh_pat", "secret-123");
         assertEquals("secret-123", graph.getSecretStore().get("gh_pat"));
@@ -100,7 +103,7 @@ public class IdeAppGraphTest {
 
         IdeAppGraph.resetForTest();
         assertNull("resetForTest must close SegmentedDiskIndex so channels and catalog detach cleanly",
-                graph1.getWorkspaceIndex().getSegmentedStore());
+                graph1.getWorkspaceIndexService().getSegmentedStore());
 
         File dir2 = tempFolder.newFolder("graph_two");
         IdeAppGraph graph2 = IdeAppGraph.createForTest(dir2);
@@ -111,6 +114,8 @@ public class IdeAppGraphTest {
                 DocumentStore.getInstance().getSnapshot("/tmp/demo.js"));
         assertNull("New graph CommandRegistry must start clean",
                 CommandRegistry.getInstance().getCommand("demo.cmd"));
+        assertSame(graph2.getSettingsService(), ConfigurationRegistry.getInstance().getSettingsService());
+        assertNotSame(graph1.getSettingsService(), ConfigurationRegistry.getInstance().getSettingsService());
     }
 
     @Test

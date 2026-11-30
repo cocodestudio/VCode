@@ -222,8 +222,8 @@ public class CloneRepoBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvProgressPercentage.setTypeface(fm.getUiSemiBold(ctx));
         binding.btnRunBackground.setTypeface(fm.getUiMedium(ctx));
 
-        UiUtils.setViewRounded(binding.etRepoUrl, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
-        UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etRepoUrl, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     @Override

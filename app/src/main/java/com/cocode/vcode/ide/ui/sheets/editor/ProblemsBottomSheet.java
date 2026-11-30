@@ -139,16 +139,16 @@ public class ProblemsBottomSheet extends BaseBottomSheetDialogFragment {
             int colorRes;
             switch (item.getSeverity()) {
                 case ERROR:
-                    iconRes = com.cocode.vcode.ide.R.drawable.ic_error;
-                    colorRes = com.cocode.vcode.ide.R.color.vcode_accent_error;
+                    iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_error;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error;
                     break;
                 case WARNING:
-                    iconRes = R.drawable.ic_triangle_exclamation;
-                    colorRes = com.cocode.vcode.ide.R.color.vcode_accent_warning;
+                    iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_triangle_exclamation;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning;
                     break;
                 default: // INFO
-                    iconRes = com.cocode.vcode.ide.R.drawable.ic_info;
-                    colorRes = com.cocode.vcode.ide.R.color.vcode_accent_primary;
+                    iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_info;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary;
                     break;
             }
             holder.binding.ivSeverity.setImageResource(iconRes);

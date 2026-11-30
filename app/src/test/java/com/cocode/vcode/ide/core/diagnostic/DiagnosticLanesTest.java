@@ -107,7 +107,8 @@ public class DiagnosticLanesTest {
         CancellationToken token = scheduler.scheduleFastDiagnostics(() -> {
             fastLaneExecuted.set(true);
             VirtualFile vFile = VirtualFile.fromPath("/workspace/src/test_lanes.js");
-            ParseResult parse = DiagnosticRuleRegistry.getInstance().parseDocument(vFile, invalidJs, "javascript");
+            com.cocode.vcode.ide.core.lsp.index.IndexedParseState parse =
+                    DiagnosticRuleRegistry.getInstance().parseDocument(vFile, invalidJs, "javascript");
             DiagnosticCollector collector = new DiagnosticCollector();
             DiagnosticRuleRegistry.getInstance().runRules("javascript", DiagnosticLane.FAST, vFile, parse, collector, null);
             reportedDiagnostics.set(collector.getDiagnostics());

@@ -154,7 +154,7 @@ public class CompletionPipelineUnificationTest {
     public void setUp() throws IOException {
         context = RuntimeEnvironment.getApplication();
         context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
-        com.cocode.vcode.ide.core.language.api.LanguageHub.getInstance().initialize(context);
+        com.cocode.vcode.ide.core.language.api.LanguageHub.getInstance().initialize();
 
         editor = new RecordingCodeEditText(context);
         realContent = editor.getContent();

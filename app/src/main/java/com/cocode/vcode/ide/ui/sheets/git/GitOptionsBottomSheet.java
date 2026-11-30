@@ -86,7 +86,7 @@ public class GitOptionsBottomSheet extends BaseBottomSheetDialogFragment {
             TextView tvTitle = itemView.findViewById(R.id.tv_option_title);
 
             ivIcon.setImageResource(option.iconResId);
-            ivIcon.setColorFilter(context.getResources().getColor(R.color.vcode_text_primary, null));
+            ivIcon.setColorFilter(context.getResources().getColor(com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary, null));
             tvTitle.setText(option.title);
             tvTitle.setTypeface(FontManager.getInstance().getUiMedium(context));
 

@@ -196,7 +196,7 @@ public class GitCloneService extends Service {
 
     private void performClone(String repoUrl, String projectName, File targetProjectDirectory, String gitUser, String gitToken, String projectId) {
         ExecutorProvider.getInstance().runOnIo(() -> {
-            var result = GitRepository.cloneRepo(this, repoUrl, targetProjectDirectory, gitUser, gitToken, new GitRepository.CloneProgressCallback() {
+            var result = GitRepository.cloneRepo(getFilesDir(), repoUrl, targetProjectDirectory, gitUser, gitToken, new GitRepository.CloneProgressCallback() {
                 @Override
                 public void onProgress(String task, int done, int total) {
                     int percentage = total > 0 ? (int) (((float) done / total) * 100) : 0;

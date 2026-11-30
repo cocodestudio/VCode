@@ -289,9 +289,9 @@ public class WebPreviewViewer implements IFileViewer {
     private void renderCsv(String content) {
         if (content == null) content = "";
         StringBuilder htmlBuilder = new StringBuilder();
-        int colorInt = ContextCompat.getColor(context, R.color.vcode_text_primary);
+        int colorInt = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary);
         String hexColor = String.format(Locale.ROOT, "#%06X", (0xFFFFFF & colorInt));
-        int surfaceInt = ContextCompat.getColor(context, R.color.vcode_bg_surface);
+        int surfaceInt = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface);
         String surfaceColor = String.format(Locale.ROOT, "#%06X", (0xFFFFFF & surfaceInt));
 
         htmlBuilder.append("<!DOCTYPE html><html><head><style>")
@@ -337,11 +337,11 @@ public class WebPreviewViewer implements IFileViewer {
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(false);
 
-        int colorInt = ContextCompat.getColor(context, R.color.vcode_text_primary);
+        int colorInt = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary);
         String hexColor = String.format(Locale.ROOT, "#%06X", (0xFFFFFF & colorInt));
-        int surfaceInt = ContextCompat.getColor(context, R.color.vcode_bg_surface);
+        int surfaceInt = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface);
         String surfaceColor = String.format(Locale.ROOT, "#%06X", (0xFFFFFF & surfaceInt));
-        int accentInt = ContextCompat.getColor(context, R.color.vcode_accent_primary);
+        int accentInt = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
         String accentColor = String.format(Locale.ROOT, "#%06X", (0xFFFFFF & accentInt));
 
         String currentPath = currentFile != null && currentFile.getFile() != null ? currentFile.getFile().getAbsolutePath() : null;

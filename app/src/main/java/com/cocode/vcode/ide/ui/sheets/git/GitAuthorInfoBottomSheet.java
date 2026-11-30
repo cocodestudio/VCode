@@ -72,8 +72,8 @@ public class GitAuthorInfoBottomSheet extends BaseBottomSheetDialogFragment {
         super.onViewCreated(view, savedInstanceState);
 
         // Visual styling for input fields
-        UiUtils.setViewRounded(binding.etAuthorName, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
-        UiUtils.setViewRounded(binding.etAuthorEmail, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etAuthorName, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etAuthorEmail, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         setupTypefaces();
 
         // Restore initial values from arguments

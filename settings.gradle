@@ -23,4 +23,14 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "VCode"
+include ':ide-platform'
+include ':ide-text'
+include ':ide-vfs'
+include ':ide-treesitter'
+include ':ide-pty'
+include ':ide-lsp-api'
+include ':ide-index'
+include ':ide-lang-web'
+include ':ide-tools'
+include ':ide-editor-ui'
 include ':app'

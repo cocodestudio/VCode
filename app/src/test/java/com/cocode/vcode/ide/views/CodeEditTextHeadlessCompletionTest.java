@@ -108,7 +108,7 @@ public class CodeEditTextHeadlessCompletionTest {
     public void setUp() throws IOException {
         Context context = RuntimeEnvironment.getApplication();
         context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
-        com.cocode.vcode.ide.core.language.api.LanguageHub.getInstance().initialize(context);
+        com.cocode.vcode.ide.core.language.api.LanguageHub.getInstance().initialize();
 
         editor = new HeadlessCodeEditText(context);
 

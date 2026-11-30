@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import com.cocode.vcode.ide.core.language.js.JsCstSupport;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
@@ -60,29 +61,29 @@ public class SyntaxTreeManagerConcurrencyTest {
         CstLease openLease = manager.onDocumentOpened(uri, snapV1);
         assertNotNull(openLease);
         assertEquals(1, CstHandle.getActiveHandleCount());
-        assertEquals(2, openLease.getHandle().refCount());
+        assertEquals(2, ((HandleCstLease) openLease).getHandle().refCount());
 
         // Overlapping reader leases keep the snapshot alive even after close/edit
         CstLease readerLease = manager.acquireLatest(uri);
         assertNotNull(readerLease);
-        assertEquals(3, openLease.getHandle().refCount());
+        assertEquals(3, ((HandleCstLease) openLease).getHandle().refCount());
 
         openLease.close();
         assertTrue(openLease.isClosed());
-        assertEquals(2, readerLease.getHandle().refCount());
+        assertEquals(2, ((HandleCstLease) readerLease).getHandle().refCount());
 
         // Closing the document releases the slot reference, but readerLease keeps refCount == 1
         manager.onDocumentClosed(uri);
         assertFalse(manager.hasDocument(uri));
-        assertFalse(readerLease.getHandle().isDisposed());
-        assertEquals(1, readerLease.getHandle().refCount());
+        assertFalse(((HandleCstLease) readerLease).getHandle().isDisposed());
+        assertEquals(1, ((HandleCstLease) readerLease).getHandle().refCount());
         assertEquals(1, CstHandle.getActiveHandleCount());
 
         // Closing the final reader drops refCount to 0 and disposes native/JVM resources
         readerLease.close();
         assertTrue(readerLease.isClosed());
-        assertTrue(readerLease.getHandle().isDisposed());
-        assertEquals(0, readerLease.getHandle().refCount());
+        assertTrue(((HandleCstLease) readerLease).getHandle().isDisposed());
+        assertEquals(0, ((HandleCstLease) readerLease).getHandle().refCount());
         assertEquals(0, CstHandle.getActiveHandleCount());
     }
 
@@ -112,7 +113,7 @@ public class SyntaxTreeManagerConcurrencyTest {
             try (CstLease second = facade.acquireCstLease(jsUri, jsSnap, null)) {
                 assertNotNull(second);
                 assertEquals(first.handleId(), second.handleId());
-                assertSame(first.getJsSyntaxTree(), second.getJsSyntaxTree());
+                assertSame(JsCstSupport.tree(first), JsCstSupport.tree(second));
             }
 
             List<DocumentSymbol> symbols = new JsDocumentSymbolProvider().provideDocumentSymbols(jsSnap, null);
@@ -201,7 +202,7 @@ public class SyntaxTreeManagerConcurrencyTest {
                         } else {
                             try (CstLease read = manager.acquireLatest(uri)) {
                                 if (read != null && !read.isClosed()) {
-                                    JsSyntaxTree tree = read.getJsSyntaxTree();
+                                    JsSyntaxTree tree = JsCstSupport.tree(read);
                                     if (tree != null) {
                                         assertTrue(tree.nodeCount >= 1);
                                     }
@@ -284,7 +285,7 @@ public class SyntaxTreeManagerConcurrencyTest {
         CstHandle handle;
         try (CstLease lease = manager.onDocumentOpened(htmlUri, htmlSnap)) {
             assertNotNull(lease);
-            handle = lease.getHandle();
+            handle = ((HandleCstLease) lease).getHandle();
             capturedEmbedded = lease.embeddedTrees();
             assertEquals(1, CstHandle.getActiveHandleCount());
             for (EmbeddedSubTree sub : capturedEmbedded) {

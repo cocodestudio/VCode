@@ -3,8 +3,11 @@ package com.cocode.vcode.ide.core.terminal;
 import android.content.Context;
 import android.os.Build;
 
+import com.cocode.vcode.ide.core.platform.DeviceEnvironmentPort;
+import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager;
 import com.cocode.vcode.ide.core.terminal.userland.UserlandTarExtractor;
+import com.cocode.vcode.ide.platform.AndroidDeviceEnvironmentPort;
 
 import org.junit.After;
 import org.junit.Before;
@@ -51,12 +54,18 @@ public class UserlandSelinuxExecutionTest {
     private File projectRoot;
     private File nativeLibDir;
     private int originalSdkInt;
+    private StoragePaths previousStoragePaths;
+    private DeviceEnvironmentPort previousDeviceEnv;
 
     @Before
     public void setUp() throws IOException {
         originalSdkInt = Build.VERSION.SDK_INT;
         ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", Build.VERSION_CODES.R);
         context = RuntimeEnvironment.getApplication();
+        previousStoragePaths = StoragePaths.Global.get();
+        previousDeviceEnv = DeviceEnvironmentPort.Global.get();
+        StoragePaths.Global.set(StoragePaths.forRootDir(context.getFilesDir()));
+        DeviceEnvironmentPort.Global.set(new AndroidDeviceEnvironmentPort(context));
         manager = UserlandBootstrapManager.getInstance();
         manager.uninstall(context);
         projectRoot = tempFolder.newFolder("SelinuxWorkspace");
@@ -67,6 +76,8 @@ public class UserlandSelinuxExecutionTest {
     @After
     public void tearDown() {
         manager.uninstall(context);
+        StoragePaths.Global.set(previousStoragePaths);
+        DeviceEnvironmentPort.Global.set(previousDeviceEnv);
         ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", originalSdkInt);
     }
 

@@ -101,13 +101,13 @@ public class CommitFilesAdapter extends ListAdapter<GitFileItem, CommitFilesAdap
             int statusColor;
             switch (item.getStatus()) {
                 case "A": // Added
-                    statusColor = R.color.vcode_git_staged_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_staged_color;
                     break;
                 case "D": // Deleted
-                    statusColor = R.color.vcode_git_deleted_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_deleted_color;
                     break;
                 default: // Modified
-                    statusColor = R.color.vcode_git_modified_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_modified_color;
                     break;
             }
 

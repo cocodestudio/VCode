@@ -151,6 +151,19 @@ public class CodeFileViewer implements IFileViewer {
                     public void onRenameSymbol(String newName, java.util.List<com.cocode.vcode.ide.core.lsp.model.LspLocation> locations) {
                         editorLayout.onRenameSymbol(newName, locations);
                     }
+
+                    @Override
+                    public void onRequestSymbolRename(String currentName, java.util.List<com.cocode.vcode.ide.core.lsp.model.LspLocation> locations) {
+                        Context ctx = editorLayout.getContext();
+                        if (ctx instanceof androidx.appcompat.app.AppCompatActivity) {
+                            com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet.show(
+                                    ((androidx.appcompat.app.AppCompatActivity) ctx).getSupportFragmentManager(),
+                                    com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet.RenameType.SYMBOL,
+                                    currentName,
+                                    newName -> editorLayout.onRenameSymbol(newName, locations)
+                            );
+                        }
+                    }
                 });
             }
         }

@@ -62,7 +62,7 @@ public class TreeSitterConcurrencyTest {
                                         assertEquals("Active ParseResult must return valid handle", mockHandle, parseResult.getNativeTreeHandle());
                                     }
                                 }
-                                parseResult.getSyntaxTree();
+                                parseResult.getSyntaxTree(Object.class);
                             } else {
                                 if (i == iterations / 2) {
                                     parseResult.close();

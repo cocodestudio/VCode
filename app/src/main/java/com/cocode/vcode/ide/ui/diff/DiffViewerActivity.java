@@ -215,15 +215,15 @@ public class DiffViewerActivity extends BaseActivity {
             }
         }
 
-        int addedBg = ContextCompat.getColor(this, R.color.vcode_diff_added_bg);
-        int addedText = ContextCompat.getColor(this, R.color.vcode_diff_added_text);
-        int addedWordBg = ContextCompat.getColor(this, R.color.vcode_diff_added_word_bg);
-        int removedBg = ContextCompat.getColor(this, R.color.vcode_diff_removed_bg);
-        int removedText = ContextCompat.getColor(this, R.color.vcode_diff_removed_text);
-        int removedWordBg = ContextCompat.getColor(this, R.color.vcode_diff_removed_word_bg);
-        int hunkBg = ContextCompat.getColor(this, R.color.vcode_diff_hunk_bg);
-        int hunkText = ContextCompat.getColor(this, R.color.vcode_accent_primary);
-        int defaultText = ContextCompat.getColor(this, R.color.vcode_text_secondary);
+        int addedBg = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_added_bg);
+        int addedText = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_added_text);
+        int addedWordBg = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_added_word_bg);
+        int removedBg = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_removed_bg);
+        int removedText = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_removed_text);
+        int removedWordBg = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_removed_word_bg);
+        int hunkBg = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_diff_hunk_bg);
+        int hunkText = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
+        int defaultText = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary);
 
         for (DiffViewerViewModel.DiffLineItem item : renderData.lines) {
             ItemDiffLineBinding lineBinding = ItemDiffLineBinding.inflate(

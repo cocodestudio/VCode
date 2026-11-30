@@ -49,7 +49,7 @@ public class EditorMenuHelper {
         if (showTextEditingOptions) {
             boolean isVirtual = activeFile.isVirtual();
             if (!isVirtual) {
-                options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_magnifying_glass, activity.getString(R.string.vcode_find_hint).replace("...", "/Replace"), callbacks::onShowFindReplace));
+                options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, activity.getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_hint).replace("...", "/Replace"), callbacks::onShowFindReplace));
                 options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_lock, activity.getString(R.string.vcode_read_only), true, callbacks.isReadOnly(), callbacks::onToggleReadOnly));
             }
             if (CodeFormatter.isFormatSupported(files.get(activeIndex).getFileType())) {
@@ -65,12 +65,12 @@ public class EditorMenuHelper {
             }
         }
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_terminal, activity.getString(R.string.vcode_web_console), () -> {
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal, activity.getString(R.string.vcode_web_console), () -> {
             com.cocode.vcode.ide.ui.sheets.editor.ConsoleBottomSheet consoleSheet = new com.cocode.vcode.ide.ui.sheets.editor.ConsoleBottomSheet();
             consoleSheet.show(fragmentManager, "ConsoleSheet");
         }));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_terminal, activity.getString(R.string.vcode_terminal), () -> viewModel.openTerminal()));
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal, activity.getString(R.string.vcode_terminal), () -> viewModel.openTerminal()));
 
         options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_box, activity.getString(R.string.vcode_package_manager), () -> {
             if (viewModel.getProjectRoot() != null) {
@@ -80,9 +80,9 @@ public class EditorMenuHelper {
             }
         }));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_globe, "API Tester", () -> viewModel.openApiTester()));
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_globe, "API Tester", () -> viewModel.openApiTester()));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_git, "Git", () -> callbacks.onNavigateWithUnsavedCheck(() -> {
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_git, "Git", () -> callbacks.onNavigateWithUnsavedCheck(() -> {
             Intent navToGit = new Intent(activity, GitActivity.class);
             if (viewModel.getProjectRoot() != null) {
                 navToGit.putExtra("project_path", viewModel.getProjectRoot().getAbsolutePath());

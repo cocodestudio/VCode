@@ -144,15 +144,15 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
             binding.llSearchInputsContainer.setVisibility(View.GONE);
             binding.tvTitle.setText(customTitle != null && !customTitle.isEmpty()
                     ? customTitle
-                    : getString(R.string.vcode_find_usages));
+                    : getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages));
             loadUsages();
         } else {
             binding.llSearchInputsContainer.setVisibility(View.VISIBLE);
             binding.tvTitle.setText(R.string.vcode_find_in_files);
             searchEngine = new SearchEngine();
 
-            UiUtils.setViewRounded(binding.etSearchQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
-            UiUtils.setViewRounded(binding.etReplaceQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+            UiUtils.setViewRounded(binding.etSearchQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+            UiUtils.setViewRounded(binding.etReplaceQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
             binding.etSearchQuery.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
             binding.etReplaceQuery.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
 
@@ -208,11 +208,11 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
 
     private void updateToggleUi(com.google.android.material.button.MaterialButton btn, boolean isActive) {
         if (isActive) {
-            btn.setBackgroundColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_branch_chip_bg));
-            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_accent_primary));
+            btn.setBackgroundColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_branch_chip_bg));
+            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
         } else {
             btn.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_text_secondary));
+            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
         }
     }
 
@@ -251,7 +251,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
                 int screenWidth = requireContext().getResources().getDisplayMetrics().widthPixels;
-                int maxWidth = requireContext().getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+                int maxWidth = requireContext().getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
                 int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
                 dialog.getWindow().setLayout(targetWidth, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
             }
@@ -602,9 +602,9 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                 com.cocode.vcode.ide.ui.util.FileIconHelper.setFileIconAndColor(fh.binding.ivFileIcon, group.file.getName());
 
                 if (group.expanded) {
-                    fh.binding.ivChevron.setImageResource(R.drawable.ic_chevron_down);
+                    fh.binding.ivChevron.setImageResource(com.cocode.vcode.ide.editor.ui.R.drawable.ic_chevron_down);
                 } else {
-                    fh.binding.ivChevron.setImageResource(R.drawable.ic_chevron_right);
+                    fh.binding.ivChevron.setImageResource(com.cocode.vcode.ide.editor.ui.R.drawable.ic_chevron_right);
                 }
 
                 fh.itemView.setOnClickListener(v -> {
@@ -621,7 +621,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                 mh.binding.tvLineNumber.setTypeface(FontManager.getInstance().getCodeFont(holder.itemView.getContext()));
 
                 android.text.SpannableString ss = new android.text.SpannableString(match.snippet);
-                int color = androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.vcode_accent_warning);
+                int color = androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning);
                 ss.setSpan(new SolidHighlightSpan(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 100)),
                         Math.max(0, match.matchStart),
                         Math.min(ss.length(), match.matchEnd),

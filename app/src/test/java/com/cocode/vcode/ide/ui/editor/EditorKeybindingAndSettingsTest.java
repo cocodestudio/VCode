@@ -92,7 +92,7 @@ public class EditorKeybindingAndSettingsTest {
         if (keybindingManager != null) {
             keybindingManager.resetToDefaults();
         }
-        File extFile = SettingsJsonSerializer.getExternalSettingsFile(context);
+        File extFile = SettingsJsonSerializer.getExternalSettingsFile(context.getExternalFilesDir(null));
         if (extFile.exists()) {
             //noinspection ResultOfMethodCallIgnored
             extFile.delete();
@@ -299,7 +299,7 @@ public class EditorKeybindingAndSettingsTest {
 
     @Test
     public void testSettingsRepository_notifiesListenersImmediatelyAndDebouncesDiskWrites400ms() throws Exception {
-        File extFile = SettingsJsonSerializer.getExternalSettingsFile(context);
+        File extFile = SettingsJsonSerializer.getExternalSettingsFile(context.getExternalFilesDir(null));
         if (extFile.exists()) {
             //noinspection ResultOfMethodCallIgnored
             extFile.delete();

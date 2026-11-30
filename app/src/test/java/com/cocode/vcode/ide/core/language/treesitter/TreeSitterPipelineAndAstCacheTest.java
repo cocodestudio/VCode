@@ -176,7 +176,7 @@ public class TreeSitterPipelineAndAstCacheTest {
         ParseResult result = facade.getOrComputeParseResult(uri, snapshot, token);
         // Either returns null or handles cancellation cleanly without uncaught exception
         if (result != null) {
-            assertNotNull(result.getSyntaxTree());
+            assertNotNull(result.getSyntaxTree(Object.class));
         }
 
         facade.didClose(uri);
@@ -196,7 +196,7 @@ public class TreeSitterPipelineAndAstCacheTest {
             ParseResult result = parser.parse(source, null);
             assertNotNull("ParseResult must not be null", result);
 
-            JsSyntaxTree tree = result.getSyntaxTree();
+            JsSyntaxTree tree = result.getSyntaxTree(JsSyntaxTree.class);
             assertNotNull("SyntaxTree must not be null", tree);
             assertTrue("Tree must contain parsed nodes", tree.nodeCount > 1);
 

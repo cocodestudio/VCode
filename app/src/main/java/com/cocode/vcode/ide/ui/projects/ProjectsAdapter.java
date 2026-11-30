@@ -27,6 +27,7 @@ import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
+import com.cocode.vcode.ide.views.util.ViewIconHelper;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -327,12 +328,12 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         private void setupCircularActionButtons(Context context) {
             GradientDrawable renameBg = new GradientDrawable();
             renameBg.setShape(GradientDrawable.OVAL);
-            renameBg.setColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
+            renameBg.setColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
             binding.btnActionRename.setBackground(renameBg);
 
             GradientDrawable deleteBg = new GradientDrawable();
             deleteBg.setShape(GradientDrawable.OVAL);
-            deleteBg.setColor(ContextCompat.getColor(context, R.color.vcode_accent_error));
+            deleteBg.setColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error));
             binding.btnActionDelete.setBackground(deleteBg);
         }
 
@@ -426,14 +427,14 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             LanguageDescriptor desc = LanguageHub.getInstance().getDescriptorForExtension(text);
             FileType fileType = desc != null ? desc.getFileType() : FileType.fromExtension(text);
             boolean isJsLike = fileType == FileType.JAVASCRIPT;
-            int textColorRes = isJsLike ? R.color.vcode_lang_on_js : R.color.vcode_bg_card;
+            int textColorRes = isJsLike ? com.cocode.vcode.ide.editor.ui.R.color.vcode_lang_on_js : com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_card;
             tv.setTextColor(ContextCompat.getColor(ctx, textColorRes));
 
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.RECTANGLE);
             bg.setCornerRadius(UiUtils.dpToPx(ctx, 6));
 
-            int bgColorRes = fileType.getColorResId();
+            int bgColorRes = ViewIconHelper.getColorResId(fileType);
 
             bg.setColor(ContextCompat.getColor(ctx, bgColorRes));
             tv.setBackground(bg);

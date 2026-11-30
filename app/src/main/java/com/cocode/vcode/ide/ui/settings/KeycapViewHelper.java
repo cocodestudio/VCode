@@ -35,7 +35,7 @@ public final class KeycapViewHelper {
             TextView unassignedView = getOrCreateChild(container, 0, context);
             unassignedView.setText(R.string.vcode_key_unassigned);
             unassignedView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            unassignedView.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_hint));
+            unassignedView.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
             unassignedView.setTypeface(FontManager.getInstance().getUiFont(context), Typeface.ITALIC);
             unassignedView.setBackground(null);
             unassignedView.setPadding(0, 0, 0, 0);
@@ -51,7 +51,7 @@ public final class KeycapViewHelper {
             TextView keycap = getOrCreateChild(container, viewIndex++, context);
             keycap.setText(parts.get(i));
             keycap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            keycap.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_primary));
+            keycap.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
             keycap.setTypeface(FontManager.getInstance().getUiSemiBold(context));
             keycap.setBackgroundResource(R.drawable.vcode_bg_keycap);
             keycap.setGravity(Gravity.CENTER);
@@ -61,7 +61,7 @@ public final class KeycapViewHelper {
                 TextView separator = getOrCreateChild(container, viewIndex++, context);
                 separator.setText("+");
                 separator.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                separator.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_hint));
+                separator.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
                 separator.setTypeface(FontManager.getInstance().getUiFont(context));
                 separator.setBackground(null);
                 separator.setPadding(dpToPx(context, 4), 0, dpToPx(context, 4), 0);
@@ -96,7 +96,7 @@ public final class KeycapViewHelper {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_primary));
+        tv.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
         tv.setTypeface(FontManager.getInstance().getUiSemiBold(context));
         tv.setBackgroundResource(R.drawable.vcode_bg_keycap);
         tv.setGravity(Gravity.CENTER);

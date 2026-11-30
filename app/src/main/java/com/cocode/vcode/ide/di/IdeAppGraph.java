@@ -11,12 +11,18 @@ import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager;
+import com.cocode.vcode.ide.core.language.treesitter.SyntaxTreePort;
+import com.cocode.vcode.ide.core.language.web.WebLanguagePack;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.platform.AssetProvider;
+import com.cocode.vcode.ide.core.platform.DeviceEnvironmentPort;
+import com.cocode.vcode.ide.core.platform.DynamicConfigPort;
+import com.cocode.vcode.ide.core.platform.FileWatcherPort;
 import com.cocode.vcode.ide.core.platform.IdeLogger;
 import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.platform.PosixFilePort;
 import com.cocode.vcode.ide.core.platform.SafContentPort;
 import com.cocode.vcode.ide.core.platform.SecretStore;
 import com.cocode.vcode.ide.core.platform.StoragePaths;
@@ -27,12 +33,18 @@ import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.Scheduler;
+import com.cocode.vcode.ide.core.terminal.pty.PtyBridge;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.data.npm.PackageManagerService;
+import com.cocode.vcode.ide.data.preferences.ConfigurationRegistry;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
+import com.cocode.vcode.ide.data.settings.SettingsService;
+import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.platform.AndroidAssetProvider;
+import com.cocode.vcode.ide.platform.AndroidDeviceEnvironmentPort;
 import com.cocode.vcode.ide.platform.AndroidIdeLogger;
 import com.cocode.vcode.ide.platform.AndroidMainDispatcher;
+import com.cocode.vcode.ide.platform.AndroidPosixFilePort;
 import com.cocode.vcode.ide.platform.AndroidSafContentPort;
 import com.cocode.vcode.ide.platform.AndroidSecretStore;
 import com.cocode.vcode.ide.platform.AndroidStoragePaths;
@@ -95,19 +107,32 @@ public final class IdeAppGraph {
         this.safContentPort = safContentPort;
         this.stringProvider = Objects.requireNonNull(stringProvider, "stringProvider");
 
+        // Publish platform ports before language packs or rules load static assets during startup.
+        IdeLogger.Global.set(this.logger);
+        StoragePaths.Global.set(this.storagePaths);
+        SafContentPort.Global.set(this.safContentPort);
+        StaticAssetReader.setAssetProvider(this.assetProvider);
+
         // Strict initialization order matching documented dependency topology
         this.eventBus = new IdeEventBus(scheduler);
         this.workspaceEventManager = new WorkspaceEventManager();
         this.documentStore = new DocumentStore(eventBus);
         this.virtualFileSystem = new DefaultVirtualFileSystem(documentStore, safContentPort);
-        this.languageHub = new LanguageHub(scheduler);
+        this.languageHub = new LanguageHub(scheduler, false);
+        LanguageHub.installInstance(this.languageHub);
+        this.languageHub.initialize();
+        if (this.languageHub.getPlugin("javascript") == null) {
+            WebLanguagePack.registerAll(this.languageHub);
+        }
         if (androidContext != null) {
-            this.languageHub.initialize(androidContext);
+            this.languageHub.setColorPalette(
+                    com.cocode.vcode.ide.views.util.SyntaxColorPaletteLoader.load(androidContext));
         }
         this.workspaceIndexService = new WorkspaceIndexService(scheduler, eventBus);
         this.diagnosticEngine = new DiagnosticEngine();
         this.legacyScheduler = new Scheduler(scheduler);
         this.syntaxTreeManager = new SyntaxTreeManager();
+        SyntaxTreePort.Global.set(this.syntaxTreeManager);
         this.languageServiceFacade = new LanguageServiceFacade(
                 documentStore, legacyScheduler, languageHub, stringProvider, syntaxTreeManager);
         this.settingsRepository = androidContext != null
@@ -134,6 +159,10 @@ public final class IdeAppGraph {
         SecretStore secretStore = new AndroidSecretStore(appContext, logger);
         SafContentPort safContentPort = new AndroidSafContentPort(appContext);
         IdeStringProvider stringProvider = new AndroidStringProvider(appContext);
+        DeviceEnvironmentPort.Global.set(new AndroidDeviceEnvironmentPort(appContext));
+        FileWatcherPort.Global.set(ProjectFileWatcher.asPort());
+        PosixFilePort.Global.set(new AndroidPosixFilePort());
+        PtyBridge.registerGlobalTransport();
 
         return new IdeAppGraph(
                 logger,
@@ -207,7 +236,9 @@ public final class IdeAppGraph {
                 File direct = new File("src/main/assets", assetPath);
                 if (direct.isFile()) return direct;
                 File fromRoot = new File("app/src/main/assets", assetPath);
-                return fromRoot.isFile() ? fromRoot : null;
+                if (fromRoot.isFile()) return fromRoot;
+                File fromSubmodule = new File("../app/src/main/assets", assetPath);
+                return fromSubmodule.isFile() ? fromSubmodule : null;
             }
         };
     }
@@ -239,6 +270,16 @@ public final class IdeAppGraph {
         PackageManifestCache.installInstance(graph.packageManifestCache);
         PackageManagerService.installInstance(graph.packageManagerService);
         LiveConsoleManager.installInstance(graph.liveConsoleManager);
+        ConfigurationRegistry.installSettingsService(graph.getSettingsService());
+    }
+
+    @Nullable
+    public static SettingsService getInstalledSettingsService(@NonNull String channelKey) {
+        IdeAppGraph current = activeGraph;
+        if (current != null && channelKey.equals(current.getSettingsService().getChannelKey())) {
+            return current.getSettingsService();
+        }
+        return null;
     }
 
     @NonNull
@@ -279,6 +320,11 @@ public final class IdeAppGraph {
         LiveConsoleManager.resetForTest();
         StaticAssetReader.setAssetProvider(null);
         SafContentPort.Global.set(null);
+        DeviceEnvironmentPort.Global.set(null);
+        FileWatcherPort.Global.set(null);
+        PosixFilePort.Global.set(null);
+        ConfigurationRegistry.resetForTest();
+        DynamicConfigPort.Global.set(null);
         IdeScheduler.resetForTest();
         IdeLogger.Global.set(IdeLogger.SYSTEM);
     }
@@ -376,6 +422,11 @@ public final class IdeAppGraph {
     @NonNull
     public SettingsRepository getSettingsRepository() {
         return settingsRepository;
+    }
+
+    @NonNull
+    public SettingsService getSettingsService() {
+        return settingsRepository.getSettingsService();
     }
 
     @NonNull

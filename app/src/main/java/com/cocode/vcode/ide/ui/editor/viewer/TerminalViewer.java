@@ -173,7 +173,7 @@ public class TerminalViewer implements IFileViewer {
 
     private void updateStatusIndicator(boolean running) {
         if (binding == null || context == null) return;
-        int colorRes = running ? R.color.vcode_accent_success : R.color.vcode_accent_error;
+        int colorRes = running ? com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_success : com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error;
         binding.statusDot.getBackground().setColorFilter(
                 ContextCompat.getColor(context, colorRes),
                 PorterDuff.Mode.SRC_IN

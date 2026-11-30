@@ -97,16 +97,16 @@ public class GitFilesAdapter extends ListAdapter<GitFileItem, GitFilesAdapter.Vi
             int statusColor;
             switch (item.getStatus()) {
                 case "A":
-                    statusColor = R.color.vcode_git_staged_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_staged_color;
                     break;
                 case "D":
-                    statusColor = R.color.vcode_git_deleted_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_deleted_color;
                     break;
                 case "?":
-                    statusColor = R.color.vcode_git_untracked_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_untracked_color;
                     break;
                 default:
-                    statusColor = R.color.vcode_git_modified_color;
+                    statusColor = com.cocode.vcode.ide.editor.ui.R.color.vcode_git_modified_color;
                     break;
             }
 
@@ -117,7 +117,7 @@ public class GitFilesAdapter extends ListAdapter<GitFileItem, GitFilesAdapter.Vi
 
             binding.btnAction.setImageResource(item.isStaged() ? R.drawable.ic_minus : R.drawable.ic_plus);
             binding.btnAction.setColorFilter(ContextCompat.getColor(context,
-                    item.isStaged() ? R.color.vcode_accent_error : R.color.vcode_accent_primary));
+                    item.isStaged() ? com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error : com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
 
             FileIconHelper.setFileIconAndColor(binding.ivFileIcon, item.getFileName());
 

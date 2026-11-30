@@ -299,7 +299,7 @@ public class GitHubLoginBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvUserCode.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvAuthStatus.setTypeface(fm.getUiMedium(ctx));
 
-        UiUtils.setViewRounded(binding.layoutDeviceCode, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.layoutDeviceCode, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     private void setLoadingState(boolean isLoading) {

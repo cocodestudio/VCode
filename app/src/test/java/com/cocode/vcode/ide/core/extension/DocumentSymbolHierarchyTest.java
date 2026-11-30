@@ -269,7 +269,7 @@ public class DocumentSymbolHierarchyTest {
         TextSnapshot snapshot = new TextSnapshot("file:///src/large.js", 1, "javascript", largeJs.toString());
 
         // Warm up JIT across multiple passes
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 15; i++) {
             jsProvider.provideDocumentSymbols(snapshot, null);
         }
 

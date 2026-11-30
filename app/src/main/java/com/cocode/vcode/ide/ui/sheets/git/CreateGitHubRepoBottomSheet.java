@@ -48,7 +48,7 @@ public class CreateGitHubRepoBottomSheet extends BaseBottomSheetDialogFragment {
         super.onViewCreated(view, savedInstanceState);
 
         Context context = requireContext();
-        int bgColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int bgColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
 
         UiUtils.setViewRounded(binding.etRepoName, UiUtils.dpToPx(context, 10), bgColor);
         UiUtils.setViewRounded(binding.etRepoDescription, UiUtils.dpToPx(context, 10), bgColor);

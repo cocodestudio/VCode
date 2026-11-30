@@ -56,7 +56,7 @@ public class FontFileViewer implements IFileViewer {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
             tvFontName.setTextAppearance(context, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge);
-            tvFontName.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_primary));
+            tvFontName.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
 
             etFontPreview = new EditText(context);
             LinearLayout.LayoutParams etParams = new LinearLayout.LayoutParams(
@@ -68,7 +68,7 @@ public class FontFileViewer implements IFileViewer {
             etFontPreview.setGravity(Gravity.CENTER);
             etFontPreview.setHint("Type here to preview font...");
             etFontPreview.setText(R.string.vcode_the_quick_brown_fox_jumps);
-            etFontPreview.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_primary));
+            etFontPreview.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
             etFontPreview.setTextSize(24f);
 
             webviewFontPreview = new WebView(context);
@@ -121,7 +121,7 @@ public class FontFileViewer implements IFileViewer {
                 String format = ext.equals("woff2") ? "woff2" : (ext.equals("eot") ? "embedded-opentype" : "woff");
                 String mime = ext.equals("woff2") ? "font/woff2" : "font/woff";
 
-                int colorInt = ContextCompat.getColor(context, R.color.vcode_text_primary);
+                int colorInt = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary);
                 String hexColor = String.format("#%06X", (0xFFFFFF & colorInt));
 
                 String html = "<!DOCTYPE html><html><head><style>" +

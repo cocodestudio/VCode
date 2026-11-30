@@ -173,24 +173,24 @@ public class PreviewActivity extends BaseActivity {
                 switch (consoleMessage.messageLevel()) {
                     case ERROR:
                         prefix = " ERR ";
-                        prefixColorRes = com.cocode.vcode.ide.R.color.vcode_accent_error;
+                        prefixColorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error;
                         level = com.cocode.vcode.ide.core.console.ConsoleLogEntry.Level.ERROR;
                         break;
                     case WARNING:
                         prefix = " WRN ";
-                        prefixColorRes = com.cocode.vcode.ide.R.color.vcode_accent_warning;
+                        prefixColorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning;
                         level = com.cocode.vcode.ide.core.console.ConsoleLogEntry.Level.WARN;
                         break;
                     default:
                         prefix = " LOG ";
-                        prefixColorRes = com.cocode.vcode.ide.R.color.vcode_accent_primary;
+                        prefixColorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary;
                         level = com.cocode.vcode.ide.core.console.ConsoleLogEntry.Level.LOG;
                         break;
                 }
 
                 int msgColor = consoleMessage.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR
-                        ? com.cocode.vcode.ide.R.color.vcode_accent_error
-                        : com.cocode.vcode.ide.R.color.vcode_text_primary;
+                        ? com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error
+                        : com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary;
 
                 appendLog(prefix, consoleMessage.message(), prefixColorRes, msgColor);
                 com.cocode.vcode.ide.core.console.LiveConsoleManager.getInstance().addLog(
@@ -313,7 +313,7 @@ public class PreviewActivity extends BaseActivity {
         android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(fullLine);
 
         // Dim timestamp
-        int dimColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.R.color.vcode_text_secondary);
+        int dimColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary);
         ssb.setSpan(new android.text.style.ForegroundColorSpan(dimColor), 0, timeStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
         // Colored + bold prefix badge
@@ -375,8 +375,8 @@ public class PreviewActivity extends BaseActivity {
         int screenWidthPx = binding.layoutViewport.getWidth();
         int screenHeightPx = binding.layoutViewport.getHeight();
 
-        int primaryColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.R.color.vcode_accent_primary);
-        int secondaryColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.R.color.vcode_text_secondary);
+        int primaryColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
+        int secondaryColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary);
 
         binding.btnVpPhone.setColorFilter(widthDp == 0 ? primaryColor : secondaryColor);
         binding.btnVpTablet.setColorFilter(widthDp == 768 ? primaryColor : secondaryColor);

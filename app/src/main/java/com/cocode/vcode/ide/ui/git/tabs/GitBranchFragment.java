@@ -173,7 +173,7 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
             optionsSheet.addOption(getString(R.string.vcode_inspect_commits), R.drawable.ic_rotate_left, () -> {
                 showRemoteBranchReview(item.getName());
             });
-            optionsSheet.addOption(getString(R.string.vcode_diff_with_current), R.drawable.ic_file_lines, () -> {
+            optionsSheet.addOption(getString(R.string.vcode_diff_with_current), com.cocode.vcode.ide.editor.ui.R.drawable.ic_file_lines, () -> {
                 showRemoteBranchReview(item.getName());
             });
             optionsSheet.addOption(getString(R.string.vcode_merge_into_current), R.drawable.ic_code_merge, () -> {
@@ -213,7 +213,7 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
                 );
             });
         }
-        optionsSheet.addOption(getString(R.string.vcode_rename_branch), R.drawable.ic_pen, () -> showRenameDialog(item));
+        optionsSheet.addOption(getString(R.string.vcode_rename_branch), com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, () -> showRenameDialog(item));
 
         if (!item.isActive()) {
             optionsSheet.addOption(getString(R.string.vcode_action_delete_branch), R.drawable.ic_trash, () -> showDeleteConfirm(item));

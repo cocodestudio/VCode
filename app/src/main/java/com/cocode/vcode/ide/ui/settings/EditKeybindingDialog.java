@@ -72,7 +72,7 @@ public class EditKeybindingDialog extends Dialog {
 
     private void setupInitialState() {
         String title = getContext().getString(R.string.vcode_change_keybinding_title)
-                + ": " + getContext().getString(command.getTitleResId());
+                + ": " + getContext().getString(KeyCommandUiMapper.getTitleResId(command));
         binding.tvDialogTitle.setText(title);
 
         recordedStroke = keybindingManager.getKeyStroke(command);
@@ -148,7 +148,7 @@ public class EditKeybindingDialog extends Dialog {
 
                 KeyCommand conflict = keybindingManager.findConflictingCommand(command, recordedStroke);
                 if (conflict != null) {
-                    String conflictTitle = getContext().getString(conflict.getTitleResId());
+                    String conflictTitle = getContext().getString(KeyCommandUiMapper.getTitleResId(conflict));
                     binding.tvConflictWarning.setText(getContext().getString(R.string.vcode_key_conflict_warning, conflictTitle));
                     binding.tvConflictWarning.setVisibility(View.VISIBLE);
                 } else {

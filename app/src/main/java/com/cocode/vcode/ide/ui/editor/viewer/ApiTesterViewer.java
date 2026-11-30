@@ -29,6 +29,7 @@ import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.span.HighlightSpanApplier;
+import com.cocode.vcode.ide.views.util.SyntaxColorPaletteLoader;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -110,7 +111,7 @@ public class ApiTesterViewer implements IFileViewer {
 
     private void setupUI() {
         int radius = UiUtils.dpToPx(context, 10);
-        int elevatedColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int elevatedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
 
         UiUtils.setViewRounded(binding.tvMethod, radius, elevatedColor);
         UiUtils.setViewRounded(binding.etUrl, radius, elevatedColor);
@@ -152,13 +153,13 @@ public class ApiTesterViewer implements IFileViewer {
 
     private void selectTab(boolean headers) {
         if (headers) {
-            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
-            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_secondary));
+            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
+            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
             binding.layoutHeadersContainer.setVisibility(View.VISIBLE);
             binding.layoutBodyContainer.setVisibility(View.GONE);
         } else {
-            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
-            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_secondary));
+            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
+            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
             binding.layoutBodyContainer.setVisibility(View.VISIBLE);
             binding.layoutHeadersContainer.setVisibility(View.GONE);
         }
@@ -175,7 +176,7 @@ public class ApiTesterViewer implements IFileViewer {
         etValue.setTypeface(fm.getUiMedium(context));
 
         int radius = UiUtils.dpToPx(context, 8);
-        int elevatedColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int elevatedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
         UiUtils.setViewRounded(etKey, radius, elevatedColor);
         UiUtils.setViewRounded(etValue, radius, elevatedColor);
 
@@ -255,14 +256,14 @@ public class ApiTesterViewer implements IFileViewer {
                             android.widget.TextView tv = view.findViewById(android.R.id.text1);
                             if (tv != null) {
                                 tv.setTypeface(com.cocode.vcode.ide.utils.FontManager.getInstance().getUiMedium(context));
-                                tv.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.vcode_text_primary));
+                                tv.setTextColor(androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
                                 tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
                             }
                             return view;
                         }
                     };
                     popup.setAdapter(adapter);
-                    popup.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.vcode_bg_autocomplete_popup));
+                    popup.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(context, com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_autocomplete_popup));
                     if (!popup.isShowing()) {
                         popup.show();
                     }
@@ -289,7 +290,7 @@ public class ApiTesterViewer implements IFileViewer {
         etValue.setTypeface(fm.getUiMedium(context));
 
         int radius = UiUtils.dpToPx(context, 8);
-        int elevatedColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int elevatedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
         UiUtils.setViewRounded(etKey, radius, elevatedColor);
         UiUtils.setViewRounded(etValue, radius, elevatedColor);
 
@@ -430,7 +431,8 @@ public class ApiTesterViewer implements IFileViewer {
                 String finalFormattedResponse = formattedResponse;
                 CharSequence highlightedResponse = finalFormattedResponse;
                 try {
-                    JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter(context);
+                    SyntaxColorPaletteLoader.load(context);
+                    JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter();
                     highlightedResponse = HighlightSpanApplier.highlight(highlighter, finalFormattedResponse);
                 } catch (Exception ignored) {
                 }
@@ -474,10 +476,10 @@ public class ApiTesterViewer implements IFileViewer {
             int radius = UiUtils.dpToPx(context, 10);
             if (statusCode == -1) {
                 statusText = "ERROR";
-                UiUtils.setViewRounded(binding.tvResponseStatus, radius, ContextCompat.getColor(context, R.color.vcode_status_error));
+                UiUtils.setViewRounded(binding.tvResponseStatus, radius, ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_status_error));
             } else {
                 statusText = statusCode + " " + (statusMessage != null ? statusMessage : "OK");
-                int color = ContextCompat.getColor(context, success ? R.color.vcode_status_success : R.color.vcode_status_error);
+                int color = ContextCompat.getColor(context, success ? com.cocode.vcode.ide.editor.ui.R.color.vcode_status_success : com.cocode.vcode.ide.editor.ui.R.color.vcode_status_error);
                 UiUtils.setViewRounded(binding.tvResponseStatus, radius, color);
             }
 

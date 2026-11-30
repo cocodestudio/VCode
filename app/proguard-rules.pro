@@ -31,3 +31,18 @@
     public synchronized *;
 }
 
+# ServiceLoader SPI implementations across extracted architecture modules
+-keep class com.cocode.vcode.ide.core.language.web.WebLanguagePack { *; }
+-keep class com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexServiceProvider { *; }
+-keep class com.cocode.vcode.ide.core.language.treesitter.SyntaxTreeManager { *; }
+-keep class * implements com.cocode.vcode.ide.core.language.api.LanguagePackRegistrar { *; }
+-keep class * implements com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex$WorkspaceIndexProvider { *; }
+-keep class * implements com.cocode.vcode.ide.core.language.treesitter.SyntaxTreePort { *; }
+
+# Tree-sitter C-to-Java nativeFlattenToSyntaxTree JNI callback targets (reset + 7-arg addNode)
+-keep class com.cocode.vcode.ide.core.language.js.JsSyntaxTree {
+    public void reset();
+    public int addNode(int, int, int, int, java.lang.String, java.lang.String, int);
+}
+-keep class com.cocode.vcode.ide.core.language.treesitter.TreeSitterSyntaxParser { *; }
+

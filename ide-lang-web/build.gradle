@@ -1,0 +1,21 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+dependencies {
+    api project(':ide-platform')
+    api project(':ide-text')
+    api project(':ide-vfs')
+    api project(':ide-lsp-api')
+    api project(':ide-index')
+    implementation libs.org.json
+
+    testImplementation libs.junit
+    testImplementation libs.mockito.core
+    testImplementation libs.mockito.inline
+}

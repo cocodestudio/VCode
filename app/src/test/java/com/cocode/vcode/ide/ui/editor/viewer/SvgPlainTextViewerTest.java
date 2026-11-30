@@ -56,8 +56,8 @@ public class SvgPlainTextViewerTest {
 
         LanguagePlugin plugin = hub.getPluginForFileType(FileType.SVG);
         assertNotNull("SVG metadata plugin must be registered", plugin);
-        assertNull("SVG must not provide a SyntaxHighlighter", plugin.createHighlighter(context));
-        assertNull("SVG must not provide an AutoCompleteEngine", plugin.createAutoCompleteEngine(context));
+        assertNull("SVG must not provide a SyntaxHighlighter", plugin.createHighlighter(null));
+        assertNull("SVG must not provide an AutoCompleteEngine", plugin.createAutoCompleteEngine());
 
         LanguageDescriptor def = hub.getDescriptorForExtension("svg");
         assertNotNull("SVG language descriptor must be registered for file tree presentation", def);

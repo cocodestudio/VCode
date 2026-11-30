@@ -178,7 +178,6 @@
     <string name="vcode_rename_project">Rename Project</string>
     <string name="vcode_rename_file">Rename File</string>
     <string name="vcode_rename_folder">Rename Folder</string>
-    <string name="vcode_action_rename">Rename</string>
     <string name="project_name">PROJECT NAME</string>
     <string name="file_name">FILE NAME</string>
     <string name="folder_name">FOLDER NAME</string>
@@ -242,10 +241,6 @@
     <string name="vcode_btn_go">Go</string>
 
     <!--    LSP Navigation Actions-->
-    <string name="vcode_lsp_go_to_definition">Go to Definition</string>
-    <string name="vcode_find_usages">Find Usages</string>
-    <string name="vcode_lsp_no_definition_found">No definition found</string>
-    <string name="vcode_no_usages_found">No usages found</string>
 
 <!--    Bottom Sheet: New Branch-->
     <string name="vcode_new_branch">New Branch</string>
@@ -430,7 +425,6 @@
     <string name="vcode_grant_permission">Grant Permission</string>
 
     <!--    Custom View: Editor Tab-->
-    <string name="vcode_action_cancel">Cancel</string>
     <string name="vcode_action_save">Save</string>
 
     <!--    Custom View: Snackbar-->
@@ -439,21 +433,8 @@
 
 
     <!--    Custom View: Selection Toolbar-->
-    <string name="vcode_action_cut">Cut</string>
-    <string name="vcode_action_copy">Copy</string>
-    <string name="vcode_action_paste">Paste</string>
-    <string name="vcode_action_select_all">Select All</string>
-    <string name="vcode_action_more_options">More options</string>
-    <string name="vcode_action_comment_uncomment">Comment/Uncomment</string>
 
 <!--    Custom View: Find and Replace-->
-    <string name="vcode_find_hint">Find...</string>
-    <string name="vcode_replace_with_hint">Replace with...</string>
-    <string name="vcode_replace_btn">Replace</string>
-    <string name="vcode_replace_all_btn">Replace all</string>
-    <string name="vcode_find_case">Aa</string>
-    <string name="vcode_find_word">W</string>
-    <string name="vcode_find_regex">.*</string>
     <string name="vcode_ssh_key">SSH Key</string>
     <string name="vcode_generate_ssh_key_desc">Generate and view public key</string>
     <string name="vcode_clone">Clone</string>
@@ -467,7 +448,6 @@
     <string name="vcode_select_option">Select Option</string>
     <string name="vcode_key">Key</string>
     <string name="vcode_value">Value</string>
-    <string name="vcode_analyzing">Analyzing...</string>
     
     <!-- Merge Conflicts -->
     <string name="vcode_merge_conflicts">Merge Conflicts</string>
@@ -670,10 +650,6 @@
     <string name="vcode_cmd_paste">Paste</string>
     <string name="vcode_cmd_duplicate_line">Duplicate Line</string>
     <string name="vcode_cmd_delete_line">Delete Line</string>
-    <string name="vcode_cmd_move_line_up">Move Line Up</string>
-    <string name="vcode_cmd_move_line_down">Move Line Down</string>
-    <string name="vcode_cmd_copy_line_up">Copy Line Up</string>
-    <string name="vcode_cmd_copy_line_down">Copy Line Down</string>
     <string name="vcode_cmd_toggle_comment">Toggle Line Comment</string>
     <string name="vcode_cmd_indent">Indent Line</string>
     <string name="vcode_cmd_outdent">Outdent Line</string>
@@ -750,7 +726,6 @@
     <string name="quick_fix_remove_duplicate_key">Remove duplicate key \'%1$s\'</string>
     <string name="quick_fix_insert_closing_tag">Insert closing tag &lt;/%1$s&gt;</string>
     <string name="vcode_web_console">Web Console</string>
-    <string name="vcode_quick_fix">Quick Fix</string>
     <string name="vcode_quick_fixes">Quick Fixes</string>
     <string name="vcode_console_clear">Clear Console</string>
     <string name="vcode_console_empty">No console logs</string>
@@ -761,8 +736,6 @@
     <string name="vcode_filter_warn">Warn</string>
     <string name="vcode_filter_error">Error</string>
     <string name="vcode_copied">Copied to clipboard</string>
-    <string name="vcode_action_hover_doc">Documentation</string>
-    <string name="vcode_snippet_choice">Choice</string>
 
     <!-- Indexing Status Card / Pill -->
     <string name="vcode_indexing_workspace">Indexing workspace…</string>

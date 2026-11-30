@@ -25,7 +25,7 @@ public class BaseBottomSheetDialogFragment extends BottomSheetDialogFragment {
             BottomSheetDialog bottomSheetDialog = (BottomSheetDialog) dialog;
             View bottomSheet = bottomSheetDialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bottomSheet != null) {
-                int maxWidth = getResources().getDimensionPixelSize(R.dimen.bottom_sheet_max_width);
+                int maxWidth = getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.bottom_sheet_max_width);
                 if (maxWidth > 0) {
                     BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
                     behavior.setMaxWidth(maxWidth);

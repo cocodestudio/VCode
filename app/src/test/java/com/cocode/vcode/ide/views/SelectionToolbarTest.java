@@ -96,11 +96,11 @@ public class SelectionToolbarTest {
         toolbar.show();
         assertTrue(toolbar.isVisible());
 
-        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCut);
-        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCopy);
-        View btnPaste = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnPaste);
-        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnSelectAll);
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCut);
+        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCopy);
+        View btnPaste = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnPaste);
+        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnSelectAll);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
 
         assertEquals(View.VISIBLE, btnCut.getVisibility());
         assertEquals(View.VISIBLE, btnCopy.getVisibility());
@@ -117,11 +117,11 @@ public class SelectionToolbarTest {
         toolbar.show();
         assertTrue(toolbar.isVisible());
 
-        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCut);
-        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCopy);
-        View btnPaste = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnPaste);
-        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnSelectAll);
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCut);
+        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCopy);
+        View btnPaste = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnPaste);
+        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnSelectAll);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
 
         assertEquals(View.VISIBLE, btnCut.getVisibility());
         assertEquals(View.VISIBLE, btnCopy.getVisibility());
@@ -140,11 +140,11 @@ public class SelectionToolbarTest {
         toolbar.show();
         assertTrue(toolbar.isVisible());
 
-        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCut);
-        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCopy);
-        View btnPaste = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnPaste);
-        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnSelectAll);
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCut);
+        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCopy);
+        View btnPaste = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnPaste);
+        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnSelectAll);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
 
         assertEquals(View.GONE, btnCut.getVisibility());
         assertEquals(View.GONE, btnCopy.getVisibility());
@@ -161,7 +161,7 @@ public class SelectionToolbarTest {
         toolbar.show();
         assertTrue(toolbar.isVisible());
 
-        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnSelectAll);
+        View btnSelectAll = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnSelectAll);
         assertEquals(View.VISIBLE, btnSelectAll.getVisibility());
 
         btnSelectAll.performClick();
@@ -170,9 +170,9 @@ public class SelectionToolbarTest {
         assertTrue(editor.isAllSelected());
         assertEquals(View.GONE, btnSelectAll.getVisibility());
 
-        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCut);
-        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnCopy);
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnCut = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCut);
+        View btnCopy = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnCopy);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         assertEquals(View.VISIBLE, btnCut.getVisibility());
         assertEquals(View.VISIBLE, btnCopy.getVisibility());
         assertEquals(View.VISIBLE, btnMore.getVisibility());
@@ -187,7 +187,7 @@ public class SelectionToolbarTest {
         assertTrue(toolbar.isVisible());
         assertFalse(toolbar.isMoreMenuShowing());
 
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         assertEquals(View.VISIBLE, btnMore.getVisibility());
 
         btnMore.performClick();
@@ -204,7 +204,7 @@ public class SelectionToolbarTest {
         editor.setSelection(0, 5);
 
         toolbar.show();
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
         assertTrue(toolbar.isMoreMenuShowing());
 
@@ -219,7 +219,7 @@ public class SelectionToolbarTest {
         editor.setSelection(0);
 
         toolbar.show();
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
         assertTrue(toolbar.isMoreMenuShowing());
 
@@ -228,7 +228,7 @@ public class SelectionToolbarTest {
         View popupView = popup.getContentView();
         assertNotNull(popupView);
 
-        android.view.ViewGroup container = popupView.findViewById(com.cocode.vcode.ide.R.id.popup_container);
+        android.view.ViewGroup container = popupView.findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
         assertNotNull(container);
         View copyLineDownItem = container.getChildAt(1);
         assertNotNull(copyLineDownItem);
@@ -245,13 +245,13 @@ public class SelectionToolbarTest {
         editor.setSelection(0);
 
         toolbar.show();
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
         assertTrue(toolbar.isMoreMenuShowing());
 
         android.widget.PopupWindow popup = toolbar.getMoreMenuPopup();
         assertNotNull(popup);
-        android.view.ViewGroup container = popup.getContentView().findViewById(com.cocode.vcode.ide.R.id.popup_container);
+        android.view.ViewGroup container = popup.getContentView().findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
         assertNotNull(container);
 
         View commentItem = container.getChildAt(container.getChildCount() - 1);
@@ -269,7 +269,7 @@ public class SelectionToolbarTest {
         editor.setSelection(0);
 
         toolbar.show();
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
         assertTrue(toolbar.isMoreMenuShowing());
 
@@ -279,7 +279,7 @@ public class SelectionToolbarTest {
         assertTrue(popupView instanceof com.google.android.material.card.MaterialCardView);
         com.google.android.material.card.MaterialCardView popupCard = (com.google.android.material.card.MaterialCardView) popupView;
 
-        int expectedColor = androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.R.color.vcode_bg_surface);
+        int expectedColor = androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface);
         assertNotNull(popupCard.getCardBackgroundColor());
         assertEquals(expectedColor, popupCard.getCardBackgroundColor().getDefaultColor());
     }
@@ -290,7 +290,7 @@ public class SelectionToolbarTest {
         editor.setSelection(0);
 
         toolbar.show();
-        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.R.id.btnMore);
+        View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
         assertTrue(toolbar.isMoreMenuShowing());
 

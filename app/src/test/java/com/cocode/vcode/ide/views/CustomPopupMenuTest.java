@@ -48,7 +48,7 @@ public class CustomPopupMenuTest {
 
         assertEquals(0f, card.getCardElevation(), 0.01f);
 
-        int expectedColor = ContextCompat.getColor(context, R.color.vcode_bg_surface);
+        int expectedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface);
         assertNotNull(card.getCardBackgroundColor());
         assertEquals(expectedColor, card.getCardBackgroundColor().getDefaultColor());
         assertEquals(PopupWindow.INPUT_METHOD_NEEDED, popupWindow.getInputMethodMode());
@@ -59,18 +59,18 @@ public class CustomPopupMenuTest {
         CustomPopupMenu popup = new CustomPopupMenu(context, anchor);
         AtomicBoolean clicked = new AtomicBoolean(false);
 
-        popup.addItem(R.drawable.ic_lightbulb, "Fix Issue", () -> clicked.set(true));
+        popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_lightbulb, "Fix Issue", () -> clicked.set(true));
 
         PopupWindow popupWindow = popup.getPopupWindow();
         View contentView = popupWindow.getContentView();
-        android.view.ViewGroup container = contentView.findViewById(R.id.popup_container);
+        android.view.ViewGroup container = contentView.findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
         assertNotNull(container);
         assertEquals(1, container.getChildCount());
 
         View itemRow = container.getChildAt(0);
-        android.widget.TextView tvTitle = itemRow.findViewById(R.id.tv_title);
+        android.widget.TextView tvTitle = itemRow.findViewById(com.cocode.vcode.ide.editor.ui.R.id.tv_title);
         assertNotNull(tvTitle);
-        assertEquals(ContextCompat.getColor(context, R.color.vcode_text_primary), tvTitle.getCurrentTextColor());
+        assertEquals(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary), tvTitle.getCurrentTextColor());
         itemRow.performClick();
         assertTrue(clicked.get());
     }
@@ -80,12 +80,12 @@ public class CustomPopupMenuTest {
         CustomPopupMenu popup = new CustomPopupMenu(context, anchor);
         int customColor = android.graphics.Color.RED;
         popup.setTextColor(customColor);
-        popup.addItem(R.drawable.ic_lightbulb, "Title", null);
+        popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_lightbulb, "Title", null);
 
         View contentView = popup.getPopupWindow().getContentView();
-        android.view.ViewGroup container = contentView.findViewById(R.id.popup_container);
+        android.view.ViewGroup container = contentView.findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
         View itemRow = container.getChildAt(0);
-        android.widget.TextView tvTitle = itemRow.findViewById(R.id.tv_title);
+        android.widget.TextView tvTitle = itemRow.findViewById(com.cocode.vcode.ide.editor.ui.R.id.tv_title);
         assertNotNull(tvTitle);
         assertEquals(customColor, tvTitle.getCurrentTextColor());
     }
@@ -93,13 +93,13 @@ public class CustomPopupMenuTest {
     @Test
     public void testAddDividerInsertsDividerView() {
         CustomPopupMenu popup = new CustomPopupMenu(context, anchor);
-        popup.addItem(R.drawable.ic_copy, "Item 1", null);
+        popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, "Item 1", null);
         popup.addDivider();
         popup.addItem(R.drawable.ic_scissors, "Item 2", null);
 
         PopupWindow popupWindow = popup.getPopupWindow();
         View contentView = popupWindow.getContentView();
-        android.view.ViewGroup container = contentView.findViewById(R.id.popup_container);
+        android.view.ViewGroup container = contentView.findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
         assertNotNull(container);
         assertEquals(3, container.getChildCount());
     }

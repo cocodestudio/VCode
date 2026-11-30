@@ -38,19 +38,19 @@ public class FileIconHelper {
     @DrawableRes
     public static int getPreviewIconResId(@Nullable LanguageDescriptor.PreviewKind previewKind) {
         if (previewKind == null) {
-            return R.drawable.ic_image_icon;
+            return com.cocode.vcode.ide.editor.ui.R.drawable.ic_image_icon;
         }
         switch (previewKind) {
             case CSV:
-                return R.drawable.ic_csv_icon;
+                return com.cocode.vcode.ide.editor.ui.R.drawable.ic_csv_icon;
             case MARKDOWN:
-                return R.drawable.ic_md_icon;
+                return com.cocode.vcode.ide.editor.ui.R.drawable.ic_md_icon;
             case HTML:
-                return R.drawable.ic_html_icon;
+                return com.cocode.vcode.ide.editor.ui.R.drawable.ic_html_icon;
             case SVG:
             case NONE:
             default:
-                return R.drawable.ic_image_icon;
+                return com.cocode.vcode.ide.editor.ui.R.drawable.ic_image_icon;
         }
     }
 }

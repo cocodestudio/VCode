@@ -191,20 +191,20 @@ public class ConsoleBottomSheet extends BaseBottomSheetDialogFragment {
             switch (entry.getLevel()) {
                 case ERROR:
                     levelText = "ERR";
-                    colorRes = R.color.vcode_accent_error;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error;
                     break;
                 case WARN:
                     levelText = "WRN";
-                    colorRes = R.color.vcode_accent_warning;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning;
                     break;
                 case INFO:
                     levelText = "INFO";
-                    colorRes = R.color.vcode_accent_secondary;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_secondary;
                     break;
                 case LOG:
                 default:
                     levelText = "LOG";
-                    colorRes = R.color.vcode_accent_primary;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary;
                     break;
             }
 

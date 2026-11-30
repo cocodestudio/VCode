@@ -59,7 +59,7 @@ public class GitChangesFragment extends Fragment implements GitFilesAdapter.GitF
         viewModel = new ViewModelProvider(requireActivity()).get(GitViewModel.class);
 
         // Apply visual styling and initialize UI components
-        UiUtils.setViewRounded(binding.etCommitMessage, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etCommitMessage, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         setupTypefaces();
         setupCollapsiblePanels();
         setupRecyclerViews();

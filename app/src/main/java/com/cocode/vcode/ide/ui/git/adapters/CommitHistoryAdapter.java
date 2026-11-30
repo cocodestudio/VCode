@@ -85,7 +85,7 @@ public class CommitHistoryAdapter extends ListAdapter<CommitItem, CommitHistoryA
 
             GradientDrawable nodeDrawable = new GradientDrawable();
             nodeDrawable.setShape(GradientDrawable.OVAL);
-            int accent = ContextCompat.getColor(context, R.color.vcode_accent_primary);
+            int accent = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
 
             if (isFirst) {
                 nodeDrawable.setColor(accent);

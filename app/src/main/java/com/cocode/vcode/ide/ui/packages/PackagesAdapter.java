@@ -173,18 +173,18 @@ public class PackagesAdapter extends RecyclerView.Adapter<PackagesAdapter.ViewHo
                 if (pkg.isDev()) {
                     binding.tvScopeBadge.setText(R.string.vcode_scope_dev);
                     binding.tvScopeBadge.setBackgroundResource(R.drawable.vcode_bg_badge_neutral);
-                    binding.tvScopeBadge.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_secondary));
+                    binding.tvScopeBadge.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
                     binding.tvDependencyType.setText(R.string.vcode_dev_dependency);
                 } else {
                     binding.tvScopeBadge.setText(R.string.vcode_scope_prod);
                     binding.tvScopeBadge.setBackgroundResource(R.drawable.vcode_bg_badge_success);
-                    binding.tvScopeBadge.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_success));
+                    binding.tvScopeBadge.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_success));
                     binding.tvDependencyType.setText(R.string.vcode_direct_dependency);
                 }
             } else {
                 binding.tvScopeBadge.setText(R.string.vcode_scope_registry);
                 binding.tvScopeBadge.setBackgroundResource(R.drawable.vcode_bg_badge_neutral);
-                binding.tvScopeBadge.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_hint));
+                binding.tvScopeBadge.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
                 binding.tvDependencyType.setText(R.string.vcode_direct_dependency);
             }
 
@@ -197,12 +197,12 @@ public class PackagesAdapter extends RecyclerView.Adapter<PackagesAdapter.ViewHo
                     binding.ivVersionArrow.setVisibility(View.VISIBLE);
                     binding.tvLatestVersion.setVisibility(View.VISIBLE);
                     binding.tvLatestVersion.setText("v" + pkg.getVersion());
-                    binding.tvLatestVersion.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_warning));
+                    binding.tvLatestVersion.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning));
 
                     binding.tvStatusBadge.setVisibility(View.VISIBLE);
                     binding.tvStatusBadge.setText(R.string.vcode_update_available);
                     binding.tvStatusBadge.setBackgroundResource(R.drawable.vcode_bg_badge_warning);
-                    binding.tvStatusBadge.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_warning));
+                    binding.tvStatusBadge.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning));
                 } else {
                     binding.ivVersionArrow.setVisibility(View.GONE);
                     binding.tvLatestVersion.setVisibility(View.GONE);
@@ -210,7 +210,7 @@ public class PackagesAdapter extends RecyclerView.Adapter<PackagesAdapter.ViewHo
                     binding.tvStatusBadge.setVisibility(View.VISIBLE);
                     binding.tvStatusBadge.setText(R.string.vcode_up_to_date);
                     binding.tvStatusBadge.setBackgroundResource(R.drawable.vcode_bg_badge_success);
-                    binding.tvStatusBadge.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_success));
+                    binding.tvStatusBadge.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_success));
                 }
             } else {
                 binding.tvInstalledVersion.setVisibility(View.GONE);
@@ -218,12 +218,12 @@ public class PackagesAdapter extends RecyclerView.Adapter<PackagesAdapter.ViewHo
 
                 binding.tvLatestVersion.setVisibility(View.VISIBLE);
                 binding.tvLatestVersion.setText("v" + pkg.getVersion());
-                binding.tvLatestVersion.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
+                binding.tvLatestVersion.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
 
                 binding.tvStatusBadge.setVisibility(View.VISIBLE);
                 binding.tvStatusBadge.setText(R.string.vcode_not_installed);
                 binding.tvStatusBadge.setBackgroundResource(R.drawable.vcode_bg_badge_neutral);
-                binding.tvStatusBadge.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_hint));
+                binding.tvStatusBadge.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
             }
 
             // Description
@@ -277,8 +277,8 @@ public class PackagesAdapter extends RecyclerView.Adapter<PackagesAdapter.ViewHo
             });
 
             // Card highlight stroke on selection
-            int strokeColor = isSelected ? ContextCompat.getColor(context, R.color.vcode_accent_primary)
-                    : ContextCompat.getColor(context, R.color.vcode_outline);
+            int strokeColor = isSelected ? ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary)
+                    : ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_outline);
             binding.cardPackage.setStrokeColor(strokeColor);
             binding.cardPackage.setStrokeWidth(isSelected ? 2 : 1);
 

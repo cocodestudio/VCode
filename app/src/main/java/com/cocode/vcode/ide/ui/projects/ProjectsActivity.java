@@ -468,8 +468,8 @@ public class ProjectsActivity extends BaseActivity {
         binding.tvSearchEmptyTitle.setTypeface(fm.getUiSemiBold(this));
         binding.tvSearchEmptyDesc.setTypeface(fm.getUiMedium(this));
 
-        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, R.color.vcode_bg_elevated));
-        UiUtils.setViewRounded(binding.viewMiddleLine, UiUtils.dpToPx(this, 990), ContextCompat.getColor(this, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.viewMiddleLine, UiUtils.dpToPx(this, 990), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
 
         // Ensure native EditText cursor and handles use the app's primary accent color
         UiUtils.applyAccentToEditText(binding.etSearch);

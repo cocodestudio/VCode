@@ -92,9 +92,9 @@ public class NewProjectBottomSheet extends BaseBottomSheetDialogFragment {
      */
     private void setupTemplates() {
         // Initialize template cards with labels and descriptive icons
-        setupTemplateCard(binding.template1, "Blank", R.drawable.ic_file_lines);
+        setupTemplateCard(binding.template1, "Blank", com.cocode.vcode.ide.editor.ui.R.drawable.ic_file_lines);
         setupTemplateCard(binding.template2, "HTML", R.drawable.ic_file_code);
-        setupTemplateCard(binding.template3, "HTML+CSS+JS", R.drawable.ic_code);
+        setupTemplateCard(binding.template3, "HTML+CSS+JS", com.cocode.vcode.ide.editor.ui.R.drawable.ic_code);
 
         // Set click listeners to handle the selection highlighting logic
         binding.template1.getRoot().setOnClickListener(v -> selectTemplate(1));
@@ -159,7 +159,7 @@ public class NewProjectBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvInitGitDesc.setTypeface(fm.getUiFont(ctx));
         binding.btnCreateProject.setTypeface(fm.getUiSemiBold(ctx));
 
-        UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     /**

@@ -35,8 +35,8 @@ import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.databinding.FragmentFileTreeBinding;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
-import com.cocode.vcode.ide.databinding.ItemCustomPopupBinding;
-import com.cocode.vcode.ide.databinding.LayoutCustomPopupBinding;
+import com.cocode.vcode.ide.editor.ui.databinding.ItemCustomPopupBinding;
+import com.cocode.vcode.ide.editor.ui.databinding.LayoutCustomPopupBinding;
 import com.cocode.vcode.ide.ui.dialogs.ImportDestinationDialog;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
@@ -311,7 +311,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         LayoutCustomPopupBinding popupBinding = LayoutCustomPopupBinding.inflate(getLayoutInflater());
         int screenWidth = requireContext().getResources().getDisplayMetrics().widthPixels;
         int screenHeight = requireContext().getResources().getDisplayMetrics().heightPixels;
-        int maxWidth = requireContext().getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+        int maxWidth = requireContext().getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
         int preferredWidth = UiUtils.dpToPx(requireContext(), 220);
         int width = Math.min(preferredWidth, Math.min((int) (screenWidth * 0.92f), maxWidth));
 
@@ -323,7 +323,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         );
         popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popupWindow.setElevation(8f);
-        popupWindow.setAnimationStyle(R.style.VCodePopupMenuAnimation);
+        popupWindow.setAnimationStyle(com.cocode.vcode.ide.editor.ui.R.style.VCodePopupMenuAnimation);
 
         if (isRoot) {
             if (canPaste) {
@@ -340,8 +340,8 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                 addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
                 addDivider(popupBinding.popupContainer);
             }
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_pen, getString(R.string.vcode_rename), () -> showRenameDialog(file));
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_copy, getString(R.string.vcode_copy), () -> {
+            addPopupItem(popupBinding.popupContainer, popupWindow, com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, getString(R.string.vcode_rename), () -> showRenameDialog(file));
+            addPopupItem(popupBinding.popupContainer, popupWindow, com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_copy), () -> {
                 adapter.setClipboardState(file, false);
             });
             addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_scissors, getString(R.string.vcode_cut), () -> {
@@ -355,21 +355,21 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                 });
             }
 
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_copy, getString(R.string.vcode_copy_path), () -> showCopyPathPopup(anchor, file));
+            addPopupItem(popupBinding.popupContainer, popupWindow, com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_copy_path), () -> showCopyPathPopup(anchor, file));
 
             addDivider(popupBinding.popupContainer);
 
             addFindInFilesPopupItem(popupBinding.popupContainer, popupWindow, file, node);
 
             if (!file.isDirectory()) {
-                addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_usages), () -> {
+                addPopupItem(popupBinding.popupContainer, popupWindow, com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages), () -> {
                     List<LspLocation> usages = WorkspaceIndex.getInstance().findFileUsages(file.getName());
                     if (usages == null || usages.isEmpty()) {
-                        Toast.makeText(getContext(), R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(getContext(), com.cocode.vcode.ide.editor.ui.R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     ProjectSearchBottomSheet searchSheet = new ProjectSearchBottomSheet();
-                    searchSheet.setUsages(getString(R.string.vcode_find_usages), file.getName(), usages);
+                    searchSheet.setUsages(getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages), file.getName(), usages);
                     searchSheet.setListener(this::navigateToSearchResult);
                     searchSheet.show(getChildFragmentManager(), "FindUsages");
                 });
@@ -380,7 +380,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             View deleteItem = addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_trash, getString(R.string.vcode_delete), () -> showDeleteDialog(file));
             TextView tvTitle = deleteItem.findViewById(R.id.tv_title);
             ImageView ivIcon = deleteItem.findViewById(R.id.iv_icon);
-            int errorColor = ContextCompat.getColor(requireContext(), R.color.vcode_accent_error);
+            int errorColor = ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error);
             if (tvTitle != null) tvTitle.setTextColor(errorColor);
             if (ivIcon != null) ivIcon.setColorFilter(errorColor);
         }
@@ -394,7 +394,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                     addDivider(popupBinding.popupContainer);
                     hasCustomFileCommand = true;
                 }
-                int icon = cmd.getIconResId() != 0 ? cmd.getIconResId() : R.drawable.ic_terminal;
+                int icon = cmd.getIconResId() != 0 ? cmd.getIconResId() : com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal;
                 addPopupItem(popupBinding.popupContainer, popupWindow, icon, cmd.getTitle(), () -> {
                     try {
                         cmd.execute(file, node);
@@ -432,7 +432,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     }
 
     private void addFindInFilesPopupItem(ViewGroup container, PopupWindow popupWindow, File file, FileNode node) {
-        addPopupItem(container, popupWindow, R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_in_files), () -> {
+        addPopupItem(container, popupWindow, com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_in_files), () -> {
             if (file.isDirectory()) {
                 ProjectSearchBottomSheet searchSheet = new ProjectSearchBottomSheet();
                 searchSheet.setProjectRoot(file);
@@ -459,10 +459,10 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     private void showCopyPathPopup(View anchor, File file) {
         if (!isAdded() || getContext() == null) return;
         new com.cocode.vcode.ide.views.CustomPopupMenu(requireContext(), anchor)
-                .addItem(R.drawable.ic_copy, getString(R.string.vcode_absolute_path), () -> {
+                .addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_absolute_path), () -> {
                     copyToSystemClipboard("Absolute Path", file.getAbsolutePath());
                 })
-                .addItem(R.drawable.ic_copy, getString(R.string.vcode_relative_path), () -> {
+                .addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_relative_path), () -> {
                     if (viewModel.getProjectRoot() != null) {
                         String relPath = file.getAbsolutePath().replace(viewModel.getProjectRoot().getAbsolutePath() + File.separator, "");
                         if (relPath.startsWith(File.separator)) relPath = relPath.substring(1);
@@ -477,7 +477,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         itemBinding.ivIcon.setImageResource(iconRes);
         itemBinding.tvTitle.setText(title);
         itemBinding.tvTitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelSmall);
-        itemBinding.tvTitle.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_text_primary));
+        itemBinding.tvTitle.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
         itemBinding.tvTitle.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
         itemBinding.getRoot().setOnClickListener(v -> {
             popup.dismiss();

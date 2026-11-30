@@ -20,18 +20,6 @@ android {
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'
         }
-        externalNativeBuild {
-            cmake {
-                arguments "-DANDROID_STL=none"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path file('src/main/cpp/CMakeLists.txt')
-            version '3.22.1'
-        }
     }
 
     buildTypes {
@@ -55,6 +43,9 @@ android {
     testOptions {
         unitTests {
             includeAndroidResources = true
+            all {
+                maxHeapSize = "2048m"
+            }
         }
     }
 
@@ -69,6 +60,17 @@ android {
 }
 
 dependencies {
+    implementation project(':ide-platform')
+    implementation project(':ide-text')
+    implementation project(':ide-vfs')
+    implementation project(':ide-treesitter')
+    implementation project(':ide-pty')
+    implementation project(':ide-lsp-api')
+    implementation project(':ide-index')
+    implementation project(':ide-lang-web')
+    implementation project(':ide-tools')
+    implementation project(':ide-editor-ui')
+
     implementation libs.appcompat
     implementation libs.material
     implementation libs.constraintlayout

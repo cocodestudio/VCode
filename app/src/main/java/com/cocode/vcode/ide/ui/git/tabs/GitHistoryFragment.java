@@ -67,7 +67,7 @@ public class GitHistoryFragment extends Fragment implements CommitHistoryAdapter
         binding.rvHistory.setAdapter(adapter);
 
         // Apply visual styling to the search input
-        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
 
         setupTypefaces();
 
@@ -162,7 +162,7 @@ public class GitHistoryFragment extends Fragment implements CommitHistoryAdapter
                 .addOption("Revert", R.drawable.ic_rotate_left, () -> viewModel.revertCommit(item.getSha()))
                 .addOption("Reset to here", R.drawable.ic_rotate_left, () ->
                         ResetConfirmBottomSheet.newInstance(item).show(getChildFragmentManager(), "reset"))
-                .addOption("Copy SHA", R.drawable.ic_copy, () -> {
+                .addOption("Copy SHA", com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, () -> {
                     ClipboardManager cb = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cb != null) {
                         cb.setPrimaryClip(ClipData.newPlainText("SHA", item.getSha()));
