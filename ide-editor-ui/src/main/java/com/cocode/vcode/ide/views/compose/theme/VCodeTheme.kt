@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.views.compose.theme
 
+import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -9,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 
 object VCodeTheme {
@@ -25,7 +27,7 @@ object VCodeTheme {
 
 @Composable
 fun VCodeTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = resolveIsDarkTheme(),
     content: @Composable () -> Unit
 ) {
     val colors = if (darkTheme) DarkVCodeColors else LightVCodeColors
@@ -43,6 +45,21 @@ fun VCodeTheme(
             content = content
         )
     }
+}
+
+@Composable
+private fun resolveIsDarkTheme(): Boolean {
+    // Prefer the Activity/View's AppCompat-aware configuration over a raw system lookup so
+    // explicit Light mode stays Light even when the device is set to dark mode.
+    val configNightMask = LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    if (configNightMask != Configuration.UI_MODE_NIGHT_UNDEFINED) {
+        return configNightMask == Configuration.UI_MODE_NIGHT_YES
+    }
+    val contextNightMask = LocalContext.current.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    if (contextNightMask != Configuration.UI_MODE_NIGHT_UNDEFINED) {
+        return contextNightMask == Configuration.UI_MODE_NIGHT_YES
+    }
+    return isSystemInDarkTheme()
 }
 
 private fun VCodeColors.toMaterialColorScheme(): ColorScheme {

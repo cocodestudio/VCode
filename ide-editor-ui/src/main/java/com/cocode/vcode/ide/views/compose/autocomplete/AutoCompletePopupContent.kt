@@ -22,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -35,7 +37,10 @@ private const val MAX_VISIBLE_ROWS = 5
 private val CODE_ROW_HEIGHT_DP = 36.dp
 private val PATH_ROW_HEIGHT_DP = 38.dp
 private val POPUP_SHAPE = RoundedCornerShape(10.dp)
-private val POPUP_OUTER_PADDING = 4.dp
+private val POPUP_OUTER_PADDING = 6.dp
+private val POPUP_SHADOW_ELEVATION = 2.dp
+private val POPUP_AMBIENT_SHADOW = Color.Black.copy(alpha = 0.06f)
+private val POPUP_SPOT_SHADOW = Color.Black.copy(alpha = 0.12f)
 
 /**
  * Animated Jetpack Compose container for [com.cocode.vcode.ide.views.AutoCompletePopup].
@@ -126,7 +131,6 @@ fun AutoCompletePopupContent(
 
     val rowHeight = if (state.isPathMode) PATH_ROW_HEIGHT_DP else CODE_ROW_HEIGHT_DP
     val maxListHeight = rowHeight * MAX_VISIBLE_ROWS
-    val borderColor = if (colors.isDark) colors.outlineVariant.copy(alpha = 0.65f) else colors.divider
 
     Box(
         modifier = Modifier
@@ -141,11 +145,19 @@ fun AutoCompletePopupContent(
             }
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = POPUP_SHADOW_ELEVATION,
+                    shape = POPUP_SHAPE,
+                    clip = false,
+                    ambientColor = POPUP_AMBIENT_SHADOW,
+                    spotColor = POPUP_SPOT_SHADOW
+                ),
             shape = POPUP_SHAPE,
-            color = colors.bgElevated,
-            border = BorderStroke(1.dp, borderColor),
-            shadowElevation = 8.dp
+            color = colors.popupBackground,
+            border = BorderStroke(1.dp, colors.popupBorder),
+            shadowElevation = 0.dp
         ) {
             LazyColumn(
                 state = listState,

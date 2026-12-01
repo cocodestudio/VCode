@@ -57,7 +57,7 @@ fun PathCompletionRow(
     val typography = VCodeTheme.typography
 
     val rowBackground = if (isSelected) {
-        colors.accentPrimary.copy(alpha = 0.14f)
+        colors.popupSelectionBackground
     } else {
         Color.Transparent
     }
@@ -71,7 +71,7 @@ fun PathCompletionRow(
             label = labelText,
             activePrefix = activePrefix,
             highlightColor = colors.accentPrimary,
-            baseColor = colors.textPrimary,
+            baseColor = colors.popupTextPrimary,
             isDeprecated = deprecated
         )
     }
@@ -100,7 +100,7 @@ fun PathCompletionRow(
                     .padding(vertical = 6.dp)
                     .width(2.5.dp)
                     .fillMaxHeight()
-                    .background(colors.accentPrimary, PATH_PILL_SHAPE)
+                    .background(colors.popupSelectionIndicator, PATH_PILL_SHAPE)
             )
         }
 
@@ -143,7 +143,7 @@ fun PathCompletionRow(
             Text(
                 text = centerText,
                 modifier = Modifier.weight(1f),
-                color = colors.textPrimary,
+                color = colors.popupTextPrimary,
                 fontFamily = typography.codeFontFamily,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
@@ -156,7 +156,7 @@ fun PathCompletionRow(
                 Text(
                     text = displayDesc,
                     modifier = Modifier.widthIn(max = 112.dp),
-                    color = colors.textSecondary,
+                    color = colors.popupTextSecondary,
                     fontFamily = typography.uiFontFamily,
                     fontSize = 10.5.sp,
                     maxLines = 1,

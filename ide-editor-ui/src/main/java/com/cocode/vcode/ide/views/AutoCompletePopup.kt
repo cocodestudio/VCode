@@ -412,6 +412,7 @@ open class AutoCompletePopup {
         }
         val rowHeightDp = if (isPathMode) PATH_ROW_HEIGHT_DP else CODE_ROW_HEIGHT_DP
 
+        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, OUTER_PADDING_DP.toFloat())
         val screenWidth = ctx.resources.displayMetrics.widthPixels
         val maxWidth = ctx.resources.getDimensionPixelSize(R.dimen.dialog_max_width)
         val targetMaxWidth = Math.min((screenWidth * 0.92f).toInt(), maxWidth)
@@ -434,23 +435,25 @@ open class AutoCompletePopup {
             windowYBottom = coords[2]
         }
 
-        var x = windowX
+        // Offset by outerPaddingPx so the visible Surface aligns with the cursor edge while preserving
+        // a 6dp transparent border around the card for shadow blur and spring overshoot headroom.
+        var x = windowX - outerPaddingPx
         val visibleFrame = Rect()
         editorView.getWindowVisibleDisplayFrame(visibleFrame)
 
         val gapPx = ViewDisplayUtils.dpToPx(ctx, 4f)
-        val yBelow = windowYBottom + gapPx
-        val yAbove = windowYTop - estimatedHeight - gapPx
+        val yBelow = windowYBottom + gapPx - outerPaddingPx
+        val yAbove = windowYTop - estimatedHeight - gapPx + outerPaddingPx
 
         var isAboveCursor = false
         val y: Int
-        if (yBelow + estimatedHeight > visibleFrame.bottom) {
+        if (yBelow + estimatedHeight - outerPaddingPx > visibleFrame.bottom) {
             isAboveCursor = true
             if (yAbove < visibleFrame.top) {
                 y = visibleFrame.top
                 estimatedHeight = Math.max(
                     ViewDisplayUtils.dpToPx(ctx, MIN_HEIGHT_DP.toFloat()),
-                    windowYTop - visibleFrame.top - ViewDisplayUtils.dpToPx(ctx, 8f)
+                    windowYTop - visibleFrame.top - ViewDisplayUtils.dpToPx(ctx, 4f)
                 )
             } else {
                 y = yAbove
@@ -460,13 +463,13 @@ open class AutoCompletePopup {
             if (y + estimatedHeight > visibleFrame.bottom) {
                 estimatedHeight = Math.max(
                     ViewDisplayUtils.dpToPx(ctx, MIN_HEIGHT_DP.toFloat()),
-                    visibleFrame.bottom - y - ViewDisplayUtils.dpToPx(ctx, 8f)
+                    visibleFrame.bottom - y - ViewDisplayUtils.dpToPx(ctx, 4f)
                 )
             }
         }
 
         if (x + popupWidth > screenWidth) {
-            x = screenWidth - popupWidth - ViewDisplayUtils.dpToPx(ctx, 8f)
+            x = screenWidth - popupWidth
         }
         x = Math.max(0, x)
 
@@ -515,7 +518,7 @@ open class AutoCompletePopup {
         private const val MAX_VISIBLE_ITEMS = 5
         private const val CODE_ROW_HEIGHT_DP = 36
         private const val PATH_ROW_HEIGHT_DP = 38
-        private const val OUTER_PADDING_DP = 4
+        private const val OUTER_PADDING_DP = 6
         private const val BORDER_ALLOWANCE_DP = 2
         private const val MIN_HEIGHT_DP = 80
         private const val EXIT_SAFETY_TIMEOUT_MS = 220L

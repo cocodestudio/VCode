@@ -53,7 +53,7 @@ fun CodeCompletionRow(
     val typography = VCodeTheme.typography
 
     val rowBackground = if (isSelected) {
-        colors.accentPrimary.copy(alpha = 0.14f)
+        colors.popupSelectionBackground
     } else {
         Color.Transparent
     }
@@ -69,7 +69,7 @@ fun CodeCompletionRow(
             label = labelText,
             activePrefix = activePrefix,
             highlightColor = colors.accentPrimary,
-            baseColor = colors.textPrimary,
+            baseColor = colors.popupTextPrimary,
             isDeprecated = deprecated
         )
         if (inlineDetail == null) {
@@ -82,7 +82,7 @@ fun CodeCompletionRow(
                 append(inlineDetail)
                 addStyle(
                     SpanStyle(
-                        color = colors.textSecondary,
+                        color = colors.popupTextSecondary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Normal
                     ),
@@ -107,7 +107,7 @@ fun CodeCompletionRow(
                     .padding(vertical = 6.dp)
                     .width(2.5.dp)
                     .fillMaxHeight()
-                    .background(colors.accentPrimary, PILL_SHAPE)
+                    .background(colors.popupSelectionIndicator, PILL_SHAPE)
             )
         }
 
@@ -156,7 +156,7 @@ fun CodeCompletionRow(
             Text(
                 text = centerText,
                 modifier = Modifier.weight(1f),
-                color = colors.textPrimary,
+                color = colors.popupTextPrimary,
                 fontFamily = typography.codeFontFamily,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
@@ -170,7 +170,7 @@ fun CodeCompletionRow(
                 Text(
                     text = description,
                     modifier = Modifier.widthIn(max = 108.dp),
-                    color = if (isAutoImport) colors.accentPrimary else colors.textSecondary,
+                    color = if (isAutoImport) colors.accentPrimary else colors.popupTextSecondary,
                     fontFamily = typography.uiFontFamily,
                     fontSize = 10.5.sp,
                     maxLines = 1,
@@ -195,7 +195,7 @@ private fun resolveBadgeColor(type: CompletionItem.Type?, colors: VCodeColors): 
         CompletionItem.Type.SNIPPET,
         CompletionItem.Type.JSON_KEY -> colors.accentJson
         CompletionItem.Type.FILE,
-        null -> colors.textSecondary
+        null -> colors.popupTextSecondary
     }
 }
 

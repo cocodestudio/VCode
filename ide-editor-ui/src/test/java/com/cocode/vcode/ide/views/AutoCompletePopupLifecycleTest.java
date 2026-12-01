@@ -136,6 +136,8 @@ public class AutoCompletePopupLifecycleTest {
 
             popup.show(items, editorView, 0);
             assertNotNull(popup.getPopupWindow());
+            assertEquals("Platform PopupWindow elevation must stay 0 to avoid double shadows",
+                    0f, popup.getPopupWindow().getElevation(), 0.001f);
             assertFalse("PopupWindow must stay non-focusable so IME stays open", popup.getPopupWindow().isFocusable());
             assertFalse(popup.getPopupWindow().isOutsideTouchable());
             assertTrue(popup.isShowing());
