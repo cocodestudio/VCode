@@ -48,6 +48,8 @@ import java.util.regex.Pattern;
 public final class TypeDefinitionIndexer {
 
     private static final String CACHE_FILE_NAME = ".vcode/cache/deps_symbols.idx";
+    private static final String CACHE_VERSION_KEY = "__formatVersion";
+    private static final int CACHE_FORMAT_VERSION = 2;
     private static final int MAX_DTS_DEPTH = 4;
     private static final int MAX_DTS_FILES = 150;
 
@@ -210,9 +212,15 @@ public final class TypeDefinitionIndexer {
 
         try {
             JSONObject root = new JSONObject(jsonStr);
+            if (root.optInt(CACHE_VERSION_KEY, 1) != CACHE_FORMAT_VERSION) {
+                // Reject pre-Phase-2 caches so npm/.d.ts packages re-index cleanly with labelDetails/docs.
+                cacheFile.delete();
+                return false;
+            }
             Iterator<String> packages = root.keys();
             while (packages.hasNext()) {
                 String pkgName = packages.next();
+                if (CACHE_VERSION_KEY.equals(pkgName)) continue;
                 JSONObject pkgObj = root.optJSONObject(pkgName);
                 if (pkgObj == null) continue;
 
@@ -936,13 +944,17 @@ public final class TypeDefinitionIndexer {
             try {
                 String existing = PlatformFileOps.readFile(cacheFile);
                 if (existing != null) {
-                    root = new JSONObject(existing);
+                    JSONObject parsed = new JSONObject(existing);
+                    if (parsed.optInt(CACHE_VERSION_KEY, 1) == CACHE_FORMAT_VERSION) {
+                        root = parsed;
+                    }
                 }
             } catch (Exception ignored) {
             }
         }
 
         try {
+            root.put(CACHE_VERSION_KEY, CACHE_FORMAT_VERSION);
             JSONObject pkgObj = new JSONObject();
             pkgObj.put("members", serializeItems(members));
             pkgObj.put("exports", serializeItems(exports));

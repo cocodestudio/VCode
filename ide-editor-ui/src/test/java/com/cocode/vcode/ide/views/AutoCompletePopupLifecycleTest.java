@@ -1,9 +1,11 @@
 package com.cocode.vcode.ide.views;
 
 import android.content.Context;
+import android.provider.Settings;
 import android.view.View;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItemLabelDetails;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -82,6 +84,68 @@ public class AutoCompletePopupLifecycleTest {
         boolean matched = popup.filterAndRank("h2");
         assertFalse("Should return false for no matches in cache", matched);
         assertTrue("Popup must remain showing (Case B non-destructive filtering) pending authoritative query", popup.isShowing());
+    }
+
+    @Test
+    public void testDismissLogicallyHidesImmediatelyAndReShowCancelsExitCleanly() {
+        AutoCompletePopup popup = new AutoCompletePopup(context);
+        View editorView = new View(context);
+        List<CompletionItem> first = Collections.singletonList(
+                CompletionItem.builder("debounce")
+                        .setLabelDetails(new CompletionItemLabelDetails("(fn, wait)", "lodash"))
+                        .setDetail("lodash")
+                        .build()
+        );
+        List<CompletionItem> second = java.util.Arrays.asList(
+                new CompletionItem("map", "map(|)", "Array", CompletionItem.Type.FUNCTION, 0),
+                new CompletionItem("filter", "filter(|)", "Array", CompletionItem.Type.FUNCTION, 0)
+        );
+
+        popup.show(first, editorView, 0);
+        assertTrue(popup.isShowing());
+        assertEquals(1, popup.getVisibleItemCount());
+
+        // Under Robolectric animations bypass synchronously and isShowing() becomes false immediately.
+        popup.dismiss();
+        assertFalse("isShowing() must return false immediately upon dismiss()", popup.isShowing());
+        assertEquals(0, popup.getVisibleItemCount());
+
+        // Re-showing immediately after dismiss restores active popup cleanly.
+        popup.show(second, editorView, 2);
+        assertTrue(popup.isShowing());
+        assertEquals(2, popup.getVisibleItemCount());
+        assertEquals("map", popup.getSelectedItem().getLabel());
+
+        popup.setSelectedIndex(1);
+        assertEquals(1, popup.getSelectedIndex());
+        assertEquals("filter", popup.getSelectedItem().getLabel());
+
+        popup.dismissImmediate();
+        assertFalse(popup.isShowing());
+        assertEquals(0, popup.getVisibleItemCount());
+    }
+
+    @Test
+    public void testReducedMotionDismissBypassesSynchronouslyAndPreservesNonFocusableFlags() {
+        Settings.Global.putFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0f);
+        try {
+            AutoCompletePopup popup = new AutoCompletePopup(context);
+            View editorView = new View(context);
+            List<CompletionItem> items = Collections.singletonList(
+                    new CompletionItem("aliceblue", "aliceblue", "#F0F8FF", CompletionItem.Type.CSS_VALUE, 0));
+
+            popup.show(items, editorView, 0);
+            assertNotNull(popup.getPopupWindow());
+            assertFalse("PopupWindow must stay non-focusable so IME stays open", popup.getPopupWindow().isFocusable());
+            assertFalse(popup.getPopupWindow().isOutsideTouchable());
+            assertTrue(popup.isShowing());
+
+            popup.dismiss();
+            assertFalse(popup.isShowing());
+            assertFalse(popup.getPopupWindow().isShowing());
+        } finally {
+            Settings.Global.putFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        }
     }
 }
 

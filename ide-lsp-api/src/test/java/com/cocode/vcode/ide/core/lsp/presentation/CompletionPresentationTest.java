@@ -1,18 +1,23 @@
 package com.cocode.vcode.ide.core.lsp.presentation;
 
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
+import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemLabelDetails;
+import com.cocode.vcode.ide.core.platform.AssetProvider;
 import com.cocode.vcode.ide.utils.ColorParser;
 
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -159,5 +164,56 @@ public class CompletionPresentationTest {
         assertNotNull(fileItem);
         assertNotNull(fileItem.getLabelDetails());
         assertEquals("src/components", fileItem.getLabelDetails().description);
+    }
+
+    @Test
+    public void configDoesNotPermanentlyPinDefaultsBeforeAssetProviderRegisters() {
+        StaticAssetReader.resetForTest();
+        CompletionPresentationConfig.resetForTest();
+        try {
+            // Simulate early access while no real asset is loaded (prior to AssetProvider registration)
+            StaticAssetReader.setAssetOverride(CompletionPresentationConfig.ASSET_PATH, "");
+            CompletionPresentationConfig initial = CompletionPresentationConfig.getInstance();
+            assertEquals("tag", initial.getKindLabel("html.tag"));
+
+            // Now bind a real AssetProvider (simulating IdeAppGraph startup) and clear empty override
+            StaticAssetReader.setAssetOverride(CompletionPresentationConfig.ASSET_PATH, null);
+            StaticAssetReader.setAssetProvider(new AssetProvider() {
+                @Override
+                public InputStream open(String assetPath) {
+                    return new ByteArrayInputStream(
+                            ("{\"version\":1,\"limits\":{\"maxInlineDetailChars\":16,\"maxDescriptionChars\":24},"
+                                    + "\"kindLabels\":{\"html.tag\":\"custom-tag\"},\"autoImportPrefix\":\"+ \",\"suppressWhenEqualsLabel\":true}")
+                                    .getBytes(StandardCharsets.UTF_8));
+                }
+
+                @Override
+                public boolean exists(String assetPath) {
+                    return CompletionPresentationConfig.ASSET_PATH.equals(assetPath);
+                }
+            });
+
+            CompletionPresentationConfig reloaded = CompletionPresentationConfig.getInstance();
+            assertTrue(reloaded.isLoadedFromAsset());
+            assertEquals("custom-tag", reloaded.getKindLabel("html.tag"));
+            assertEquals(16, reloaded.getMaxInlineDetailChars());
+        } finally {
+            StaticAssetReader.resetForTest();
+            CompletionPresentationConfig.resetForTest();
+        }
+    }
+
+    @Test
+    public void stalePrePhase2DepsCacheIsRejectedCleanlyWithoutCrashing() throws Exception {
+        File root = tempFolder.getRoot();
+        File cacheFile = new File(root, ".vcode/cache/deps_symbols.idx");
+        assertTrue(cacheFile.getParentFile().mkdirs());
+        // Pre-Phase-2 v1 cache without __formatVersion header
+        String legacyCache = "{\"lodash\":{\"members\":[{\"label\":\"debounce\",\"insertText\":\"debounce(|)\",\"detail\":\"lodash (npm)\",\"type\":\"FUNCTION\"}],\"exports\":[]}}";
+        Files.write(cacheFile.toPath(), legacyCache.getBytes(StandardCharsets.UTF_8));
+
+        boolean loaded = TypeDefinitionIndexer.loadCachedDependencySymbols(root);
+        assertEquals(false, loaded);
+        assertEquals(false, cacheFile.exists());
     }
 }

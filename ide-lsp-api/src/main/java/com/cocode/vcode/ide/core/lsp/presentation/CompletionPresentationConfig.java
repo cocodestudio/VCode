@@ -29,30 +29,38 @@ public final class CompletionPresentationConfig {
     private final Map<String, String> kindLabels;
     private final String autoImportPrefix;
     private final boolean suppressWhenEqualsLabel;
+    private final boolean loadedFromAsset;
 
     private CompletionPresentationConfig(int version,
                                          int maxInlineDetailChars,
                                          int maxDescriptionChars,
                                          @NonNull Map<String, String> kindLabels,
                                          @NonNull String autoImportPrefix,
-                                         boolean suppressWhenEqualsLabel) {
+                                         boolean suppressWhenEqualsLabel,
+                                         boolean loadedFromAsset) {
         this.version = version;
         this.maxInlineDetailChars = Math.max(4, maxInlineDetailChars);
         this.maxDescriptionChars = Math.max(4, maxDescriptionChars);
         this.kindLabels = Collections.unmodifiableMap(new HashMap<>(kindLabels));
         this.autoImportPrefix = autoImportPrefix;
         this.suppressWhenEqualsLabel = suppressWhenEqualsLabel;
+        this.loadedFromAsset = loadedFromAsset;
     }
 
     @NonNull
     public static CompletionPresentationConfig getInstance() {
         CompletionPresentationConfig current = instance;
-        if (current != null && (!current.kindLabels.isEmpty() || StaticAssetReader.hasAssetOverride(ASSET_PATH))) {
+        if (current != null && current.loadedFromAsset && !StaticAssetReader.hasAssetOverride(ASSET_PATH)) {
             return current;
         }
         synchronized (CompletionPresentationConfig.class) {
             current = instance;
-            if (current == null || (current.kindLabels.isEmpty() && StaticAssetReader.getAssetProvider() != null)) {
+            boolean hasProviderOrOverride =
+                    StaticAssetReader.getAssetProvider() != null || StaticAssetReader.hasAssetOverride(ASSET_PATH);
+            if (current == null || (!current.loadedFromAsset && hasProviderOrOverride)) {
+                current = loadFromAssets();
+                instance = current;
+            } else if (StaticAssetReader.hasAssetOverride(ASSET_PATH)) {
                 current = loadFromAssets();
                 instance = current;
             }
@@ -62,6 +70,10 @@ public final class CompletionPresentationConfig {
 
     public static synchronized void reloadForTest() {
         instance = loadFromAssets();
+    }
+
+    public static synchronized void resetForTest() {
+        instance = null;
     }
 
     @NonNull
@@ -104,7 +116,7 @@ public final class CompletionPresentationConfig {
             String autoImportPrefix = root.optString("autoImportPrefix", DEFAULT_AUTO_IMPORT_PREFIX);
             boolean suppressEqual = root.optBoolean("suppressWhenEqualsLabel", true);
             return new CompletionPresentationConfig(
-                    version, maxInline, maxDesc, labels, autoImportPrefix, suppressEqual);
+                    version, maxInline, maxDesc, labels, autoImportPrefix, suppressEqual, true);
         } catch (Exception ignored) {
             return createDefaults();
         }
@@ -118,8 +130,13 @@ public final class CompletionPresentationConfig {
                 DEFAULT_MAX_DESCRIPTION_CHARS,
                 Collections.emptyMap(),
                 DEFAULT_AUTO_IMPORT_PREFIX,
-                true
+                true,
+                false
         );
+    }
+
+    public boolean isLoadedFromAsset() {
+        return loadedFromAsset;
     }
 
     public int getVersion() {

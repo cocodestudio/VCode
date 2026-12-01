@@ -1,6 +1,9 @@
 package com.cocode.vcode.ide.views.compose.popup
 
+import android.content.Context
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
@@ -51,6 +54,61 @@ class ComposePopupViewTreeOwner {
         composeView.setViewTreeLifecycleOwner(resolvedLifecycleOwner)
         composeView.setViewTreeViewModelStoreOwner(resolvedViewModelStoreOwner)
         composeView.setViewTreeSavedStateRegistryOwner(resolvedSavedStateOwner)
+
+        // Propagate to the root view as well when already mounted inside PopupDecorView.
+        val currentRoot = composeView.rootView
+        if (currentRoot != null && currentRoot !== composeView) {
+            if (currentRoot.findViewTreeLifecycleOwner() == null) {
+                currentRoot.setViewTreeLifecycleOwner(resolvedLifecycleOwner)
+            }
+            if (currentRoot.findViewTreeViewModelStoreOwner() == null) {
+                currentRoot.setViewTreeViewModelStoreOwner(resolvedViewModelStoreOwner)
+            }
+            if (currentRoot.findViewTreeSavedStateRegistryOwner() == null) {
+                currentRoot.setViewTreeSavedStateRegistryOwner(resolvedSavedStateOwner)
+            }
+        }
+    }
+
+    /**
+     * Wraps [composeView] so that when [android.widget.PopupWindow] attaches it inside a
+     * `PopupDecorView`, the resolved ViewTree owners are stamped onto that `PopupDecorView`
+     * before [ComposeView.onAttachedToWindow] initializes the WindowRecomposer.
+     */
+    fun createPopupHostContainer(context: Context, composeView: ComposeView): ViewGroup {
+        return object : FrameLayout(context) {
+            override fun onAttachedToWindow() {
+                propagateOwnersToRoot(composeView, this)
+                super.onAttachedToWindow()
+            }
+        }.apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(
+                composeView,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+    }
+
+    private fun propagateOwnersToRoot(source: View, container: View) {
+        val lifecycleOwner = source.findViewTreeLifecycleOwner() ?: fallbackLifecycleOwner
+        val vmOwner = source.findViewTreeViewModelStoreOwner() ?: fallbackViewModelStoreOwner
+        val savedOwner = source.findViewTreeSavedStateRegistryOwner() ?: fallbackSavedStateOwner
+
+        val targetRoot = container.rootView ?: return
+        if (lifecycleOwner != null && targetRoot.findViewTreeLifecycleOwner() == null) {
+            targetRoot.setViewTreeLifecycleOwner(lifecycleOwner)
+        }
+        if (vmOwner != null && targetRoot.findViewTreeViewModelStoreOwner() == null) {
+            targetRoot.setViewTreeViewModelStoreOwner(vmOwner)
+        }
+        if (savedOwner != null && targetRoot.findViewTreeSavedStateRegistryOwner() == null) {
+            targetRoot.setViewTreeSavedStateRegistryOwner(savedOwner)
+        }
     }
 
     fun onShow() {

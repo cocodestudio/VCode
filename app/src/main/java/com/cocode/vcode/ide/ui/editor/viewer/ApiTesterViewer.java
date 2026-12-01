@@ -263,7 +263,7 @@ public class ApiTesterViewer implements IFileViewer {
                         }
                     };
                     popup.setAdapter(adapter);
-                    popup.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(context, com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_autocomplete_popup));
+                    popup.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(context, com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_popup_surface));
                     if (!popup.isShowing()) {
                         popup.show();
                     }

@@ -109,7 +109,7 @@ public class DocumentationPopup {
         container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setClickable(true);
-        container.setBackground(ContextCompat.getDrawable(context, R.drawable.vcode_bg_autocomplete_popup));
+        container.setBackground(ContextCompat.getDrawable(context, R.drawable.vcode_bg_popup_surface));
         int padding = context.getResources().getDimensionPixelSize(R.dimen.vcode_padding_small);
         container.setPadding(padding, padding, padding, padding);
 
