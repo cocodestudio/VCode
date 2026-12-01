@@ -26,5 +26,7 @@
     <string name="vcode_cmd_copy_line_down">Copy Line Down</string>
     <string name="vcode_quick_fix">Quick Fix</string>
     <string name="vcode_action_hover_doc">Documentation</string>
+    <string name="vcode_signature_prev_overload">Previous signature overload</string>
+    <string name="vcode_signature_next_overload">Next signature overload</string>
     <string name="vcode_snippet_choice">Choice</string>
 </resources>

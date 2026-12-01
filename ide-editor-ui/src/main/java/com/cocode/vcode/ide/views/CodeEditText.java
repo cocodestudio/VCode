@@ -321,7 +321,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         inputController.cancelScheduledRunnables();
         mainHandler.removeCallbacksAndMessages(null);
         if (autoCompletePopup != null) autoCompletePopup.dismissImmediate();
-        if (signatureHintPopup != null) signatureHintPopup.dismiss();
+        if (documentationPopup != null) documentationPopup.dismissImmediate();
     }
     private int getLongestLineLength() {
         if (longestLineDirty) { longestLineLength = content.longestLineLength(); longestLineDirty = false; }
