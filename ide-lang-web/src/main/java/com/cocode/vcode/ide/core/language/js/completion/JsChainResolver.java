@@ -45,7 +45,7 @@ public final class JsChainResolver {
     }
 
     public static boolean isWordChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '$';
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
     /**
@@ -511,6 +511,10 @@ public final class JsChainResolver {
 
             i = skipWhitespaceAndCommentsBack(text, i);
             if (i >= 0 && text.charAt(i) == '.') {
+                if (i >= 2 && text.charAt(i - 1) == '.' && text.charAt(i - 2) == '.') {
+                    // Stop before `...` spread operator so `...config.` resolves `config`.
+                    break;
+                }
                 i--;
                 i = skipWhitespaceAndCommentsBack(text, i);
                 if (i >= 0 && text.charAt(i) == '?') {

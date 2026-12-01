@@ -275,11 +275,13 @@ public final class CompletionTriggerController {
                 dismissPopupOnUi(requestVersion);
                 return;
             }
-            if (isJsOrTs && isInsideFunctionDefinition(text, flatCursor)) {
+            final boolean isDotAccess = isJsOrTs && isDotMemberAccess(text, flatCursor);
+            if (isJsOrTs && !isDotAccess && isInsideFunctionDefinition(text, flatCursor)) {
                 dismissPopupOnUi(requestVersion);
                 return;
             }
-            final boolean isInsideCallArgs = isJsOrTs && isInsideCallArguments(text, flatCursor);
+            // Bypass argument-kind filtering on dot-member accesses so prototype methods marked SNIPPET survive.
+            final boolean isInsideCallArgs = isJsOrTs && !isDotAccess && isInsideCallArguments(text, flatCursor);
 
             LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
@@ -441,12 +443,30 @@ public final class CompletionTriggerController {
             if (k == CompletionItemKind.FUNCTION || k == CompletionItemKind.METHOD
                     || k == CompletionItemKind.VARIABLE || k == CompletionItemKind.VALUE
                     || k == CompletionItemKind.TEXT || k == CompletionItemKind.PROPERTY
+                    || k == CompletionItemKind.CONSTANT || k == CompletionItemKind.FIELD
+                    || k == CompletionItemKind.ENUM_MEMBER || k == CompletionItemKind.CLASS
+                    || k == CompletionItemKind.INTERFACE || k == CompletionItemKind.MODULE
+                    || k == CompletionItemKind.CONSTRUCTOR || k == CompletionItemKind.EVENT
                     || k == CompletionItemKind.FILE || k == CompletionItemKind.FOLDER
                     || k == CompletionItemKind.REFERENCE) {
                 filtered.add(item);
             }
         }
         return filtered;
+    }
+
+    static boolean isDotMemberAccess(@NonNull String text, int cursor) {
+        if (cursor <= 0 || cursor > text.length()) return false;
+        int i = cursor - 1;
+        while (i >= 0 && isIdentifierChar(text.charAt(i))) {
+            i--;
+        }
+        while (i >= 0 && Character.isWhitespace(text.charAt(i))) {
+            i--;
+        }
+        if (i < 0 || text.charAt(i) != '.') return false;
+        // Spread operator (...) is a prefix operator, not a member access dot.
+        return !(i > 0 && text.charAt(i - 1) == '.');
     }
 
     public static boolean isTriggerChar(char c) {
@@ -540,6 +560,9 @@ public final class CompletionTriggerController {
             } else if (c == '{') {
                 if (braceDepth > 0) braceDepth--;
                 else if (parenDepth == 0) return false;
+            } else if (c == '>' && parenDepth == 0 && braceDepth == 0 && i > 0 && text.charAt(i - 1) == '=') {
+                // Past `=>` means we are inside the arrow function body, not its parameter header.
+                return false;
             } else if (c == ';' && parenDepth == 0) {
                 return false;
             }
@@ -608,6 +631,25 @@ public final class CompletionTriggerController {
         if (classBrace == -1 || beforeWordIdx < 0) return false;
 
         int k = classBrace - 1;
+        while (k >= 0 && Character.isWhitespace(text.charAt(k))) k--;
+        if (k < 0) return false;
+        char beforeBrace = text.charAt(k);
+        // A method/if/try/block opening brace cannot belong directly to a class body header.
+        if (beforeBrace == ')' || beforeBrace == '=' || beforeBrace == ':' || beforeBrace == ','
+                || beforeBrace == '(' || beforeBrace == '[' || (beforeBrace == '>' && k > 0 && text.charAt(k - 1) == '=')) {
+            return false;
+        }
+        if (isIdentifierChar(beforeBrace)) {
+            int kwEnd = k + 1;
+            int kwStart = k;
+            while (kwStart >= 0 && isIdentifierChar(text.charAt(kwStart))) kwStart--;
+            String wordBeforeBrace = text.substring(kwStart + 1, kwEnd);
+            if ("try".equals(wordBeforeBrace) || "else".equals(wordBeforeBrace)
+                    || "do".equals(wordBeforeBrace) || "finally".equals(wordBeforeBrace)
+                    || "return".equals(wordBeforeBrace)) {
+                return false;
+            }
+        }
         int maxLook = 150;
         boolean foundClass = false;
         int braceSkipDepth = 0;
@@ -617,7 +659,7 @@ public final class CompletionTriggerController {
             else if (sc == '{') {
                 if (braceSkipDepth > 0) braceSkipDepth--;
                 else break;
-            } else if (sc == ';' && braceSkipDepth == 0) {
+            } else if (braceSkipDepth == 0 && (sc == ';' || sc == ')' || (sc == '>' && k > 0 && text.charAt(k - 1) == '='))) {
                 break;
             } else if (braceSkipDepth == 0 && k >= 4 && "class".equals(text.substring(k - 4, k + 1))
                     && (k == 4 || !Character.isLetterOrDigit(text.charAt(k - 5)))

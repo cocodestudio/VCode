@@ -219,6 +219,10 @@ public final class CstContextResolver {
                             JsContextScanner.ContextType.STRING_OR_COMMENT, insideTemplateSubstitution, true, false);
                 }
                 if (t.contains("string") || "template_chars".equals(t)) {
+                    if (!lexPlainString && ("template_string".equals(t) || "template_chars".equals(t))) {
+                        // Inside an unclosed `${...}` template expression; avoid suppressing code completion as trivia.
+                        continue;
+                    }
                     // Check if inside import path
                     if (containsType(types, "import_statement") || containsType(types, "import_clause")) {
                         String rawPath = extractWordInsideQuotes(fullText, cursorPos);
@@ -926,10 +930,14 @@ public final class CstContextResolver {
             if ("ERROR".equals(t)) {
                 return null;
             }
+            if ("template_string".equals(t) || "template_chars".equals(t)) {
+                if (!JsContextScanner.isInsidePlainStringLiteral(fullText, cursorPos)) {
+                    return null;
+                }
+                return Boolean.TRUE;
+            }
             if ("string".equals(t)
-                    || "template_string".equals(t)
                     || "string_fragment".equals(t)
-                    || "template_chars".equals(t)
                     || "string_value".equals(t)
                     || "quoted_attribute_value".equals(t)
                     || "attribute_value".equals(t)) {

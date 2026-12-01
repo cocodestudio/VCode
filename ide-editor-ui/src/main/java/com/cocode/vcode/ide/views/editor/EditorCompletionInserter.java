@@ -202,7 +202,8 @@ final class EditorCompletionInserter {
                             ? wordStart + cleanInsert.length() + 2
                             : wordStart + cleanInsert.length() + 1;
                 } else if ((lastInserted == ')' || lastInserted == ']' || lastInserted == '}'
-                        || lastInserted == '"' || lastInserted == '\'') && lastInserted == nextInDoc) {
+                        || lastInserted == '"' || lastInserted == '\'') && lastInserted == nextInDoc
+                        && hasUnmatchedClosingDelimiter(cleanInsert, lastInserted)) {
                     cleanInsert = cleanInsert.substring(0, cleanInsert.length() - 1);
                     finalCursorFlat = Math.min(finalCursorFlat, wordStart + cleanInsert.length());
                 }
@@ -535,6 +536,32 @@ final class EditorCompletionInserter {
         StringBuilder sb = new StringBuilder(col - start);
         for (int i = start; i < col; i++) sb.append(content.charAt(line, i));
         return sb.toString();
+    }
+
+    private static boolean hasUnmatchedClosingDelimiter(@NonNull String s, char closing) {
+        if (closing == '"' || closing == '\'') {
+            int quotes = 0;
+            for (int i = 0; i < s.length(); i++) {
+                if (s.charAt(i) == closing) {
+                    int backslashes = 0;
+                    for (int b = i - 1; b >= 0 && s.charAt(b) == '\\'; b--) backslashes++;
+                    if (backslashes % 2 == 0) quotes++;
+                }
+            }
+            return (quotes % 2) != 0;
+        }
+        char open;
+        if (closing == ')') open = '(';
+        else if (closing == ']') open = '[';
+        else if (closing == '}') open = '{';
+        else return false;
+        int depth = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == open) depth++;
+            else if (c == closing) depth--;
+        }
+        return depth < 0;
     }
 
     private static boolean isUnclosedDelimiter(@Nullable String s, char open, char close) {

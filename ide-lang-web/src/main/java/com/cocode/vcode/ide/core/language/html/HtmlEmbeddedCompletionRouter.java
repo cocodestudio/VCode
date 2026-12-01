@@ -141,6 +141,11 @@ public final class HtmlEmbeddedCompletionRouter {
                     .scopedHtmlClasses(cachedHtmlClassItems)
                     .build();
             List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length(), reqCtx));
+            // Do not pollute dot-member accesses inside inline event handlers (e.g. onclick="fn(event.|)")
+            // with HTML element IDs.
+            if (isDotMemberContext(typedValue)) {
+                return jsItems;
+            }
             String eventWord = extractTailWord(typedValue);
             Set<String> seen = new HashSet<>();
             for (CompletionItem ci : jsItems) {
@@ -751,6 +756,25 @@ public final class HtmlEmbeddedCompletionRouter {
         }
         char after = html.charAt(pos + 1 + tagLen);
         return Character.isWhitespace(after) || after == '/' || after == '>';
+    }
+
+    private static boolean isDotMemberContext(String text) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        int i = text.length() - 1;
+        while (i >= 0) {
+            char c = text.charAt(i);
+            if (Character.isLetterOrDigit(c) || c == '_' || c == '$') {
+                i--;
+            } else {
+                break;
+            }
+        }
+        while (i >= 0 && Character.isWhitespace(text.charAt(i))) {
+            i--;
+        }
+        return i >= 0 && text.charAt(i) == '.' && !(i > 0 && text.charAt(i - 1) == '.');
     }
 
     private static String extractTailWord(String text) {

@@ -240,6 +240,19 @@ public final class JsMemberCompletionProvider {
             if (depMembers != null && !depMembers.isEmpty()) {
                 return CompletionRanker.filterAndRank(copyWithReplaceLength(depMembers, rLen), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
+            // Fall back to a hyphenated package name (e.g. `calc-lib.`) only after JS identifier resolution misses,
+            // so arithmetic subtraction like `base-total.` resolves `total` first.
+            String hyphenatedToken = extractHyphenatedTokenBeforeDot(text, dotPos);
+            if (hyphenatedToken != null && !hyphenatedToken.equals(objectToken)) {
+                List<CompletionItem> hypExports = WorkspaceIndex.getInstance().getExportsForPath(currentFile, hyphenatedToken);
+                if (hypExports != null && !hypExports.isEmpty()) {
+                    return CompletionRanker.filterAndRank(copyWithReplaceLength(hypExports, rLen), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                }
+                List<CompletionItem> hypMembers = WorkspaceIndex.getInstance().getDependencyMembers(currentFile, hyphenatedToken);
+                if (hypMembers != null && !hypMembers.isEmpty()) {
+                    return CompletionRanker.filterAndRank(copyWithReplaceLength(hypMembers, rLen), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                }
+            }
         }
 
         if (objectIsMethod) {
@@ -708,5 +721,32 @@ public final class JsMemberCompletionProvider {
         targetState.activeNodeId = aliasState.activeNodeId;
         targetState.inferredType = aliasState.inferredType;
         targetState.exactMissingProperty = aliasState.exactMissingProperty;
+    }
+
+    @Nullable
+    private static String extractHyphenatedTokenBeforeDot(@Nullable String text, int dotPos) {
+        if (text == null || dotPos <= 0 || dotPos > text.length()) return null;
+        int end = dotPos - 1;
+        while (end >= 0 && Character.isWhitespace(text.charAt(end))) end--;
+        if (end >= 0 && text.charAt(end) == '?') {
+            end--;
+            while (end >= 0 && Character.isWhitespace(text.charAt(end))) end--;
+        }
+        int start = end;
+        boolean hasHyphen = false;
+        while (start >= 0) {
+            char c = text.charAt(start);
+            if (c == '-') {
+                hasHyphen = true;
+                start--;
+            } else if (JsChainResolver.isWordChar(c)) {
+                start--;
+            } else {
+                break;
+            }
+        }
+        if (!hasHyphen || start == end) return null;
+        String token = text.substring(start + 1, end + 1);
+        return (token.startsWith("-") || token.endsWith("-")) ? null : token;
     }
 }

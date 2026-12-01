@@ -1894,6 +1894,102 @@ static uint32_t skip_quoted_backward(const uint8_t *buf, uint32_t close_idx) {
     return close_idx;
 }
 
+static bool is_js_prefix_keyword_before_delimiter(const uint8_t *buf, uint32_t word_end) {
+    if (!buf || word_end == 0) return false;
+    uint32_t start = word_end;
+    while (start > 0 && is_js_ident_byte(buf[start - 1])) {
+        start--;
+    }
+    uint32_t wlen = word_end - start;
+    if (wlen == 0 || wlen > 12) return false;
+    // Member access like `obj.return()` or `obj.delete()` is a method call, not a statement keyword.
+    uint32_t pre = skip_ws_backward(buf, start);
+    if (pre > 0 && buf[pre - 1] == '.') return false;
+
+    const char *w = (const char *)(buf + start);
+    return (wlen == 2 && (memcmp(w, "if", 2) == 0 || memcmp(w, "in", 2) == 0 || memcmp(w, "of", 2) == 0))
+            || (wlen == 3 && (memcmp(w, "for", 3) == 0 || memcmp(w, "new", 3) == 0))
+            || (wlen == 4 && (memcmp(w, "void", 4) == 0 || memcmp(w, "case", 4) == 0 || memcmp(w, "else", 4) == 0))
+            || (wlen == 5 && (memcmp(w, "await", 5) == 0 || memcmp(w, "while", 5) == 0
+                    || memcmp(w, "catch", 5) == 0 || memcmp(w, "throw", 5) == 0 || memcmp(w, "yield", 5) == 0))
+            || (wlen == 6 && (memcmp(w, "return", 6) == 0 || memcmp(w, "typeof", 6) == 0
+                    || memcmp(w, "delete", 6) == 0 || memcmp(w, "switch", 6) == 0))
+            || (wlen == 7 && memcmp(w, "default", 7) == 0)
+            || (wlen == 10 && memcmp(w, "instanceof", 10) == 0);
+}
+
+static bool is_offset_in_unclosed_template_expr(const uint8_t *buf, uint32_t tpl_start, uint32_t offset) {
+    if (!buf || offset <= tpl_start + 1) return false;
+    uint32_t p = tpl_start + 1;
+    // Track nested interpolation brace depths; max nesting depth 64 covers realistic code cleanly.
+    int brace_stack[64];
+    int sub_top = 0;
+    while (p < offset) {
+        if (sub_top == 0) {
+            if (buf[p] == '\\') {
+                p += (p + 2 <= offset) ? 2 : 1;
+                continue;
+            }
+            if (buf[p] == '$' && p + 1 < offset && buf[p + 1] == '{') {
+                if (sub_top < 64) brace_stack[sub_top++] = 1;
+                p += 2;
+                continue;
+            }
+            if (buf[p] == '`') {
+                // Closed template literal before offset
+                return false;
+            }
+            p++;
+        } else {
+            uint8_t ch = buf[p];
+            if (ch == '\'' || ch == '"') {
+                uint8_t q = ch;
+                p++;
+                while (p < offset) {
+                    if (buf[p] == '\\') {
+                        p += (p + 2 <= offset) ? 2 : 1;
+                    } else if (buf[p] == q) {
+                        p++;
+                        break;
+                    } else {
+                        p++;
+                    }
+                }
+                continue;
+            }
+            if (ch == '`') {
+                // Nested template literal inside `${...}`
+                p++;
+                while (p < offset && buf[p] != '`') {
+                    if (buf[p] == '\\') {
+                        p += (p + 2 <= offset) ? 2 : 1;
+                    } else if (buf[p] == '$' && p + 1 < offset && buf[p + 1] == '{') {
+                        if (sub_top < 64) brace_stack[sub_top++] = 1;
+                        p += 2;
+                        break;
+                    } else {
+                        p++;
+                    }
+                }
+                if (p < offset && buf[p] == '`' && sub_top > 0) {
+                    p++;
+                }
+                continue;
+            }
+            if (ch == '{') {
+                brace_stack[sub_top - 1]++;
+            } else if (ch == '}') {
+                brace_stack[sub_top - 1]--;
+                if (brace_stack[sub_top - 1] == 0) {
+                    sub_top--;
+                }
+            }
+            p++;
+        }
+    }
+    return sub_top > 0;
+}
+
 static uint32_t skip_balanced_backward(const uint8_t *buf, uint32_t close_idx, char open_ch, char close_ch) {
     int depth = 1;
     uint32_t i = close_idx;
@@ -1965,23 +2061,34 @@ static jstring scan_js_receiver_backward(JNIEnv *env, const uint8_t *buf, uint32
         if (ch == ')') {
             uint32_t open_p = skip_balanced_backward(buf, cur - 1, '(', ')');
             if (open_p == cur - 1) break;
-            cur = skip_ws_backward(buf, open_p);
-            // If immediately preceded by callee identifier/member, continue chain; else grouped expr (...)
-            if (cur == 0) break;
-            uint8_t before_p = buf[cur - 1];
-            if (!is_js_ident_byte(before_p) && before_p != ')' && before_p != ']') {
+            uint32_t before_open_ws = skip_ws_backward(buf, open_p);
+            if (before_open_ws == 0) {
+                cur = open_p;
                 break;
             }
+            uint8_t before_p = buf[before_open_ws - 1];
+            if ((!is_js_ident_byte(before_p) || is_js_prefix_keyword_before_delimiter(buf, before_open_ws))
+                    && before_p != ')' && before_p != ']') {
+                cur = open_p;
+                break;
+            }
+            cur = before_open_ws;
             continue;
         } else if (ch == ']') {
             uint32_t open_b = skip_balanced_backward(buf, cur - 1, '[', ']');
             if (open_b == cur - 1) break;
-            cur = skip_ws_backward(buf, open_b);
-            if (cur == 0) break;
-            uint8_t before_b = buf[cur - 1];
-            if (!is_js_ident_byte(before_b) && before_b != ')' && before_b != ']') {
+            uint32_t before_open_ws = skip_ws_backward(buf, open_b);
+            if (before_open_ws == 0) {
+                cur = open_b;
                 break;
             }
+            uint8_t before_b = buf[before_open_ws - 1];
+            if ((!is_js_ident_byte(before_b) || is_js_prefix_keyword_before_delimiter(buf, before_open_ws))
+                    && before_b != ')' && before_b != ']') {
+                cur = open_b;
+                break;
+            }
+            cur = before_open_ws;
             continue;
         } else if (ch == '}') {
             uint32_t open_c = skip_balanced_backward(buf, cur - 1, '{', '}');
@@ -2136,6 +2243,11 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         }
         const char *tt = ts_node_type(trivia_check);
         if (strcmp(tt, "template_substitution") == 0) {
+            break;
+        }
+        if (strcmp(tt, "template_string") == 0
+                && is_offset_in_unclosed_template_expr((const uint8_t *)vtree->utf8_copy,
+                        ts_node_start_byte(trivia_check), offset)) {
             break;
         }
         if (strstr(tt, "comment") != NULL || strcmp(tt, "string") == 0

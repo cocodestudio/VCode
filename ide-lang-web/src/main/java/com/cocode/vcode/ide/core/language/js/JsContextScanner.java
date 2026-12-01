@@ -495,6 +495,10 @@ public final class JsContextScanner {
                         i++;
                         break;
                     }
+                } else if (c == '.' && i >= 2 && text.charAt(i - 1) == '.' && text.charAt(i - 2) == '.') {
+                    // Spread operator `...` terminates the receiver expression cleanly.
+                    i++;
+                    break;
                 } else if (!Character.isJavaIdentifierPart(c) && c != '.' && c != '?' && c != '$') {
                     i++;
                     break;
