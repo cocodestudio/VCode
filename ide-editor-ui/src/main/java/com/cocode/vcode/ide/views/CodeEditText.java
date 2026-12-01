@@ -322,6 +322,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
         mainHandler.removeCallbacksAndMessages(null);
         if (autoCompletePopup != null) autoCompletePopup.dismissImmediate();
         if (documentationPopup != null) documentationPopup.dismissImmediate();
+        if (lspNavigationToolbar != null) lspNavigationToolbar.hideImmediate();
     }
     private int getLongestLineLength() {
         if (longestLineDirty) { longestLineLength = content.longestLineLength(); longestLineDirty = false; }
@@ -667,6 +668,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     @VisibleForTesting @Nullable public AutoCompletePopup getAutoCompletePopupForTest() { return autoCompletePopup; }
     @VisibleForTesting @Nullable public SignatureHintPopup getSignatureHintPopupForTest() { return signatureHintPopup; }
     @VisibleForTesting @Nullable public HoverDocPopup getHoverDocPopupForTest() { return hoverDocPopup; }
+    @VisibleForTesting @Nullable public LspNavigationToolbar getLspNavigationToolbarForTest() { return lspNavigationToolbar; }
     @VisibleForTesting @Nullable public SnippetSession getActiveSnippetSessionForTest() { return state.getActiveSnippetSession(); }
     @VisibleForTesting @NonNull public ContentPosition getCursorPositionForTest() { return cursor; }
     @VisibleForTesting @Nullable public ContentPosition getSelectionAnchorForTest() { return selectionAnchor; }
