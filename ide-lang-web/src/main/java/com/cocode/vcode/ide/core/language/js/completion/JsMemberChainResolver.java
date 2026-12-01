@@ -35,6 +35,7 @@ public final class JsMemberChainResolver {
         public boolean isNamespace;
         public String inferredType;
         public String baseImportAnn;
+        public boolean exactMissingProperty;
 
         public ChainState(JsSyntaxTree activeTree) {
             this.activeTree = activeTree;
@@ -111,7 +112,7 @@ public final class JsMemberChainResolver {
             }
 
             if (state.inferredType != null && state.inferredType.startsWith("@INLINE_SHAPE_NODE:") && state.activeTree != null) {
-                stepIntoInlineShapeNode(state, memberName, isMethod, text, cachedTree, currentFile);
+                stepIntoInlineShapeNode(state, memberName, isMethod, text, dotPos, analysis, currentFile);
                 continue;
             }
 
@@ -186,9 +187,11 @@ public final class JsMemberChainResolver {
             if ("dataset".equals(memberName)) return "@DOM_DATASET";
             if ("closest".equals(memberName) || "parentElement".equals(memberName) || "firstElementChild".equals(memberName)
                     || "lastElementChild".equals(memberName) || "nextElementSibling".equals(memberName)
-                    || "previousElementSibling".equals(memberName) || "querySelector".equals(memberName) || "cloneNode".equals(memberName)) {
+                    || "previousElementSibling".equals(memberName) || "querySelector".equals(memberName)
+                    || "cloneNode".equals(memberName) || "form".equals(memberName)) {
                 return "@DOM_ELEMENT";
             }
+            if ("files".equals(memberName)) return "@ARRAY";
             if ("querySelectorAll".equals(memberName) || "children".equals(memberName) || "childNodes".equals(memberName)) return "@NODE_LIST";
             if ("getAttribute".equals(memberName) || "innerHTML".equals(memberName) || "outerHTML".equals(memberName)
                     || "textContent".equals(memberName) || "innerText".equals(memberName) || "id".equals(memberName)
@@ -211,11 +214,32 @@ public final class JsMemberChainResolver {
         }
         if ("@DOM_EVENT".equals(inferredType) || (inferredType != null && inferredType.startsWith("@DOM_EVENT:"))) {
             if ("target".equals(memberName) || "currentTarget".equals(memberName)
-                    || "srcElement".equals(memberName) || "relatedTarget".equals(memberName)) return "@DOM_ELEMENT";
-            if ("type".equals(memberName)) return "@STRING";
+                    || "srcElement".equals(memberName) || "relatedTarget".equals(memberName)
+                    || "submitter".equals(memberName)) return "@DOM_ELEMENT";
+            if ("dataTransfer".equals(memberName) || "clipboardData".equals(memberName)) return "@DATA_TRANSFER";
+            if ("touches".equals(memberName) || "targetTouches".equals(memberName)
+                    || "changedTouches".equals(memberName)) return "@TOUCH_LIST";
+            if ("type".equals(memberName) || "key".equals(memberName) || "code".equals(memberName)
+                    || "inputType".equals(memberName) || "pointerType".equals(memberName)
+                    || "origin".equals(memberName) || "oldValue".equals(memberName)
+                    || "newValue".equals(memberName) || "url".equals(memberName)
+                    || "filename".equals(memberName)) return "@STRING";
             if ("timeStamp".equals(memberName) || "clientX".equals(memberName) || "clientY".equals(memberName)
-                    || "pageX".equals(memberName) || "pageY".equals(memberName) || "keyCode".equals(memberName)) return "@NUMBER";
-            if ("bubbles".equals(memberName) || "cancelable".equals(memberName) || "defaultPrevented".equals(memberName)) return "@BOOLEAN";
+                    || "screenX".equals(memberName) || "screenY".equals(memberName)
+                    || "offsetX".equals(memberName) || "offsetY".equals(memberName)
+                    || "pageX".equals(memberName) || "pageY".equals(memberName) || "keyCode".equals(memberName)
+                    || "which".equals(memberName) || "button".equals(memberName) || "buttons".equals(memberName)
+                    || "deltaX".equals(memberName) || "deltaY".equals(memberName) || "deltaZ".equals(memberName)
+                    || "pointerId".equals(memberName) || "pressure".equals(memberName)
+                    || "lineno".equals(memberName) || "colno".equals(memberName)) return "@NUMBER";
+            if ("bubbles".equals(memberName) || "cancelable".equals(memberName) || "defaultPrevented".equals(memberName)
+                    || "altKey".equals(memberName) || "ctrlKey".equals(memberName) || "shiftKey".equals(memberName)
+                    || "metaKey".equals(memberName) || "repeat".equals(memberName) || "isComposing".equals(memberName)
+                    || "isTrusted".equals(memberName)) return "@BOOLEAN";
+        }
+        if ("@DATA_TRANSFER".equals(inferredType)) {
+            if ("files".equals(memberName) || "types".equals(memberName)) return "@ARRAY";
+            if ("dropEffect".equals(memberName) || "effectAllowed".equals(memberName) || "getData".equals(memberName)) return "@STRING";
         }
         if ("@CSS_STYLE_DECL".equals(inferredType)) {
             if ("length".equals(memberName)) return "@NUMBER";
@@ -240,6 +264,7 @@ public final class JsMemberChainResolver {
     private static String stepIndexAccess(ChainState state, String memberName, @Nullable File currentFile) {
         String cur = state.inferredType;
         if (cur != null && cur.startsWith("@ARRAY_OF_TS:")) return JsTypeGuardAndAstResolver.normalizeTypeScriptType(cur.substring(13));
+        if (cur != null && cur.startsWith("@ARRAY_OF_INLINE_SHAPE_NODE:")) return "@INLINE_SHAPE_NODE:" + cur.substring(28);
         if (cur != null && cur.startsWith("@ARRAY_OF_INLINE_SHAPE:")) return "@INLINE_SHAPE:" + cur.substring(23);
         if ("@ARRAY_OF_NUMBER".equals(cur)) return "@NUMBER";
         if ("@ARRAY_OF_STRING".equals(cur)) return "@STRING";
@@ -334,17 +359,30 @@ public final class JsMemberChainResolver {
         }
     }
 
-    private static void stepIntoInlineShapeNode(
+    static void stepIntoInlineShapeNode(
             ChainState state,
             String memberName,
             boolean isMethod,
             String text,
-            JsSyntaxTree cachedTree,
+            @Nullable JsDocumentAnalysis analysis,
             @Nullable File currentFile) {
+        stepIntoInlineShapeNode(state, memberName, isMethod, text, -1, analysis, currentFile);
+    }
+
+    static void stepIntoInlineShapeNode(
+            ChainState state,
+            String memberName,
+            boolean isMethod,
+            String text,
+            int dotPos,
+            @Nullable JsDocumentAnalysis analysis,
+            @Nullable File currentFile) {
+        JsSyntaxTree cachedTree = analysis != null ? analysis.getSyntaxTree() : null;
         int nodeId = Integer.parseInt(state.inferredType.substring(19));
         int nestedNodeId = JsChainResolver.findPropertyNodeId(state.activeTree, nodeId, memberName);
         if (nestedNodeId == 0) {
             state.inferredType = "@ANY";
+            state.exactMissingProperty = true;
             return;
         }
         state.activeNodeId = nestedNodeId;
@@ -372,8 +410,43 @@ public final class JsMemberChainResolver {
                 state.inferredType = "@INLINE_SHAPE_NODE:" + childObj;
             } else if (state.activeTree.shapeTable.containsKey(nestedNodeId)) {
                 state.inferredType = "@INLINE_SHAPE_NODE:" + nestedNodeId;
+            } else if (state.activeTree.nodeTypeAnn[nestedNodeId] != null && !state.activeTree.nodeTypeAnn[nestedNodeId].isEmpty()) {
+                state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(state.activeTree.nodeTypeAnn[nestedNodeId]);
             } else {
-                state.inferredType = state.activeTree.nodeTypeAnn[nestedNodeId] != null ? state.activeTree.nodeTypeAnn[nestedNodeId] : "@ANY";
+                String rhs = state.activeTree == cachedTree
+                        ? JsChainResolver.extractPropertyValueExpression(state.activeTree, nestedNodeId, text)
+                        : null;
+                String inferredFromRhs = (rhs != null && analysis != null)
+                        ? JsTypeInference.inferFromText(rhs, state.activeTree, analysis.getScopeTree(), analysis.getVarTypeMap())
+                        : null;
+                if (inferredFromRhs == null && state.activeTree.nodeType[nestedNodeId] == JsSyntaxTree.N_IDENTIFIER
+                        && state.activeTree != cachedTree && cachedTree != null && analysis != null) {
+                    // Resolve shorthand property types (e.g. `{ shortA }.shortA.`) from enclosing file scope.
+                    ScopeTree scopeTree = analysis.getScopeTree();
+                    int lookupOffset = dotPos >= 0 ? dotPos : (text != null ? text.length() : 0);
+                    if (scopeTree != null) {
+                        int curScope = scopeTree.findScopeAt(lookupOffset, cachedTree);
+                        int[] sym = scopeTree.lookupSymbol(memberName, curScope, lookupOffset, cachedTree);
+                        if (sym != null && sym[1] > 0 && sym[1] < cachedTree.nodeCount) {
+                            String outerAnn = cachedTree.nodeTypeAnn[sym[1]];
+                            if (outerAnn != null && !outerAnn.isEmpty()) {
+                                inferredFromRhs = outerAnn;
+                            }
+                        }
+                    }
+                    if (inferredFromRhs == null) {
+                        inferredFromRhs = analysis.getVarTypeMap().get(memberName);
+                    }
+                }
+                if (inferredFromRhs != null && inferredFromRhs.startsWith("@INLINE_SHAPE_NODE:")) {
+                    try {
+                        state.activeNodeId = Integer.parseInt(inferredFromRhs.substring(19));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                state.inferredType = inferredFromRhs != null
+                        ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(inferredFromRhs)
+                        : "@ANY";
             }
         }
     }
@@ -383,7 +456,10 @@ public final class JsMemberChainResolver {
         if (inf != null && (inf.startsWith("@") || "string".equals(inf) || "array".equals(inf) || "number".equals(inf) || "boolean".equals(inf))) {
             String lookupType = inf.startsWith("@") ? inf : "@" + inf.toUpperCase();
             String elementType = null;
-            if (inf.startsWith("@ARRAY_OF_INLINE_SHAPE:")) {
+            if (inf.startsWith("@ARRAY_OF_INLINE_SHAPE_NODE:")) {
+                lookupType = "@ARRAY";
+                elementType = "@INLINE_SHAPE_NODE:" + inf.substring(28);
+            } else if (inf.startsWith("@ARRAY_OF_INLINE_SHAPE:")) {
                 lookupType = "@ARRAY";
                 elementType = "@INLINE_SHAPE:" + inf.substring(23);
             } else if ("@ARRAY_OF_NUMBER".equals(inf)) {
@@ -468,7 +544,9 @@ public final class JsMemberChainResolver {
                     shapeMembers.add(ci);
                 }
             }
-            return shapeMembers;
+            return (word != null && !word.isEmpty())
+                    ? CompletionRanker.filterAndRank(shapeMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS)
+                    : shapeMembers;
         }
 
         if (typeName.startsWith("@INLINE_SHAPE_NODE:") && tree != null) {
@@ -508,6 +586,12 @@ public final class JsMemberChainResolver {
         }
         if ("@DOM_EVENT".equals(typeName) || typeName.startsWith("@DOM_EVENT:") || "event".equalsIgnoreCase(typeName) || "dom_event".equalsIgnoreCase(typeName)) {
             return JsBuiltinMemberCatalog.buildEventMembers(typeName, word);
+        }
+        if ("@DATA_TRANSFER".equals(typeName)) {
+            return CompletionRanker.filterAndRank(JsBuiltinMemberCatalog.buildDataTransferMembers(word), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+        }
+        if ("@TOUCH_LIST".equals(typeName)) {
+            return CompletionRanker.filterAndRank(JsBuiltinMemberCatalog.buildTouchListMembers(word), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
         }
         if ("@NODE_LIST".equals(typeName) || "nodelist".equalsIgnoreCase(typeName) || "node_list".equalsIgnoreCase(typeName)) {
             return JsBuiltinMemberCatalog.buildMemberList("NodeList", JsStandardLibrary.PROTOTYPE_METHODS.get("nodelist"), word, CompletionItem.Type.FUNCTION);

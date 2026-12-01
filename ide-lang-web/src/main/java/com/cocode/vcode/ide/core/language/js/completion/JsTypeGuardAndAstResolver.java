@@ -163,6 +163,13 @@ public final class JsTypeGuardAndAstResolver {
             case "CSSStyleDeclaration": return "@CSS_STYLE_DECL";
             default: break;
         }
+        int genericAngle = t.indexOf('<');
+        if (genericAngle > 0 && t.endsWith(">")) {
+            String rawBase = t.substring(0, genericAngle).trim();
+            if (rawBase.endsWith("Event") || "Event".equals(rawBase)) {
+                return "@DOM_EVENT:" + rawBase;
+            }
+        }
         if (t.endsWith("Element") || "Element".equals(t) || "Node".equals(t) || "Document".equals(t)) {
             return "@DOM_ELEMENT:" + t;
         }

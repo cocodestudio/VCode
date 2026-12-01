@@ -259,23 +259,101 @@ public final class JsBuiltinMemberCatalog {
 
     public static List<CompletionItem> buildEventMembers(String typeName, String word) {
         List<CompletionItem> items = new ArrayList<>();
-        String[] eventProps = {"target", "currentTarget", "type", "bubbles", "cancelable", "composed",
-                "timeStamp", "isTrusted", "defaultPrevented", "eventPhase", "clientX", "clientY",
-                "pageX", "pageY", "key", "code", "keyCode", "altKey", "ctrlKey", "shiftKey", "metaKey"};
-        for (String p : eventProps) {
+        String subtype = "";
+        if (typeName != null && typeName.startsWith("@DOM_EVENT:")) {
+            subtype = typeName.substring(11);
+        }
+
+        // Base DOM Event properties shared across all event types
+        List<String> props = new ArrayList<>();
+        addUniqueStrings(props, "target", "currentTarget", "type", "bubbles", "cancelable",
+                "composed", "timeStamp", "isTrusted", "defaultPrevented", "eventPhase", "srcElement");
+
+        boolean isAllGeneric = subtype.isEmpty() || "Event".equalsIgnoreCase(subtype);
+        if ("PointerEvent".equalsIgnoreCase(subtype) || "MouseEvent".equalsIgnoreCase(subtype) || isAllGeneric) {
+            addUniqueStrings(props, "clientX", "clientY", "screenX", "screenY", "pageX", "pageY",
+                    "offsetX", "offsetY", "movementX", "movementY", "button", "buttons",
+                    "relatedTarget", "altKey", "ctrlKey", "shiftKey", "metaKey");
+        }
+        if ("PointerEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "pointerId", "pointerType", "pressure", "width", "height", "isPrimary");
+        }
+        if ("KeyboardEvent".equalsIgnoreCase(subtype) || isAllGeneric) {
+            addUniqueStrings(props, "key", "code", "keyCode", "which", "repeat", "location",
+                    "isComposing", "altKey", "ctrlKey", "shiftKey", "metaKey");
+        }
+        if ("InputEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "data", "inputType", "isComposing", "dataTransfer");
+        }
+        if ("SubmitEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "submitter");
+        }
+        if ("FocusEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "relatedTarget");
+        }
+        if ("WheelEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "deltaX", "deltaY", "deltaZ", "deltaMode");
+        }
+        if ("TouchEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "touches", "targetTouches", "changedTouches",
+                    "altKey", "ctrlKey", "shiftKey", "metaKey");
+        }
+        if ("DragEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "dataTransfer", "clientX", "clientY", "screenX", "screenY");
+        }
+        if ("ClipboardEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "clipboardData");
+        }
+        if ("MessageEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "data", "origin", "lastEventId", "source", "ports");
+        }
+        if ("StorageEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "key", "oldValue", "newValue", "url", "storageArea");
+        }
+        if ("ErrorEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "message", "filename", "lineno", "colno", "error");
+        }
+        if ("CustomEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(props, "detail");
+        }
+
+        for (String p : props) {
             CompletionItem ci = new CompletionItem(p, p, "Event property", CompletionItem.Type.VALUE, 0);
-            ci.setProximityBoost(140);
+            ci.setProximityBoost("target".equals(p) || "currentTarget".equals(p) ? 160 : 140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
         }
-        String[] eventMethods = {"preventDefault", "stopPropagation", "stopImmediatePropagation"};
-        for (String m : eventMethods) {
+
+        List<String> methods = new ArrayList<>();
+        addUniqueStrings(methods, "preventDefault", "stopPropagation", "stopImmediatePropagation", "composedPath");
+        if ("KeyboardEvent".equalsIgnoreCase(subtype) || "MouseEvent".equalsIgnoreCase(subtype)
+                || "PointerEvent".equalsIgnoreCase(subtype)) {
+            addUniqueStrings(methods, "getModifierState");
+        }
+        for (String m : methods) {
             CompletionItem ci = new CompletionItem(m, m + "()", "Event method", CompletionItem.Type.FUNCTION, m.length() + 1);
             ci.setProximityBoost(140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
         }
         return CompletionRanker.filterAndRank(items, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+    }
+
+    public static List<CompletionItem> buildDataTransferMembers(String word) {
+        String[] members = {"files", "types", "items", "dropEffect", "effectAllowed",
+                "getData", "setData", "clearData", "setDragImage"};
+        return buildMemberList("DataTransfer", members, word, CompletionItem.Type.VALUE);
+    }
+
+    public static List<CompletionItem> buildTouchListMembers(String word) {
+        String[] members = {"length", "item"};
+        return buildMemberList("TouchList", members, word, CompletionItem.Type.VALUE);
+    }
+
+    private static void addUniqueStrings(List<String> out, String... vals) {
+        for (String v : vals) {
+            if (!out.contains(v)) out.add(v);
+        }
     }
 
     public static List<String> extractObjectKeys(String text, boolean allowEquals) {

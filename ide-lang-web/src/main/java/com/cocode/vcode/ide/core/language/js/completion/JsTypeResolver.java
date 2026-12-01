@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import java.io.File;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +25,8 @@ import java.util.regex.Pattern;
 public final class JsTypeResolver {
 
     private static final Pattern PAT_JSDOC_TYPE = Pattern.compile("@(?:type|returns?|param)\\s*\\{([^}]+)\\}");
+    private static final Pattern PAT_DOM_ON_ASSIGN = Pattern.compile(
+            "\\bon([a-z]+)\\s*=\\s*(?:function\\s*\\(\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)|\\(\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\\s*:[^)]*)?\\)\\s*=>|([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*=>)");
 
     private JsTypeResolver() {
     }
@@ -41,6 +44,7 @@ public final class JsTypeResolver {
         ScopeTree cachedScopeTree = analysis.getScopeTree();
         Map<String, String> varTypeMap = analysis.getVarTypeMap();
 
+        boolean isKnownParam = false;
         if (cachedScopeTree != null && cachedTree != null) {
             int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
             int[] sym = cachedScopeTree.lookupSymbol(paramName, scopeId, dotPos, cachedTree);
@@ -50,8 +54,9 @@ public final class JsTypeResolver {
                     if (cachedTree.nodeType[declNodeId] != JsSyntaxTree.N_PARAM) {
                         return null;
                     }
+                    isKnownParam = true;
                     String ann = cachedTree.nodeTypeAnn[declNodeId];
-                    if (ann != null && !ann.isEmpty()) return ann;
+                    if (ann != null && !ann.isEmpty() && !"@DOM_EVENT".equals(ann)) return ann;
 
                     int parentFunc = cachedTree.nodeParent[declNodeId];
                     if (parentFunc > 0 && parentFunc < cachedTree.nodeCount) {
@@ -61,7 +66,8 @@ public final class JsTypeResolver {
                                 String callName = cachedTree.nodeName[anc];
                                 if (callName != null) {
                                     if (callName.endsWith("addEventListener") || callName.endsWith("addListener") || "on".equals(callName)) {
-                                        return "@DOM_EVENT";
+                                        String evName = extractEventArgNearCall(text, cachedTree.nodeStart[anc]);
+                                        return mapEventNameToDomEventType(evName);
                                     }
                                     if (callName.endsWith(".then")) {
                                         String targetCallee = callName.substring(0, callName.length() - 5).trim();
@@ -88,7 +94,7 @@ public final class JsTypeResolver {
             }
         }
 
-        if (varTypeMap.containsKey(paramName)) return null;
+        if (!isKnownParam && varTypeMap.containsKey(paramName)) return null;
 
         if (text != null && dotPos > 0) {
             int searchLimit = Math.max(0, dotPos - 1000);
@@ -99,11 +105,14 @@ public final class JsTypeResolver {
                 String afterEv = snippet.substring(evIdx);
                 int pOpen = afterEv.indexOf('(');
                 if (pOpen != -1) {
+                    boolean matches = false;
                     int cbOpen = afterEv.indexOf('(', pOpen + 1);
                     int cbClose = cbOpen != -1 ? afterEv.indexOf(')', cbOpen) : -1;
-                    boolean matches = false;
                     if (cbOpen != -1 && cbClose != -1) {
-                        matches = afterEv.substring(cbOpen + 1, cbClose).trim().equals(paramName);
+                        String rawParam = afterEv.substring(cbOpen + 1, cbClose).trim();
+                        int colon = rawParam.indexOf(':');
+                        if (colon > 0) rawParam = rawParam.substring(0, colon).trim();
+                        matches = rawParam.equals(paramName);
                     } else if (afterEv.contains("=>")) {
                         int commaIdx = afterEv.indexOf(',', pOpen + 1);
                         if (commaIdx != -1) {
@@ -113,9 +122,23 @@ public final class JsTypeResolver {
                             }
                         }
                     }
-                    if (matches) return "@DOM_EVENT";
+                    if (!matches && afterEv.contains("handleEvent")) {
+                        int heIdx = afterEv.lastIndexOf("handleEvent");
+                        int heOpen = afterEv.indexOf('(', heIdx);
+                        int heClose = heOpen != -1 ? afterEv.indexOf(')', heOpen) : -1;
+                        if (heOpen != -1 && heClose != -1) {
+                            matches = afterEv.substring(heOpen + 1, heClose).trim().equals(paramName);
+                        }
+                    }
+                    if (matches) {
+                        String evName = extractEventArgNearCall(afterEv, 0);
+                        return mapEventNameToDomEventType(evName);
+                    }
                 }
             }
+
+            String domAssignEvent = matchAssignedDomEventCallback(PAT_DOM_ON_ASSIGN, snippet, paramName);
+            if (domAssignEvent != null) return domAssignEvent;
 
             int thenIdx = snippet.lastIndexOf(".then");
             if (thenIdx != -1 && isCursorInsideCallback(snippet, thenIdx)) {
@@ -815,5 +838,143 @@ public final class JsTypeResolver {
             }
         }
         return text.substring(start, maxEnd).trim();
+    }
+
+    @Nullable
+    private static String extractEventArgNearCall(@Nullable String text, int callStart) {
+        if (text == null || callStart < 0 || callStart >= text.length()) return null;
+        int openParen = text.indexOf('(', callStart);
+        if (openParen < 0 || openParen - callStart > 120) return null;
+        int i = openParen + 1;
+        while (i < text.length() && Character.isWhitespace(text.charAt(i))) i++;
+        if (i >= text.length()) return null;
+        char q = text.charAt(i);
+        if (q != '\'' && q != '"') return null;
+        int end = text.indexOf(q, i + 1);
+        return (end > i + 1 && end - i < 64) ? text.substring(i + 1, end).trim() : null;
+    }
+
+    @Nullable
+    private static String matchAssignedDomEventCallback(
+            Pattern pattern, String snippet, String paramName) {
+        Matcher m = pattern.matcher(snippet);
+        int lastStart = -1;
+        int lastBodyStart = -1;
+        String lastEv = null;
+        while (m.find()) {
+            String candidateParam = m.group(2) != null ? m.group(2)
+                    : (m.group(3) != null ? m.group(3) : m.group(4));
+            if (paramName.equals(candidateParam)) {
+                lastStart = m.start();
+                lastBodyStart = m.end();
+                lastEv = m.group(1);
+            }
+        }
+        if (lastStart == -1 || lastEv == null) return null;
+        if (isInsideAssignedHandlerBody(snippet, lastBodyStart)) {
+            return mapEventNameToDomEventType(lastEv);
+        }
+        return null;
+    }
+
+    private static boolean isInsideAssignedHandlerBody(String snippet, int bodyStart) {
+        int i = Math.max(0, bodyStart);
+        while (i < snippet.length() && Character.isWhitespace(snippet.charAt(i))) i++;
+        if (i < snippet.length() && snippet.charAt(i) == '{') {
+            int depth = 0;
+            char quote = 0;
+            for (; i < snippet.length(); i++) {
+                char c = snippet.charAt(i);
+                if (quote != 0) {
+                    if (c == '\\') { i++; continue; }
+                    if (c == quote) quote = 0;
+                } else {
+                    if (c == '\'' || c == '"' || c == '`') quote = c;
+                    else if (c == '{') depth++;
+                    else if (c == '}') {
+                        depth--;
+                        if (depth <= 0) return false;
+                    }
+                }
+            }
+            return depth > 0;
+        }
+        // Concise single-expression arrow callback `(e) => e.target...`: active while on same statement
+        for (int j = i; j < snippet.length(); j++) {
+            char c = snippet.charAt(j);
+            if (c == ';' || c == '\n' || c == '\r') return false;
+        }
+        return true;
+    }
+
+    private static String mapEventNameToDomEventType(@Nullable String rawEventName) {
+        if (rawEventName == null || rawEventName.isEmpty()) return "@DOM_EVENT";
+        String name = rawEventName.toLowerCase(Locale.ROOT);
+        switch (name) {
+            case "click":
+            case "dblclick":
+            case "mousedown":
+            case "mouseup":
+            case "mousemove":
+            case "mouseenter":
+            case "mouseleave":
+            case "mouseover":
+            case "mouseout":
+            case "contextmenu":
+                return "@DOM_EVENT:MouseEvent";
+            case "pointerdown":
+            case "pointerup":
+            case "pointermove":
+            case "pointerenter":
+            case "pointerleave":
+            case "pointerover":
+            case "pointerout":
+            case "pointercancel":
+                return "@DOM_EVENT:PointerEvent";
+            case "keydown":
+            case "keyup":
+            case "keypress":
+                return "@DOM_EVENT:KeyboardEvent";
+            case "change":
+                return "@DOM_EVENT:Event";
+            case "input":
+            case "beforeinput":
+                return "@DOM_EVENT:InputEvent";
+            case "submit":
+                return "@DOM_EVENT:SubmitEvent";
+            case "focus":
+            case "blur":
+            case "focusin":
+            case "focusout":
+                return "@DOM_EVENT:FocusEvent";
+            case "wheel":
+                return "@DOM_EVENT:WheelEvent";
+            case "touchstart":
+            case "touchmove":
+            case "touchend":
+            case "touchcancel":
+                return "@DOM_EVENT:TouchEvent";
+            case "drag":
+            case "dragstart":
+            case "dragend":
+            case "dragenter":
+            case "dragleave":
+            case "dragover":
+            case "drop":
+                return "@DOM_EVENT:DragEvent";
+            case "copy":
+            case "cut":
+            case "paste":
+                return "@DOM_EVENT:ClipboardEvent";
+            case "message":
+            case "messageerror":
+                return "@DOM_EVENT:MessageEvent";
+            case "storage":
+                return "@DOM_EVENT:StorageEvent";
+            case "error":
+                return "@DOM_EVENT:ErrorEvent";
+            default:
+                return "@DOM_EVENT";
+        }
     }
 }

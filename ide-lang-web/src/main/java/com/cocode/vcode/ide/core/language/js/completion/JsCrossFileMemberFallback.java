@@ -154,9 +154,22 @@ public final class JsCrossFileMemberFallback {
         if (baseToken == null || baseToken.isEmpty() || text == null) return Collections.emptyList();
         if (baseToken.startsWith("@") || baseToken.startsWith("!") || baseToken.contains("(")) return Collections.emptyList();
 
+        // Build dot-chain-aware pattern so chained receivers like obj.name.lang match
+        // usages of the full chain rather than looping back to top-level obj.name.
+        String[] parts = baseToken.split("\\.");
+        StringBuilder regex = new StringBuilder("\\b");
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i].trim();
+            if (part.isEmpty()) return Collections.emptyList();
+            if (i > 0) regex.append("\\s*\\??\\.\\s*");
+            regex.append(Pattern.quote(part));
+        }
+        regex.append("\\s*\\??\\.\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)(\\s*\\()?");
+
         Map<String, Boolean> propMap = new LinkedHashMap<>();
-        Matcher m = Pattern.compile("\\b" + Pattern.quote(baseToken) + "\\s*\\??\\.\\s*([a-zA-Z_$][a-zA-Z0-9_$]*)(\\s*\\()?").matcher(text);
+        Matcher m = Pattern.compile(regex.toString()).matcher(text);
         while (m.find()) {
+            if (m.end() >= dotPos && m.start() <= dotPos) continue;
             if (Math.abs(m.start() - dotPos) <= baseToken.length() + 3) continue;
             String prop = m.group(1);
             boolean isCall = m.group(2) != null;

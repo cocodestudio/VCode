@@ -314,6 +314,18 @@ public class StaticCompletionLoaderTest {
             assertNotNull("Loaded JsSpecification must not be null", loadedJs);
             assertEquals(origJs.keywords.length, loadedJs.keywords.length);
             assertEquals(origJs.keywordSet.size(), loadedJs.keywordSet.size());
+            String jsonMethods = null;
+            for (String[] pair : loadedJs.dotMethods) {
+                if ("JSON".equals(pair[0])) {
+                    jsonMethods = pair[1];
+                    break;
+                }
+            }
+            assertNotNull("JSON dotMethods entry must survive binary roundtrip", jsonMethods);
+            assertTrue(jsonMethods.contains("parse"));
+            assertTrue(jsonMethods.contains("stringify"));
+            assertTrue(jsonMethods.contains("rawJSON"));
+            assertTrue(jsonMethods.contains("isRawJSON"));
         } finally {
             com.cocode.vcode.ide.utils.FileUtils.deleteRecursive(tempDir);
         }

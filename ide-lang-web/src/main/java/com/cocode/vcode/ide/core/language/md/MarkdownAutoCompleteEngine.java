@@ -170,12 +170,15 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
             return getHeadingAnchorSuggestions(ctx, fullText);
         }
 
-        // 4. Link file path completions [text](path|)
+        // 4. Link file path completions [text](path|) and image paths ![alt](path|)
         if (ctx.type == MarkdownContextScanner.ContextType.LINK_FILE_PATH) {
             if (pathEngine != null) {
                 pathEngine.setCurrentFile(currentFile);
                 String path = (ctx.language != null && !ctx.language.isEmpty()) ? ctx.language : ctx.query;
-                List<CompletionItem> pathSuggestions = pathEngine.getSuggestionsForPath(path, null);
+                PathAutoCompleteEngine.PathFilter filter = ctx.isImage
+                        ? (file, isDir) -> isDir || PathAutoCompleteEngine.isExtensionIn(file, PathAutoCompleteEngine.PURE_IMAGE_EXTS)
+                        : null;
+                List<CompletionItem> pathSuggestions = pathEngine.getSuggestionsForPath(path, filter);
                 return pathSuggestions != null ? pathSuggestions : Collections.emptyList();
             }
             return Collections.emptyList();

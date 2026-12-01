@@ -61,7 +61,8 @@ final class JsBuiltinReturnInference {
             if (methodTok < end) {
                 String m = JsTypeInference.getWord(source, stream, methodTok);
                 if ("stringify".equals(m)) return "@STRING";
-                if ("parse".equals(m)) return "@OBJECT";
+                if ("isRawJSON".equals(m)) return "@BOOLEAN";
+                if ("parse".equals(m) || "rawJSON".equals(m)) return "@OBJECT";
             }
         }
         if (("encodeURI".equals(id) || "encodeURIComponent".equals(id)

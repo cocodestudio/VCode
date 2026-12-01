@@ -191,7 +191,17 @@ final class EditorCompletionInserter {
                 char lastInserted = cleanInsert.charAt(cleanInsert.length() - 1);
                 char nextInDoc = latestCursor.column < content.lineLength(latestCursor.line)
                         ? content.charAt(latestCursor.line, latestCursor.column) : '\n';
-                if ((lastInserted == ')' || lastInserted == ']' || lastInserted == '}'
+                if (item.getType() == CompletionItem.Type.ATTRIBUTE
+                        && cleanInsert.endsWith("=\"\"") && nextInDoc == '=') {
+                    // Avoid doubling `=""` when renaming an existing attribute before `=...`.
+                    cleanInsert = cleanInsert.substring(0, cleanInsert.length() - 3);
+                    int afterEqCol = latestCursor.column + 1;
+                    char quoteAfterEq = afterEqCol < content.lineLength(latestCursor.line)
+                            ? content.charAt(latestCursor.line, afterEqCol) : '\n';
+                    finalCursorFlat = (quoteAfterEq == '"' || quoteAfterEq == '\'')
+                            ? wordStart + cleanInsert.length() + 2
+                            : wordStart + cleanInsert.length() + 1;
+                } else if ((lastInserted == ')' || lastInserted == ']' || lastInserted == '}'
                         || lastInserted == '"' || lastInserted == '\'') && lastInserted == nextInDoc) {
                     cleanInsert = cleanInsert.substring(0, cleanInsert.length() - 1);
                     finalCursorFlat = Math.min(finalCursorFlat, wordStart + cleanInsert.length());
@@ -235,6 +245,9 @@ final class EditorCompletionInserter {
             host.dismissAutoCompletePopup();
             host.scheduleHighlight();
             host.invalidateView();
+            if (item.isCommitTriggerReRequest() || item.getType() == CompletionItem.Type.FOLDER) {
+                host.postToUi(autoCompleteRunnable);
+            }
         } finally {
             isInsertingCompletion = false;
         }

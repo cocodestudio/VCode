@@ -529,6 +529,14 @@ public final class JsDocumentationProvider {
                 "Converts a JavaScript value to a JavaScript Object Notation (JSON) string.",
                 new String[]{"value: The value to convert to a JSON string", "replacer: A function that alters the behavior of the stringification process, or an array of strings or numbers naming properties of value that should be included in the output", "space: A String or Number object that's used to insert white space into the output JSON string for readability purposes"},
                 "A JSON string representing the given value.", "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify");
+        putMember("JSON", "rawJSON", "(method) JSON.rawJSON(text: string): { rawJSON: string }",
+                "Creates a raw JSON text object that embeds verbatim text during JSON.stringify serialization.",
+                new String[]{"text: A primitive JSON string value"},
+                "An immutable raw JSON wrapper object.", "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON");
+        putMember("JSON", "isRawJSON", "(method) JSON.isRawJSON(value: unknown): boolean",
+                "Determines whether a value is a raw JSON wrapper created by JSON.rawJSON().",
+                new String[]{"value: Any value to inspect"},
+                "True if value was created by JSON.rawJSON(), otherwise false.", "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/isRawJSON");
     }
 
     private static void initPromise() {

@@ -238,7 +238,8 @@ public final class CompletionTriggerController {
                         ? editor.getTriggerCharacters()
                         : AutoCompleteEngine.getTriggerCharacters(resolvedType != null ? resolvedType : FileType.TEXT));
         boolean isUnifiedTrigger = lastChar == '.' || lastChar == ':' || lastChar == '<'
-                || lastChar == '"' || lastChar == '/' || lastChar == '@' || lastChar == '$';
+                || lastChar == '"' || lastChar == '\'' || lastChar == '/' || lastChar == '@' || lastChar == '$'
+                || (lastChar == '(' && ("markdown".equals(langId) || "css".equals(langId) || "html".equals(langId)));
         boolean isTemplateTrigger = lastChar == '{' && cursorCol >= 2 && content.charAt(cursorLine, cursorCol - 2) == '$';
         boolean isTriggerChar = (triggerChars != null && triggerChars.indexOf(lastChar) >= 0)
                 || isUnifiedTrigger || isTemplateTrigger;

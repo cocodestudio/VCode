@@ -679,4 +679,40 @@ public class PathAutoCompleteEngineTest {
         }
         assertTrue("src must allow html files for iframe", hasEmbedHtml);
     }
+
+    @Test
+    public void testExternallyCreatedAssetsFolderRefreshesDespiteCachedVfsDirectory() throws IOException {
+        // Warm VFS directoryCache before the external folder exists on disk.
+        List<File> initialCached = DefaultVirtualFileSystem.getInstance().listCachedFiles(projectRoot, false);
+        assertNotNull(initialCached);
+
+        File mediaRoot = new File(projectRoot, "external_media");
+        File imagesDir = new File(mediaRoot, "images");
+        assertTrue(imagesDir.mkdirs());
+        assertTrue(new File(imagesDir, "banner.png").createNewFile());
+
+        // Intentionally skip DefaultVirtualFileSystem.invalidateDirectory(projectRoot)
+        // so PathAutoCompleteEngine must bypass any stale directoryCache listing.
+        engine.setCurrentFile(indexHtml);
+
+        String imgTag = "<img src=\"";
+        List<CompletionItem> rootItems = engine.getSuggestions(imgTag, imgTag.length());
+        boolean hasExternalMedia = false;
+        for (CompletionItem item : rootItems) {
+            if ("external_media/".equals(item.getLabel())) {
+                hasExternalMedia = true;
+                assertTrue("FOLDER item must keep drilldown alive", item.isCommitTriggerReRequest());
+            }
+        }
+        assertTrue("Newly created folder must surface inside <img src=\"\"> despite cached VFS entry", hasExternalMedia);
+
+        List<CompletionItem> subDirItems = engine.getSuggestions("<img src=\"external_media/", "<img src=\"external_media/".length());
+        boolean hasImages = false;
+        for (CompletionItem item : subDirItems) {
+            if ("images/".equals(item.getLabel())) {
+                hasImages = true;
+            }
+        }
+        assertTrue("Drilldown inside external_media/ must surface images/", hasImages);
+    }
 }

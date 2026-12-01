@@ -52,7 +52,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 6;
+    private static final int BINARY_CACHE_VERSION = 7;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -300,10 +300,10 @@ public final class StaticCompletionLoader {
                             for (int j = 0; j < t.attributes.length; j++) {
                                 String attr = t.attributes[j];
                                 String insert = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(attr)
-                                        ? attr : attr + "=\"|\"";
+                                        ? attr : attr + "=\"\"";
                                 attrList.add(0, new CompletionItem(attr, insert,
                                         (t.detail == null || t.detail.isEmpty()) ? t.label : t.detail,
-                                        CompletionItem.Type.ATTRIBUTE, 0));
+                                        CompletionItem.Type.ATTRIBUTE, computeAttrCursorOffset(insert)));
                             }
                         }
                         map.put(t.label.toLowerCase(), Collections.unmodifiableList(attrList));
@@ -703,18 +703,23 @@ public final class StaticCompletionLoader {
         StreamingCompletionReader.clearDocumentationCacheForTest();
 
         customCacheDirForTest = null;
-        try {
-            getBinaryCacheFile("v2_html.bin").delete();
-            getBinaryCacheFile("v2_css.bin").delete();
-            getBinaryCacheFile("v2_js.bin").delete();
-        } catch (Throwable ignored) {
-        }
+        clearBinaryCaches();
         JsStaticCompletionDispatcher.clearCachesForTest();
         HtmlStaticCompletionDispatcher.clearCachesForTest();
         CssStaticCompletionDispatcher.clearCachesForTest();
         JsonStaticCompletionDispatcher.clearCachesForTest();
         com.cocode.vcode.ide.core.diagnostic.util.KnownElements.resetForTest();
         com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine.resetForTest();
+    }
+
+    /** Deletes persisted binary completion caches so updated bundled assets are re-parsed cleanly. */
+    public static void clearBinaryCaches() {
+        try {
+            getBinaryCacheFile("v2_html.bin").delete();
+            getBinaryCacheFile("v2_css.bin").delete();
+            getBinaryCacheFile("v2_js.bin").delete();
+        } catch (Throwable ignored) {
+        }
     }
 
     // --- Data Loaders & Binary Cache Management -----------------------
@@ -997,10 +1002,10 @@ public final class StaticCompletionLoader {
                     }
                     globalAttrs.add(name);
                     if (insertText == null) {
-                        insertText = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(name) ? name : name + "=\"|\"";
+                        insertText = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(name) ? name : name + "=\"\"";
                     }
                     CompletionItem gItem = new CompletionItem(name, insertText, desc.isEmpty() ? "HTML Attribute" : desc,
-                            CompletionItem.Type.ATTRIBUTE, 0);
+                            CompletionItem.Type.ATTRIBUTE, computeAttrCursorOffset(insertText));
                     String gDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(null, name);
                     if (gDoc == null || gDoc.isEmpty()) {
                         gDoc = desc;
@@ -1033,8 +1038,9 @@ public final class StaticCompletionLoader {
                     JSONObject o = evArr.getJSONObject(i);
                     String name = o.optString("name", o.optString("label", ""));
                     String desc = o.optString("description", o.optString("detail", ""));
-                    String insertText = o.optString("insertText", name + "=\"|\"");
-                    CompletionItem evItem = new CompletionItem(name, insertText, desc, CompletionItem.Type.ATTRIBUTE, 0);
+                    String insertText = o.optString("insertText", name + "=\"\"");
+                    CompletionItem evItem = new CompletionItem(name, insertText, desc, CompletionItem.Type.ATTRIBUTE,
+                            computeAttrCursorOffset(insertText));
                     if (!desc.isEmpty()) {
                         evItem.setDocumentation(desc);
                     }
@@ -1122,6 +1128,14 @@ public final class StaticCompletionLoader {
                 attrValuesMap,
                 attrEntries
         );
+    }
+
+    private static int computeAttrCursorOffset(String insertText) {
+        if (insertText != null && insertText.endsWith("=\"\"")
+                && !insertText.contains("|") && !insertText.contains("$")) {
+            return insertText.length() - 1;
+        }
+        return 0;
     }
 
     public static CssSpecification parseCssSpecification(String json) {
@@ -1755,13 +1769,21 @@ public final class StaticCompletionLoader {
             int gItemCount = dis.readShort();
             List<CompletionItem> globalItems = new ArrayList<>(gItemCount);
             for (int i = 0; i < gItemCount; i++) {
-                globalItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.ATTRIBUTE, 0));
+                String gLabel = dis.readUTF();
+                String gInsert = dis.readUTF();
+                String gDetail = dis.readUTF();
+                globalItems.add(new CompletionItem(gLabel, gInsert, gDetail, CompletionItem.Type.ATTRIBUTE,
+                        computeAttrCursorOffset(gInsert)));
             }
 
             int evCount = dis.readShort();
             List<CompletionItem> eventItems = new ArrayList<>(evCount);
             for (int i = 0; i < evCount; i++) {
-                eventItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.ATTRIBUTE, 0));
+                String evLabel = dis.readUTF();
+                String evInsert = dis.readUTF();
+                String evDetail = dis.readUTF();
+                eventItems.add(new CompletionItem(evLabel, evInsert, evDetail, CompletionItem.Type.ATTRIBUTE,
+                        computeAttrCursorOffset(evInsert)));
             }
 
             int dtCount = dis.readShort();

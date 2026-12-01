@@ -28,6 +28,18 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
         }
     }
 
+    public static final Set<String> PURE_IMAGE_EXTS = new HashSet<>(Arrays.asList(
+            "png", "jpg", "jpeg", "svg", "webp", "gif", "ico", "avif", "bmp"
+    ));
+    public static final Set<String> AUDIO_EXTS = new HashSet<>(Arrays.asList(
+            "mp3", "wav", "ogg", "m4a", "flac", "aac", "opus", "weba"
+    ));
+    public static final Set<String> VIDEO_EXTS = new HashSet<>(Arrays.asList(
+            "mp4", "webm", "ogg", "mov", "mkv", "m4v"
+    ));
+    public static final Set<String> TRACK_EXTS = new HashSet<>(Arrays.asList(
+            "vtt", "srt"
+    ));
     public static final Set<String> IMAGE_MEDIA_EXTS = new HashSet<>(Arrays.asList(
             "png", "jpg", "jpeg", "svg", "webp", "gif", "ico", "avif", "bmp", "mp4", "mp3", "wav", "webm", "ogg"
     ));
@@ -207,22 +219,9 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
 
         boolean isGitIgnore = isGitIgnoreFile();
         boolean includeHidden = isGitIgnore || isSingleDot || isDotPrefix || (filterPrefix != null && filterPrefix.startsWith("."));
-        List<File> files = DefaultVirtualFileSystem.getInstance().listCachedFiles(searchDir, includeHidden);
-        if (files == null || files.isEmpty()) {
-            File[] disk = searchDir.listFiles();
-            if (disk != null && disk.length > 0) {
-                files = new ArrayList<>(disk.length);
-                for (File d : disk) {
-                    String dName = d.getName();
-                    if (!isInternalDirectory(dName)) {
-                        files.add(d);
-                    }
-                }
-                DefaultVirtualFileSystem.getInstance().invalidateDirectory(searchDir);
-            }
-        }
+        List<File> files = listDirectoryEntries(searchDir, includeHidden, true);
 
-        if (files == null || files.isEmpty()) {
+        if (files.isEmpty()) {
             if (lastSlash == -1 && !filterPrefix.isEmpty() && projectRoot != null) {
                 return searchProjectFilesRecursively(projectRoot, baseDir, filterPrefix, filter);
             }
@@ -263,6 +262,7 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                 );
                 item.setReplaceLength(itemReplaceLength);
                 item.setSortScore(1500); // Prioritize folders above plain files
+                item.setCommitTriggerReRequest(true);
                 candidates.add(item);
             } else {
                 String completionText = name;
@@ -308,6 +308,7 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                         );
                         item.setReplaceLength(itemReplaceLength);
                         item.setSortScore(score + 1500);
+                        item.setCommitTriggerReRequest(true);
                         candidates.add(item);
                     } else {
                         String completionText = name;
@@ -436,6 +437,32 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
         return isWithinDirectory(child, ancestor);
     }
 
+    /**
+     * Reads live disk entries when available so externally created files/folders (terminal, git, ADB)
+     * surface immediately without waiting on VFS directory cache invalidation.
+     */
+    private static List<File> listDirectoryEntries(File dir, boolean includeHidden, boolean invalidateVfsCache) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) {
+            return Collections.emptyList();
+        }
+        File[] disk = dir.listFiles();
+        if (disk != null) {
+            if (invalidateVfsCache) {
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(dir);
+            }
+            List<File> fresh = new ArrayList<>(disk.length);
+            for (File f : disk) {
+                String name = f.getName();
+                if (!".".equals(name) && !"..".equals(name) && !isInternalDirectory(name)) {
+                    fresh.add(f);
+                }
+            }
+            return fresh;
+        }
+        List<File> cached = DefaultVirtualFileSystem.getInstance().listCachedFiles(dir, includeHidden);
+        return cached != null ? cached : Collections.emptyList();
+    }
+
     private static boolean isInternalDirectory(String name) {
         if (name == null || name.isEmpty()) return true;
         return name.equalsIgnoreCase(".git")
@@ -465,6 +492,9 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
             );
             ci.setReplaceLength(prefix.length());
             ci.setSortScore(isDir ? 1500 : 0);
+            if (isDir) {
+                ci.setCommitTriggerReRequest(true);
+            }
             items.add(ci);
         }
 
@@ -484,14 +514,8 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
     private void collectMatchesRecursively(File dir, String query, List<File> results, int limit, PathFilter filter) {
         if (dir == null || results.size() >= limit) return;
         boolean isQueryDot = query.startsWith(".");
-        List<File> files = DefaultVirtualFileSystem.getInstance().listCachedFiles(dir, isQueryDot);
-        if (files == null || files.isEmpty()) {
-            File[] disk = dir.listFiles();
-            if (disk != null && disk.length > 0) {
-                files = Arrays.asList(disk);
-            }
-        }
-        if (files == null) return;
+        List<File> files = listDirectoryEntries(dir, isQueryDot, false);
+        if (files.isEmpty()) return;
 
         for (File f : files) {
             String name = f.getName();
@@ -546,11 +570,13 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
         final String path;
         final char delimiter;
         final String precedingToken;
+        final String precedingTagText;
 
-        PathContext(String path, char delimiter, String precedingToken) {
+        PathContext(String path, char delimiter, String precedingToken, String precedingTagText) {
             this.path = path;
             this.delimiter = delimiter;
             this.precedingToken = precedingToken;
+            this.precedingTagText = precedingTagText;
         }
     }
 
@@ -608,7 +634,10 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
         }
         String token = (tokenStart < tokenEnd) ? text.substring(tokenStart, tokenEnd).toLowerCase(Locale.ROOT) : "";
 
-        return new PathContext(path, delim, token);
+        int lt = text.lastIndexOf('<', Math.max(0, start - 1));
+        int gt = text.lastIndexOf('>', Math.max(0, start - 1));
+        String precedingTagText = (lt >= 0 && lt > gt) ? text.substring(lt, start) : "";
+        return new PathContext(path, delim, token, precedingTagText);
     }
 
     private PathFilter resolveFilterForContext(PathContext ctx) {
@@ -622,6 +651,16 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
             return (f, isDir) -> isDir || isExtensionIn(f, CSS_IMPORT_EXTS);
         }
         if (token.equals("src") || token.equals("poster")) {
+            String precedingTag = extractPrecedingTagName(ctx.precedingTagText);
+            if ("img".equals(precedingTag) || "poster".equals(token)) {
+                return (f, isDir) -> isDir || isExtensionIn(f, PURE_IMAGE_EXTS);
+            }
+            if ("audio".equals(precedingTag)) {
+                return (f, isDir) -> isDir || isExtensionIn(f, AUDIO_EXTS);
+            }
+            if ("video".equals(precedingTag)) {
+                return (f, isDir) -> isDir || isExtensionIn(f, VIDEO_EXTS);
+            }
             return (f, isDir) -> isDir || isExtensionIn(f, IMAGE_MEDIA_EXTS) || isExtensionIn(f, SCRIPT_EXTS) || isExtensionIn(f, HYPERLINK_EXTS);
         }
         if (token.equals("href")) {
@@ -646,7 +685,19 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
         return null;
     }
 
-    private static boolean isExtensionIn(File f, Set<String> extSet) {
+    private static String extractPrecedingTagName(String tagSnippet) {
+        if (tagSnippet == null || tagSnippet.isEmpty()) return "";
+        int lt = tagSnippet.lastIndexOf('<');
+        if (lt < 0 || lt + 1 >= tagSnippet.length()) return "";
+        int s = lt + 1;
+        int e = s;
+        while (e < tagSnippet.length() && (Character.isLetterOrDigit(tagSnippet.charAt(e)) || tagSnippet.charAt(e) == '-')) {
+            e++;
+        }
+        return tagSnippet.substring(s, e).toLowerCase(Locale.ROOT);
+    }
+
+    public static boolean isExtensionIn(File f, Set<String> extSet) {
         String name = f.getName().toLowerCase(Locale.ROOT);
         int dot = name.lastIndexOf('.');
         if (dot < 0 || dot == name.length() - 1) return false;

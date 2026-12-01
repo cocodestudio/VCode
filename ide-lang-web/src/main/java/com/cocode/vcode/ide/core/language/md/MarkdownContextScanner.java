@@ -36,15 +36,22 @@ public final class MarkdownContextScanner {
         public final int lineStart;
         public final String targetFilePath;
         public final boolean isWikilink;
+        public final boolean isImage;
 
         public MarkdownContext(ContextType type, String query, int replaceLength,
                                String language, int blockStartOffset, int blockEndOffset, int lineStart) {
-            this(type, query, replaceLength, language, blockStartOffset, blockEndOffset, lineStart, null, false);
+            this(type, query, replaceLength, language, blockStartOffset, blockEndOffset, lineStart, null, false, false);
         }
 
         public MarkdownContext(ContextType type, String query, int replaceLength,
                                String language, int blockStartOffset, int blockEndOffset, int lineStart,
                                String targetFilePath, boolean isWikilink) {
+            this(type, query, replaceLength, language, blockStartOffset, blockEndOffset, lineStart, targetFilePath, isWikilink, false);
+        }
+
+        public MarkdownContext(ContextType type, String query, int replaceLength,
+                               String language, int blockStartOffset, int blockEndOffset, int lineStart,
+                               String targetFilePath, boolean isWikilink, boolean isImage) {
             this.type = type;
             this.query = query != null ? query : "";
             this.replaceLength = replaceLength;
@@ -54,6 +61,7 @@ public final class MarkdownContextScanner {
             this.lineStart = lineStart;
             this.targetFilePath = targetFilePath;
             this.isWikilink = isWikilink;
+            this.isImage = isImage;
         }
     }
 
@@ -251,12 +259,17 @@ public final class MarkdownContextScanner {
                 }
             }
 
-            // Link File Path destination: [text](path...|
+            // Link or Image File Path destination: [text](path...|) or ![alt](path...|)
             String pathQuery = destPrefix.trim();
             if (pathQuery.startsWith("<")) pathQuery = pathQuery.substring(1).trim();
+            if (isExternalUrl(pathQuery)) {
+                return new MarkdownContext(ContextType.NONE, "", 0, null, -1, -1, curLineStart);
+            }
+            boolean isImage = isImageLinkBeforeBracket(text, curLineStart, parenPos);
             int lastSlash = pathQuery.lastIndexOf('/');
             String filterPrefix = (lastSlash != -1) ? pathQuery.substring(lastSlash + 1) : pathQuery;
-            return new MarkdownContext(ContextType.LINK_FILE_PATH, filterPrefix, filterPrefix.length(), pathQuery, -1, -1, curLineStart);
+            return new MarkdownContext(ContextType.LINK_FILE_PATH, filterPrefix, filterPrefix.length(),
+                    pathQuery, -1, -1, curLineStart, null, false, isImage);
         }
 
         // Case B: Inside wikilink: [[...cursor...]]
@@ -295,8 +308,9 @@ public final class MarkdownContextScanner {
                             null, -1, -1, curLineStart, targetFilePath, true);
                 } else {
                     String pathQuery = wikiContent.trim();
+                    boolean isWikiImage = wikiOpenPos > curLineStart && text.charAt(wikiOpenPos - 1) == '!' && !isEscaped(text, wikiOpenPos - 1);
                     return new MarkdownContext(ContextType.LINK_FILE_PATH, pathQuery, pathQuery.length(),
-                            pathQuery, -1, -1, curLineStart, null, true);
+                            pathQuery, -1, -1, curLineStart, null, true, isWikiImage);
                 }
             }
         }
@@ -429,6 +443,34 @@ public final class MarkdownContextScanner {
             }
         }
         return len;
+    }
+
+    private static boolean isImageLinkBeforeBracket(String text, int lineStart, int parenPos) {
+        int closeBracket = parenPos - 1;
+        while (closeBracket >= lineStart && (text.charAt(closeBracket) == ' ' || text.charAt(closeBracket) == '\t')) {
+            closeBracket--;
+        }
+        if (closeBracket < lineStart || text.charAt(closeBracket) != ']') return false;
+        int depth = 1;
+        for (int i = closeBracket - 1; i >= lineStart; i--) {
+            char c = text.charAt(i);
+            if (c == ']' && !isEscaped(text, i)) depth++;
+            else if (c == '[' && !isEscaped(text, i)) {
+                depth--;
+                if (depth == 0) {
+                    return i > lineStart && text.charAt(i - 1) == '!' && !isEscaped(text, i - 1);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isExternalUrl(String target) {
+        if (target == null || target.isEmpty()) return false;
+        String lower = target.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://")
+                || lower.startsWith("mailto:") || lower.startsWith("ftp://")
+                || lower.startsWith("tel:") || lower.startsWith("data:");
     }
 
     private static boolean isEscaped(String text, int pos) {

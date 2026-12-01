@@ -748,6 +748,7 @@ public final class JsSemanticModelBuilder {
         char strQuote = 0;
         boolean inLineComment = false;
         boolean inBlockComment = false;
+        boolean expectingKey = true;
 
         int i = 0;
         while (i < len) {
@@ -767,7 +768,7 @@ public final class JsSemanticModelBuilder {
                 continue;
             }
             if (inStr) {
-                if (c == '\\') {
+                if (c == '\\' && i + 1 < len) {
                     i += 2;
                     continue;
                 }
@@ -788,13 +789,31 @@ public final class JsSemanticModelBuilder {
                 }
             }
             if (c == '"' || c == '\'' || c == '`') {
+                if (braceDepth == 0 && bracketDepth == 0 && parenDepth == 0 && expectingKey && c != '`') {
+                    int endQ = i + 1;
+                    while (endQ < len && objBody.charAt(endQ) != c) {
+                        if (objBody.charAt(endQ) == '\\' && endQ + 1 < len) endQ++;
+                        endQ++;
+                    }
+                    int peek = endQ + 1;
+                    while (peek < len && Character.isWhitespace(objBody.charAt(peek))) peek++;
+                    if (peek < len && (objBody.charAt(peek) == ':' || objBody.charAt(peek) == '(') && endQ > i + 1) {
+                        String keyName = objBody.substring(i + 1, endQ);
+                        if (!keys.contains(keyName)) keys.add(keyName);
+                        expectingKey = false;
+                    }
+                    i = Math.min(len, endQ + 1);
+                    continue;
+                }
                 inStr = true;
                 strQuote = c;
+                expectingKey = false;
                 i++;
                 continue;
             }
             if (c == '{') {
                 braceDepth++;
+                expectingKey = false;
                 i++;
                 continue;
             } else if (c == '}') {
@@ -803,6 +822,7 @@ public final class JsSemanticModelBuilder {
                 continue;
             } else if (c == '[') {
                 bracketDepth++;
+                expectingKey = false;
                 i++;
                 continue;
             } else if (c == ']') {
@@ -811,6 +831,7 @@ public final class JsSemanticModelBuilder {
                 continue;
             } else if (c == '(') {
                 parenDepth++;
+                expectingKey = false;
                 i++;
                 continue;
             } else if (c == ')') {
@@ -818,19 +839,40 @@ public final class JsSemanticModelBuilder {
                 i++;
                 continue;
             }
-            if (braceDepth == 0 && bracketDepth == 0 && parenDepth == 0 && Character.isJavaIdentifierStart(c)) {
-                int start = i;
-                while (i < len && Character.isJavaIdentifierPart(objBody.charAt(i))) i++;
-                String word = objBody.substring(start, i);
-                int peek = i;
-                while (peek < len && Character.isWhitespace(objBody.charAt(peek))) peek++;
-                if (peek < len) {
-                    char pc = objBody.charAt(peek);
-                    if ((pc == ':' || pc == '(') && !SymbolSyntaxUtils.isJsReservedWord(word) && !keys.contains(word)) {
+            if (braceDepth == 0 && bracketDepth == 0 && parenDepth == 0) {
+                if (c == ',') {
+                    expectingKey = true;
+                    i++;
+                    continue;
+                }
+                if (c == ':' || c == '=' || c == '.') {
+                    expectingKey = false;
+                    i++;
+                    continue;
+                }
+                if (expectingKey && Character.isJavaIdentifierStart(c)) {
+                    int start = i;
+                    while (i < len && Character.isJavaIdentifierPart(objBody.charAt(i))) i++;
+                    String word = objBody.substring(start, i);
+                    int peek = i;
+                    while (peek < len && Character.isWhitespace(objBody.charAt(peek))) peek++;
+                    if (("get".equals(word) || "set".equals(word) || "async".equals(word) || "function".equals(word))
+                            && peek < len) {
+                        char pc = objBody.charAt(peek);
+                        if (Character.isJavaIdentifierStart(pc) || pc == '"' || pc == '\'' || pc == '[' || pc == '*') {
+                            continue;
+                        }
+                    }
+                    boolean isKeyEnd = peek >= len
+                            || objBody.charAt(peek) == ':'
+                            || objBody.charAt(peek) == '('
+                            || objBody.charAt(peek) == ',';
+                    if (isKeyEnd && !SymbolSyntaxUtils.isJsReservedWord(word) && !keys.contains(word)) {
                         keys.add(word);
                     }
+                    expectingKey = false;
+                    continue;
                 }
-                continue;
             }
             i++;
         }

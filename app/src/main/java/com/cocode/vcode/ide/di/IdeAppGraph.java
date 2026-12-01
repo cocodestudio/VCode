@@ -1,9 +1,12 @@
 package com.cocode.vcode.ide.di;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 
 import com.cocode.vcode.ide.core.command.CommandRegistry;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.console.LiveConsoleManager;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
@@ -53,8 +56,10 @@ import com.cocode.vcode.ide.platform.AndroidStringProvider;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
@@ -112,6 +117,9 @@ public final class IdeAppGraph {
         StoragePaths.Global.set(this.storagePaths);
         SafContentPort.Global.set(this.safContentPort);
         StaticAssetReader.setAssetProvider(this.assetProvider);
+        if (androidContext != null) {
+            invalidateStaleCompletionCachesIfApkUpdated(androidContext);
+        }
 
         // Strict initialization order matching documented dependency topology
         this.eventBus = new IdeEventBus(scheduler);
@@ -452,5 +460,47 @@ public final class IdeAppGraph {
     @NonNull
     public LiveConsoleManager getLiveConsoleManager() {
         return liveConsoleManager;
+    }
+
+    /**
+     * Purges persisted v2_*.bin completion caches whenever the APK binary changes on disk so updated
+     * bundled assets (html.json, css.json, javascript.json) are never masked by an older build's cache.
+     */
+    private static void invalidateStaleCompletionCachesIfApkUpdated(@NonNull Context appContext) {
+        try {
+            PackageManager pm = appContext.getPackageManager();
+            if (pm == null) return;
+            PackageInfo pkg = pm.getPackageInfo(appContext.getPackageName(), 0);
+            if (pkg == null) return;
+            long apkSize = 0L;
+            if (appContext.getApplicationInfo() != null && appContext.getApplicationInfo().sourceDir != null) {
+                apkSize = new File(appContext.getApplicationInfo().sourceDir).length();
+            }
+            String currentStamp = pkg.lastUpdateTime + ":" + apkSize;
+            File stampFile = new File(StaticCompletionLoader.getCacheDirectory(), ".apk_stamp");
+            String previousStamp = readSmallAsciiFile(stampFile);
+            if (currentStamp.equals(previousStamp)) {
+                return;
+            }
+            StaticCompletionLoader.clearBinaryCaches();
+            try (FileOutputStream out = new FileOutputStream(stampFile, false)) {
+                out.write(currentStamp.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Nullable
+    private static String readSmallAsciiFile(@NonNull File file) {
+        if (!file.isFile() || file.length() <= 0 || file.length() > 128) {
+            return null;
+        }
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] buf = new byte[(int) file.length()];
+            int read = in.read(buf);
+            return read > 0 ? new String(buf, 0, read, StandardCharsets.UTF_8).trim() : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 }

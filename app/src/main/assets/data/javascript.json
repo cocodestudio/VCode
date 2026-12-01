@@ -1386,6 +1386,16 @@
           "name": "stringify",
           "signature": "(value: any, replacer?: any, space?: string | number): string",
           "doc": "Converts a JavaScript value to a JSON string."
+        },
+        {
+          "name": "rawJSON",
+          "signature": "(text: string): { rawJSON: string }",
+          "doc": "Creates a raw JSON wrapper serialized verbatim without extra escaping."
+        },
+        {
+          "name": "isRawJSON",
+          "signature": "(value: any): boolean",
+          "doc": "Checks whether a value is a raw JSON object produced by JSON.rawJSON()."
         }
       ]
     },
@@ -3841,7 +3851,9 @@
     ],
     "JSON": [
       "parse",
-      "stringify"
+      "stringify",
+      "rawJSON",
+      "isRawJSON"
     ],
     "Array": [
       "from",
@@ -4847,6 +4859,20 @@
         "doc": "Object → JSON string",
         "kind": "fn",
         "snippetTemplate": "stringify(${1:value}, null, ${2:2})"
+      },
+      {
+        "name": "rawJSON",
+        "detail": "JSON.rawJSON(text)",
+        "doc": "Create raw unescaped JSON fragment",
+        "kind": "fn",
+        "snippetTemplate": "rawJSON(${1:text})"
+      },
+      {
+        "name": "isRawJSON",
+        "detail": "JSON.isRawJSON(value)",
+        "doc": "Check if value is a JSON.rawJSON wrapper",
+        "kind": "fn",
+        "snippetTemplate": "isRawJSON(${1:value})"
       }
     ],
     "Object": [

@@ -2,7 +2,6 @@ package com.cocode.vcode.ide.core.language.js.completion;
 
 import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsCstSupport;
-import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
@@ -12,12 +11,9 @@ import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -142,6 +138,172 @@ public final class JsChainResolver {
                 || text.charAt(idx - 5) == '_' || text.charAt(idx - 5) == '$'));
     }
 
+    private static int findMatchingOpenBrace(String text, int closeBrace) {
+        int depth = 0;
+        int i = closeBrace;
+        while (i >= 0) {
+            char ch = text.charAt(i);
+            if (ch == '"' || ch == '\'' || ch == '`') {
+                i = skipQuotedBackward(text, i);
+                continue;
+            }
+            if (ch == '/' && i > 0 && text.charAt(i - 1) == '*') {
+                i -= 2;
+                while (i > 0 && !(text.charAt(i) == '*' && text.charAt(i - 1) == '/')) {
+                    i--;
+                }
+                i -= 2;
+                continue;
+            }
+            int lineStart = text.lastIndexOf('\n', i) + 1;
+            int lineComment = findLineCommentOnLine(text, lineStart, i);
+            if (lineComment != -1 && lineComment <= i) {
+                i = lineComment - 1;
+                continue;
+            }
+            if (ch == '}') {
+                depth++;
+            } else if (ch == '{') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+            i--;
+        }
+        return -1;
+    }
+
+    private static void appendInlineObjectLiteralToChain(
+            List<String> chain,
+            String text,
+            int openBrace,
+            int closeBrace,
+            @Nullable JsSyntaxTree cachedTree) {
+        if (openBrace < 0 || closeBrace <= openBrace || isLikelyBlockStatement(text, openBrace, closeBrace)) {
+            return;
+        }
+        int existingObjNode = findObjectLiteralNodeAtSpan(cachedTree, openBrace, closeBrace + 1);
+        if (existingObjNode > 0) {
+            chain.add(0, "@INLINE_SHAPE_NODE:" + existingObjNode);
+            return;
+        }
+        String objSrc = text.substring(openBrace, closeBrace + 1);
+        if (objSrc.length() <= 8192) {
+            chain.add(0, "@OBJECT_LITERAL_SRC:" + objSrc);
+            return;
+        }
+        String inner = text.substring(openBrace + 1, closeBrace).trim();
+        List<String> keys = JsSemanticModelBuilder.extractObjectLiteralKeys(inner);
+        chain.add(0, "@OBJECT_LITERAL:" + String.join(",", keys));
+    }
+
+    private static int findObjectLiteralNodeAtSpan(@Nullable JsSyntaxTree tree, int start, int endPlusOne) {
+        if (tree == null) return 0;
+        for (int n = 1; n < tree.nodeCount; n++) {
+            if (tree.nodeType[n] == JsSyntaxTree.N_OBJECT_LITERAL
+                    && tree.nodeStart[n] == start && tree.nodeEnd[n] == endPlusOne) {
+                return n;
+            }
+        }
+        return 0;
+    }
+
+    private static boolean isLikelyBlockStatement(String text, int openBrace, int closeBrace) {
+        int prev = skipWhitespaceAndCommentsBack(text, openBrace - 1);
+        if (prev >= 0) {
+            char pc = text.charAt(prev);
+            if (pc == '>' && prev > 0 && text.charAt(prev - 1) == '=') {
+                return true; // Unparenthesized arrow function block: () => { ... }
+            }
+            if (pc == ')') {
+                int pDepth = 0;
+                int scan = prev;
+                int openParen = -1;
+                while (scan >= 0) {
+                    char ch = text.charAt(scan);
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        scan = skipQuotedBackward(text, scan);
+                        continue;
+                    }
+                    if (ch == ')') pDepth++;
+                    else if (ch == '(') {
+                        pDepth--;
+                        if (pDepth == 0) {
+                            openParen = scan;
+                            break;
+                        }
+                    }
+                    scan--;
+                }
+                if (openParen >= 0) {
+                    int beforeParen = skipWhitespaceAndCommentsBack(text, openParen - 1);
+                    if (beforeParen >= 0 && isWordChar(text.charAt(beforeParen))) {
+                        int wStart = beforeParen;
+                        while (wStart >= 0 && isWordChar(text.charAt(wStart))) wStart--;
+                        String kw = text.substring(wStart + 1, beforeParen + 1);
+                        if (!"return".equals(kw) && !"await".equals(kw) && !"throw".equals(kw) && !"yield".equals(kw)) {
+                            return true; // Control flow header (if/for/while/switch/catch) or function declaration
+                        }
+                    }
+                }
+            } else if (isWordChar(pc)) {
+                int wStart = prev;
+                while (wStart >= 0 && isWordChar(text.charAt(wStart))) wStart--;
+                String kw = text.substring(wStart + 1, prev + 1);
+                if ("else".equals(kw) || "try".equals(kw) || "finally".equals(kw) || "do".equals(kw)) {
+                    return true;
+                }
+                if (!"return".equals(kw) && !"throw".equals(kw) && !"yield".equals(kw)
+                        && !"await".equals(kw) && !"default".equals(kw) && !"export".equals(kw)
+                        && !"in".equals(kw) && !"of".equals(kw) && !"case".equals(kw)) {
+                    return true; // class Foo { ... }, namespace Bar { ... }, etc.
+                }
+            }
+        }
+        return hasTopLevelSemicolon(text, openBrace + 1, closeBrace);
+    }
+
+    private static boolean hasTopLevelSemicolon(String text, int start, int end) {
+        int braceDepth = 0;
+        int bracketDepth = 0;
+        int parenDepth = 0;
+        boolean inQuote = false;
+        char quote = 0;
+        for (int p = start; p < end; p++) {
+            char c = text.charAt(p);
+            if (inQuote) {
+                if (c == '\\' && p + 1 < end) {
+                    p++;
+                    continue;
+                }
+                if (c == quote) inQuote = false;
+                continue;
+            }
+            if (c == '"' || c == '\'' || c == '`') {
+                inQuote = true;
+                quote = c;
+            } else if (c == '/' && p + 1 < end && text.charAt(p + 1) == '/') {
+                int nl = text.indexOf('\n', p + 2);
+                if (nl < 0 || nl >= end) break;
+                p = nl;
+            } else if (c == '/' && p + 1 < end && text.charAt(p + 1) == '*') {
+                int close = text.indexOf("*/", p + 2);
+                if (close < 0 || close >= end) break;
+                p = close + 1;
+            } else if (c == '{') braceDepth++;
+            else if (c == '}' && braceDepth > 0) braceDepth--;
+            else if (c == '[') bracketDepth++;
+            else if (c == ']' && bracketDepth > 0) bracketDepth--;
+            else if (c == '(') parenDepth++;
+            else if (c == ')' && parenDepth > 0) parenDepth--;
+            else if (c == ';' && braceDepth == 0 && bracketDepth == 0 && parenDepth == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isPrefixKeywordBeforeParen(String word) {
         return "await".equals(word) || "return".equals(word) || "typeof".equals(word)
                 || "void".equals(word) || "delete".equals(word) || "yield".equals(word)
@@ -185,26 +347,10 @@ public final class JsChainResolver {
             }
 
             if (c == '}') {
-                int depth = 0;
                 int endBrace = i;
-                while (i >= 0) {
-                    char ch = text.charAt(i);
-                    if (ch == '"' || ch == '\'' || ch == '`') {
-                        i = skipQuotedBackward(text, i);
-                        continue;
-                    }
-                    if (ch == '}') depth++;
-                    else if (ch == '{') {
-                        depth--;
-                        if (depth == 0) {
-                            String inner = text.substring(i + 1, endBrace).trim();
-                            List<String> keys = JsBuiltinMemberCatalog.extractObjectKeys(inner, false);
-                            chain.add(0, "@OBJECT_LITERAL:" + String.join(",", keys));
-                            i--;
-                            break;
-                        }
-                    }
-                    i--;
+                int openBrace = findMatchingOpenBrace(text, endBrace);
+                if (openBrace >= 0) {
+                    appendInlineObjectLiteralToChain(chain, text, openBrace, endBrace, cachedTree);
                 }
                 break;
             }
@@ -319,8 +465,13 @@ public final class JsChainResolver {
                                 if ("@NUMBER".equals(evaluatedType)) {
                                     chain.add(0, "@NUMBER_LITERAL");
                                 } else if ("@OBJECT".equals(evaluatedType) && inner.startsWith("{") && inner.endsWith("}")) {
-                                    List<String> keys = JsBuiltinMemberCatalog.extractObjectKeys(inner.substring(1, inner.length() - 1), false);
-                                    chain.add(0, !keys.isEmpty() ? "@OBJECT_LITERAL:" + String.join(",", keys) : "@OBJECT");
+                                    int innerOpen = text.indexOf('{', parenStart + 1);
+                                    int innerClose = text.lastIndexOf('}', parenEnd - 1);
+                                    if (innerOpen >= 0 && innerClose > innerOpen) {
+                                        appendInlineObjectLiteralToChain(chain, text, innerOpen, innerClose, cachedTree);
+                                    } else {
+                                        chain.add(0, "@OBJECT_LITERAL_SRC:" + inner);
+                                    }
                                 } else {
                                     chain.add(0, evaluatedType);
                                 }
@@ -503,7 +654,8 @@ public final class JsChainResolver {
             int cType = tree.nodeType[propChild];
             if ((cType == JsSyntaxTree.N_PROPERTY || cType == JsSyntaxTree.N_METHOD
                     || cType == JsSyntaxTree.N_GETTER || cType == JsSyntaxTree.N_SETTER
-                    || cType == JsSyntaxTree.N_STATEMENT) && propName.equals(tree.nodeName[propChild])) {
+                    || cType == JsSyntaxTree.N_IDENTIFIER || cType == JsSyntaxTree.N_STATEMENT)
+                    && propName.equals(tree.nodeName[propChild])) {
                 return propChild;
             }
             propChild = tree.nodeSibling[propChild];
@@ -517,20 +669,69 @@ public final class JsChainResolver {
         int child = tree.nodeChild[nodeId];
         int childLoop = 0;
         while (child > 0 && child < tree.nodeCount && ++childLoop <= tree.nodeCount) {
-            if (tree.nodeType[child] == JsSyntaxTree.N_OBJECT_LITERAL) {
+            int ct = tree.nodeType[child];
+            if (ct == JsSyntaxTree.N_OBJECT_LITERAL) {
                 return child;
             }
-            int grandChild = tree.nodeChild[child];
-            int gcLoop = 0;
-            while (grandChild > 0 && grandChild < tree.nodeCount && ++gcLoop <= tree.nodeCount) {
-                if (tree.nodeType[grandChild] == JsSyntaxTree.N_OBJECT_LITERAL) {
-                    return grandChild;
+            if (ct != JsSyntaxTree.N_FUNC_DECL && ct != JsSyntaxTree.N_ARROW_FUNC
+                    && ct != JsSyntaxTree.N_METHOD && ct != JsSyntaxTree.N_GETTER
+                    && ct != JsSyntaxTree.N_SETTER && ct != JsSyntaxTree.N_CLASS_DECL) {
+                int grandChild = tree.nodeChild[child];
+                int gcLoop = 0;
+                while (grandChild > 0 && grandChild < tree.nodeCount && ++gcLoop <= tree.nodeCount) {
+                    if (tree.nodeType[grandChild] == JsSyntaxTree.N_OBJECT_LITERAL) {
+                        return grandChild;
+                    }
+                    grandChild = tree.nodeSibling[grandChild];
                 }
-                grandChild = tree.nodeSibling[grandChild];
             }
             child = tree.nodeSibling[child];
         }
         return 0;
+    }
+
+    /**
+     * Extracts the value expression substring from an object literal property node
+     * (e.g. {@code lang: 'py'} -> {@code 'py'}, shorthand {@code lang} -> {@code lang}).
+     */
+    @Nullable
+    public static String extractPropertyValueExpression(JsSyntaxTree tree, int propNodeId, @Nullable String text) {
+        if (tree == null || text == null || propNodeId <= 0 || propNodeId >= tree.nodeCount) return null;
+        int start = Math.max(0, Math.min(tree.nodeStart[propNodeId], text.length()));
+        int end = Math.max(start, Math.min(tree.nodeEnd[propNodeId], text.length()));
+        if (start >= end) return null;
+
+        int colon = -1;
+        boolean inQuote = false;
+        char qChar = 0;
+        int depth = 0;
+        for (int p = start; p < end; p++) {
+            char c = text.charAt(p);
+            if (inQuote) {
+                if (c == '\\') {
+                    p++;
+                    continue;
+                }
+                if (c == qChar) inQuote = false;
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                inQuote = true;
+                qChar = c;
+            } else if (c == '(' || c == '[' || c == '{') {
+                depth++;
+            } else if (c == ')' || c == ']' || c == '}') {
+                if (depth > 0) depth--;
+            } else if (c == ':' && depth == 0) {
+                colon = p;
+                break;
+            }
+        }
+        String raw = colon >= 0 ? text.substring(colon + 1, end).trim() : text.substring(start, end).trim();
+        while (raw.endsWith(",") || raw.endsWith(";")) {
+            raw = raw.substring(0, raw.length() - 1).trim();
+        }
+        return raw.isEmpty() ? null : raw;
     }
 
     public static int findExportInTree(JsSyntaxTree tree, String exportName) {
@@ -601,39 +802,6 @@ public final class JsChainResolver {
 
     @Nullable
     private static ResolvedSymbol resolveJsonFile(File jsonFile, String exportName) {
-        try {
-            String content = PlatformFileOps.readFile(jsonFile);
-            if (content == null) return null;
-            content = content.trim();
-            if (content.startsWith("{")) {
-                JSONObject obj = new JSONObject(content);
-                Iterator<String> keys = obj.keys();
-                List<String> keyList = new ArrayList<>();
-                while (keys.hasNext()) keyList.add(keys.next());
-                if (!keyList.isEmpty()) {
-                    if (exportName != null && !"default".equals(exportName) && !"*".equals(exportName)) {
-                        Object val = obj.opt(exportName);
-                        if (val instanceof JSONObject) {
-                            JSONObject subObj = (JSONObject) val;
-                            Iterator<String> subKeys = subObj.keys();
-                            List<String> subKeyList = new ArrayList<>();
-                            while (subKeys.hasNext()) subKeyList.add(subKeys.next());
-                            return new ResolvedSymbol(null, 0, "@INLINE_SHAPE:" + String.join(",", subKeyList), false);
-                        } else if (val instanceof JSONArray) {
-                            return new ResolvedSymbol(null, 0, "@ARRAY", false);
-                        } else if (val instanceof String) {
-                            return new ResolvedSymbol(null, 0, "@STRING", false);
-                        } else if (val instanceof Number) {
-                            return new ResolvedSymbol(null, 0, "@NUMBER", false);
-                        } else if (val instanceof Boolean) {
-                            return new ResolvedSymbol(null, 0, "@BOOLEAN", false);
-                        }
-                    }
-                    return new ResolvedSymbol(null, 0, "@INLINE_SHAPE:" + String.join(",", keyList), false);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return null;
+        return JsonShapeTreeBuilder.resolveJsonFile(jsonFile, exportName);
     }
 }

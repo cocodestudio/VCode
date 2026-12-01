@@ -3311,6 +3311,8 @@ static jstring infer_js_value_type_hint(JNIEnv *env, const uint8_t *source, uint
                     }
                 } else if (flen == 5 && memcmp(source + fsb, "fetch", 5) == 0) {
                     return (*env)->NewStringUTF(env, "@PROMISE<@RESPONSE>");
+                } else if (flen == 14 && memcmp(source + fsb, "JSON.stringify", 14) == 0) {
+                    return (*env)->NewStringUTF(env, "@STRING");
                 } else if (flen >= 10 && memcmp(source + fsb, "Promise.", 8) == 0) {
                     return (*env)->NewStringUTF(env, "@PROMISE");
                 }
@@ -3930,6 +3932,15 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 TSNode name_node = ts_node_child_by_field_name(node, "name", 4);
                 if (!ts_node_is_null(name_node)) {
                     j_name = extract_node_string(env, source, source_len, name_node);
+                }
+            }
+            if (strcmp(type_name, "pair") == 0) {
+                TSNode val_node = ts_node_child_by_field_name(node, "value", 5);
+                if (!ts_node_is_null(val_node)) {
+                    const char *vt = ts_node_type(val_node);
+                    if (vt && strcmp(vt, "object") != 0) {
+                        j_type_ann = infer_js_value_type_hint(env, source, source_len, val_node);
+                    }
                 }
             }
         } else if (strcmp(type_name, "for_statement") == 0 ||

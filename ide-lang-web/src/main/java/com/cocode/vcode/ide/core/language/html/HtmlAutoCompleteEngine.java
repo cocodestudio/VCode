@@ -273,7 +273,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                         attrName.equals("formaction") || attrName.equals("poster") || attrName.equals("data") ||
                         attrName.equals("cite") || attrName.equals("manifest") || attrName.equals("srcset")) {
                     String pathQuery = getPathQuery(typedValue, attrName);
-                    return getFileSuggestions(pathQuery, ctx.currentTagName, attrName);
+                    String parentTag = resolveEnclosingParentTag(ctx, fullText, cursorPos);
+                    String linkRel = "link".equals(ctx.currentTagName)
+                            ? extractAttributeFromCurrentTag(fullText, cursorPos, "rel") : null;
+                    return getFileSuggestions(pathQuery, ctx.currentTagName, attrName, parentTag, linkRel);
                 }
 
                 int lastSpace = typedValue.lastIndexOf(' ');
@@ -610,13 +613,14 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
      * (src, href, action…). Shows directory contents when a slash is
      * present; otherwise searches from project root.
      */
-    private List<CompletionItem> getFileSuggestions(String typedPath, String tagName, String attrName) {
+    private List<CompletionItem> getFileSuggestions(String typedPath, String tagName, String attrName,
+                                                    @Nullable String parentTag, @Nullable String linkRel) {
         if (pathEngine == null) return Collections.emptyList();
         pathEngine.setCurrentFile(currentFile);
         return pathEngine.getSuggestionsForPath(typedPath, new PathAutoCompleteEngine.PathFilter() {
             @Override
             public boolean isAllowed(File f, boolean isDirectory) {
-                return isFileAllowed(f, tagName, attrName);
+                return isFileAllowed(f, tagName, attrName, parentTag, linkRel);
             }
 
             @Override
@@ -626,37 +630,108 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
         });
     }
 
+    @Nullable
+    private String resolveEnclosingParentTag(HtmlTagParser.HtmlContext ctx, String fullText, int cursorPos) {
+        if (ctx != null && ctx.openTags != null && !ctx.openTags.isEmpty()) {
+            // openTags head/tail order depends on parser push; scan nearest enclosing container tag.
+            for (int i = ctx.openTags.size() - 1; i >= 0; i--) {
+                String t = ctx.openTags.get(i);
+                if ("audio".equals(t) || "video".equals(t) || "picture".equals(t)) {
+                    return t;
+                }
+            }
+            for (String t : ctx.openTags) {
+                if ("audio".equals(t) || "video".equals(t) || "picture".equals(t)) {
+                    return t;
+                }
+            }
+        }
+        if (fullText == null || cursorPos <= 0) return null;
+        int searchLimit = Math.max(0, cursorPos - 2000);
+        int lastAudio = fullText.lastIndexOf("<audio", cursorPos);
+        int closeAudio = fullText.lastIndexOf("</audio>", cursorPos);
+        if (lastAudio > Math.max(searchLimit - 1, closeAudio)) return "audio";
+        int lastVideo = fullText.lastIndexOf("<video", cursorPos);
+        int closeVideo = fullText.lastIndexOf("</video>", cursorPos);
+        if (lastVideo > Math.max(searchLimit - 1, closeVideo)) return "video";
+        int lastPicture = fullText.lastIndexOf("<picture", cursorPos);
+        int closePicture = fullText.lastIndexOf("</picture>", cursorPos);
+        if (lastPicture > Math.max(searchLimit - 1, closePicture)) return "picture";
+        return null;
+    }
 
+    @Nullable
+    private static String extractAttributeFromCurrentTag(String fullText, int cursorPos, String attrName) {
+        if (fullText == null || cursorPos <= 0) return null;
+        int lt = fullText.lastIndexOf('<', cursorPos - 1);
+        if (lt < 0) return null;
+        String tagHeader = fullText.substring(lt, cursorPos);
+        String needle = attrName.toLowerCase(Locale.ROOT) + "=";
+        String lower = tagHeader.toLowerCase(Locale.ROOT);
+        int idx = lower.indexOf(needle);
+        if (idx < 0) return null;
+        int vStart = idx + needle.length();
+        while (vStart < tagHeader.length() && Character.isWhitespace(tagHeader.charAt(vStart))) vStart++;
+        if (vStart >= tagHeader.length()) return null;
+        char q = tagHeader.charAt(vStart);
+        if (q == '"' || q == '\'') {
+            int vEnd = tagHeader.indexOf(q, vStart + 1);
+            if (vEnd > vStart + 1) return tagHeader.substring(vStart + 1, vEnd).trim().toLowerCase(Locale.ROOT);
+        }
+        return null;
+    }
 
-    private boolean isFileAllowed(File f, String tagName, String attrName) {
+    private boolean isFileAllowed(File f, String tagName, String attrName,
+                                  @Nullable String parentTag, @Nullable String linkRel) {
         if (f.isDirectory()) return true; // Always allow traversing directories
-        String name = f.getName().toLowerCase();
+        String name = f.getName().toLowerCase(Locale.ROOT);
 
         if ("img".equals(tagName) || "poster".equals(attrName) || "srcset".equals(attrName)) {
-            return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
-                    || name.endsWith(".gif") || name.endsWith(".svg") || name.endsWith(".webp") || name.endsWith(".ico");
+            return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.PURE_IMAGE_EXTS);
         }
         if ("script".equals(tagName)) {
-            return name.endsWith(".js") || name.endsWith(".ts") || name.endsWith(".jsx")
-                    || name.endsWith(".tsx") || name.endsWith(".mjs") || name.endsWith(".cjs") || name.endsWith(".vue");
+            return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.SCRIPT_EXTS);
         }
         if ("link".equals(tagName) && "href".equals(attrName)) {
-            return name.endsWith(".css") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".ico")
-                    || name.endsWith(".svg") || name.endsWith(".json") || name.endsWith(".webmanifest")
+            if (linkRel != null && !linkRel.isEmpty()) {
+                if (linkRel.contains("stylesheet")) {
+                    return name.endsWith(".css") || name.endsWith(".scss") || name.endsWith(".less");
+                }
+                if (linkRel.contains("icon")) {
+                    return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.PURE_IMAGE_EXTS);
+                }
+                if (linkRel.contains("manifest")) {
+                    return name.endsWith(".json") || name.endsWith(".webmanifest");
+                }
+            }
+            return name.endsWith(".css") || name.endsWith(".scss") || name.endsWith(".less")
+                    || PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.PURE_IMAGE_EXTS)
+                    || name.endsWith(".json") || name.endsWith(".webmanifest")
                     || name.endsWith(".woff") || name.endsWith(".woff2") || name.endsWith(".ttf")
                     || name.endsWith(".otf") || name.endsWith(".eot") || name.endsWith(".xml");
         }
         if ("audio".equals(tagName)) {
-            return name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".ogg");
+            return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.AUDIO_EXTS);
         }
         if ("video".equals(tagName) && "src".equals(attrName)) {
-            return name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".ogg");
+            return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.VIDEO_EXTS);
         }
         if ("source".equals(tagName)) {
-            return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
-                    || name.endsWith(".gif") || name.endsWith(".svg") || name.endsWith(".webp")
-                    || name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".ogg")
-                    || name.endsWith(".mp4") || name.endsWith(".webm");
+            if ("audio".equals(parentTag)) {
+                return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.AUDIO_EXTS);
+            }
+            if ("video".equals(parentTag)) {
+                return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.VIDEO_EXTS);
+            }
+            if ("picture".equals(parentTag)) {
+                return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.PURE_IMAGE_EXTS);
+            }
+            return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.PURE_IMAGE_EXTS)
+                    || PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.AUDIO_EXTS)
+                    || PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.VIDEO_EXTS);
+        }
+        if ("track".equals(tagName)) {
+            return PathAutoCompleteEngine.isExtensionIn(f, PathAutoCompleteEngine.TRACK_EXTS);
         }
         if ("html".equals(tagName) && "manifest".equals(attrName)) {
             return name.endsWith(".json") || name.endsWith(".webmanifest");
