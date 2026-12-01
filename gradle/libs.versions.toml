@@ -1,6 +1,8 @@
 [versions]
 activity = "1.13.0"
 agp = "9.1.0"
+kotlin = "2.2.10"
+composeBom = "2026.06.01"
 lsp4j = "0.21.0"
 constraintlayout = "2.2.1"
 fragment = "1.8.9"
@@ -52,7 +54,17 @@ desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref 
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 slidingpanelayout = { module = "androidx.slidingpanelayout:slidingpanelayout", version.ref = "slidingpanelayout" }
 window = { module = "androidx.window:window", version.ref = "window" }
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-runtime = { group = "androidx.compose.runtime", name = "runtime" }
+androidx-compose-animation = { group = "androidx.compose.animation", name = "animation" }
+androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
