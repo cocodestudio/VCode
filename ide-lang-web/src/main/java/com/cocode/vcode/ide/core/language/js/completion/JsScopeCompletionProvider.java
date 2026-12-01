@@ -21,6 +21,7 @@ import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
@@ -44,7 +45,8 @@ public final class JsScopeCompletionProvider {
         List<CompletionItem> eventItems = new ArrayList<>();
         int repLen = typedWord != null ? typedWord.length() : 0;
         for (String ev : JsStandardLibrary.EVENT_NAMES) {
-            CompletionItem ci = new CompletionItem(ev, ev, "DOM Event", CompletionItem.Type.VALUE, 0);
+            CompletionItem ci = new CompletionItem(ev, ev, "", CompletionItem.Type.VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(ci, null, "DOM");
             ci.setReplaceLength(repLen);
             eventItems.add(ci);
         }
@@ -59,7 +61,9 @@ public final class JsScopeCompletionProvider {
         for (CompletionItem ci : filtered) {
             String label = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
             String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText().substring(1) : ci.getEffectiveInsertText();
-            CompletionItem copy = new CompletionItem(label, insert, ci.getDetail() != null ? ci.getDetail() : "HTML ID", ci.getType(), ci.getCursorOffset());
+            CompletionItem copy = new CompletionItem(label, insert, "", ci.getType(), ci.getCursorOffset());
+            String origin = resolveCompactSelectorOrigin(ci, "html.id");
+            CompletionPresentationNormalizer.applyOrigin(copy, null, origin);
             copy.setReplaceLength(repLen);
             out.add(copy);
         }
@@ -74,7 +78,9 @@ public final class JsScopeCompletionProvider {
         for (CompletionItem ci : filtered) {
             String label = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
             String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText().substring(1) : ci.getEffectiveInsertText();
-            CompletionItem copy = new CompletionItem(label, insert, ci.getDetail() != null ? ci.getDetail() : "CSS Class", ci.getType(), ci.getCursorOffset());
+            CompletionItem copy = new CompletionItem(label, insert, "", ci.getType(), ci.getCursorOffset());
+            String origin = resolveCompactSelectorOrigin(ci, "css.class");
+            CompletionPresentationNormalizer.applyOrigin(copy, null, origin);
             copy.setReplaceLength(repLen);
             out.add(copy);
         }
@@ -192,7 +198,8 @@ public final class JsScopeCompletionProvider {
                 if (shape != null) {
                     for (String key : shape) {
                         if (key != null && key.length() > 1 && seen.add(key)) {
-                            CompletionItem ci = new CompletionItem(key, key, "Object key", CompletionItem.Type.VALUE, 0);
+                            CompletionItem ci = new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0);
+                            CompletionPresentationNormalizer.applyKind(ci, "js.property");
                             ci.setReplaceLength(safeWord.length());
                             items.add(ci);
                         }
@@ -203,7 +210,8 @@ public final class JsScopeCompletionProvider {
                 if (cachedTree.nodeType[node] == JsSyntaxTree.N_PROPERTY) {
                     String key = cachedTree.nodeName[node];
                     if (key != null && key.length() > 1 && seen.add(key)) {
-                        CompletionItem ci = new CompletionItem(key, key, "Object key", CompletionItem.Type.VALUE, 0);
+                        CompletionItem ci = new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(ci, "js.property");
                         ci.setReplaceLength(safeWord.length());
                         items.add(ci);
                     }
@@ -278,7 +286,16 @@ public final class JsScopeCompletionProvider {
                 int scopeId = resolved[0];
                 int nodeId = resolved[1];
                 int kind = resolved[2];
-                CompletionItem item = new CompletionItem(name, name, getDetailForKind(kind), mapKindToCompletionType(kind), 0);
+                CompletionItem item = new CompletionItem(name, name, "", mapKindToCompletionType(kind), 0);
+                boolean isLocal = scopeId == currentScope && currentScope > 0;
+                String inlineType = null;
+                if (nodeId > 0 && nodeId < cachedTree.nodeCount) {
+                    String typeAnn = cachedTree.nodeTypeAnn[nodeId];
+                    if (typeAnn != null && !typeAnn.isEmpty() && !typeAnn.startsWith("@")) {
+                        inlineType = ": " + typeAnn;
+                    }
+                }
+                CompletionPresentationNormalizer.applyInlineAndKind(item, inlineType, getKindKeyForNode(kind, isLocal));
 
                 if (nodeId > 0 && nodeId < cachedTree.nodeCount && fullText != null) {
                     int declOffset = cachedTree.nodeStart[nodeId];
@@ -320,7 +337,7 @@ public final class JsScopeCompletionProvider {
 
         for (CompletionItem item : cachedGenericSymbols) {
             if (added.add(item.getLabel())) {
-                item.setProximityBoost("Word".equals(item.getDetail()) ? 10 : 120);
+                item.setProximityBoost("word".equalsIgnoreCase(item.getDetail()) ? 10 : 120);
                 all.add(item);
             }
         }
@@ -363,7 +380,9 @@ public final class JsScopeCompletionProvider {
         if (scopedHtmlIds != null) {
             for (CompletionItem item : scopedHtmlIds) {
                 if (added.add(item.getLabel())) {
-                    CompletionItem copy = new CompletionItem(item.getLabel(), item.getEffectiveInsertText(), "HTML Element #" + item.getLabel(), CompletionItem.Type.VALUE, 0);
+                    CompletionItem copy = new CompletionItem(item.getLabel(), item.getEffectiveInsertText(), "", CompletionItem.Type.VALUE, 0);
+                    String origin = resolveCompactSelectorOrigin(item, "html.id");
+                    CompletionPresentationNormalizer.applyOrigin(copy, null, origin);
                     copy.setProximityBoost(95);
                     all.add(copy);
                 }
@@ -415,9 +434,9 @@ public final class JsScopeCompletionProvider {
                     if (!added.add(symName)) continue;
                     CompletionItem globalItem = entry.toCompletionItem(null);
                     if (!normRelPath.isEmpty()) {
-                        String baseDetail = globalItem.getDetail();
                         String origin = new File(normRelPath).getName();
-                        globalItem.setDetail((baseDetail != null && !baseDetail.isEmpty()) ? baseDetail + " \u00b7 " + origin : origin);
+                        String inlineSig = globalItem.getLabelDetails() != null ? globalItem.getLabelDetails().detail : null;
+                        CompletionPresentationNormalizer.applyOrigin(globalItem, inlineSig, origin);
                     }
                     globalItem.setAutoImportPath(null);
                     globalItem.setProximityBoost(100);
@@ -462,7 +481,12 @@ public final class JsScopeCompletionProvider {
                     }
 
                     String importSpecifier = AutoImportHelper.computeRelativeImportSpecifier(currentFile, normRelPath, projectRootStr);
-                    CompletionItem autoItem = new CompletionItem(symName, symName, "Auto-import from " + normRelPath, CompletionItem.Type.FUNCTION, 0);
+                    CompletionItem autoItem = new CompletionItem(symName, symName, "", CompletionItem.Type.FUNCTION, 0);
+                    String inlineSig = IndexSymbolEntry.extractSignature(entry.getDetail());
+                    if (inlineSig != null && !inlineSig.startsWith("(")) {
+                        inlineSig = CompletionPresentationNormalizer.extractInlineParams(inlineSig, symName);
+                    }
+                    CompletionPresentationNormalizer.applyAutoImport(autoItem, inlineSig, normRelPath);
                     autoItem.setAutoImportPath(importSpecifier);
                     autoItem.setProximityBoost(40);
                     if (entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
@@ -554,7 +578,8 @@ public final class JsScopeCompletionProvider {
             for (CompletionItem ci : ids) {
                 String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
                 if (clean.isEmpty() || !seenIds.add(clean)) continue;
-                CompletionItem item = new CompletionItem("#" + clean, "#" + clean, ci.getDetail() != null ? ci.getDetail() : "HTML ID", ci.getType(), ci.getCursorOffset());
+                CompletionItem item = new CompletionItem("#" + clean, "#" + clean, "", ci.getType(), ci.getCursorOffset());
+                CompletionPresentationNormalizer.applyOrigin(item, null, resolveCompactSelectorOrigin(ci, "html.id"));
                 item.setReplaceLength(repLen);
                 results.add(item);
             }
@@ -567,7 +592,8 @@ public final class JsScopeCompletionProvider {
             for (CompletionItem ci : classes) {
                 String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
                 if (clean.isEmpty() || !seenClasses.add(clean)) continue;
-                CompletionItem item = new CompletionItem("." + clean, "." + clean, ci.getDetail() != null ? ci.getDetail() : "CSS Class", ci.getType(), ci.getCursorOffset());
+                CompletionItem item = new CompletionItem("." + clean, "." + clean, "", ci.getType(), ci.getCursorOffset());
+                CompletionPresentationNormalizer.applyOrigin(item, null, resolveCompactSelectorOrigin(ci, "css.class"));
                 item.setReplaceLength(repLen);
                 results.add(item);
             }
@@ -577,7 +603,8 @@ public final class JsScopeCompletionProvider {
         StaticCompletionItem[] tags = StaticCompletionLoader.getHtmlTags();
         if (tags != null) {
             for (StaticCompletionItem tag : tags) {
-                CompletionItem tagItem = new CompletionItem(tag.label, tag.label, "HTML Element", CompletionItem.Type.TAG, 0);
+                CompletionItem tagItem = new CompletionItem(tag.label, tag.label, "", CompletionItem.Type.TAG, 0);
+                CompletionPresentationNormalizer.applyKind(tagItem, "html.tag");
                 tagItem.setReplaceLength(repLen);
                 tagItem.setProximityBoost(60);
                 results.add(tagItem);
@@ -589,7 +616,8 @@ public final class JsScopeCompletionProvider {
         for (CompletionItem ci : ids) {
             String clean = ci.getLabel().startsWith("#") ? ci.getLabel().substring(1) : ci.getLabel();
             if (clean.isEmpty() || !seenIds.add(clean)) continue;
-            CompletionItem item = new CompletionItem("#" + clean, "#" + clean, ci.getDetail() != null ? ci.getDetail() : "HTML ID", ci.getType(), ci.getCursorOffset());
+            CompletionItem item = new CompletionItem("#" + clean, "#" + clean, "", ci.getType(), ci.getCursorOffset());
+            CompletionPresentationNormalizer.applyOrigin(item, null, resolveCompactSelectorOrigin(ci, "html.id"));
             item.setReplaceLength(repLen);
             item.setProximityBoost(70);
             results.add(item);
@@ -600,7 +628,8 @@ public final class JsScopeCompletionProvider {
         for (CompletionItem ci : classes) {
             String clean = ci.getLabel().startsWith(".") ? ci.getLabel().substring(1) : ci.getLabel();
             if (clean.isEmpty() || !seenClasses.add(clean)) continue;
-            CompletionItem item = new CompletionItem("." + clean, "." + clean, ci.getDetail() != null ? ci.getDetail() : "CSS Class", ci.getType(), ci.getCursorOffset());
+            CompletionItem item = new CompletionItem("." + clean, "." + clean, "", ci.getType(), ci.getCursorOffset());
+            CompletionPresentationNormalizer.applyOrigin(item, null, resolveCompactSelectorOrigin(ci, "css.class"));
             item.setReplaceLength(repLen);
             item.setProximityBoost(70);
             results.add(item);
@@ -770,18 +799,32 @@ public final class JsScopeCompletionProvider {
         }
     }
 
-    private static String getDetailForKind(int kind) {
+    private static String getKindKeyForNode(int kind, boolean isLocal) {
         switch (kind) {
             case JsSyntaxTree.N_CLASS_DECL:
-                return "Class";
+                return "js.class";
             case JsSyntaxTree.N_FUNC_DECL:
             case JsSyntaxTree.N_ARROW_FUNC:
             case JsSyntaxTree.N_METHOD:
-                return "Function";
+                return "js.function";
             case JsSyntaxTree.N_PARAM:
-                return "Parameter";
+                return "js.param";
             default:
-                return "Variable";
+                return isLocal ? "js.local" : "js.variable";
         }
+    }
+
+    private static String resolveCompactSelectorOrigin(@NonNull CompletionItem ci, @NonNull String fallbackKindKey) {
+        if (ci.getLabelDetails() != null && !ci.getLabelDetails().description.isEmpty()) {
+            return ci.getLabelDetails().description;
+        }
+        String d = ci.getDetail();
+        if (d != null && !d.isEmpty()
+                && !"HTML ID".equals(d) && !"CSS Class".equals(d)
+                && !"HTML Class".equals(d) && !"CSS ID".equals(d)
+                && !d.startsWith("HTML Element")) {
+            return d;
+        }
+        return CompletionPresentationNormalizer.formatKindLabel(fallbackKindKey);
     }
 }

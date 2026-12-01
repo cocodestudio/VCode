@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -46,18 +47,18 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
 
     static {
         VALUE_ITEMS = new ArrayList<>();
-        VALUE_ITEMS.add(new CompletionItem("\"\"", "\"\"", "String value", CompletionItem.Type.JSON_KEY, -1));
-        VALUE_ITEMS.add(new CompletionItem("0", "0", "Number", CompletionItem.Type.VALUE, 0));
-        VALUE_ITEMS.add(new CompletionItem("true", "true", "Boolean", CompletionItem.Type.VALUE, 0));
-        VALUE_ITEMS.add(new CompletionItem("false", "false", "Boolean", CompletionItem.Type.VALUE, 0));
-        VALUE_ITEMS.add(new CompletionItem("null", "null", "Null", CompletionItem.Type.VALUE, 0));
-        VALUE_ITEMS.add(new CompletionItem("{}", "{\n  |\n}", "Object", CompletionItem.Type.SNIPPET, 0));
-        VALUE_ITEMS.add(new CompletionItem("[]", "[\n  |\n]", "Array", CompletionItem.Type.SNIPPET, 0));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("\"\"", "\"\"", "", CompletionItem.Type.JSON_KEY, -1), null, "string"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("0", "0", "", CompletionItem.Type.VALUE, 0), null, "number"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("null", "null", "", CompletionItem.Type.VALUE, 0), null, "null"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("{}", "{\n  |\n}", "", CompletionItem.Type.SNIPPET, 0), null, "object"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("[]", "[\n  |\n]", "", CompletionItem.Type.SNIPPET, 0), null, "array"));
 
         BOOL_NULL_ITEMS = new ArrayList<>();
-        BOOL_NULL_ITEMS.add(new CompletionItem("true", "true", "Boolean", CompletionItem.Type.VALUE, 0));
-        BOOL_NULL_ITEMS.add(new CompletionItem("false", "false", "Boolean", CompletionItem.Type.VALUE, 0));
-        BOOL_NULL_ITEMS.add(new CompletionItem("null", "null", "Null", CompletionItem.Type.VALUE, 0));
+        BOOL_NULL_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+        BOOL_NULL_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+        BOOL_NULL_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("null", "null", "", CompletionItem.Type.VALUE, 0), null, "null"));
 
     }
 
@@ -292,7 +293,7 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
         for (CompletionItem dk : cachedDocKeys) {
             String clean = JsonSchemaManager.cleanKey(dk.getLabel());
             if (!ctx.existingKeys.contains(clean)) {
-                keyCandidates.add(new CompletionItem(dk.getLabel(), dk.getInsertText(), dk.getDetail(), dk.getType(), dk.getCursorOffset()));
+                keyCandidates.add(new CompletionItem(dk));
             }
         }
         // Snippet templates for non-schema files or fallback
@@ -300,7 +301,7 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             for (CompletionItem si : snippetItems) {
                 String clean = JsonSchemaManager.cleanKey(si.getLabel());
                 if (!ctx.existingKeys.contains(clean)) {
-                    keyCandidates.add(new CompletionItem(si.getLabel(), si.getInsertText(), si.getDetail(), si.getType(), si.getCursorOffset()));
+                    keyCandidates.add(new CompletionItem(si));
                 }
             }
         }
@@ -321,23 +322,27 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             if (prop.enumValues != null) {
                 for (String ev : prop.enumValues) {
                     String insert = ctx.inQuotes ? ev : ("\"" + ev + "\"");
-                    CompletionItem ci = new CompletionItem(ev, insert, "enum (" + prop.name + ")", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = new CompletionItem(ev, insert, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(ci, "json.enum");
                     ci.setReplaceLength(ctx.word.length());
                     out.add(ci);
                     String lower = ev.toLowerCase(Locale.ROOT);
                     if (!lower.equals(ev)) {
                         String lowerInsert = ctx.inQuotes ? lower : ("\"" + lower + "\"");
-                        CompletionItem lci = new CompletionItem(lower, lowerInsert, "enum (" + prop.name + ")", CompletionItem.Type.VALUE, 0);
+                        CompletionItem lci = new CompletionItem(lower, lowerInsert, "", CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(lci, "json.enum");
                         lci.setReplaceLength(ctx.word.length());
                         out.add(lci);
                     }
                 }
             } else if ("boolean".equals(prop.type)) {
                 int rLen = (ctx.inQuotes ? 1 : 0) + ctx.word.length();
-                CompletionItem t = new CompletionItem("true", "true", "Boolean", CompletionItem.Type.VALUE, 0);
+                CompletionItem t = new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(t, "json.boolean");
                 t.setReplaceLength(rLen);
                 out.add(t);
-                CompletionItem f = new CompletionItem("false", "false", "Boolean", CompletionItem.Type.VALUE, 0);
+                CompletionItem f = new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(f, "json.boolean");
                 f.setReplaceLength(rLen);
                 out.add(f);
             }
@@ -352,7 +357,8 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             if (prop.enumValues != null) {
                 for (String ev : prop.enumValues) {
                     String insert = ctx.inQuotes ? ev : ("\"" + ev + "\"");
-                    CompletionItem ci = new CompletionItem(ev, insert, "enum (" + prop.name + ")", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = new CompletionItem(ev, insert, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(ci, "json.enum");
                     ci.setReplaceLength(ctx.word.length());
                     out.add(ci);
                 }
@@ -369,7 +375,9 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 String[] scripts = {"build", "start", "test", "dev", "lint", "clean", "preview", "serve"};
                 for (String s : scripts) {
                     if (!ctx.existingKeys.contains(s)) {
-                        out.add(new CompletionItem(s, "\"" + s + "\": \"|\"", "Script", CompletionItem.Type.JSON_KEY, 0));
+                        CompletionItem si = new CompletionItem(s, "\"" + s + "\": \"|\"", "", CompletionItem.Type.JSON_KEY, 0);
+                        CompletionPresentationNormalizer.applyKind(si, "json.key");
+                        out.add(si);
                     }
                 }
             }
@@ -386,7 +394,15 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             for (JsonSchemaManager.SchemaProperty prop : schemaMap.values()) {
                 if (!ctx.existingKeys.contains(prop.name)) {
                     String insert = "\"" + prop.name + "\": " + (prop.defaultValue != null ? prop.defaultValue : "\"|\"");
-                    out.add(new CompletionItem(prop.name, insert, prop.type, CompletionItem.Type.JSON_KEY, 0));
+                    CompletionItem ci = new CompletionItem(prop.name, insert, "", CompletionItem.Type.JSON_KEY, 0);
+                    String desc = (prop.type != null && !prop.type.isEmpty())
+                            ? prop.type
+                            : CompletionPresentationNormalizer.formatKindLabel("json.key");
+                    CompletionPresentationNormalizer.applyOrigin(ci, null, desc);
+                    if (prop.description != null && !prop.description.isEmpty()) {
+                        ci.setDocumentation(prop.description);
+                    }
+                    out.add(ci);
                 }
             }
         } else if (fileName != null) {
@@ -396,7 +412,7 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 for (CompletionItem sk : schemaKeys) {
                     String clean = JsonSchemaManager.cleanKey(sk.getLabel());
                     if (!ctx.existingKeys.contains(clean)) {
-                        out.add(new CompletionItem(sk.getLabel(), sk.getInsertText(), sk.getDetail(), sk.getType(), sk.getCursorOffset()));
+                        out.add(new CompletionItem(sk));
                     }
                 }
             }
@@ -433,12 +449,12 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             if ("type".equals(keyName)) {
                 String[] types = {"module", "commonjs"};
                 for (String t : types) {
-                    list.add(new CompletionItem(t, inQuotes ? t : ("\"" + t + "\""), "Module Type", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(t, inQuotes ? t : ("\"" + t + "\""), "", CompletionItem.Type.VALUE, 0), "json.enum"));
                 }
                 return list;
             } else if ("private".equals(keyName) || "sideEffects".equals(keyName)) {
-                list.add(new CompletionItem("true", "true", "Boolean", CompletionItem.Type.VALUE, 0));
-                list.add(new CompletionItem("false", "false", "Boolean", CompletionItem.Type.VALUE, 0));
+                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
                 return list;
             }
         }
@@ -447,11 +463,11 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 String[] targets = {"ES2022", "ES2021", "ES2020", "ES2019", "ES2018", "ES2015", "ES6", "ESNext"};
                 for (String t : targets) {
                     String insert = inQuotes ? t : ("\"" + t + "\"");
-                    list.add(new CompletionItem(t, insert, "ECMAScript target", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(t, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                     String lower = t.toLowerCase(Locale.ROOT);
                     if (!lower.equals(t)) {
                         String lowerInsert = inQuotes ? lower : ("\"" + lower + "\"");
-                        list.add(new CompletionItem(lower, lowerInsert, "ECMAScript target", CompletionItem.Type.VALUE, 0));
+                        list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(lower, lowerInsert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                     }
                 }
                 return list;
@@ -459,11 +475,11 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 String[] mods = {"ESNext", "NodeNext", "Node16", "CommonJS", "AMD", "System", "UMD"};
                 for (String m : mods) {
                     String insert = inQuotes ? m : ("\"" + m + "\"");
-                    list.add(new CompletionItem(m, insert, "Module system", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(m, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                     String lower = m.toLowerCase(Locale.ROOT);
                     if (!lower.equals(m)) {
                         String lowerInsert = inQuotes ? lower : ("\"" + lower + "\"");
-                        list.add(new CompletionItem(lower, lowerInsert, "Module system", CompletionItem.Type.VALUE, 0));
+                        list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(lower, lowerInsert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                     }
                 }
                 return list;
@@ -471,14 +487,14 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 String[] res = {"bundler", "node", "node16", "nodenext", "classic"};
                 for (String r : res) {
                     String insert = inQuotes ? r : ("\"" + r + "\"");
-                    list.add(new CompletionItem(r, insert, "Module resolution", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(r, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                 }
                 return list;
             } else if ("jsx".equals(keyName)) {
                 String[] jsx = {"react-jsx", "react-jsxdev", "react", "preserve", "react-native"};
                 for (String j : jsx) {
                     String insert = inQuotes ? j : ("\"" + j + "\"");
-                    list.add(new CompletionItem(j, insert, "JSX mode", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(j, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                 }
                 return list;
             } else if ("strict".equals(keyName) || "esModuleInterop".equals(keyName) || "skipLibCheck".equals(keyName)
@@ -486,8 +502,8 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                     || "allowJs".equals(keyName) || "noEmit".equals(keyName) || "isolatedModules".equals(keyName)
                     || "forceConsistentCasingInFileNames".equals(keyName) || "noUnusedLocals".equals(keyName)
                     || "noUnusedParameters".equals(keyName) || "noFallthroughCasesInSwitch".equals(keyName)) {
-                list.add(new CompletionItem("true", "true", "Boolean", CompletionItem.Type.VALUE, 0));
-                list.add(new CompletionItem("false", "false", "Boolean", CompletionItem.Type.VALUE, 0));
+                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
                 return list;
             }
         }
@@ -496,14 +512,14 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 String[] modes = {"standalone", "fullscreen", "minimal-ui", "browser"};
                 for (String m : modes) {
                     String insert = inQuotes ? m : ("\"" + m + "\"");
-                    list.add(new CompletionItem(m, insert, "Display mode", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(m, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                 }
                 return list;
             } else if ("orientation".equals(keyName)) {
                 String[] orients = {"portrait", "landscape", "any", "natural"};
                 for (String o : orients) {
                     String insert = inQuotes ? o : ("\"" + o + "\"");
-                    list.add(new CompletionItem(o, insert, "Orientation", CompletionItem.Type.VALUE, 0));
+                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(o, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
                 }
                 return list;
             }

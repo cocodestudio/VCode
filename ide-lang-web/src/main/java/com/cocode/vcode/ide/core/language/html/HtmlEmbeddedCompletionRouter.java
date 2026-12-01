@@ -10,9 +10,11 @@ import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.utils.ColorParser;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -148,7 +150,8 @@ public final class HtmlEmbeddedCompletionRouter {
             for (CompletionItem idItem : cachedHtmlIdItems) {
                 if (seen.add(idItem.getLabel())) {
                     CompletionItem copy = new CompletionItem(idItem.getLabel(), idItem.getEffectiveInsertText(),
-                            "HTML Element #" + idItem.getLabel(), CompletionItem.Type.VALUE, 0);
+                            "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyOrigin(copy, null, "#" + idItem.getLabel());
                     copy.setReplaceLength(eventWord.length());
                     copy.setProximityBoost(95);
                     idCandidates.add(copy);
@@ -261,14 +264,40 @@ public final class HtmlEmbeddedCompletionRouter {
         extractHtmlDocumentClasses(fullText, classOrigins);
 
         for (Map.Entry<String, String> entry : classOrigins.entrySet()) {
-            cachedHtmlClassItems.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem item = new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(item, null, entry.getValue());
+            cachedHtmlClassItems.add(item);
         }
         for (Map.Entry<String, String> entry : idOrigins.entrySet()) {
-            cachedHtmlIdItems.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem item = new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(item, null, entry.getValue());
+            cachedHtmlIdItems.add(item);
         }
         for (Map.Entry<String, String> entry : varOrigins.entrySet()) {
-            cachedHtmlCssVariables.add(new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), CompletionItem.Type.CSS_PROPERTY, 0));
+            String raw = entry.getValue();
+            CompletionItem item = new CompletionItem(entry.getKey(), entry.getKey(), raw, CompletionItem.Type.CSS_PROPERTY, 0);
+            String colorCandidate = extractCssVarValueCandidate(raw);
+            if (colorCandidate != null) {
+                Integer parsed = ColorParser.parse(colorCandidate);
+                if (parsed != null) {
+                    item.setCustomColor(parsed);
+                }
+            }
+            if (raw != null && !raw.isEmpty()) {
+                CompletionPresentationNormalizer.applyOrigin(item, null, raw);
+            } else {
+                CompletionPresentationNormalizer.applyKind(item, "css.customProperty");
+            }
+            cachedHtmlCssVariables.add(item);
         }
+    }
+
+    @Nullable
+    private static String extractCssVarValueCandidate(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        int parenIdx = raw.lastIndexOf(" (");
+        String head = parenIdx > 0 ? raw.substring(0, parenIdx).trim() : raw.trim();
+        return head.isEmpty() ? null : head;
     }
 
     private void ensureHtmlJsSymbolsResolved(String fullText) {

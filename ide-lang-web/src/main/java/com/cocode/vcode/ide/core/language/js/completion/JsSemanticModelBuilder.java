@@ -13,6 +13,7 @@ import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -196,7 +197,9 @@ public final class JsSemanticModelBuilder {
                     while (child > 0 && child < syntaxTree.nodeCount && ++childLoop <= syntaxTree.nodeCount) {
                         String cName = syntaxTree.nodeName[child];
                         if (cName != null && !cName.isEmpty()) {
-                            genericSymbols.add(new CompletionItem(cName, cName, "Module", CompletionItem.Type.KEYWORD, 0));
+                            CompletionItem impItem = new CompletionItem(cName, cName, "", CompletionItem.Type.KEYWORD, 0);
+                            CompletionPresentationNormalizer.applyKind(impItem, "js.module");
+                            genericSymbols.add(impItem);
                         }
                         child = syntaxTree.nodeSibling[child];
                     }
@@ -226,7 +229,9 @@ public final class JsSemanticModelBuilder {
         for (String symName : cstExtractedNames) {
             if (symName != null && !symName.isEmpty() && !builtinNames.contains(symName)
                     && !classMembers.contains(symName) && (scopeTree == null || !scopeTree.symbols.containsKey(symName))) {
-                genericSymbols.add(new CompletionItem(symName, symName, "Identifier", CompletionItem.Type.VALUE, 0));
+                CompletionItem symItem = new CompletionItem(symName, symName, "", CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(symItem, "js.variable");
+                genericSymbols.add(symItem);
             }
         }
 
@@ -260,7 +265,9 @@ public final class JsSemanticModelBuilder {
                         String w = text.substring(start, end);
                         if (!builtinNames.contains(w) && !classMembers.contains(w)
                                 && (scopeTree == null || !scopeTree.symbols.containsKey(w))) {
-                            genericSymbols.add(new CompletionItem(w, w, "Word", CompletionItem.Type.VALUE, 0));
+                            CompletionItem wordItem = new CompletionItem(w, w, "", CompletionItem.Type.VALUE, 0);
+                            CompletionPresentationNormalizer.applyKind(wordItem, "js.word");
+                            genericSymbols.add(wordItem);
                         }
                     }
                 }
@@ -646,7 +653,9 @@ public final class JsSemanticModelBuilder {
         while (varMatcher.find()) {
             String name = varMatcher.group(1);
             if (name == null || name.isEmpty() || SymbolSyntaxUtils.isJsReservedWord(name)) continue;
-            bufferDeclarations.put(name, new CompletionItem(name, name, "Variable", CompletionItem.Type.VALUE, 0));
+            CompletionItem vItem = new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0);
+            CompletionPresentationNormalizer.applyKind(vItem, "js.variable");
+            bufferDeclarations.put(name, vItem);
 
             String rhs = varMatcher.group(2);
             if (rhs != null) {
@@ -682,7 +691,9 @@ public final class JsSemanticModelBuilder {
                 String propName = (colon != -1) ? trimmed.substring(0, colon).trim() : trimmed;
                 String varName = (colon != -1) ? trimmed.substring(colon + 1).trim() : trimmed;
                 if (!varName.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(varName)) {
-                    bufferDeclarations.put(varName, new CompletionItem(varName, varName, "Variable", CompletionItem.Type.VALUE, 0));
+                    CompletionItem dItem = new CompletionItem(varName, varName, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(dItem, "js.variable");
+                    bufferDeclarations.put(varName, dItem);
                     varTypeMap.putIfAbsent(varName, "@DESTRUCTURE_PROP:" + propName);
                 }
             }
@@ -692,7 +703,9 @@ public final class JsSemanticModelBuilder {
         while (fnMatcher.find()) {
             String name = fnMatcher.group(1);
             if (name != null && !name.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(name)) {
-                bufferDeclarations.put(name, new CompletionItem(name, name, "Function", CompletionItem.Type.FUNCTION, 0));
+                CompletionItem fItem = new CompletionItem(name, name, "", CompletionItem.Type.FUNCTION, 0);
+                CompletionPresentationNormalizer.applyKind(fItem, "js.function");
+                bufferDeclarations.put(name, fItem);
             }
         }
 
@@ -700,7 +713,9 @@ public final class JsSemanticModelBuilder {
         while (classMatcher.find()) {
             String name = classMatcher.group(1);
             if (name != null && !name.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(name)) {
-                bufferDeclarations.put(name, new CompletionItem(name, name, "Class", CompletionItem.Type.KEYWORD, 0));
+                CompletionItem cItem = new CompletionItem(name, name, "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(cItem, "js.class");
+                bufferDeclarations.put(name, cItem);
             }
         }
 
@@ -708,7 +723,9 @@ public final class JsSemanticModelBuilder {
         while (typeMatcher.find()) {
             String name = typeMatcher.group(1);
             if (name != null && !name.isEmpty() && !SymbolSyntaxUtils.isJsReservedWord(name)) {
-                bufferDeclarations.put(name, new CompletionItem(name, name, "Type", CompletionItem.Type.VALUE, 0));
+                CompletionItem tItem = new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(tItem, "js.type");
+                bufferDeclarations.put(name, tItem);
             }
         }
     }

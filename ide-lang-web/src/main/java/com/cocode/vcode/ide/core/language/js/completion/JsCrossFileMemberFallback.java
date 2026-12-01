@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import java.io.File;
@@ -91,7 +92,8 @@ public final class JsCrossFileMemberFallback {
                 List<CompletionItem> items = new ArrayList<>();
                 for (IndexSymbolEntry entry : jsonEntries) {
                     if (!entry.getName().isEmpty()) {
-                        CompletionItem ci = new CompletionItem(entry.getName(), entry.getName(), "JSON Property", CompletionItem.Type.VALUE, 0);
+                        CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                                new CompletionItem(entry.getName(), entry.getName(), "", CompletionItem.Type.VALUE, 0), "json.key");
                         ci.setProximityBoost(140);
                         ci.setReplaceLength(rLen);
                         items.add(ci);
@@ -134,14 +136,21 @@ public final class JsCrossFileMemberFallback {
     private static List<CompletionItem> buildIndexMemberItems(List<IndexSymbolEntry> entries, int rLen, boolean excludeStatic) {
         List<CompletionItem> items = new ArrayList<>();
         for (IndexSymbolEntry mem : entries) {
-            if (excludeStatic && (mem.getFlags() & IndexSymbolEntry.FLAG_STATIC) != 0) continue;
-            boolean isFn = (mem.getFlags() & IndexSymbolEntry.FLAG_ASYNC) != 0 || mem.getKind() == IndexSymbolEntry.KIND_JS_CLASS_MEMBER;
+            boolean isStatic = (mem.getFlags() & IndexSymbolEntry.FLAG_STATIC) != 0;
+            if (excludeStatic && isStatic) continue;
+            boolean isFn = (mem.getFlags() & IndexSymbolEntry.FLAG_ASYNC) != 0
+                    || mem.getKind() == IndexSymbolEntry.KIND_JS_CLASS_MEMBER
+                    || (mem.getDetail() != null && (mem.getDetail().contains("method") || mem.getDetail().startsWith("(")));
             CompletionItem ci = new CompletionItem(
                     mem.getName(),
                     isFn ? mem.getName() + "(|)" : mem.getName(),
-                    mem.getDetail(),
+                    "",
                     isFn ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE,
                     0);
+            ci.setStaticMember(isStatic);
+            String sig = IndexSymbolEntry.extractSignature(mem.getDetail());
+            String inline = isFn ? (sig.startsWith("(") ? CompletionPresentationNormalizer.extractInlineParams(sig, mem.getName()) : "()") : null;
+            CompletionPresentationNormalizer.applyInlineAndKind(ci, inline, isFn ? "js.method" : "js.property");
             if (mem.getDocSummary() != null && !mem.getDocSummary().isEmpty()) ci.setDocumentation(mem.getDocSummary());
             ci.setProximityBoost(140);
             ci.setReplaceLength(rLen);
@@ -186,9 +195,10 @@ public final class JsCrossFileMemberFallback {
             CompletionItem ci = new CompletionItem(
                     e.getKey(),
                     isFn ? e.getKey() + "(|)" : e.getKey(),
-                    "Dynamic Property",
+                    "",
                     isFn ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE,
                     0);
+            CompletionPresentationNormalizer.applyInlineAndKind(ci, isFn ? "()" : null, isFn ? "js.method" : "js.property");
             ci.setProximityBoost(140);
             ci.setReplaceLength(rLen);
             items.add(ci);

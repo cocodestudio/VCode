@@ -9,6 +9,8 @@ import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItemLabelDetails;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
@@ -545,8 +547,9 @@ public final class TypeDefinitionIndexer {
             String name = fnMatcher.group(1);
             if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
                 String sig = extractMethodSignature(content.substring(fnMatcher.start()), name);
-                String fnDetail = (sig != null) ? sig : detail;
-                CompletionItem item = new CompletionItem(name, name + "(|)", fnDetail, CompletionItem.Type.FUNCTION, 0);
+                CompletionItem item = buildNormalizedNpmItem(name, name + "(|)", CompletionItem.Type.FUNCTION,
+                        sig != null ? CompletionPresentationNormalizer.extractInlineParams(sig, name) : "()",
+                        packageName, sig);
                 exports.add(item);
                 if (seenMembers.add(name)) {
                     members.add(item);
@@ -559,7 +562,8 @@ public final class TypeDefinitionIndexer {
         while (classMatcher.find()) {
             String name = classMatcher.group(1);
             if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
-                CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.FUNCTION, 0);
+                CompletionItem item = buildNormalizedNpmItem(name, name, CompletionItem.Type.FUNCTION,
+                        null, packageName, null);
                 exports.add(item);
                 if (seenMembers.add(name)) {
                     members.add(item);
@@ -572,7 +576,8 @@ public final class TypeDefinitionIndexer {
         while (varMatcher.find()) {
             String name = varMatcher.group(1);
             if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
-                CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
+                CompletionItem item = buildNormalizedNpmItem(name, name, CompletionItem.Type.VALUE,
+                        null, packageName, null);
                 exports.add(item);
                 if (seenMembers.add(name)) {
                     members.add(item);
@@ -587,7 +592,8 @@ public final class TypeDefinitionIndexer {
             if (SymbolSyntaxUtils.isValidJsIdentifier(name)
                     && !"function".equals(name) && !"class".equals(name)
                     && seenExports.add(name)) {
-                CompletionItem item = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
+                CompletionItem item = buildNormalizedNpmItem(name, name, CompletionItem.Type.VALUE,
+                        null, packageName, null);
                 exports.add(item);
                 if (seenMembers.add(name)) {
                     members.add(item);
@@ -630,12 +636,16 @@ public final class TypeDefinitionIndexer {
                     if (SymbolSyntaxUtils.isValidJsIdentifier(memName)
                             && !"constructor".equals(memName) && !"new".equals(memName)) {
                         String sig = extractMethodSignature(trimmed, memName);
-                        String memDetail = (sig != null) ? sig : detail;
+                        String inline = sig != null
+                                ? CompletionPresentationNormalizer.extractInlineParams(sig, memName)
+                                : "()";
                         if (seenMembers.add(memName)) {
-                            members.add(new CompletionItem(memName, memName + "(|)", memDetail, CompletionItem.Type.FUNCTION, 0));
+                            members.add(buildNormalizedNpmItem(memName, memName + "(|)",
+                                    CompletionItem.Type.FUNCTION, inline, packageName, sig));
                         }
                         if (seenExports.add(memName)) {
-                            exports.add(new CompletionItem(memName, memName + "(|)", memDetail, CompletionItem.Type.FUNCTION, 0));
+                            exports.add(buildNormalizedNpmItem(memName, memName + "(|)",
+                                    CompletionItem.Type.FUNCTION, inline, packageName, sig));
                         }
                     }
                     continue;
@@ -648,12 +658,16 @@ public final class TypeDefinitionIndexer {
                     if (SymbolSyntaxUtils.isValidJsIdentifier(memName)) {
                         String propType = propMatcher.group(2).trim();
                         if (propType.endsWith(";")) propType = propType.substring(0, propType.length() - 1).trim();
-                        String propDetail = !propType.isEmpty() ? propType : detail;
+                        String inlineType = !propType.isEmpty() ? ": " + propType : null;
                         if (seenMembers.add(memName)) {
-                            members.add(new CompletionItem(memName, memName, propDetail, CompletionItem.Type.VALUE, 0));
+                            members.add(buildNormalizedNpmItem(memName, memName,
+                                    CompletionItem.Type.VALUE, inlineType, packageName,
+                                    !propType.isEmpty() ? propType : null));
                         }
                         if (seenExports.add(memName)) {
-                            exports.add(new CompletionItem(memName, memName, propDetail, CompletionItem.Type.VALUE, 0));
+                            exports.add(buildNormalizedNpmItem(memName, memName,
+                                    CompletionItem.Type.VALUE, inlineType, packageName,
+                                    !propType.isEmpty() ? propType : null));
                         }
                     }
                 }
@@ -696,9 +710,12 @@ public final class TypeDefinitionIndexer {
                             && !"index".equals(baseName) && !"main".equals(baseName)
                             && !packageName.equalsIgnoreCase(baseName)) {
                         String fnSig = extractJsFileSignature(f);
-                        String fnDetail = (fnSig != null) ? fnSig : detail;
                         if (seenExports.add(baseName)) {
-                            CompletionItem item = new CompletionItem(baseName, baseName + "(|)", fnDetail, CompletionItem.Type.FUNCTION, 0);
+                            String inline = fnSig != null
+                                    ? CompletionPresentationNormalizer.extractInlineParams(fnSig, baseName)
+                                    : "()";
+                            CompletionItem item = buildNormalizedNpmItem(baseName, baseName + "(|)",
+                                    CompletionItem.Type.FUNCTION, inline, packageName, fnSig);
                             exports.add(item);
                             if (seenMembers.add(baseName)) {
                                 members.add(item);
@@ -748,18 +765,22 @@ public final class TypeDefinitionIndexer {
                     continue;
                 }
                 if (seenExports.add(name)) {
-                    String itemDetail = detail;
+                    String sig = null;
                     String displaySig = IndexSymbolEntry.extractSignature(entry.getDetail());
                     if (sym.kind == SymbolEntry.KIND_FUNCTION && displaySig != null
                             && !displaySig.isEmpty()
                             && !"Export".equals(displaySig)
                             && !"Default Export".equals(displaySig)) {
-                        itemDetail = displaySig;
+                        sig = displaySig;
                     } else if (sym.detail != null && !sym.detail.isEmpty()) {
-                        itemDetail = "(" + sym.detail + ")";
+                        sig = "(" + sym.detail + ")";
                     }
                     String insertText = sym.kind == SymbolEntry.KIND_CLASS ? name : (name + "(|)");
-                    CompletionItem item = new CompletionItem(name, insertText, itemDetail, CompletionItem.Type.FUNCTION, 0);
+                    String inline = sig != null
+                            ? CompletionPresentationNormalizer.extractInlineParams(sig, name)
+                            : (sym.kind == SymbolEntry.KIND_FUNCTION ? "()" : null);
+                    CompletionItem item = buildNormalizedNpmItem(name, insertText, CompletionItem.Type.FUNCTION,
+                            inline, packageName, sig);
                     exports.add(item);
                     if (seenMembers.add(name)) {
                         members.add(item);
@@ -858,14 +879,13 @@ public final class TypeDefinitionIndexer {
                                        Set<String> seenExports,
                                        List<CompletionItem> members,
                                        List<CompletionItem> exports) {
-        String detail = packageName + " (npm)";
-
         // Match member attachments: lodash.debounce = ... or exports.debounce = ... or _.debounce = ...
         Matcher propAssignMatcher = PAT_JS_PROP_ASSIGN.matcher(content);
         while (propAssignMatcher.find()) {
             String name = propAssignMatcher.group(1);
             if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
-                CompletionItem item = new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0);
+                CompletionItem item = buildNormalizedNpmItem(name, name + "(|)", CompletionItem.Type.FUNCTION,
+                        "()", packageName, null);
                 exports.add(item);
                 if (seenMembers.add(name)) {
                     members.add(item);
@@ -878,13 +898,32 @@ public final class TypeDefinitionIndexer {
         while (esExportMatcher.find()) {
             String name = esExportMatcher.group(1);
             if (SymbolSyntaxUtils.isValidJsIdentifier(name) && seenExports.add(name)) {
-                CompletionItem item = new CompletionItem(name, name + "(|)", detail, CompletionItem.Type.FUNCTION, 0);
+                CompletionItem item = buildNormalizedNpmItem(name, name + "(|)", CompletionItem.Type.FUNCTION,
+                        "()", packageName, null);
                 exports.add(item);
                 if (seenMembers.add(name)) {
                     members.add(item);
                 }
             }
         }
+    }
+
+    private static CompletionItem buildNormalizedNpmItem(@NonNull String name,
+                                                         @NonNull String insertText,
+                                                         @NonNull CompletionItem.Type type,
+                                                         @Nullable String inlineHint,
+                                                         @Nullable String packageName,
+                                                         @Nullable String fullSignature) {
+        CompletionItem item = new CompletionItem(name, insertText, "", type, 0);
+        if (packageName != null && !packageName.isEmpty()) {
+            CompletionPresentationNormalizer.applyOrigin(item, inlineHint, packageName);
+        } else {
+            CompletionPresentationNormalizer.applyInlineAndKind(item, inlineHint, "npm.package");
+        }
+        if (fullSignature != null && !fullSignature.isEmpty()) {
+            item.setDoc(fullSignature);
+        }
+        return item;
     }
 
     private static synchronized void saveDependencyToCache(@NonNull File projectRoot,
@@ -928,6 +967,14 @@ public final class TypeDefinitionIndexer {
                 obj.put("insertText", item.getInsertText());
                 obj.put("detail", item.getDetail());
                 obj.put("type", item.getType() != null ? item.getType().name() : "VALUE");
+                CompletionItemLabelDetails ld = item.getLabelDetails();
+                if (ld != null) {
+                    if (ld.detail != null && !ld.detail.isEmpty()) obj.put("inlineDetail", ld.detail);
+                    if (ld.description != null && !ld.description.isEmpty()) obj.put("description", ld.description);
+                }
+                if (item.getDocumentation() != null && !item.getDocumentation().isEmpty()) {
+                    obj.put("doc", item.getDocumentation());
+                }
                 arr.put(obj);
             } catch (Exception ignored) {
             }
@@ -952,7 +999,17 @@ public final class TypeDefinitionIndexer {
                 type = CompletionItem.Type.VALUE;
             }
             if (!label.isEmpty()) {
-                list.add(new CompletionItem(label, insertText, detail, type, 0));
+                CompletionItem item = new CompletionItem(label, insertText, detail, type, 0);
+                String inlineDetail = obj.optString("inlineDetail", "");
+                String desc = obj.optString("description", detail);
+                CompletionPresentationNormalizer.applyOrigin(item,
+                        inlineDetail.isEmpty() ? null : inlineDetail,
+                        desc.isEmpty() ? null : desc);
+                String doc = obj.optString("doc", "");
+                if (!doc.isEmpty()) {
+                    item.setDoc(doc);
+                }
+                list.add(item);
             }
         }
         return list;

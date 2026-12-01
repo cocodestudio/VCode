@@ -14,6 +14,7 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.SearchResult;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
@@ -569,7 +570,16 @@ final class WorkspaceIndexQueryHelper {
                 if (hashIdx > SymbolKey.PREFIX_JS_EXPORT.length()) {
                     String relPath = key.substring(SymbolKey.PREFIX_JS_EXPORT.length(), hashIdx);
                     File f = new File(root != null ? root : "", relPath);
-                    CompletionItem item = new CompletionItem(e.getName(), e.getName(), e.getDetail(), CompletionItem.Type.VALUE, 0);
+                    String sig = IndexSymbolEntry.extractSignature(e.getDetail());
+                    String shape = IndexSymbolEntry.extractReturnShape(e.getDetail());
+                    boolean isFn = sig.startsWith("(") || sig.contains("=>") || sig.contains("function");
+                    CompletionItem item = new CompletionItem(
+                            e.getName(), e.getName(), e.getDetail(),
+                            isFn ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE, 0);
+                    String inline = sig.startsWith("(")
+                            ? CompletionPresentationNormalizer.extractInlineParams(sig, e.getName())
+                            : (!shape.isEmpty() ? ": " + shape : null);
+                    CompletionPresentationNormalizer.applyPathOrigin(item, inline, relPath);
                     exportsMap.computeIfAbsent(f.getAbsolutePath(), k -> new ArrayList<>()).add(item);
                     String canon = LiveOverlayIndex.canonicalizeFilePath(f);
                     if (canon != null && !canon.equals(f.getAbsolutePath())) {
@@ -588,9 +598,14 @@ final class WorkspaceIndexQueryHelper {
                 if (dotIdx > SymbolKey.PREFIX_JS_CLASS.length()) {
                     String className = key.substring(SymbolKey.PREFIX_JS_CLASS.length(), dotIdx);
                     boolean isMethod = e.getDetail() != null && e.getDetail().contains("method");
-                    classMembersMap.computeIfAbsent(className, k -> new ArrayList<>()).add(new CompletionItem(
-                            e.getName(), isMethod ? e.getName() + "(|)" : e.getName(), e.getDetail(),
-                            isMethod ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE, 0));
+                    boolean isStatic = (e.getFlags() & IndexSymbolEntry.FLAG_STATIC) != 0
+                            || (e.getDetail() != null && e.getDetail().contains("static"));
+                    CompletionItem memberItem = new CompletionItem(
+                            e.getName(), isMethod ? e.getName() + "(|)" : e.getName(), "",
+                            isMethod ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE, 0);
+                    memberItem.setStaticMember(isStatic);
+                    CompletionPresentationNormalizer.applyOrigin(memberItem, isMethod ? "()" : null, className);
+                    classMembersMap.computeIfAbsent(className, k -> new ArrayList<>()).add(memberItem);
                 }
             }
         }

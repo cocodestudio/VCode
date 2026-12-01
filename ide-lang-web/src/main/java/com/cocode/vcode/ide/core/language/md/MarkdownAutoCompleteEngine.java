@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.service.DocumentStore;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
@@ -195,7 +196,9 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
             String lang = entry[0];
             String desc = entry[1];
             if (query.isEmpty() || lang.startsWith(query) || computeFuzzyScore(lang, query) > 0) {
-                CompletionItem item = new CompletionItem(lang, lang, desc, CompletionItem.Type.KEYWORD, 0);
+                CompletionItem item = new CompletionItem(lang, lang, "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(item, "md.language");
+                if (desc != null && !desc.isEmpty()) item.setDocumentation(desc);
                 item.setReplaceLength(ctx.replaceLength);
                 list.add(item);
             }
@@ -204,8 +207,7 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
         if (query.isEmpty()) {
             for (CompletionItem snip : staticSnippets) {
                 if (snip.getLabel().startsWith("```")) {
-                    CompletionItem clone = new CompletionItem(
-                            snip.getLabel(), snip.getEffectiveInsertText(), snip.getDetail(), snip.getType(), snip.getCursorOffset());
+                    CompletionItem clone = new CompletionItem(snip);
                     clone.setReplaceLength(3 + ctx.replaceLength);
                     list.add(clone);
                 }
@@ -292,9 +294,14 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
             int level = hs.level;
 
             if (query.isEmpty() || slug.startsWith(query) || computeFuzzyScore(slug, query) > 0) {
-                String detail = title + " (H" + level + (isExternal ? " in " + targetFileName : "") + ")";
                 CompletionItem item = new CompletionItem(
-                        "#" + slug, slug, detail, CompletionItem.Type.VALUE, 0);
+                        "#" + slug, slug, "", CompletionItem.Type.VALUE, 0);
+                if (isExternal && targetFileName != null) {
+                    CompletionPresentationNormalizer.applyOrigin(item, null, targetFileName);
+                } else {
+                    CompletionPresentationNormalizer.applyKind(item, "md.heading");
+                }
+                item.setDocumentation(title + " (H" + level + (isExternal ? " in " + targetFileName : "") + ")");
                 item.setReplaceLength(ctx.replaceLength);
                 anchorItems.add(item);
             }
@@ -434,8 +441,7 @@ public class MarkdownAutoCompleteEngine extends AutoCompleteEngine {
             }
 
             if (score > 0) {
-                CompletionItem clone = new CompletionItem(item.getLabel(), item.getEffectiveInsertText(),
-                        item.getDetail(), item.getType(), item.getCursorOffset());
+                CompletionItem clone = new CompletionItem(item);
                 clone.setSortScore(score);
                 clone.setReplaceLength(replaceLen);
                 result.add(clone);

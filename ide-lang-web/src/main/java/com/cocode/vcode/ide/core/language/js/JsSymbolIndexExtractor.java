@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.VfsUri;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
@@ -547,10 +548,14 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
                         && (SymbolSyntaxUtils.isValidJsIdentifier(name) || "constructor".equals(name))) {
                     if (cType == JsSyntaxTree.N_METHOD || cType == JsSyntaxTree.N_GETTER || cType == JsSyntaxTree.N_SETTER) {
                         seen.add(name);
-                        members.add(new CompletionItem(name, name + "(|)", className + " method", CompletionItem.Type.FUNCTION, 0));
+                        members.add(CompletionPresentationNormalizer.applyOrigin(
+                                new CompletionItem(name, name + "(|)", "", CompletionItem.Type.FUNCTION, 0),
+                                "()", className));
                     } else if (cType == JsSyntaxTree.N_PROPERTY) {
                         seen.add(name);
-                        members.add(new CompletionItem(name, name, className + " property", CompletionItem.Type.VALUE, 0));
+                        members.add(CompletionPresentationNormalizer.applyOrigin(
+                                new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0),
+                                null, className));
                     }
                 }
                 child = tree.nodeSibling[child];
@@ -563,10 +568,10 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
                     String pType = entry.getValue();
                     if (pName != null && !pName.isEmpty() && SymbolSyntaxUtils.isValidJsIdentifier(pName) && seen.add(pName)) {
                         boolean isMethod = pType.startsWith("(") || pType.contains("=>");
-                        members.add(new CompletionItem(
-                                pName, isMethod ? pName + "(|)" : pName,
-                                className + " property",
-                                isMethod ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE, 0));
+                        members.add(CompletionPresentationNormalizer.applyOrigin(
+                                new CompletionItem(pName, isMethod ? pName + "(|)" : pName, "",
+                                        isMethod ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE, 0),
+                                isMethod ? "()" : (!pType.isEmpty() ? ": " + pType : null), className));
                     }
                 }
             }
@@ -577,7 +582,9 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
                     if (key != null && !key.isEmpty() && !seen.contains(key) && !isIgnoredProp(key)
                             && SymbolSyntaxUtils.isValidJsIdentifier(key)) {
                         seen.add(key);
-                        members.add(new CompletionItem(key, key, className + " property", CompletionItem.Type.VALUE, 0));
+                        members.add(CompletionPresentationNormalizer.applyOrigin(
+                                new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0),
+                                null, className));
                     }
                 }
             }

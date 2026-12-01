@@ -47,9 +47,9 @@ public class JsFunctionArgsAutoCompleteTest {
         List<CompletionItem> items = engine.getSuggestions(code, cursorPos);
         assertNotNull(items);
 
-        // Verify that object keys 'name', 'age', 'fullName' are NOT returned as "Object key"
+        // Verify that object keys 'name', 'age', 'fullName' are NOT returned as "prop"
         for (CompletionItem ci : items) {
-            assertNotEquals("Object key should not be suggested inside function arguments", "Object key", ci.getDetail());
+            assertNotEquals("Object key should not be suggested inside function arguments", "prop", ci.getDetail());
         }
     }
 
@@ -68,7 +68,7 @@ public class JsFunctionArgsAutoCompleteTest {
 
         boolean hasObjectKey = false;
         for (CompletionItem ci : items) {
-            if ("Object key".equals(ci.getDetail())) {
+            if ("prop".equals(ci.getDetail())) {
                 hasObjectKey = true;
                 break;
             }

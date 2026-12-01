@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.language.json;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.model.Problem;
 
 import java.io.File;
@@ -481,25 +482,29 @@ public final class JsonSchemaManager {
                 if (activeProp.enumValues != null) {
                     for (String ev : activeProp.enumValues) {
                         String insert = ctx.inQuotes ? ev : ("\"" + ev + "\"");
-                        CompletionItem ci = new CompletionItem(ev, insert, "enum (" + activeProp.name + ")",
+                        CompletionItem ci = new CompletionItem(ev, insert, "",
                                 CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(ci, "json.enum");
                         ci.setReplaceLength(ctx.word.length());
                         items.add(ci);
                         String lower = ev.toLowerCase(Locale.ROOT);
                         if (!lower.equals(ev)) {
                             String lowerInsert = ctx.inQuotes ? lower : ("\"" + lower + "\"");
-                            CompletionItem lci = new CompletionItem(lower, lowerInsert, "enum (" + activeProp.name + ")",
+                            CompletionItem lci = new CompletionItem(lower, lowerInsert, "",
                                     CompletionItem.Type.VALUE, 0);
+                            CompletionPresentationNormalizer.applyKind(lci, "json.enum");
                             lci.setReplaceLength(ctx.word.length());
                             items.add(lci);
                         }
                     }
                 } else if ("boolean".equals(activeProp.type)) {
                     int rLen = (ctx.inQuotes ? 1 : 0) + ctx.word.length();
-                    CompletionItem t = new CompletionItem("true", "true", "boolean", CompletionItem.Type.VALUE, 0);
+                    CompletionItem t = new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(t, "json.boolean");
                     t.setReplaceLength(rLen);
                     items.add(t);
-                    CompletionItem f = new CompletionItem("false", "false", "boolean", CompletionItem.Type.VALUE, 0);
+                    CompletionItem f = new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(f, "json.boolean");
                     f.setReplaceLength(rLen);
                     items.add(f);
                 }
@@ -524,8 +529,15 @@ public final class JsonSchemaManager {
                 for (SchemaProperty prop : targetMap.values()) {
                     if (!ctx.existingKeys.contains(prop.name)) {
                         String insertText = "\"" + prop.name + "\": " + (prop.defaultValue != null ? prop.defaultValue : "\"|\"");
-                        CompletionItem ci = new CompletionItem(prop.name, insertText, prop.type,
+                        CompletionItem ci = new CompletionItem(prop.name, insertText, "",
                                 CompletionItem.Type.JSON_KEY, 0);
+                        String desc = (prop.type != null && !prop.type.isEmpty())
+                                ? prop.type
+                                : CompletionPresentationNormalizer.formatKindLabel("json.key");
+                        CompletionPresentationNormalizer.applyOrigin(ci, null, desc);
+                        if (prop.description != null && !prop.description.isEmpty()) {
+                            ci.setDocumentation(prop.description);
+                        }
                         ci.setReplaceLength(rLen);
                         items.add(ci);
                     }

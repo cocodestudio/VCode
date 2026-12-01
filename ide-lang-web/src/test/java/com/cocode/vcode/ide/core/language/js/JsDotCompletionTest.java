@@ -241,12 +241,13 @@ public class JsDotCompletionTest extends BaseJsAstTest {
 
         assertEquals("getVal should appear exactly once", 1, getValCount);
         org.junit.Assert.assertNotNull("getVal item should exist", getValItem);
-        assertEquals("getVal detail should be 'MyClass method'", "MyClass method", getValItem.getDetail());
+        assertEquals("getVal detail should be 'MyClass'", "MyClass", getValItem.getDetail());
+        assertEquals("()", getValItem.getLabelDetails().detail);
         assertEquals("getVal type should be FUNCTION", CompletionItem.Type.FUNCTION, getValItem.getType());
 
         assertEquals("x should appear exactly once", 1, xCount);
         org.junit.Assert.assertNotNull("x item should exist", xItem);
-        assertEquals("x detail should be 'MyClass property'", "MyClass property", xItem.getDetail());
+        assertEquals("x detail should be 'MyClass'", "MyClass", xItem.getDetail());
         assertEquals("x type should be VALUE", CompletionItem.Type.VALUE, xItem.getType());
 
         org.junit.Assert.assertFalse("'const' should NOT appear in completions", hasConst);
@@ -304,12 +305,13 @@ public class JsDotCompletionTest extends BaseJsAstTest {
 
         assertEquals("getVal should appear exactly once", 1, getValCount);
         org.junit.Assert.assertNotNull("getVal item should exist", getValItem);
-        assertEquals("getVal detail should be 'MyClass method'", "MyClass method", getValItem.getDetail());
+        assertEquals("getVal detail should be 'MyClass'", "MyClass", getValItem.getDetail());
+        assertEquals("()", getValItem.getLabelDetails().detail);
         assertEquals("getVal type should be FUNCTION", CompletionItem.Type.FUNCTION, getValItem.getType());
 
         assertEquals("x should appear exactly once", 1, xCount);
         org.junit.Assert.assertNotNull("x item should exist", xItem);
-        assertEquals("x detail should be 'MyClass property'", "MyClass property", xItem.getDetail());
+        assertEquals("x detail should be 'MyClass'", "MyClass", xItem.getDetail());
         assertEquals("x type should be VALUE", CompletionItem.Type.VALUE, xItem.getType());
     }
 
@@ -321,8 +323,8 @@ public class JsDotCompletionTest extends BaseJsAstTest {
                       "";
         List<CompletionItem> comps = getCompletions(code, code.length());
         for (CompletionItem item : comps) {
-            org.junit.Assert.assertNotEquals("Should not suggest 'Object key' inside namespace or block",
-                    "Object key", item.getDetail());
+            org.junit.Assert.assertNotEquals("Should not suggest 'prop' inside namespace or block",
+                    "prop", item.getDetail());
         }
     }
 

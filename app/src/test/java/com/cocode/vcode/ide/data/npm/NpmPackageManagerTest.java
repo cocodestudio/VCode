@@ -394,7 +394,8 @@ public class NpmPackageManagerTest {
         for (CompletionItem item : namedItems) {
             if ("debounce".equals(item.getLabel())) {
                 hasDebounceNamed = true;
-                assertEquals("Should be tagged with lodash (npm)", "lodash (npm)", item.getDetail());
+                assertEquals("Should be tagged with package name", "lodash", item.getDetail());
+                assertEquals("lodash", item.getLabelDetails().description);
             }
         }
         assertTrue("import { } from 'lodash' should suggest debounce", hasDebounceNamed);

@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.completion.staticdata;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -108,6 +109,15 @@ public final class JsStaticCompletionDispatcher {
             if (type == CompletionItem.Type.SNIPPET || com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.containsSnippetSyntax(insert)) {
                 ci.setSnippet(true);
                 ci.setInsertTextFormat(com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);
+            }
+            if (type == CompletionItem.Type.KEYWORD) {
+                CompletionPresentationNormalizer.applyKind(ci, "js.keyword");
+            } else if (type == CompletionItem.Type.BUILTIN) {
+                CompletionPresentationNormalizer.applyKind(ci, "Global".equalsIgnoreCase(k.detail) ? "js.global" : "js.builtin");
+            } else if (type == CompletionItem.Type.SNIPPET) {
+                CompletionPresentationNormalizer.applyKind(ci, "snippet");
+            } else {
+                CompletionPresentationNormalizer.applyOrigin(ci, null, k.detail);
             }
             String doc = com.cocode.vcode.ide.core.language.js.JsDocumentationProvider.resolveIdentifierDoc(k.label, "javascript");
             if (doc == null || doc.isEmpty()) {

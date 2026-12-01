@@ -22,6 +22,7 @@ import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.ParameterInformation;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
@@ -404,9 +405,9 @@ public class JsSignatureParser {
                 if (pkgMembers != null) {
                     for (CompletionItem item : pkgMembers) {
                         if (baseIdentifier.equals(item.getLabel())) {
-                            String detail = item.getDetail();
-                            if (detail != null && detail.contains("(") && detail.contains(")")) {
-                                signature = detail;
+                            String sig = resolveDependencySignature(item);
+                            if (sig != null) {
+                                signature = sig;
                                 sourceLabel = modPath + "." + baseIdentifier + " (npm)";
                                 break;
                             }
@@ -521,9 +522,9 @@ public class JsSignatureParser {
             for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyExports().entrySet()) {
                 for (CompletionItem item : entry.getValue()) {
                     if (baseIdentifier.equals(item.getLabel())) {
-                        String detail = item.getDetail();
-                        if (detail != null && detail.contains("(") && detail.contains(")")) {
-                            signature = detail;
+                        String sig = resolveDependencySignature(item);
+                        if (sig != null) {
+                            signature = sig;
                             sourceLabel = entry.getKey() + " (npm)";
                             break;
                         }
@@ -535,9 +536,9 @@ public class JsSignatureParser {
                 for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyMembers().entrySet()) {
                     for (CompletionItem item : entry.getValue()) {
                         if (baseIdentifier.equals(item.getLabel())) {
-                            String detail = item.getDetail();
-                            if (detail != null && detail.contains("(") && detail.contains(")")) {
-                                signature = detail;
+                            String sig = resolveDependencySignature(item);
+                            if (sig != null) {
+                                signature = sig;
                                 sourceLabel = entry.getKey() + "." + baseIdentifier + " (npm)";
                                 break;
                             }
@@ -1774,6 +1775,19 @@ public class JsSignatureParser {
             }
         }
         return true;
+    }
+
+    @Nullable
+    private static String resolveDependencySignature(@Nullable CompletionItem item) {
+        if (item == null) return null;
+        String doc = item.getDocumentation();
+        if (doc != null && doc.contains("(") && doc.contains(")")) return doc;
+        if (item.getLabelDetails() != null && item.getLabelDetails().detail != null) {
+            String inline = item.getLabelDetails().detail;
+            if (inline.contains("(") && inline.contains(")")) return inline;
+        }
+        String detail = item.getDetail();
+        return (detail != null && detail.contains("(") && detail.contains(")")) ? detail : null;
     }
 
     private static int findMethodInClassNode(JsSyntaxTree tree, int classNodeId, String methodName) {

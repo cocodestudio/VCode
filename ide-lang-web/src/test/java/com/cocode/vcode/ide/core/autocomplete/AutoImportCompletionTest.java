@@ -275,7 +275,8 @@ public class AutoImportCompletionTest {
         }
 
         assertNotNull("Should contain createButton as auto-import suggestion", buttonItem);
-        assertEquals("Auto-import from src/widgets/Button.js", buttonItem.getDetail());
+        assertEquals("+ src/widgets/Button.js", buttonItem.getDetail());
+        assertEquals("+ src/widgets/Button.js", buttonItem.getLabelDetails().description);
         assertEquals("../widgets/Button", buttonItem.getAutoImportPath());
         assertEquals(3, buttonItem.getReplaceLength());
     }
@@ -356,8 +357,8 @@ public class AutoImportCompletionTest {
             assertTrue("Import statement must reference correct specifier", edit.newText.contains(ci.getAutoImportPath()));
         }
 
-        assertTrue("Must include detail for utils/math.js", details.contains("Auto-import from src/utils/math.js"));
-        assertTrue("Must include detail for services/calc.js", details.contains("Auto-import from src/services/calc.js"));
+        assertTrue("Must include detail for utils/math.js", details.contains("+ src/utils/math.js"));
+        assertTrue("Must include detail for services/calc.js", details.contains("+ src/services/calc.js"));
         assertTrue("Must include path ./utils/math", paths.contains("./utils/math"));
         assertTrue("Must include path ./services/calc", paths.contains("./services/calc"));
     }

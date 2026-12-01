@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -43,7 +44,8 @@ public final class JsClassMemberResolver {
         if (shape != null) {
             for (String key : shape) {
                 if (key != null && !key.isEmpty() && seen.add(key)) {
-                    CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(ci, "js.property");
                     ci.setReplaceLength(rLen);
                     items.add(ci);
                 }
@@ -56,7 +58,8 @@ public final class JsClassMemberResolver {
             if (litShape != null) {
                 for (String key : litShape) {
                     if (key != null && !key.isEmpty() && seen.add(key)) {
-                        CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+                        CompletionItem ci = new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(ci, "js.property");
                         ci.setReplaceLength(rLen);
                         items.add(ci);
                     }
@@ -72,9 +75,11 @@ public final class JsClassMemberResolver {
                     CompletionItem ci = new CompletionItem(
                             propName,
                             isFunc ? propName + "(|)" : propName,
-                            isFunc ? "Method" : "Property",
+                            "",
                             isFunc ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE,
                             0);
+                    CompletionPresentationNormalizer.applyInlineAndKind(ci, isFunc ? "()" : null,
+                            isFunc ? "js.method" : "js.property");
                     ci.setReplaceLength(rLen);
                     items.add(ci);
                 }
@@ -100,7 +105,8 @@ public final class JsClassMemberResolver {
                         CompletionItem.Type type = (cType == JsSyntaxTree.N_FUNC_DECL || cType == JsSyntaxTree.N_ARROW_FUNC)
                                 ? CompletionItem.Type.FUNCTION
                                 : (cType == JsSyntaxTree.N_CLASS_DECL ? CompletionItem.Type.KEYWORD : CompletionItem.Type.VALUE);
-                        CompletionItem ci = new CompletionItem(name, name, "Export", type, 0);
+                        CompletionItem ci = new CompletionItem(name, name, "", type, 0);
+                        CompletionPresentationNormalizer.applyKind(ci, "js.export");
                         ci.setReplaceLength(rLen);
                         items.add(ci);
                     }
@@ -183,7 +189,8 @@ public final class JsClassMemberResolver {
             if (shape != null) {
                 for (String key : shape) {
                     if (key != null && !key.isEmpty() && seen.add(key)) {
-                        items.add(new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0));
+                        items.add(CompletionPresentationNormalizer.applyKind(
+                                new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0), "js.property"));
                     }
                 }
             }
@@ -194,12 +201,15 @@ public final class JsClassMemberResolver {
                 if (propName != null && !propName.isEmpty() && seen.add(propName)) {
                     int pType = cachedTree.nodeType[child];
                     boolean isFunc = (pType == JsSyntaxTree.N_METHOD || pType == JsSyntaxTree.N_FUNC_DECL);
-                    items.add(new CompletionItem(
+                    CompletionItem item = new CompletionItem(
                             propName,
                             isFunc ? propName + "(|)" : propName,
-                            isFunc ? "Method" : "Property",
+                            "",
                             isFunc ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE,
-                            0));
+                            0);
+                    CompletionPresentationNormalizer.applyInlineAndKind(item, isFunc ? "()" : null,
+                            isFunc ? "js.method" : "js.property");
+                    items.add(item);
                 }
                 child = cachedTree.nodeSibling[child];
             }
@@ -256,15 +266,18 @@ public final class JsClassMemberResolver {
                     String name = JsBuiltinMemberCatalog.getBaseMemberName(m.getLabel());
                     if (!name.isEmpty() && !seen.contains(name)
                             && !JsBuiltinMemberCatalog.isIgnoredClassMember(name) && !name.startsWith("#")) {
-                        boolean extIsStatic = m.getDetail() != null && m.getDetail().contains("static");
+                        boolean extIsStatic = m.isStaticMember() || (m.getDetail() != null && m.getDetail().contains("static"));
                         if (extIsStatic == inStaticMethod) {
                             seen.add(name);
-                            items.add(new CompletionItem(
+                            CompletionItem superItem = new CompletionItem(
                                     name,
                                     m.getInsertText(),
-                                    superName + " (inherited) " + (m.getDetail() != null ? m.getDetail() : "method"),
+                                    "",
                                     m.getType(),
-                                    0));
+                                    0);
+                            String inline = m.getType() == CompletionItem.Type.FUNCTION ? "()" : null;
+                            CompletionPresentationNormalizer.applyOrigin(superItem, inline, superName);
+                            items.add(superItem);
                         }
                     }
                 }
@@ -356,14 +369,14 @@ public final class JsClassMemberResolver {
                 if ((!memberIsPrivate || allowPrivate) && (memberIsStatic == isStatic)) {
                     if (type == JsSyntaxTree.N_METHOD) {
                         seen.add(name);
-                        String detail = targetClassName + (memberIsStatic ? " static method" : " method");
-                        CompletionItem ci = new CompletionItem(name, name + "()", detail, CompletionItem.Type.FUNCTION, name.length() + 1);
+                        CompletionItem ci = new CompletionItem(name, name + "()", "", CompletionItem.Type.FUNCTION, name.length() + 1);
+                        CompletionPresentationNormalizer.applyOrigin(ci, "()", targetClassName);
                         ci.setProximityBoost(140);
                         items.add(ci);
                     } else if (type == JsSyntaxTree.N_PROPERTY || type == JsSyntaxTree.N_GETTER || type == JsSyntaxTree.N_SETTER) {
                         seen.add(name);
-                        String detail = targetClassName + (memberIsStatic ? " static property" : " property");
-                        CompletionItem ci = new CompletionItem(name, name, detail, CompletionItem.Type.VALUE, 0);
+                        CompletionItem ci = new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyOrigin(ci, null, targetClassName);
                         ci.setProximityBoost(140);
                         items.add(ci);
                     }
@@ -379,7 +392,8 @@ public final class JsClassMemberResolver {
                     if (key != null && !key.isEmpty() && !JsBuiltinMemberCatalog.isIgnoredClassMember(key)) {
                         if ((!key.startsWith("#") || allowPrivate)
                                 && !isStaticMemberOfClass(tree, classNodeId, key) && seen.add(key)) {
-                            CompletionItem ci = new CompletionItem(key, key, targetClassName + " property", CompletionItem.Type.VALUE, 0);
+                            CompletionItem ci = new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0);
+                            CompletionPresentationNormalizer.applyOrigin(ci, null, targetClassName);
                             ci.setProximityBoost(140);
                             items.add(ci);
                         }
@@ -393,7 +407,7 @@ public final class JsClassMemberResolver {
             boolean found = false;
             for (int i = 1; i < tree.nodeCount; i++) {
                 if (tree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL && superName.equals(tree.nodeName[i])) {
-                    collectClassMembers(tree, i, targetClassName, seen, visitedClasses, items, depth + 1, isStatic, false);
+                    collectClassMembers(tree, i, superName, seen, visitedClasses, items, depth + 1, isStatic, false);
                     found = true;
                     break;
                 }
@@ -405,11 +419,13 @@ public final class JsClassMemberResolver {
                         String name = JsBuiltinMemberCatalog.getBaseMemberName(m.getLabel());
                         if (!name.isEmpty() && !seen.contains(name)
                                 && !JsBuiltinMemberCatalog.isIgnoredClassMember(name) && !name.startsWith("#")) {
-                            boolean extIsStatic = m.getDetail() != null && m.getDetail().contains("static");
+                            boolean extIsStatic = m.isStaticMember() || (m.getDetail() != null && m.getDetail().contains("static"));
                             if (extIsStatic == isStatic) {
                                 seen.add(name);
-                                String detail = targetClassName + " (inherited) " + (m.getDetail() != null ? m.getDetail() : "member");
-                                items.add(new CompletionItem(name, m.getInsertText(), detail, m.getType(), 0));
+                                CompletionItem extItem = new CompletionItem(name, m.getInsertText(), "", m.getType(), 0);
+                                String inline = m.getType() == CompletionItem.Type.FUNCTION ? "()" : null;
+                                CompletionPresentationNormalizer.applyOrigin(extItem, inline, superName);
+                                items.add(extItem);
                             }
                         }
                     }
@@ -428,7 +444,8 @@ public final class JsClassMemberResolver {
             if (tree.nodeType[childId] == JsSyntaxTree.N_PROPERTY) {
                 String mem = tree.nodeName[childId];
                 if (mem != null && !mem.isEmpty()) {
-                    CompletionItem ci = new CompletionItem(mem, mem, "Enum Member", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = new CompletionItem(mem, mem, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(ci, "js.enum");
                     ci.setReplaceLength(rLen);
                     members.add(ci);
                 }
@@ -457,9 +474,11 @@ public final class JsClassMemberResolver {
             if (tree.nodeType[childId] == JsSyntaxTree.N_PROPERTY || tree.nodeType[childId] == JsSyntaxTree.N_METHOD) {
                 String mem = tree.nodeName[childId];
                 if (mem != null && !mem.isEmpty() && !outMap.containsKey(mem)) {
-                    CompletionItem.Type type = tree.nodeType[childId] == JsSyntaxTree.N_METHOD
-                            ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
-                    CompletionItem ci = new CompletionItem(mem, mem, "Interface Member", type, 0);
+                    boolean isMethod = tree.nodeType[childId] == JsSyntaxTree.N_METHOD;
+                    CompletionItem.Type type = isMethod ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
+                    CompletionItem ci = new CompletionItem(mem, mem, "", type, 0);
+                    CompletionPresentationNormalizer.applyInlineAndKind(ci, isMethod ? "()" : null,
+                            isMethod ? "js.method" : "js.property");
                     ci.setReplaceLength(word.length());
                     outMap.put(mem, ci);
                 }

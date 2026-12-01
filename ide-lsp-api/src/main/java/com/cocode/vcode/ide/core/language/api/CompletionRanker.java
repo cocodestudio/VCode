@@ -94,7 +94,7 @@ public final class CompletionRanker {
             return 0;
         }
         // Raw buffer words that merely repeat what is already typed add noise to the top slot.
-        if ("Word".equals(item.getDetail()) && label.equalsIgnoreCase(prefix)) {
+        if ("word".equalsIgnoreCase(item.getDetail()) && label.equalsIgnoreCase(prefix)) {
             return 0;
         }
 

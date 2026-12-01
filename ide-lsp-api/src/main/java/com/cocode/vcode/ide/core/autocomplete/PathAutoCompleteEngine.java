@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.autocomplete;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 
@@ -256,10 +257,11 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                 CompletionItem item = new CompletionItem(
                         completionText,
                         completionText,
-                        "Directory",
+                        "",
                         CompletionItem.Type.FOLDER,
                         0
                 );
+                CompletionPresentationNormalizer.applyKind(item, "path.folder");
                 item.setReplaceLength(itemReplaceLength);
                 item.setSortScore(1500); // Prioritize folders above plain files
                 item.setCommitTriggerReRequest(true);
@@ -275,6 +277,11 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                         CompletionItem.Type.FILE,
                         0
                 );
+                if (detail != null && !detail.isEmpty()) {
+                    CompletionPresentationNormalizer.applyOrigin(item, null, detail);
+                } else {
+                    CompletionPresentationNormalizer.applyKind(item, "path.file");
+                }
                 item.setReplaceLength(itemReplaceLength);
                 item.setSortScore(priority * 100);
                 candidates.add(item);
@@ -302,10 +309,11 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                         CompletionItem item = new CompletionItem(
                                 completionText,
                                 completionText,
-                                "Directory",
+                                "",
                                 CompletionItem.Type.FOLDER,
                                 0
                         );
+                        CompletionPresentationNormalizer.applyKind(item, "path.folder");
                         item.setReplaceLength(itemReplaceLength);
                         item.setSortScore(score + 1500);
                         item.setCommitTriggerReRequest(true);
@@ -320,6 +328,11 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
                                 CompletionItem.Type.FILE,
                                 0
                         );
+                        if (detail != null && !detail.isEmpty()) {
+                            CompletionPresentationNormalizer.applyOrigin(item, null, detail);
+                        } else {
+                            CompletionPresentationNormalizer.applyKind(item, "path.file");
+                        }
                         item.setReplaceLength(itemReplaceLength);
                         item.setSortScore(score);
                         candidates.add(item);
@@ -482,14 +495,26 @@ public class PathAutoCompleteEngine extends AutoCompleteEngine {
             boolean isDir = f.isDirectory();
             String label = f.getName() + (isDir ? "/" : "");
             String insertText = isDir && !relPath.endsWith("/") ? relPath + "/" : relPath;
-            String detail = relPath;
+            String parentDir = CompletionPresentationNormalizer.compactParentDir(relPath);
             CompletionItem ci = new CompletionItem(
                     label,
                     insertText,
-                    detail,
+                    parentDir,
                     isDir ? CompletionItem.Type.FOLDER : CompletionItem.Type.FILE,
                     0
             );
+            if (!parentDir.isEmpty()) {
+                CompletionPresentationNormalizer.applyOrigin(ci, null, parentDir);
+            } else if (!isDir) {
+                String sizeHint = getFileSizeHint(f);
+                if (sizeHint != null && !sizeHint.isEmpty()) {
+                    CompletionPresentationNormalizer.applyOrigin(ci, null, sizeHint);
+                } else {
+                    CompletionPresentationNormalizer.applyKind(ci, "path.file");
+                }
+            } else {
+                CompletionPresentationNormalizer.applyKind(ci, "path.folder");
+            }
             ci.setReplaceLength(prefix.length());
             ci.setSortScore(isDir ? 1500 : 0);
             if (isDir) {

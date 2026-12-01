@@ -887,7 +887,13 @@ public final class TsLspServer implements LspServer {
                 for (Map.Entry<String, List<CompletionItem>> entry : depExports.entrySet()) {
                     for (CompletionItem ci : entry.getValue()) {
                         if (word.equals(ci.getLabel())) {
-                            String sig = ci.getDetail() != null ? ci.getDetail() : word;
+                            String docSig = ci.getDocumentation();
+                            String inlineSig = ci.getLabelDetails() != null ? ci.getLabelDetails().detail : null;
+                            String sig = (docSig != null && !docSig.isEmpty())
+                                    ? docSig
+                                    : ((inlineSig != null && !inlineSig.isEmpty())
+                                            ? inlineSig
+                                            : (ci.getDetail() != null ? ci.getDetail() : word));
                             String md = "```typescript\n(" + entry.getKey() + " declaration) " + word + ": " + sig + "\n```";
                             return new Hover(MarkupContent.markdown(md), null);
                         }

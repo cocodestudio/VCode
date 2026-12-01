@@ -67,17 +67,18 @@ public class ProjectSymbolIndexTest {
         for (CompletionItem item : members) {
             if ("accelerate".equals(item.getLabel())) {
                 foundAccelerate = true;
-                assertEquals("Car method", item.getDetail());
+                assertEquals("Car", item.getDetail());
+                assertEquals("()", item.getLabelDetails().detail);
                 assertEquals(CompletionItem.Type.FUNCTION, item.getType());
             }
             if ("speed".equals(item.getLabel())) {
                 foundSpeed = true;
-                assertEquals("Car property", item.getDetail());
+                assertEquals("Car", item.getDetail());
                 assertEquals(CompletionItem.Type.VALUE, item.getType());
             }
             if ("brand".equals(item.getLabel())) {
                 foundBrand = true;
-                assertEquals("Car property", item.getDetail());
+                assertEquals("Car", item.getDetail());
                 assertEquals(CompletionItem.Type.VALUE, item.getType());
             }
             if ("constructor".equals(item.getLabel())) {

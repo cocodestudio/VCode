@@ -36,7 +36,7 @@ public final class CompletionItem {
     }
 
     public final String label;
-    public final CompletionItemLabelDetails labelDetails;
+    public CompletionItemLabelDetails labelDetails;
     public final CompletionItemKind kind;
     public final List<CompletionItemTag> tags;
     public String detail;
@@ -62,6 +62,7 @@ public final class CompletionItem {
     private boolean snippetChoice = false;
     private boolean isSnippet = false;
     private boolean commitTriggerReRequest = false;
+    private boolean staticMember = false;
     private Type type;
 
     public CompletionItem(String label,
@@ -202,6 +203,7 @@ public final class CompletionItem {
                 other.commitTriggerReRequest, other.type);
         this.initialReplaceLength = other.initialReplaceLength;
         this.initialSortScore = other.initialSortScore;
+        this.staticMember = other.staticMember;
     }
 
     /**
@@ -239,11 +241,13 @@ public final class CompletionItem {
             String editText = overrideEditInsertText != null ? overrideEditInsertText : getEffectiveInsertText();
             resolvedEdit = new TextEdit(snapshot.toRange(startOff, endOff), editText);
         }
-        return toBuilder()
+        CompletionItem built = toBuilder()
                 .setKind(effectiveKind)
                 .setFilterText(effectiveFilter)
                 .setTextEdit(resolvedEdit)
                 .build();
+        built.setStaticMember(staticMember);
+        return built;
     }
 
     @NonNull
@@ -254,6 +258,10 @@ public final class CompletionItem {
     @Nullable
     public CompletionItemLabelDetails getLabelDetails() {
         return labelDetails;
+    }
+
+    public void setLabelDetails(@Nullable CompletionItemLabelDetails labelDetails) {
+        this.labelDetails = labelDetails;
     }
 
     @NonNull
@@ -385,6 +393,14 @@ public final class CompletionItem {
         this.commitTriggerReRequest = commitTriggerReRequest;
     }
 
+    public boolean isStaticMember() {
+        return staticMember;
+    }
+
+    public void setStaticMember(boolean staticMember) {
+        this.staticMember = staticMember;
+    }
+
     public int getCursorOffset() {
         return cursorOffset;
     }
@@ -484,7 +500,7 @@ public final class CompletionItem {
     }
 
     private int computeDefaultProximityBoost() {
-        if (autoImportPath != null || (detail != null && detail.startsWith("Auto-import"))) {
+        if (autoImportPath != null || (detail != null && (detail.startsWith("Auto-import") || detail.startsWith("+ ")))) {
             return 40;
         }
         if (getType() == Type.SNIPPET) {
@@ -492,21 +508,26 @@ public final class CompletionItem {
         }
         if (detail != null) {
             if (detail.equals("Local Variable") || detail.equals("Parameter")
-                    || detail.contains("member") || detail.equals("Property")) {
+                    || detail.contains("member") || detail.equals("Property")
+                    || detail.equals("local") || detail.equals("param") || detail.equals("prop")
+                    || detail.equals("method")) {
                 return 140;
             }
             if (detail.equals("Variable") || detail.equals("Function")
                     || detail.equals("Global Variable") || detail.equals("Class")
-                    || detail.equals("Export") || detail.equals("Interface")) {
+                    || detail.equals("Export") || detail.equals("Interface")
+                    || detail.equals("var") || detail.equals("fn") || detail.equals("global")
+                    || detail.equals("class") || detail.equals("export") || detail.equals("interface")) {
                 return 120;
             }
             if (detail.contains("CSS Class") || detail.contains("CSS ID")
                     || detail.contains("CSS Variable") || detail.contains("HTML ID")
                     || detail.contains("HTML Class") || detail.contains("Linked Script")
-                    || detail.contains("DOM") || detail.contains("Web API")) {
+                    || detail.contains("DOM") || detail.contains("Web API")
+                    || detail.equals("id") || detail.equals("css")) {
                 return 100;
             }
-            if (detail.equals("Word")) {
+            if (detail.equalsIgnoreCase("Word")) {
                 return 10;
             }
         }
@@ -582,9 +603,12 @@ public final class CompletionItem {
                 return Type.FUNCTION;
             case PROPERTY:
                 if (detail != null) {
-                    if (detail.contains("JSON")) return Type.JSON_KEY;
-                    if (detail.contains("Attribute")) return Type.ATTRIBUTE;
-                    if (detail.contains("Property") || detail.contains("CSS")) return Type.CSS_PROPERTY;
+                    if (detail.contains("JSON") || "key".equals(detail)) return Type.JSON_KEY;
+                    if (detail.contains("Attribute") || "attr".equals(detail)
+                            || "bool attr".equals(detail) || "global attr".equals(detail)
+                            || "event".equals(detail)) return Type.ATTRIBUTE;
+                    if (detail.contains("Property") || detail.contains("CSS")
+                            || "property".equals(detail) || "var".equals(detail)) return Type.CSS_PROPERTY;
                 }
                 return Type.VALUE;
             case FIELD:
@@ -596,7 +620,8 @@ public final class CompletionItem {
             case UNIT:
                 return Type.VALUE;
             case CLASS:
-                if (detail != null && (detail.contains("Tag") || detail.contains("HTML") || detail.contains("Element"))) {
+                if (detail != null && (detail.contains("Tag") || detail.contains("HTML")
+                        || detail.contains("Element") || "tag".equals(detail) || "close".equals(detail))) {
                     return Type.TAG;
                 }
                 return Type.VALUE;

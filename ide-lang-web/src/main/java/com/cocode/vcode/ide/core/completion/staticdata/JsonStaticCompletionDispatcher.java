@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -172,8 +173,14 @@ public final class JsonStaticCompletionDispatcher {
     }
 
     private static CompletionItem buildFromStaticItem(StaticCompletionItem k) {
-        return new CompletionItem(k.label, k.insertText, k.detail,
+        CompletionItem ci = new CompletionItem(k.label, k.insertText, "",
                 CompletionItem.Type.SNIPPET, 0);
+        CompletionPresentationNormalizer.applyKind(ci,
+                k.label != null && k.label.startsWith("key:") ? "json.key" : "snippet");
+        if (k.detail != null && !k.detail.isEmpty()) {
+            ci.setDocumentation(k.detail);
+        }
+        return ci;
     }
 
     public enum Position {

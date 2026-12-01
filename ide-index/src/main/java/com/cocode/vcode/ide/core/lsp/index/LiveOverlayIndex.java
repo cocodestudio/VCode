@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.platform.VfsUri;
@@ -563,10 +564,10 @@ final class LiveOverlayIndex {
     }
 
     void rebuildInMemorySelectorLists() {
-        this.cssClassItems = buildItemListFromSets(fileCssClasses, "CSS Class", CompletionItem.Type.CSS_VALUE);
-        this.cssIdItems = buildItemListFromSets(fileCssIds, "CSS ID", CompletionItem.Type.CSS_VALUE);
-        this.htmlIdItems = buildItemListFromSets(fileHtmlIds, "HTML ID", CompletionItem.Type.VALUE);
-        this.htmlClassItems = buildItemListFromSets(fileHtmlClasses, "HTML Class", CompletionItem.Type.VALUE);
+        this.cssClassItems = buildItemListFromSets(fileCssClasses, "css.class", CompletionItem.Type.CSS_VALUE);
+        this.cssIdItems = buildItemListFromSets(fileCssIds, "css.id", CompletionItem.Type.CSS_VALUE);
+        this.htmlIdItems = buildItemListFromSets(fileHtmlIds, "html.id", CompletionItem.Type.VALUE);
+        this.htmlClassItems = buildItemListFromSets(fileHtmlClasses, "html.class", CompletionItem.Type.VALUE);
 
         Map<String, String> allCssVars = new LinkedHashMap<>();
         for (Map<String, String> map : fileCssVariables.values()) {
@@ -575,14 +576,24 @@ final class LiveOverlayIndex {
         List<CompletionItem> newVars = new ArrayList<>(allCssVars.size());
         for (Map.Entry<String, String> v : allCssVars.entrySet()) {
             String val = v.getValue();
-            newVars.add(new CompletionItem(v.getKey(), v.getKey(),
-                    (val != null && !val.isEmpty()) ? val : "CSS Variable", CompletionItem.Type.CSS_PROPERTY, 0));
+            CompletionItem varItem = new CompletionItem(v.getKey(), v.getKey(),
+                    (val != null && !val.isEmpty()) ? val : "var", CompletionItem.Type.CSS_PROPERTY, 0);
+            if (val != null && !val.isEmpty()) {
+                Integer parsed = com.cocode.vcode.ide.utils.ColorParser.parse(val);
+                if (parsed != null) {
+                    varItem.setCustomColor(parsed);
+                }
+                CompletionPresentationNormalizer.applyOrigin(varItem, null, val);
+            } else {
+                CompletionPresentationNormalizer.applyKind(varItem, "css.customProperty");
+            }
+            newVars.add(varItem);
         }
         this.cssVariableItems = Collections.unmodifiableList(newVars);
     }
 
     private static List<CompletionItem> buildItemListFromSets(Map<String, Set<String>> source,
-                                                            String detail,
+                                                            String kindKey,
                                                             CompletionItem.Type type) {
         Set<String> all = new LinkedHashSet<>();
         for (Set<String> set : source.values()) {
@@ -590,7 +601,8 @@ final class LiveOverlayIndex {
         }
         List<CompletionItem> items = new ArrayList<>(all.size());
         for (String name : all) {
-            items.add(new CompletionItem(name, name, detail, type, 0));
+            items.add(CompletionPresentationNormalizer.applyKind(
+                    new CompletionItem(name, name, "", type, 0), kindKey));
         }
         return Collections.unmodifiableList(items);
     }
@@ -612,10 +624,10 @@ final class LiveOverlayIndex {
                                 @NonNull List<IndexSymbolEntry> allSegmentEntries,
                                 @Nullable String projectRoot,
                                 @NonNull IndexCatalog catalog) {
-        this.cssClassItems = buildItems(cssClasses, "CSS Class", CompletionItem.Type.CSS_VALUE);
-        this.cssIdItems = buildItems(cssIds, "CSS ID", CompletionItem.Type.CSS_VALUE);
-        this.htmlIdItems = buildItems(htmlIds, "HTML ID", CompletionItem.Type.VALUE);
-        this.htmlClassItems = buildItems(htmlClasses, "HTML Class", CompletionItem.Type.VALUE);
+        this.cssClassItems = buildItems(cssClasses, "css.class", CompletionItem.Type.CSS_VALUE);
+        this.cssIdItems = buildItems(cssIds, "css.id", CompletionItem.Type.CSS_VALUE);
+        this.htmlIdItems = buildItems(htmlIds, "html.id", CompletionItem.Type.VALUE);
+        this.htmlClassItems = buildItems(htmlClasses, "html.class", CompletionItem.Type.VALUE);
 
         jsFileExports.clear();
         jsFileExports.putAll(exportsMap);
@@ -634,10 +646,10 @@ final class LiveOverlayIndex {
         }
     }
 
-    private static List<CompletionItem> buildItems(Set<String> names, String detail, CompletionItem.Type type) {
+    private static List<CompletionItem> buildItems(Set<String> names, String kindKey, CompletionItem.Type type) {
         List<CompletionItem> list = new ArrayList<>(names.size());
         for (String n : names) {
-            list.add(new CompletionItem(n, n, detail, type, 0));
+            list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(n, n, "", type, 0), kindKey));
         }
         return Collections.unmodifiableList(list);
     }

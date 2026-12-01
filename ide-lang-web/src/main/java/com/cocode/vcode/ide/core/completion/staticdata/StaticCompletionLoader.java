@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.core.completion.staticdata;
 import com.cocode.vcode.ide.core.language.css.CssDefinitions;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
+import com.cocode.vcode.ide.utils.ColorParser;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -52,7 +54,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 7;
+    private static final int BINARY_CACHE_VERSION = 8;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -249,9 +251,8 @@ public final class StaticCompletionLoader {
                         if (insert != null && insert.contains("|") && !insert.contains("$")) {
                             insert = insert.replace("|", "$0");
                         }
-                        CompletionItem tagItem = new CompletionItem(t.label, insert,
-                                "HTML " + (t.detail == null ? "tag" : t.detail),
-                                CompletionItem.Type.TAG, 0);
+                        CompletionItem tagItem = new CompletionItem(t.label, insert, "", CompletionItem.Type.TAG, 0);
+                        CompletionPresentationNormalizer.applyKind(tagItem, "html.tag");
                         String doc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getElementMarkdown(t.label);
                         if (doc == null || doc.isEmpty()) {
                             doc = StreamingCompletionReader.getLazyDocumentation("html", t.label);
@@ -299,11 +300,13 @@ public final class StaticCompletionLoader {
                         if (t.attributes != null) {
                             for (int j = 0; j < t.attributes.length; j++) {
                                 String attr = t.attributes[j];
-                                String insert = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(attr)
-                                        ? attr : attr + "=\"\"";
-                                attrList.add(0, new CompletionItem(attr, insert,
-                                        (t.detail == null || t.detail.isEmpty()) ? t.label : t.detail,
-                                        CompletionItem.Type.ATTRIBUTE, computeAttrCursorOffset(insert)));
+                                boolean isBool = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(attr);
+                                String insert = isBool ? attr : attr + "=\"\"";
+                                CompletionItem attrItem = new CompletionItem(attr, insert, "",
+                                        CompletionItem.Type.ATTRIBUTE, computeAttrCursorOffset(insert));
+                                CompletionPresentationNormalizer.applyKind(attrItem,
+                                        isBool ? "html.booleanAttribute" : "html.attribute");
+                                attrList.add(0, attrItem);
                             }
                         }
                         map.put(t.label.toLowerCase(), Collections.unmodifiableList(attrList));
@@ -346,7 +349,8 @@ public final class StaticCompletionLoader {
                     List<CompletionItem> list = new ArrayList<>(props.length);
                     for (StaticCompletionItem p : props) {
                         CompletionItem propItem = new CompletionItem(p.label, p.label + ": |;",
-                                p.detail != null ? p.detail : "", CompletionItem.Type.CSS_PROPERTY, 0);
+                                "", CompletionItem.Type.CSS_PROPERTY, 0);
+                        CompletionPresentationNormalizer.applyKind(propItem, "css.property");
                         String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(p.label);
                         if (doc == null || doc.isEmpty()) {
                             doc = StreamingCompletionReader.getLazyDocumentation("css_prop", p.label);
@@ -404,9 +408,10 @@ public final class StaticCompletionLoader {
                     StaticCompletionItem[] tags = getHtmlTags();
                     List<CompletionItem> list = new ArrayList<>(tags.length);
                     for (StaticCompletionItem t : tags) {
-                        list.add(new CompletionItem(t.label, t.label + " ",
-                                (t.detail == null || t.detail.isEmpty()) ? "HTML Element" : t.detail,
-                                CompletionItem.Type.TAG, 0));
+                        CompletionItem tagItem = new CompletionItem(t.label, t.label + " ", "",
+                                CompletionItem.Type.TAG, 0);
+                        CompletionPresentationNormalizer.applyKind(tagItem, "html.tag");
+                        list.add(tagItem);
                     }
                     cssHtmlTagCompletionItemsCache = Collections.unmodifiableList(list);
                 }
@@ -432,9 +437,25 @@ public final class StaticCompletionLoader {
                 if (cssColorCompletionItemsCache == null) {
                     String[] colors = getCssColors();
                     String[] colorFuncs = getCssColorFunctions();
+                    Map<String, String> colorHexMap = getCssSpecification().colorHexMap;
                     List<CompletionItem> list = new ArrayList<>(colors.length + colorFuncs.length);
                     for (String c : colors) {
-                        list.add(new CompletionItem(c, c, "Named color", CompletionItem.Type.CSS_VALUE, 0));
+                        CompletionItem cItem = new CompletionItem(c, c, "", CompletionItem.Type.CSS_VALUE, 0);
+                        String hex = colorHexMap.get(c.toLowerCase(java.util.Locale.ROOT));
+                        if (hex != null && hex.startsWith("#")) {
+                            CompletionPresentationNormalizer.applyOrigin(cItem, null, hex);
+                            Integer parsed = ColorParser.parse(hex);
+                            if (parsed != null) {
+                                cItem.setCustomColor(parsed);
+                            }
+                        } else {
+                            CompletionPresentationNormalizer.applyKind(cItem, "css.color");
+                            Integer parsed = ColorParser.parse(hex != null ? hex : c);
+                            if (parsed != null) {
+                                cItem.setCustomColor(parsed);
+                            }
+                        }
+                        list.add(cItem);
                     }
                     for (String cf : colorFuncs) {
                         String label;
@@ -444,7 +465,9 @@ public final class StaticCompletionLoader {
                         } else {
                             label = cf.replace("|", "");
                         }
-                        list.add(new CompletionItem(label, cf, "Color function", CompletionItem.Type.CSS_VALUE, 0));
+                        CompletionItem cfItem = new CompletionItem(label, cf, "", CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(cfItem, "css.function");
+                        list.add(cfItem);
                     }
                     cssColorCompletionItemsCache = Collections.unmodifiableList(list);
                 }
@@ -478,7 +501,8 @@ public final class StaticCompletionLoader {
                         } else {
                             label = f.replace("|", "");
                         }
-                        CompletionItem funcItem = new CompletionItem(label, f, "CSS Function", CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionItem funcItem = new CompletionItem(label, f, "", CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(funcItem, "css.function");
                         String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
                         if (doc != null && !doc.isEmpty()) {
                             funcItem.setDocumentation(doc);
@@ -509,10 +533,20 @@ public final class StaticCompletionLoader {
                         } else if ("SNIPPET".equalsIgnoreCase(k.type)) {
                             type = CompletionItem.Type.SNIPPET;
                         }
-                        CompletionItem kwItem = new CompletionItem(k.label, insertText, k.detail, type, 0);
+                        CompletionItem kwItem = new CompletionItem(k.label, insertText, "", type, 0);
                         if (type == CompletionItem.Type.SNIPPET || com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.containsSnippetSyntax(insertText)) {
                             kwItem.setSnippet(true);
                             kwItem.setInsertTextFormat(com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);
+                        }
+                        if (type == CompletionItem.Type.KEYWORD) {
+                            CompletionPresentationNormalizer.applyKind(kwItem, "js.keyword");
+                        } else if (type == CompletionItem.Type.BUILTIN) {
+                            CompletionPresentationNormalizer.applyKind(kwItem,
+                                    "Global".equalsIgnoreCase(k.detail) ? "js.global" : "js.builtin");
+                        } else if (type == CompletionItem.Type.SNIPPET) {
+                            CompletionPresentationNormalizer.applyKind(kwItem, "snippet");
+                        } else {
+                            CompletionPresentationNormalizer.applyOrigin(kwItem, null, k.detail);
                         }
                         String doc = com.cocode.vcode.ide.core.language.js.JsDocumentationProvider.resolveIdentifierDoc(k.label, "javascript");
                         if (doc == null || doc.isEmpty()) {
@@ -597,7 +631,12 @@ public final class StaticCompletionLoader {
                                     CompletionItem.Type type = (insertSnippet != null && insertSnippet.contains("$"))
                                             ? CompletionItem.Type.SNIPPET
                                             : CompletionItem.Type.JSON_KEY;
-                                    items.add(new CompletionItem(key, insertSnippet, detail, type, 0));
+                                    CompletionItem item = new CompletionItem(key, insertSnippet, "", type, 0);
+                                    CompletionPresentationNormalizer.applyKind(item, "json.key");
+                                    if (detail != null && !detail.isEmpty()) {
+                                        item.setDocumentation(detail);
+                                    }
+                                    items.add(item);
                                 }
                                 map.put(schemaName, Collections.unmodifiableList(items));
                             }
@@ -1001,11 +1040,14 @@ public final class StaticCompletionLoader {
                         name = String.valueOf(val);
                     }
                     globalAttrs.add(name);
+                    boolean isBool = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(name);
                     if (insertText == null) {
-                        insertText = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(name) ? name : name + "=\"\"";
+                        insertText = isBool ? name : name + "=\"\"";
                     }
-                    CompletionItem gItem = new CompletionItem(name, insertText, desc.isEmpty() ? "HTML Attribute" : desc,
+                    CompletionItem gItem = new CompletionItem(name, insertText, "",
                             CompletionItem.Type.ATTRIBUTE, computeAttrCursorOffset(insertText));
+                    CompletionPresentationNormalizer.applyKind(gItem,
+                            isBool ? "html.booleanAttribute" : "html.globalAttribute");
                     String gDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(null, name);
                     if (gDoc == null || gDoc.isEmpty()) {
                         gDoc = desc;
@@ -1039,8 +1081,9 @@ public final class StaticCompletionLoader {
                     String name = o.optString("name", o.optString("label", ""));
                     String desc = o.optString("description", o.optString("detail", ""));
                     String insertText = o.optString("insertText", name + "=\"\"");
-                    CompletionItem evItem = new CompletionItem(name, insertText, desc, CompletionItem.Type.ATTRIBUTE,
+                    CompletionItem evItem = new CompletionItem(name, insertText, "", CompletionItem.Type.ATTRIBUTE,
                             computeAttrCursorOffset(insertText));
+                    CompletionPresentationNormalizer.applyKind(evItem, "html.eventAttribute");
                     if (!desc.isEmpty()) {
                         evItem.setDocumentation(desc);
                     }
@@ -1059,7 +1102,8 @@ public final class StaticCompletionLoader {
                     String name = o.optString("name", o.optString("label", ""));
                     String desc = o.optString("description", o.optString("detail", ""));
                     String insertText = o.optString("insertText", name);
-                    CompletionItem dtItem = new CompletionItem(name, insertText, desc, CompletionItem.Type.SNIPPET, 0);
+                    CompletionItem dtItem = new CompletionItem(name, insertText, "", CompletionItem.Type.SNIPPET, 0);
+                    CompletionPresentationNormalizer.applyKind(dtItem, "html.doctype");
                     if (!desc.isEmpty()) {
                         dtItem.setDocumentation(desc);
                     }
@@ -1074,7 +1118,8 @@ public final class StaticCompletionLoader {
                     JSONObject o = entArr.getJSONObject(i);
                     String name = o.optString("name", o.optString("label", ""));
                     String desc = o.optString("description", o.optString("detail", ""));
-                    CompletionItem entItem = new CompletionItem(name, name, desc, CompletionItem.Type.VALUE, 0);
+                    CompletionItem entItem = new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(entItem, "html.entity");
                     if (!desc.isEmpty()) {
                         entItem.setDocumentation(desc);
                     }
@@ -1193,14 +1238,18 @@ public final class StaticCompletionLoader {
                     Object elem = arItemArr.get(i);
                     if (elem instanceof JSONObject) {
                         JSONObject o = (JSONObject) elem;
-                        atRuleItems.add(new CompletionItem(
+                        CompletionItem arItem = new CompletionItem(
                                 o.optString("label", ""),
                                 o.optString("insertText", ""),
-                                o.optString("detail", "At-rule"),
-                                CompletionItem.Type.CSS_VALUE, 0));
+                                "",
+                                CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(arItem, "css.atRule");
+                        atRuleItems.add(arItem);
                     } else if (elem instanceof String) {
                         String s = (String) elem;
-                        atRuleItems.add(new CompletionItem(s, s + " ", "At-rule", CompletionItem.Type.CSS_VALUE, 0));
+                        CompletionItem arItem = new CompletionItem(s, s + " ", "", CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(arItem, "css.atRule");
+                        atRuleItems.add(arItem);
                     }
                 }
             }
@@ -1228,14 +1277,23 @@ public final class StaticCompletionLoader {
                     Object elem = pArr.get(i);
                     if (elem instanceof JSONObject) {
                         JSONObject o = (JSONObject) elem;
-                        pseudoItems.add(new CompletionItem(
-                                o.optString("label", ""),
+                        String pLabel = o.optString("label", "");
+                        CompletionItem pItem = new CompletionItem(
+                                pLabel,
                                 o.optString("insertText", ""),
-                                o.optString("detail", ""),
-                                CompletionItem.Type.CSS_VALUE, 0));
+                                "",
+                                CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(pItem,
+                                pLabel.startsWith("::") ? "css.pseudoElement" : "css.pseudoClass");
+                        String rawDoc = o.optString("detail", "");
+                        if (!rawDoc.isEmpty()) pItem.setDocumentation(rawDoc);
+                        pseudoItems.add(pItem);
                     } else if (elem instanceof String) {
                         String s = (String) elem;
-                        pseudoItems.add(new CompletionItem(s, s.startsWith(":") ? s.substring(1) : s, "Pseudo", CompletionItem.Type.CSS_VALUE, 0));
+                        CompletionItem pItem = new CompletionItem(s, s.startsWith(":") ? s.substring(1) : s, "", CompletionItem.Type.CSS_VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(pItem,
+                                s.startsWith("::") ? "css.pseudoElement" : "css.pseudoClass");
+                        pseudoItems.add(pItem);
                     }
                 }
             }
@@ -1772,8 +1830,12 @@ public final class StaticCompletionLoader {
                 String gLabel = dis.readUTF();
                 String gInsert = dis.readUTF();
                 String gDetail = dis.readUTF();
-                globalItems.add(new CompletionItem(gLabel, gInsert, gDetail, CompletionItem.Type.ATTRIBUTE,
-                        computeAttrCursorOffset(gInsert)));
+                CompletionItem gItem = new CompletionItem(gLabel, gInsert, gDetail, CompletionItem.Type.ATTRIBUTE,
+                        computeAttrCursorOffset(gInsert));
+                CompletionPresentationNormalizer.applyKind(gItem,
+                        HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(gLabel)
+                                ? "html.booleanAttribute" : "html.globalAttribute");
+                globalItems.add(gItem);
             }
 
             int evCount = dis.readShort();
@@ -1782,20 +1844,26 @@ public final class StaticCompletionLoader {
                 String evLabel = dis.readUTF();
                 String evInsert = dis.readUTF();
                 String evDetail = dis.readUTF();
-                eventItems.add(new CompletionItem(evLabel, evInsert, evDetail, CompletionItem.Type.ATTRIBUTE,
-                        computeAttrCursorOffset(evInsert)));
+                CompletionItem evItem = new CompletionItem(evLabel, evInsert, evDetail, CompletionItem.Type.ATTRIBUTE,
+                        computeAttrCursorOffset(evInsert));
+                CompletionPresentationNormalizer.applyKind(evItem, "html.eventAttribute");
+                eventItems.add(evItem);
             }
 
             int dtCount = dis.readShort();
             List<CompletionItem> dtItems = new ArrayList<>(dtCount);
             for (int i = 0; i < dtCount; i++) {
-                dtItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.SNIPPET, 0));
+                CompletionItem dtItem = new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.SNIPPET, 0);
+                CompletionPresentationNormalizer.applyKind(dtItem, "html.doctype");
+                dtItems.add(dtItem);
             }
 
             int entCount = dis.readShort();
             List<CompletionItem> entItems = new ArrayList<>(entCount);
             for (int i = 0; i < entCount; i++) {
-                entItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.VALUE, 0));
+                CompletionItem entItem = new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(entItem, "html.entity");
+                entItems.add(entItem);
             }
 
             int valMapCount = dis.readShort();
@@ -1951,13 +2019,19 @@ public final class StaticCompletionLoader {
             int pItemCount = dis.readShort();
             List<CompletionItem> pseudoItems = new ArrayList<>(pItemCount);
             for (int i = 0; i < pItemCount; i++) {
-                pseudoItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0));
+                String pLabel = dis.readUTF();
+                CompletionItem pItem = new CompletionItem(pLabel, dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(pItem,
+                        pLabel.startsWith("::") ? "css.pseudoElement" : "css.pseudoClass");
+                pseudoItems.add(pItem);
             }
 
             int atItemCount = dis.readShort();
             List<CompletionItem> atRuleItems = new ArrayList<>(atItemCount);
             for (int i = 0; i < atItemCount; i++) {
-                atRuleItems.add(new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0));
+                CompletionItem arItem = new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(arItem, "css.atRule");
+                atRuleItems.add(arItem);
             }
 
             int colorCount = dis.readShort();

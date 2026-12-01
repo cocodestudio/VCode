@@ -33,6 +33,8 @@ import com.cocode.vcode.ide.core.lsp.model.ColorPresentation;
 import com.cocode.vcode.ide.core.lsp.model.ColorPresentationParams;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemKind;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
+import com.cocode.vcode.ide.utils.ColorParser;
 import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
@@ -211,21 +213,32 @@ public final class CssLspServer implements LspServer {
             for (SymbolEntry sym : filteredVars) {
                 if (token != null && token.isCancelled()) return Collections.emptyList();
                 if (seenLabels.add(sym.name)) {
-                    String detail = sym.detail != null && !sym.detail.isEmpty() ? sym.detail : "CSS Variable";
+                    String rawVal = sym.detail != null ? sym.detail.trim() : "";
                     MarkupContent docContent = MarkupContent.markdown(
-                            "Custom property: `" + sym.name + ": " + (sym.detail != null ? sym.detail : "") + "`");
+                            "Custom property: `" + sym.name + ": " + rawVal + "`");
                     CompletionItem.Builder vb = CompletionItem.builder(sym.name)
                             .setInsertText(sym.name)
                             .setKind(CompletionItemKind.VARIABLE)
-                            .setDetail(detail)
                             .setDocumentation(docContent)
                             .setReplaceLength(replaceLen)
                             .setProximityBoost(100);
+                    if (!rawVal.isEmpty()) {
+                        Integer parsedColor = ColorParser.parse(rawVal);
+                        if (parsedColor != null) {
+                            vb.setCustomColor(parsedColor);
+                        }
+                    }
                     if (replaceLen > 0) {
                         int startOff = Math.max(0, flatOffset - replaceLen);
                         vb.setTextEdit(new TextEdit(doc.toRange(startOff, flatOffset), sym.name));
                     }
-                    items.add(vb.build());
+                    CompletionItem built = vb.build();
+                    if (!rawVal.isEmpty()) {
+                        CompletionPresentationNormalizer.applyOrigin(built, null, rawVal);
+                    } else {
+                        CompletionPresentationNormalizer.applyKind(built, "css.customProperty");
+                    }
+                    items.add(built);
                 }
             }
 

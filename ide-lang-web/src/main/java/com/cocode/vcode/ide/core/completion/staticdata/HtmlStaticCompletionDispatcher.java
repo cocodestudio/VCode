@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -231,9 +232,8 @@ public final class HtmlStaticCompletionDispatcher {
                 cursorOffset = pipe;
                 insert = insert.substring(0, pipe) + insert.substring(pipe + 1);
             }
-            CompletionItem tagItem = new CompletionItem(t.label, insert,
-                    "HTML " + (t.detail == null ? "tag" : t.detail),
-                    CompletionItem.Type.TAG, cursorOffset);
+            CompletionItem tagItem = new CompletionItem(t.label, insert, "", CompletionItem.Type.TAG, cursorOffset);
+            CompletionPresentationNormalizer.applyKind(tagItem, "html.tag");
             String doc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getElementMarkdown(t.label);
             if (doc == null || doc.isEmpty()) {
                 doc = StreamingCompletionReader.getLazyDocumentation("html", t.label);
@@ -254,9 +254,11 @@ public final class HtmlStaticCompletionDispatcher {
                     if (def != null) {
                         attrItem = new CompletionItem(def);
                     } else if (BOOLEAN_ATTRS.contains(a.toLowerCase())) {
-                        attrItem = new CompletionItem(a, a, "Boolean attribute", CompletionItem.Type.ATTRIBUTE, 0);
+                        attrItem = new CompletionItem(a, a, "", CompletionItem.Type.ATTRIBUTE, 0);
+                        CompletionPresentationNormalizer.applyKind(attrItem, "html.booleanAttribute");
                     } else {
-                        attrItem = new CompletionItem(a, a + "=\"\"", "Attribute", CompletionItem.Type.ATTRIBUTE, a.length() + 2);
+                        attrItem = new CompletionItem(a, a + "=\"\"", "", CompletionItem.Type.ATTRIBUTE, a.length() + 2);
+                        CompletionPresentationNormalizer.applyKind(attrItem, "html.attribute");
                     }
                     String aDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(t.label, a);
                     if (aDoc == null || aDoc.isEmpty()) {
@@ -285,7 +287,8 @@ public final class HtmlStaticCompletionDispatcher {
                 boolean isBool = BOOLEAN_ATTRS.contains(a.toLowerCase());
                 String insert = isBool ? a : a + "=\"\"";
                 int cursorOffset = isBool ? 0 : a.length() + 2;
-                CompletionItem gItem = new CompletionItem(a, insert, "Global attribute", CompletionItem.Type.ATTRIBUTE, cursorOffset);
+                CompletionItem gItem = new CompletionItem(a, insert, "", CompletionItem.Type.ATTRIBUTE, cursorOffset);
+                CompletionPresentationNormalizer.applyKind(gItem, "html.globalAttribute");
                 String gDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(null, a);
                 if (gDoc == null || gDoc.isEmpty()) {
                     gDoc = StreamingCompletionReader.getLazyDocumentation("html_attr", a);
@@ -300,7 +303,8 @@ public final class HtmlStaticCompletionDispatcher {
 
         List<CompletionItem> prefixes = new ArrayList<>();
         for (String p : StaticCompletionLoader.getHtmlGlobalAttributePrefixes()) {
-            CompletionItem pfxItem = new CompletionItem(p, p + "=\"\"", "Global attribute prefix", CompletionItem.Type.ATTRIBUTE, p.length() + 2);
+            CompletionItem pfxItem = new CompletionItem(p, p + "=\"\"", "", CompletionItem.Type.ATTRIBUTE, p.length() + 2);
+            CompletionPresentationNormalizer.applyKind(pfxItem, "html.globalAttribute");
             pfxItem.setDocumentation("Custom or ARIA HTML attribute prefix (" + p + ")");
             prefixes.add(pfxItem);
         }

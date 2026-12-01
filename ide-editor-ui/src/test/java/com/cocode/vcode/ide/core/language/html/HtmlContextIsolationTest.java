@@ -89,7 +89,7 @@ public class HtmlContextIsolationTest {
             assertFalse("Attributes forbidden in closing tag position: " + item.getLabel(),
                     item.getLabel().equals("class"));
             assertFalse("Emmet expansion forbidden in closing tag position: " + item.getLabel(),
-                    item.getDetail() != null && item.getDetail().contains("Emmet"));
+                    item.getDetail() != null && item.getDetail().equalsIgnoreCase("emmet"));
         }
     }
 
@@ -102,7 +102,7 @@ public class HtmlContextIsolationTest {
         assertFalse(items.isEmpty());
         boolean hasEmmet = false;
         for (CompletionItem item : items) {
-            if (item.getDetail() != null && item.getDetail().contains("Emmet")) {
+            if (item.getDetail() != null && item.getDetail().equalsIgnoreCase("emmet")) {
                 hasEmmet = true;
                 break;
             }

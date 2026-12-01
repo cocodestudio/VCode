@@ -13,6 +13,7 @@ import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.io.File;
@@ -246,8 +247,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                                 CompletionItem ci = new CompletionItem(
                                         "</" + unclosedTag + ">",
                                         "</" + unclosedTag + ">",
-                                        "Close tag <" + unclosedTag + ">",
+                                        "",
                                         CompletionItem.Type.TAG, 0);
+                                CompletionPresentationNormalizer.applyKind(ci, "html.closeTag");
                                 ci.setReplaceLength(2 + afterSlash.length());
                                 result.add(ci);
                             }
@@ -362,8 +364,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                         if (!ctx.isQuotedAttributeValue && lastSpace == -1) {
                             insertText = "\"" + v + "\"";
                         }
-                        CompletionItem ci = new CompletionItem(v, insertText, attrName + " value",
+                        CompletionItem ci = new CompletionItem(v, insertText, "",
                                 CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyOrigin(ci, null, attrName);
                         ci.setReplaceLength(filterWord.length());
                         valItems.add(ci);
                     }
@@ -432,7 +435,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
 
                 if (isComplex) {
                     CompletionItem emmetItem = new CompletionItem(emmetAbbr, expanded,
-                            "Emmet Abbreviation", CompletionItem.Type.SNIPPET, 0);
+                            "", CompletionItem.Type.SNIPPET, 0);
+                    CompletionPresentationNormalizer.applyKind(emmetItem, "emmet");
                     emmetItem.setReplaceLength(emmetAbbr.length());
 
                     if (cursorPos < fullText.length()) {
@@ -463,7 +467,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     String expanded = EmmetParser.expandHtml(candidateAbbr, htmlBoilerplate);
                     if (expanded != null) {
                         CompletionItem emmetItem = new CompletionItem(candidateAbbr, expanded,
-                                "Emmet Abbreviation", CompletionItem.Type.SNIPPET, 0);
+                                "", CompletionItem.Type.SNIPPET, 0);
+                        CompletionPresentationNormalizer.applyKind(emmetItem, "emmet");
                         emmetItem.setReplaceLength(prefix.length() + 1 + inside.length());
                         int replaceAfter = (cursorPos < fullText.length() && fullText.charAt(cursorPos) == '}') ? 1 : 0;
                         emmetItem.setReplaceAfterLength(replaceAfter);
@@ -486,7 +491,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     String expanded = EmmetParser.expandHtml(candidateAbbr, htmlBoilerplate);
                     if (expanded != null) {
                         CompletionItem emmetItem = new CompletionItem(candidateAbbr, expanded,
-                                "Emmet Abbreviation", CompletionItem.Type.SNIPPET, 0);
+                                "", CompletionItem.Type.SNIPPET, 0);
+                        CompletionPresentationNormalizer.applyKind(emmetItem, "emmet");
                         emmetItem.setReplaceLength(prefix.length() + 1 + inside.length());
                         int replaceAfter = (cursorPos < fullText.length() && fullText.charAt(cursorPos) == ']') ? 1 : 0;
                         emmetItem.setReplaceAfterLength(replaceAfter);

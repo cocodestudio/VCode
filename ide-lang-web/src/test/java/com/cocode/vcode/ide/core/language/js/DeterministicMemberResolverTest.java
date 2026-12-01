@@ -230,12 +230,13 @@ public class DeterministicMemberResolverTest {
         }
 
         assertNotNull("Dynamic property 'name' should be suggested", nameItem);
-        assertEquals("Dynamic Property", nameItem.getDetail());
+        assertEquals("prop", nameItem.getDetail());
         assertEquals(CompletionItem.Type.VALUE, nameItem.getType());
         assertEquals(140, nameItem.getProximityBoost());
 
         assertNotNull("Dynamic method 'calculateScore' should be suggested", scoreItem);
-        assertEquals("Dynamic Property", scoreItem.getDetail());
+        assertEquals("method", scoreItem.getDetail());
+        assertEquals("()", scoreItem.getLabelDetails().detail);
         assertEquals(CompletionItem.Type.FUNCTION, scoreItem.getType());
         assertEquals(140, scoreItem.getProximityBoost());
     }

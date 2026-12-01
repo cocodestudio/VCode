@@ -15,6 +15,7 @@ import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.lsp.resolution.PackageManifestCache;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -153,6 +154,12 @@ public final class JsImportCompletionProvider {
         for (CompletionItem e : exports) {
             if (!used.contains(e.getEffectiveInsertText()) && !used.contains(e.getLabel())) {
                 CompletionItem copy = new CompletionItem(e.getLabel(), e.getLabel(), e.getDetail(), e.getType(), 0, e.getSourceUri());
+                if (e.labelDetails != null) {
+                    copy.setLabelDetails(e.labelDetails);
+                }
+                if (e.getDocumentation() != null) {
+                    copy.setDocumentation(e.getDocumentation());
+                }
                 copy.setReplaceLength(exportReplaceLen);
                 filtered.add(copy);
             }
@@ -184,7 +191,8 @@ public final class JsImportCompletionProvider {
                             for (IndexSymbolEntry entry : jsExports) {
                                 String name = entry.getName();
                                 if (name != null && !name.isEmpty() && seen.add(name)) {
-                                    CompletionItem expItem = new CompletionItem(name, name, "Export", CompletionItem.Type.FUNCTION, 0, loc.uri);
+                                    CompletionItem expItem = new CompletionItem(name, name, "", CompletionItem.Type.FUNCTION, 0, loc.uri);
+                                    CompletionPresentationNormalizer.applyPathOrigin(expItem, null, relPath);
                                     if (entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
                                         expItem.setDocumentation(entry.getDocSummary());
                                     }
@@ -196,7 +204,8 @@ public final class JsImportCompletionProvider {
                             for (IndexSymbolEntry entry : tsTypes) {
                                 String name = entry.getName();
                                 if (name != null && !name.isEmpty() && seen.add(name)) {
-                                    CompletionItem typItem = new CompletionItem(name, name, "Type", CompletionItem.Type.KEYWORD, 0, loc.uri);
+                                    CompletionItem typItem = new CompletionItem(name, name, "", CompletionItem.Type.KEYWORD, 0, loc.uri);
+                                    CompletionPresentationNormalizer.applyPathOrigin(typItem, null, relPath);
                                     if (entry.getDocSummary() != null && !entry.getDocSummary().isEmpty()) {
                                         typItem.setDocumentation(entry.getDocSummary());
                                     }
@@ -246,7 +255,8 @@ public final class JsImportCompletionProvider {
             for (int i = 0; i < exportTable.count; i++) {
                 String name = exportTable.exportName[i];
                 if (name != null && !name.isEmpty()) {
-                    exports.add(new CompletionItem(name, name, "Export", CompletionItem.Type.VALUE, 0, loc.uri));
+                    exports.add(CompletionPresentationNormalizer.applyKind(
+                            new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0, loc.uri), "js.export"));
                 }
             }
             return exports;
@@ -262,7 +272,8 @@ public final class JsImportCompletionProvider {
                         CompletionItem.Type type = (cType == JsSyntaxTree.N_FUNC_DECL || cType == JsSyntaxTree.N_ARROW_FUNC)
                                 ? CompletionItem.Type.FUNCTION
                                 : (cType == JsSyntaxTree.N_CLASS_DECL ? CompletionItem.Type.KEYWORD : CompletionItem.Type.VALUE);
-                        exports.add(new CompletionItem(name, name, "Export", type, 0, loc.uri));
+                        exports.add(CompletionPresentationNormalizer.applyKind(
+                                new CompletionItem(name, name, "", type, 0, loc.uri), "js.export"));
                     }
                 }
             }
@@ -278,7 +289,14 @@ public final class JsImportCompletionProvider {
             if (label != null && label.endsWith("()")) {
                 label = label.substring(0, label.length() - 2);
             }
-            cleaned.add(new CompletionItem(label, label, it.getDetail(), it.getType(), it.getCursorOffset(), it.getSourceUri()));
+            CompletionItem copy = new CompletionItem(label, label, it.getDetail(), it.getType(), it.getCursorOffset(), it.getSourceUri());
+            if (it.labelDetails != null) {
+                copy.setLabelDetails(it.labelDetails);
+            }
+            if (it.getDocumentation() != null) {
+                copy.setDocumentation(it.getDocumentation());
+            }
+            cleaned.add(copy);
         }
         return cleaned;
     }
@@ -293,7 +311,13 @@ public final class JsImportCompletionProvider {
                         && ref.sourceUri.equals(currentFile.getAbsolutePath())) {
                     continue;
                 }
-                out.add(new CompletionItem(ref.name, ref.name, "Export", CompletionItem.Type.VALUE, 0, ref.sourceUri));
+                CompletionItem item = new CompletionItem(ref.name, ref.name, "", CompletionItem.Type.VALUE, 0, ref.sourceUri);
+                if (ref.sourceUri != null && !ref.sourceUri.isEmpty()) {
+                    CompletionPresentationNormalizer.applyPathOrigin(item, null, new File(ref.sourceUri).getName());
+                } else {
+                    CompletionPresentationNormalizer.applyKind(item, "js.export");
+                }
+                out.add(item);
             }
         }
         Map<String, List<CompletionItem>> depExports = WorkspaceIndex.getInstance().getDependencyExports();
@@ -333,7 +357,8 @@ public final class JsImportCompletionProvider {
                 if (mod.startsWith(pkgPrefix + "/")) {
                     String subName = mod.substring(pkgPrefix.length() + 1);
                     if ((subFilter.isEmpty() || subName.toLowerCase(Locale.ROOT).startsWith(subFilter)) && seen.add(subName)) {
-                        CompletionItem ci = new CompletionItem(subName, subName, "Node.js Built-in", CompletionItem.Type.BUILTIN, 0);
+                        CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                                new CompletionItem(subName, subName, "", CompletionItem.Type.BUILTIN, 0), "node.builtin");
                         ci.setReplaceLength(subFilter.length());
                         items.add(ci);
                     }
@@ -351,7 +376,8 @@ public final class JsImportCompletionProvider {
                             if (!subFilter.isEmpty() && !name.toLowerCase(Locale.ROOT).startsWith(subFilter)) continue;
                             if (f.isDirectory()) {
                                 if (seen.add(name + "/")) {
-                                    CompletionItem ci = new CompletionItem(name + "/", name + "/", "Directory", CompletionItem.Type.FOLDER, 0);
+                                    CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                                            new CompletionItem(name + "/", name + "/", "", CompletionItem.Type.FOLDER, 0), "path.folder");
                                     ci.setReplaceLength(subFilter.length());
                                     items.add(ci);
                                 }
@@ -361,7 +387,8 @@ public final class JsImportCompletionProvider {
                                     cleanName = cleanName.substring(0, cleanName.lastIndexOf('.'));
                                 }
                                 if (seen.add(cleanName)) {
-                                    CompletionItem ci = new CompletionItem(cleanName, cleanName, "Module", CompletionItem.Type.FILE, 0);
+                                    CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                                            new CompletionItem(cleanName, cleanName, "", CompletionItem.Type.FILE, 0), "js.module");
                                     ci.setReplaceLength(subFilter.length());
                                     items.add(ci);
                                 }
@@ -382,8 +409,9 @@ public final class JsImportCompletionProvider {
                 if (pkgName == null || pkgName.isEmpty()) continue;
                 if ((lowerTyped.isEmpty() || pkgName.toLowerCase(Locale.ROOT).startsWith(lowerTyped)) && seen.add(pkgName)) {
                     String ver = PackageManifestCache.getInstance().getPackageVersion(projectRoot, pkgName);
-                    String detail = (ver != null && !ver.isEmpty()) ? "npm: " + ver : "npm package";
-                    CompletionItem ci = new CompletionItem(pkgName, pkgName, detail, CompletionItem.Type.BUILTIN, 0);
+                    CompletionItem ci = new CompletionItem(pkgName, pkgName, "", CompletionItem.Type.BUILTIN, 0);
+                    CompletionPresentationNormalizer.applyInlineAndKind(
+                            ci, (ver != null && !ver.isEmpty()) ? ver : null, "npm.package");
                     ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
                     items.add(ci);
                 }
@@ -394,7 +422,8 @@ public final class JsImportCompletionProvider {
             if ((mod.indexOf('/') == -1 || (!lowerTyped.isEmpty() && mod.toLowerCase(Locale.ROOT).startsWith(lowerTyped)))
                     && (lowerTyped.isEmpty() || mod.toLowerCase(Locale.ROOT).startsWith(lowerTyped))
                     && seen.add(mod)) {
-                CompletionItem ci = new CompletionItem(mod, mod, "Node.js Built-in", CompletionItem.Type.BUILTIN, 0);
+                CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                        new CompletionItem(mod, mod, "", CompletionItem.Type.BUILTIN, 0), "node.builtin");
                 ci.setReplaceLength(typedPath != null ? typedPath.length() : 0);
                 items.add(ci);
             }
@@ -449,7 +478,8 @@ public final class JsImportCompletionProvider {
             }
 
             if (seen.add(rel)) {
-                CompletionItem item = new CompletionItem(rel, rel, "Module", CompletionItem.Type.FILE, 0);
+                CompletionItem item = CompletionPresentationNormalizer.applyKind(
+                        new CompletionItem(rel, rel, "", CompletionItem.Type.FILE, 0), "js.module");
                 item.setReplaceLength(query.length());
                 results.add(item);
             }

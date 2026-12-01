@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.snippet;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import java.util.Objects;
 
 /**
@@ -61,7 +62,12 @@ public class TextMateSnippet {
     @NonNull
     public CompletionItem toCompletionItem() {
         String label = (name != null && !name.isEmpty()) ? name : prefix;
-        CompletionItem item = new CompletionItem(label, body, description, CompletionItem.Type.SNIPPET, 0);
+        CompletionItem item = new CompletionItem(label, body, "", CompletionItem.Type.SNIPPET, 0);
+        String inlinePrefix = (prefix != null && !prefix.isEmpty() && !prefix.equalsIgnoreCase(label)) ? prefix : null;
+        CompletionPresentationNormalizer.applyInlineAndKind(item, inlinePrefix, "snippet");
+        if (description != null && !description.isEmpty()) {
+            item.setDocumentation(description);
+        }
         item.setFilterText(prefix);
         item.setSnippet(true);
         item.setInsertTextFormat(com.cocode.vcode.ide.core.lsp.model.InsertTextFormat.SNIPPET);

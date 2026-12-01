@@ -13,6 +13,8 @@ import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
+import com.cocode.vcode.ide.utils.ColorParser;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -170,9 +172,27 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 while (i < len && Character.isWhitespace(text.charAt(i))) i++;
                 if (i < len && text.charAt(i) == ':' && end > start + 2) {
                     String prop = text.substring(start, end);
+                    int valStart = i + 1;
+                    int valEnd = valStart;
+                    while (valEnd < len) {
+                        char vc = text.charAt(valEnd);
+                        if (vc == ';' || vc == '}' || vc == '\n' || vc == '\r') break;
+                        valEnd++;
+                    }
+                    String val = text.substring(valStart, valEnd).trim();
                     if (seen.add(prop)) {
-                        cachedCustomProps.add(new CompletionItem(prop, prop, "Custom property",
-                                CompletionItem.Type.CSS_PROPERTY, 0));
+                        CompletionItem varItem = new CompletionItem(prop, prop, "",
+                                CompletionItem.Type.CSS_PROPERTY, 0);
+                        if (!val.isEmpty()) {
+                            CompletionPresentationNormalizer.applyOrigin(varItem, null, val);
+                            Integer parsedColor = ColorParser.parse(val);
+                            if (parsedColor != null) {
+                                varItem.setCustomColor(parsedColor);
+                            }
+                        } else {
+                            CompletionPresentationNormalizer.applyKind(varItem, "css.customProperty");
+                        }
+                        cachedCustomProps.add(varItem);
                     }
                 }
             } else {
@@ -195,10 +215,14 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         CssSymbolIndexExtractor.extractSelectorsFromCssText(text, classNames, cssIds);
 
         for (String c : classNames) {
-            cachedDocClasses.add(new CompletionItem("." + c, "." + c, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem item = new CompletionItem("." + c, "." + c, "", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyKind(item, "css.class");
+            cachedDocClasses.add(item);
         }
         for (String id : cssIds) {
-            cachedDocIds.add(new CompletionItem("#" + id, "#" + id, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
+            CompletionItem item = new CompletionItem("#" + id, "#" + id, "", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyKind(item, "css.id");
+            cachedDocIds.add(item);
         }
     }
 
@@ -338,16 +362,12 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         List<CompletionItem> filtered = fuzzyFilter(CssDefinitions.PSEUDO_ITEMS, query);
         List<CompletionItem> out = new ArrayList<>(filtered.size());
         for (CompletionItem ci : filtered) {
-            CompletionItem copy;
+            CompletionItem copy = new CompletionItem(ci);
             if (hasTwoColons) {
                 String rawName = ci.getLabel().replaceAll("^:+", "");
-                copy = new CompletionItem(ci.getLabel(), rawName, ci.getDetail(), ci.getType(), ci.getCursorOffset());
-            } else if (hasPrecedingColon) {
-                copy = new CompletionItem(ci.getLabel(), ci.getEffectiveInsertText(), ci.getDetail(), ci.getType(), ci.getCursorOffset());
-            } else if (word.startsWith(":")) {
-                copy = new CompletionItem(ci.getLabel(), ci.getLabel(), ci.getDetail(), ci.getType(), ci.getCursorOffset());
-            } else {
-                copy = new CompletionItem(ci.getLabel(), ci.getLabel(), ci.getDetail(), ci.getType(), ci.getCursorOffset());
+                copy = copy.toBuilder().setInsertText(rawName).build();
+            } else if (!hasPrecedingColon) {
+                copy = copy.toBuilder().setInsertText(ci.getLabel()).build();
             }
             copy.setReplaceLength(word.length());
             out.add(copy);
@@ -487,7 +507,11 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         if (vals != null) {
             for (String v : vals) {
                 if (seen.add(v)) {
-                    CompletionItem item = new CompletionItem(v, v, propertyName, CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(v, v, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyOrigin(item, null,
+                            (propertyName != null && !propertyName.isEmpty())
+                                    ? propertyName
+                                    : CompletionPresentationNormalizer.formatKindLabel("css.value"));
                     item.setProximityBoost(120);
                     items.add(item);
                 }
@@ -499,7 +523,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         if (p.contains("radius")) {
             for (String r : BORDER_RADII) {
                 if (seen.add(r)) {
-                    CompletionItem item = new CompletionItem(r, r, "Radius", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(r, r, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.value");
                     item.setProximityBoost(120);
                     items.add(item);
                 }
@@ -507,7 +532,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         } else if (p.endsWith("-style")) {
             for (String s : BORDER_STYLES) {
                 if (seen.add(s)) {
-                    CompletionItem item = new CompletionItem(s, s, "Border style", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(s, s, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.value");
                     item.setProximityBoost(120);
                     items.add(item);
                 }
@@ -515,7 +541,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         } else if (p.endsWith("-width")) {
             for (String w : BORDER_WIDTHS) {
                 if (seen.add(w)) {
-                    CompletionItem item = new CompletionItem(w, w, "Border width", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(w, w, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.value");
                     item.setProximityBoost(120);
                     items.add(item);
                 }
@@ -523,14 +550,16 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         } else if (KnownElements.isBorderShorthandProperty(p) || p.startsWith("outline") || p.startsWith("column-rule")) {
             for (String s : BORDER_STYLES) {
                 if (seen.add(s)) {
-                    CompletionItem item = new CompletionItem(s, s, "Stroke style", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(s, s, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.value");
                     item.setProximityBoost(120);
                     items.add(item);
                 }
             }
             for (String w : BORDER_WIDTHS) {
                 if (seen.add(w)) {
-                    CompletionItem item = new CompletionItem(w, w, "Stroke width", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(w, w, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.value");
                     item.setProximityBoost(120);
                     items.add(item);
                 }
@@ -538,7 +567,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         } else if (p.endsWith("shadow")) {
             for (String sp : SHADOW_PRESETS) {
                 if (seen.add(sp)) {
-                    CompletionItem item = new CompletionItem(sp, sp, "Shadow preset", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem item = new CompletionItem(sp, sp, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.value");
                     item.setProximityBoost(120);
                     items.add(item);
                 }
@@ -571,7 +601,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         String expanded = EmmetParser.expandCss(emmetAbbr);
         if (expanded != null) {
             List<CompletionItem> res = new ArrayList<>();
-            CompletionItem emmetItem = new CompletionItem(emmetAbbr, expanded, "Emmet", CompletionItem.Type.SNIPPET, 0);
+            CompletionItem emmetItem = new CompletionItem(emmetAbbr, expanded, "", CompletionItem.Type.SNIPPET, 0);
+            CompletionPresentationNormalizer.applyKind(emmetItem, "emmet");
             emmetItem.setReplaceLength(emmetAbbr.length());
             res.add(emmetItem);
             return res;
@@ -637,7 +668,8 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         String expanded = EmmetParser.expandCss(emmetAbbr);
         if (expanded != null) {
             List<CompletionItem> res = new ArrayList<>();
-            CompletionItem emmetItem = new CompletionItem(emmetAbbr, expanded, "Emmet", CompletionItem.Type.SNIPPET, 0);
+            CompletionItem emmetItem = new CompletionItem(emmetAbbr, expanded, "", CompletionItem.Type.SNIPPET, 0);
+            CompletionPresentationNormalizer.applyKind(emmetItem, "emmet");
             emmetItem.setReplaceLength(emmetAbbr.length());
             res.add(emmetItem);
             return res;
@@ -694,7 +726,15 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 String label = ci.getLabel().startsWith(".") ? ci.getLabel() : ("." + ci.getLabel());
                 String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
                 if (seen.add(label)) {
-                    list.add(new CompletionItem(label, insert, ci.getDetail() != null ? ci.getDetail() : "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+                    CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                    if (ci.getLabelDetails() != null && !ci.getLabelDetails().description.isEmpty()) {
+                        CompletionPresentationNormalizer.applyOrigin(item, null, ci.getLabelDetails().description);
+                    } else if (ci.getDetail() != null && !ci.getDetail().isEmpty()) {
+                        CompletionPresentationNormalizer.applyOrigin(item, null, ci.getDetail());
+                    } else {
+                        CompletionPresentationNormalizer.applyKind(item, "css.class");
+                    }
+                    list.add(item);
                 }
             }
             return list;
@@ -712,7 +752,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String label = ci.getLabel().startsWith(".") ? ci.getLabel() : ("." + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
             if (seen.add(label)) {
-                list.add(new CompletionItem(label, insert, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+                CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(item, "css.class");
+                list.add(item);
             }
         }
         List<CompletionItem> htmlClasses = WorkspaceIndex.getInstance().getHtmlClassItems();
@@ -720,7 +762,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String label = ci.getLabel().startsWith(".") ? ci.getLabel() : ("." + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith(".") ? ci.getEffectiveInsertText() : ("." + ci.getEffectiveInsertText());
             if (seen.add(label)) {
-                list.add(new CompletionItem(label, insert, "HTML Class", CompletionItem.Type.CSS_VALUE, 0));
+                CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(item, "html.class");
+                list.add(item);
             }
         }
         List<IndexSymbolEntry> liveClasses = WorkspaceIndex.getInstance().queryPrefix("css:class:");
@@ -732,7 +776,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 String label = name.startsWith(".") ? name : ("." + name);
                 String insert = label;
                 if (seen.add(label)) {
-                    list.add(new CompletionItem(label, insert, "CSS Class", CompletionItem.Type.CSS_VALUE, 0));
+                    CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "css.class");
+                    list.add(item);
                 }
             }
         }
@@ -747,7 +793,15 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 String label = ci.getLabel().startsWith("#") ? ci.getLabel() : ("#" + ci.getLabel());
                 String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText() : ("#" + ci.getEffectiveInsertText());
                 if (seen.add(label)) {
-                    list.add(new CompletionItem(label, insert, ci.getDetail() != null ? ci.getDetail() : "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
+                    CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                    if (ci.getLabelDetails() != null && !ci.getLabelDetails().description.isEmpty()) {
+                        CompletionPresentationNormalizer.applyOrigin(item, null, ci.getLabelDetails().description);
+                    } else if (ci.getDetail() != null && !ci.getDetail().isEmpty()) {
+                        CompletionPresentationNormalizer.applyOrigin(item, null, ci.getDetail());
+                    } else {
+                        CompletionPresentationNormalizer.applyKind(item, "css.id");
+                    }
+                    list.add(item);
                 }
             }
             return list;
@@ -765,7 +819,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String label = ci.getLabel().startsWith("#") ? ci.getLabel() : ("#" + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText() : ("#" + ci.getEffectiveInsertText());
             if (seen.add(label)) {
-                list.add(new CompletionItem(label, insert, "CSS ID", CompletionItem.Type.CSS_VALUE, 0));
+                CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(item, "css.id");
+                list.add(item);
             }
         }
         List<CompletionItem> htmlIds = WorkspaceIndex.getInstance().getHtmlIdItems();
@@ -773,7 +829,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String label = ci.getLabel().startsWith("#") ? ci.getLabel() : ("#" + ci.getLabel());
             String insert = ci.getEffectiveInsertText().startsWith("#") ? ci.getEffectiveInsertText() : ("#" + ci.getEffectiveInsertText());
             if (seen.add(label)) {
-                list.add(new CompletionItem(label, insert, "HTML ID", CompletionItem.Type.CSS_VALUE, 0));
+                CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(item, "html.id");
+                list.add(item);
             }
         }
         List<IndexSymbolEntry> liveIds = WorkspaceIndex.getInstance().queryPrefix("html:id:");
@@ -785,7 +843,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 String label = name.startsWith("#") ? name : ("#" + name);
                 String insert = label;
                 if (seen.add(label)) {
-                    list.add(new CompletionItem(label, insert, "HTML ID", CompletionItem.Type.CSS_VALUE, 0));
+                    CompletionItem item = new CompletionItem(label, insert, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(item, "html.id");
+                    list.add(item);
                 }
             }
         }
@@ -850,7 +910,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
 
         if (!inParens) {
             for (String kw : CssDefinitions.MEDIA_KEYWORDS) {
-                items.add(new CompletionItem(kw, kw + " ", "Media type/keyword", CompletionItem.Type.KEYWORD, 0));
+                CompletionItem kwItem = new CompletionItem(kw, kw + " ", "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(kwItem, "css.value");
+                items.add(kwItem);
             }
         }
 
@@ -869,7 +931,9 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 insertText = insertText.replace("|", "");
             }
             CompletionItem.Type type = insertText.contains("$") ? CompletionItem.Type.SNIPPET : CompletionItem.Type.CSS_VALUE;
-            items.add(new CompletionItem(label, insertText, "Media feature", type, offset));
+            CompletionItem mfItem = new CompletionItem(label, insertText, "", type, offset);
+            CompletionPresentationNormalizer.applyKind(mfItem, "css.property");
+            items.add(mfItem);
         }
 
         List<CompletionItem> filtered = fuzzyFilter(items, word);

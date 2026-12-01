@@ -8,6 +8,7 @@ import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -538,7 +539,8 @@ public final class JsMemberChainResolver {
             for (String key : keys) {
                 String trimmed = key.trim();
                 if (!trimmed.isEmpty()) {
-                    CompletionItem ci = new CompletionItem(trimmed, trimmed, "Property", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                            new CompletionItem(trimmed, trimmed, "", CompletionItem.Type.VALUE, 0), "js.property");
                     ci.setProximityBoost(140);
                     ci.setReplaceLength(rLen);
                     shapeMembers.add(ci);
@@ -729,7 +731,8 @@ public final class JsMemberChainResolver {
                 int rLen = word != null ? word.length() : 0;
                 for (String key : inferredType.substring(14).split(",")) {
                     if (!key.isEmpty()) {
-                        CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+                        CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                                new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0), "js.property");
                         ci.setReplaceLength(rLen);
                         shapeMembers.add(ci);
                     }

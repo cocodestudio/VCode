@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.language.api;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -179,10 +180,16 @@ public final class SymbolSyntaxUtils {
         if (existing != null) {
             String existingOrigin = existing.getDetail();
             if (existingOrigin != null && origin != null && !existingOrigin.contains(origin)) {
-                existing.setDetail(existingOrigin + ", " + origin);
+                CompletionPresentationNormalizer.applyOrigin(existing, null, existingOrigin + ", " + origin);
             }
         } else {
-            result.put(key, new CompletionItem(label, insertText, origin != null ? origin : "JavaScript", type, 0));
+            CompletionItem item = new CompletionItem(label, insertText, "", type, 0);
+            if (origin != null && !origin.isEmpty()) {
+                CompletionPresentationNormalizer.applyOrigin(item, null, origin);
+            } else {
+                CompletionPresentationNormalizer.applyKind(item, "js.global");
+            }
+            result.put(key, item);
         }
     }
 }

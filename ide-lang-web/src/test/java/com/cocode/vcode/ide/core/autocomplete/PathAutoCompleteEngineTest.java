@@ -388,7 +388,8 @@ public class PathAutoCompleteEngineTest {
             if ("src/".equals(item.getLabel())) {
                 hasSrcInEmpty = true;
                 assertEquals(CompletionItem.Type.FOLDER, item.getType());
-                assertEquals("Directory", item.getDetail());
+                assertEquals("folder", item.getDetail());
+                assertEquals("folder", item.getLabelDetails().description);
             }
             if ("assets/".equals(item.getLabel())) {
                 hasAssetsInEmpty = true;

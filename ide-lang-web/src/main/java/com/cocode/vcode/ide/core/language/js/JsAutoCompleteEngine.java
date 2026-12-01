@@ -15,6 +15,7 @@ import com.cocode.vcode.ide.core.language.js.completion.JsTypeGuardAndAstResolve
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry;
@@ -160,10 +161,14 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         if (builtinItems.isEmpty()) {
             JsKeywords.ensureLoaded();
             for (String kw : JsKeywords.JS_KEYWORDS) {
-                builtinItems.add(new CompletionItem(kw, kw, "Keyword", CompletionItem.Type.KEYWORD, 0));
+                CompletionItem kwItem = new CompletionItem(kw, kw, "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(kwItem, "js.keyword");
+                builtinItems.add(kwItem);
             }
             for (String b : JsKeywords.JS_BUILTINS) {
-                builtinItems.add(new CompletionItem(b, b, "Built-in", CompletionItem.Type.BUILTIN, 0));
+                CompletionItem bItem = new CompletionItem(b, b, "", CompletionItem.Type.BUILTIN, 0);
+                CompletionPresentationNormalizer.applyKind(bItem, "js.builtin");
+                builtinItems.add(bItem);
             }
         }
         try {

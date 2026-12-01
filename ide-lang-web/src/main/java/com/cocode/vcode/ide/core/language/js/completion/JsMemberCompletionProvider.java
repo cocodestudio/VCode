@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -621,7 +622,8 @@ public final class JsMemberCompletionProvider {
     private static List<CompletionItem> buildShapeItems(String[] keys) {
         List<CompletionItem> shapeMembers = new ArrayList<>(keys.length);
         for (String key : keys) {
-            CompletionItem ci = new CompletionItem(key, key, "Property", CompletionItem.Type.VALUE, 0);
+            CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                    new CompletionItem(key, key, "", CompletionItem.Type.VALUE, 0), "js.property");
             ci.setProximityBoost(140);
             shapeMembers.add(ci);
         }

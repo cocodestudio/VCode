@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -154,7 +155,8 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         String lower = ctx.word.toLowerCase();
         for (String kw : JsKeywords.TS_KEYWORDS) {
             if (kw.startsWith(lower)) {
-                CompletionItem item = new CompletionItem(kw, kw, "TypeScript", CompletionItem.Type.KEYWORD, 0);
+                CompletionItem item = new CompletionItem(kw, kw, "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(item, "js.keyword");
                 item.setSortScore(100);
                 item.setReplaceLength(ctx.word.length());
                 tsItems.add(item);
@@ -168,8 +170,8 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
             CompletionItem existing = dedup.get(ci.getLabel());
             if (existing == null) {
                 dedup.put(ci.getLabel(), ci);
-            } else if (existing.getType() == CompletionItem.Type.KEYWORD && "TypeScript".equals(existing.getDetail())) {
-                if (ci.getType() == CompletionItem.Type.VALUE && "Variable".equals(ci.getDetail())) {
+            } else if (existing.getType() == CompletionItem.Type.KEYWORD) {
+                if (ci.getType() == CompletionItem.Type.VALUE) {
                     dedup.put(ci.getLabel(), ci);
                 }
             } else if (ci.getSortScore() > existing.getSortScore()) {
@@ -202,10 +204,11 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
                         type == JsSyntaxTree.N_TYPE_ALIAS || type == JsSyntaxTree.N_CLASS_DECL) {
                     String name = tree.nodeName[id];
                     if (name != null && !name.isEmpty() && !items.containsKey(name)) {
-                        String desc = type == JsSyntaxTree.N_INTERFACE ? "Interface" :
-                                (type == JsSyntaxTree.N_ENUM ? "Enum" :
-                                        (type == JsSyntaxTree.N_TYPE_ALIAS ? "Type Alias" : "Class"));
-                        CompletionItem ci = new CompletionItem(name, name, desc, CompletionItem.Type.VALUE, 0);
+                        String kindKey = type == JsSyntaxTree.N_INTERFACE ? "js.interface" :
+                                (type == JsSyntaxTree.N_ENUM ? "js.enum" :
+                                        (type == JsSyntaxTree.N_TYPE_ALIAS ? "js.type" : "js.class"));
+                        CompletionItem ci = new CompletionItem(name, name, "", CompletionItem.Type.VALUE, 0);
+                        CompletionPresentationNormalizer.applyKind(ci, kindKey);
                         ci.setSortScore(100);
                         ci.setReplaceLength(word.length());
                         items.put(name, ci);
@@ -219,7 +222,8 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         if (projectClasses != null) {
             for (String cls : projectClasses) {
                 if (cls != null && !cls.isEmpty() && !items.containsKey(cls)) {
-                    CompletionItem ci = new CompletionItem(cls, cls, "Type", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = new CompletionItem(cls, cls, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(ci, "js.type");
                     ci.setSortScore(90);
                     ci.setReplaceLength(word.length());
                     items.put(cls, ci);
@@ -230,7 +234,8 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         // Built-in primitives
         for (String prim : TS_PRIMITIVES) {
             if (!items.containsKey(prim)) {
-                CompletionItem ci = new CompletionItem(prim, prim, "Primitive Type", CompletionItem.Type.KEYWORD, 0);
+                CompletionItem ci = new CompletionItem(prim, prim, "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(ci, "ts.primitive");
                 ci.setSortScore(80);
                 ci.setReplaceLength(word.length());
                 items.put(prim, ci);
@@ -240,7 +245,8 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         // Utility and DOM types
         for (String util : TS_UTILITY_TYPES) {
             if (!items.containsKey(util)) {
-                CompletionItem ci = new CompletionItem(util, util, "Type", CompletionItem.Type.BUILTIN, 0);
+                CompletionItem ci = new CompletionItem(util, util, "", CompletionItem.Type.BUILTIN, 0);
+                CompletionPresentationNormalizer.applyKind(ci, "ts.utility");
                 ci.setSortScore(70);
                 ci.setReplaceLength(word.length());
                 items.put(util, ci);
@@ -304,8 +310,13 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
                 if (pName != null && !pName.isEmpty()) {
                     String cleanName = pName.endsWith("?") ? pName.substring(0, pName.length() - 1) : pName;
                     if (cleanName.toLowerCase().startsWith(lower)) {
-                        String detail = tree.nodeTypeAnn[child] != null ? tree.nodeTypeAnn[child] : "Property";
-                        CompletionItem ci = new CompletionItem(cleanName, cleanName + ": |", detail, CompletionItem.Type.VALUE, 0);
+                        String typeAnn = tree.nodeTypeAnn[child];
+                        CompletionItem ci = new CompletionItem(cleanName, cleanName + ": |", "", CompletionItem.Type.VALUE, 0);
+                        if (typeAnn != null && !typeAnn.isEmpty()) {
+                            CompletionPresentationNormalizer.applyInlineAndKind(ci, ": " + typeAnn, "js.property");
+                        } else {
+                            CompletionPresentationNormalizer.applyKind(ci, "js.property");
+                        }
                         ci.setSortScore(120);
                         ci.setReplaceLength(word.length());
                         results.add(ci);

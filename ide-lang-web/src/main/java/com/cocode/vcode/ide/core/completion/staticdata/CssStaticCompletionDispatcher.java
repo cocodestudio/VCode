@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.core.completion.staticdata;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
 import com.cocode.vcode.ide.core.language.css.CssTokenStream;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
+import com.cocode.vcode.ide.utils.ColorParser;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -121,7 +123,8 @@ public final class CssStaticCompletionDispatcher {
         List<CompletionItem> names = new ArrayList<>();
         java.util.Map<String, List<CompletionItem>> vals = new java.util.HashMap<>();
         for (StaticCompletionItem p : StaticCompletionLoader.getCssProperties()) {
-            CompletionItem pItem = new CompletionItem(p.label, p.label, "CSS property", CompletionItem.Type.CSS_PROPERTY, 0);
+            CompletionItem pItem = new CompletionItem(p.label, p.label, "", CompletionItem.Type.CSS_PROPERTY, 0);
+            CompletionPresentationNormalizer.applyKind(pItem, "css.property");
             String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(p.label);
             if (doc == null || doc.isEmpty()) {
                 doc = StreamingCompletionReader.getLazyDocumentation("css_prop", p.label);
@@ -136,7 +139,8 @@ public final class CssStaticCompletionDispatcher {
             if (p.values != null) {
                 List<CompletionItem> pVals = new ArrayList<>();
                 for (String v : p.values) {
-                    CompletionItem vItem = new CompletionItem(v, v, "CSS value", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionItem vItem = new CompletionItem(v, v, "", CompletionItem.Type.CSS_VALUE, 0);
+                    CompletionPresentationNormalizer.applyKind(vItem, "css.value");
                     vItem.setDocumentation("Value \"" + v + "\" for CSS property \"" + p.label + "\"");
                     pVals.add(vItem);
                 }
@@ -153,7 +157,8 @@ public final class CssStaticCompletionDispatcher {
                 int p = f.indexOf('(');
                 label = p > 0 ? f.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(f);
             }
-            CompletionItem fItem = new CompletionItem(label, f, "CSS function", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionItem fItem = new CompletionItem(label, f, "", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyKind(fItem, "css.function");
             String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
             if (doc != null && !doc.isEmpty()) {
                 fItem.setDocumentation(doc);
@@ -162,10 +167,25 @@ public final class CssStaticCompletionDispatcher {
         }
         CACHED_GLOBAL_FUNCS = gFuncs;
 
+        java.util.Map<String, String> colorHexMap = StaticCompletionLoader.getCssSpecification().colorHexMap;
         List<CompletionItem> colors = new ArrayList<>();
         for (String c : StaticCompletionLoader.getCssColors()) {
-            CompletionItem cItem = new CompletionItem(c, c, "CSS color", CompletionItem.Type.CSS_VALUE, 0);
-            cItem.setDocumentation("Standard CSS color \"" + c + "\"");
+            CompletionItem cItem = new CompletionItem(c, c, "", CompletionItem.Type.CSS_VALUE, 0);
+            String hex = colorHexMap.get(c.toLowerCase(java.util.Locale.ROOT));
+            if (hex != null && hex.startsWith("#")) {
+                CompletionPresentationNormalizer.applyOrigin(cItem, null, hex);
+                Integer parsed = ColorParser.parse(hex);
+                if (parsed != null) {
+                    cItem.setCustomColor(parsed);
+                }
+            } else {
+                CompletionPresentationNormalizer.applyKind(cItem, "css.color");
+                Integer parsed = ColorParser.parse(hex != null ? hex : c);
+                if (parsed != null) {
+                    cItem.setCustomColor(parsed);
+                }
+            }
+            cItem.setDocumentation("Standard CSS color \"" + c + "\"" + (hex != null && hex.startsWith("#") ? " (" + hex + ")" : ""));
             colors.add(cItem);
         }
         CACHED_COLORS = colors;
@@ -177,7 +197,8 @@ public final class CssStaticCompletionDispatcher {
                 int p = cf.indexOf('(');
                 label = p > 0 ? cf.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(cf);
             }
-            CompletionItem cfItem = new CompletionItem(label, cf, "CSS color function", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionItem cfItem = new CompletionItem(label, cf, "", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyKind(cfItem, "css.function");
             String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
             if (doc != null && !doc.isEmpty()) {
                 cfItem.setDocumentation(doc);

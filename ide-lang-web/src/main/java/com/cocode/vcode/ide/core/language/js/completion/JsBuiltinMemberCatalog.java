@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
+import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
 import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
 
 import org.json.JSONObject;
@@ -200,14 +201,17 @@ public final class JsBuiltinMemberCatalog {
             List<CompletionItem> items = new ArrayList<>();
             String[] methods = {"setProperty", "getPropertyValue", "removeProperty", "item"};
             for (String m : methods) {
-                CompletionItem ci = new CompletionItem(m, m + "()", "CSSStyleDeclaration method", CompletionItem.Type.FUNCTION, m.length() + 1);
+                CompletionItem ci = new CompletionItem(m, m + "()", "", CompletionItem.Type.FUNCTION, m.length() + 1);
+                CompletionPresentationNormalizer.applyOrigin(ci, "()", "CSSStyle");
                 ci.setProximityBoost(160);
                 items.add(ci);
             }
-            CompletionItem cssText = new CompletionItem("cssText", "cssText", "CSSStyleDeclaration property", CompletionItem.Type.VALUE, 0);
+            CompletionItem cssText = new CompletionItem("cssText", "cssText", "", CompletionItem.Type.VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(cssText, null, "CSSStyle");
             cssText.setProximityBoost(160);
             items.add(cssText);
-            CompletionItem len = new CompletionItem("length", "length", "CSSStyleDeclaration property", CompletionItem.Type.VALUE, 0);
+            CompletionItem len = new CompletionItem("length", "length", "", CompletionItem.Type.VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(len, null, "CSSStyle");
             len.setProximityBoost(160);
             items.add(len);
 
@@ -222,7 +226,8 @@ public final class JsBuiltinMemberCatalog {
             };
             for (String p : commonProps) {
                 if (seen.add(p)) {
-                    CompletionItem ci = new CompletionItem(p, p, "CSS Property", CompletionItem.Type.VALUE, 0);
+                    CompletionItem ci = new CompletionItem(p, p, "", CompletionItem.Type.VALUE, 0);
+                    CompletionPresentationNormalizer.applyOrigin(ci, null, "CSSStyle");
                     ci.setProximityBoost(150);
                     String doc = CssDocumentationProvider.getPropertyMarkdown(camelToKebabCase(p));
                     if (doc != null && !doc.isEmpty()) {
@@ -238,7 +243,8 @@ public final class JsBuiltinMemberCatalog {
                     if (item != null && item.label != null && !item.label.isEmpty() && !item.label.startsWith("-")) {
                         String camel = kebabToCamelCase(item.label);
                         if (seen.add(camel)) {
-                            CompletionItem ci = new CompletionItem(camel, camel, "CSS Property", CompletionItem.Type.VALUE, 0);
+                            CompletionItem ci = new CompletionItem(camel, camel, "", CompletionItem.Type.VALUE, 0);
+                            CompletionPresentationNormalizer.applyOrigin(ci, null, "CSSStyle");
                             ci.setProximityBoost(140);
                             String doc = CssDocumentationProvider.getPropertyMarkdown(item.label);
                             if (doc == null || doc.isEmpty()) {
@@ -317,8 +323,10 @@ public final class JsBuiltinMemberCatalog {
             addUniqueStrings(props, "detail");
         }
 
+        String eventOwner = !subtype.isEmpty() ? subtype : "Event";
         for (String p : props) {
-            CompletionItem ci = new CompletionItem(p, p, "Event property", CompletionItem.Type.VALUE, 0);
+            CompletionItem ci = new CompletionItem(p, p, "", CompletionItem.Type.VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(ci, null, eventOwner);
             ci.setProximityBoost("target".equals(p) || "currentTarget".equals(p) ? 160 : 140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
@@ -331,7 +339,8 @@ public final class JsBuiltinMemberCatalog {
             addUniqueStrings(methods, "getModifierState");
         }
         for (String m : methods) {
-            CompletionItem ci = new CompletionItem(m, m + "()", "Event method", CompletionItem.Type.FUNCTION, m.length() + 1);
+            CompletionItem ci = new CompletionItem(m, m + "()", "", CompletionItem.Type.FUNCTION, m.length() + 1);
+            CompletionPresentationNormalizer.applyOrigin(ci, "()", eventOwner);
             ci.setProximityBoost(140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
@@ -406,28 +415,33 @@ public final class JsBuiltinMemberCatalog {
                 sig = JsStandardLibrary.getBuiltinSignature(m, ns);
             }
 
+            String owner = formatOwnerName(ns);
             String insert;
             CompletionItem.Type type;
-            String detail;
+            String inlineParams = null;
             String doc = "";
 
             if (isConstant) {
                 insert = m;
                 type = CompletionItem.Type.VALUE;
-                detail = ns + (isProp ? " property" : " member");
             } else if (sig != null && sig.getSnippetTemplate() != null && !sig.getSnippetTemplate().isEmpty()) {
                 insert = sig.getSnippetTemplate();
                 type = CompletionItem.Type.SNIPPET;
-                detail = sig.detail != null ? sig.detail : (ns + " member");
+                inlineParams = CompletionPresentationNormalizer.extractInlineParams(sig.detail, m);
+                if (inlineParams.isEmpty()) inlineParams = "()";
                 doc = sig.doc;
             } else {
                 insert = m + "()";
                 type = CompletionItem.Type.SNIPPET;
-                detail = (sig != null && sig.detail != null) ? sig.detail : (ns + " member");
+                inlineParams = (sig != null && sig.detail != null)
+                        ? CompletionPresentationNormalizer.extractInlineParams(sig.detail, m)
+                        : "()";
+                if (inlineParams.isEmpty()) inlineParams = "()";
                 if (sig != null) doc = sig.doc;
             }
 
-            CompletionItem ci = new CompletionItem(m, insert, detail, type, 0);
+            CompletionItem ci = new CompletionItem(m, insert, "", type, 0);
+            CompletionPresentationNormalizer.applyOrigin(ci, inlineParams, owner);
             if (type == CompletionItem.Type.SNIPPET || TextMateSnippetParser.containsSnippetSyntax(insert)) {
                 ci.setSnippet(true);
                 ci.setInsertTextFormat(InsertTextFormat.SNIPPET);
@@ -445,10 +459,11 @@ public final class JsBuiltinMemberCatalog {
             items.add(ci);
         }
 
+        String owner = formatOwnerName(ns);
         if (ns != null && ("array".equalsIgnoreCase(ns) || "string".equalsIgnoreCase(ns))) {
-            ensurePropertyPresent(items, "length", ns + " property", word);
+            ensurePropertyPresent(items, "length", owner, word);
         } else if (ns != null && ("map".equalsIgnoreCase(ns) || "set".equalsIgnoreCase(ns))) {
-            ensurePropertyPresent(items, "size", ns + " property", word);
+            ensurePropertyPresent(items, "size", owner, word);
         }
 
         if (word == null || word.isEmpty()) {
@@ -461,13 +476,39 @@ public final class JsBuiltinMemberCatalog {
         return filtered;
     }
 
-    private static void ensurePropertyPresent(List<CompletionItem> items, String propName, String detail, String word) {
+    private static void ensurePropertyPresent(List<CompletionItem> items, String propName, String owner, String word) {
         for (CompletionItem ci : items) {
             if (propName.equals(ci.getLabel())) return;
         }
-        CompletionItem prop = new CompletionItem(propName, propName, detail, CompletionItem.Type.VALUE, 0);
+        CompletionItem prop = new CompletionItem(propName, propName, "", CompletionItem.Type.VALUE, 0);
+        CompletionPresentationNormalizer.applyOrigin(prop, null, owner);
         prop.setProximityBoost(160);
         prop.setReplaceLength(word != null ? word.length() : 0);
         items.add(0, prop);
+    }
+
+    private static String formatOwnerName(String ns) {
+        if (ns == null || ns.isEmpty()) return "";
+        String lower = ns.toLowerCase(java.util.Locale.ROOT);
+        switch (lower) {
+            case "array": return "Array";
+            case "string": return "String";
+            case "number": return "Number";
+            case "boolean": return "Boolean";
+            case "promise": return "Promise";
+            case "object": return "Object";
+            case "map": return "Map";
+            case "set": return "Set";
+            case "date": return "Date";
+            case "regexp": return "RegExp";
+            case "document": return "Document";
+            case "window": return "Window";
+            case "element": return "Element";
+            case "event": return "Event";
+            case "cssstyle": return "CSSStyle";
+            case "math": return "Math";
+            case "json": return "JSON";
+            default: return ns;
+        }
     }
 }
