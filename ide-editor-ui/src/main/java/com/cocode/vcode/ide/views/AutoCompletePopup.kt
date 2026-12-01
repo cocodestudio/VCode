@@ -4,10 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +21,7 @@ import com.cocode.vcode.ide.editor.ui.R
 import com.cocode.vcode.ide.views.compose.autocomplete.AutoCompletePopupContent
 import com.cocode.vcode.ide.views.compose.autocomplete.AutoCompletePopupState
 import com.cocode.vcode.ide.views.compose.popup.ComposePopupViewTreeOwner
+import com.cocode.vcode.ide.views.compose.popup.PopupAnimationPolicy
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import com.cocode.vcode.ide.views.util.ViewDisplayUtils
 import java.util.Collections
@@ -297,14 +296,14 @@ open class AutoCompletePopup {
             return
         }
 
-        if (!shouldAnimate()) {
+        if (!PopupAnimationPolicy.shouldAnimate(context)) {
             dismissImmediate()
             return
         }
 
         popupState = popupState.copy(isVisible = false)
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
-        mainHandler.postDelayed(forcedExitDismissRunnable, EXIT_SAFETY_TIMEOUT_MS)
+        mainHandler.postDelayed(forcedExitDismissRunnable, PopupAnimationPolicy.EXIT_SAFETY_TIMEOUT_MS)
     }
 
     open fun dismissImmediate() {
@@ -375,7 +374,7 @@ open class AutoCompletePopup {
         if (!contentInitialized) {
             contentInitialized = true
             cv.setContent {
-                val animate = shouldAnimate()
+                val animate = PopupAnimationPolicy.shouldAnimate(ctx)
                 VCodeTheme {
                     AutoCompletePopupContent(
                         state = popupState,
@@ -412,17 +411,18 @@ open class AutoCompletePopup {
         }
         val rowHeightDp = if (isPathMode) PATH_ROW_HEIGHT_DP else CODE_ROW_HEIGHT_DP
 
-        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, OUTER_PADDING_DP.toFloat())
+        val outerPaddingDp = PopupAnimationPolicy.OUTER_PADDING_DP.value
+        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, outerPaddingDp)
         val screenWidth = ctx.resources.displayMetrics.widthPixels
         val maxWidth = ctx.resources.getDimensionPixelSize(R.dimen.dialog_max_width)
         val targetMaxWidth = Math.min((screenWidth * 0.92f).toInt(), maxWidth)
-        val desiredWidthPx = ViewDisplayUtils.dpToPx(ctx, (WIDTH_DP + OUTER_PADDING_DP * 2).toFloat())
+        val desiredWidthPx = ViewDisplayUtils.dpToPx(ctx, WIDTH_DP + outerPaddingDp * 2)
         val popupWidth = Math.min(desiredWidthPx, targetMaxWidth)
         pw.width = popupWidth
 
         val visibleRows = Math.min(visibleItems.size, MAX_VISIBLE_ITEMS)
         val listHeight = visibleRows * ViewDisplayUtils.dpToPx(ctx, rowHeightDp.toFloat())
-        var estimatedHeight = listHeight + ViewDisplayUtils.dpToPx(ctx, (OUTER_PADDING_DP * 2 + BORDER_ALLOWANCE_DP).toFloat())
+        var estimatedHeight = listHeight + ViewDisplayUtils.dpToPx(ctx, outerPaddingDp * 2 + BORDER_ALLOWANCE_DP)
 
         var windowX = 0
         var windowYTop = 0
@@ -497,31 +497,13 @@ open class AutoCompletePopup {
         }
     }
 
-    private fun shouldAnimate(): Boolean {
-        val ctx = context ?: return false
-        if ("robolectric".equals(Build.FINGERPRINT, ignoreCase = true)) {
-            return false
-        }
-        return try {
-            Settings.Global.getFloat(
-                ctx.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) != 0f
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
     companion object {
         private const val WIDTH_DP = 292
         private const val MAX_VISIBLE_ITEMS = 5
         private const val CODE_ROW_HEIGHT_DP = 36
         private const val PATH_ROW_HEIGHT_DP = 38
-        private const val OUTER_PADDING_DP = 6
         private const val BORDER_ALLOWANCE_DP = 2
         private const val MIN_HEIGHT_DP = 80
-        private const val EXIT_SAFETY_TIMEOUT_MS = 220L
 
         @JvmStatic
         fun filterAndRankItems(

@@ -34,7 +34,18 @@ data class VCodeColors(
     val popupTextPrimary: Color,
     val popupTextSecondary: Color,
     val popupSelectionBackground: Color,
-    val popupSelectionIndicator: Color
+    val popupSelectionIndicator: Color,
+    val popupCodeCardBackground: Color,
+    val popupInlineCodeBackground: Color,
+    val syntaxFunction: Color,
+    val syntaxParam: Color,
+    val syntaxKeyword: Color,
+    val syntaxType: Color,
+    val syntaxString: Color,
+    val syntaxNumber: Color,
+    val syntaxOperator: Color,
+    val syntaxPunctuation: Color,
+    val syntaxComment: Color
 )
 
 val LightVCodeColors = VCodeColors(
@@ -66,7 +77,18 @@ val LightVCodeColors = VCodeColors(
     popupTextPrimary = Color(0xFF0D0F1A),
     popupTextSecondary = Color(0xFF474D66),
     popupSelectionBackground = Color(0xFFEEF1F7),
-    popupSelectionIndicator = Color(0xFF363E57)
+    popupSelectionIndicator = Color(0xFF363E57),
+    popupCodeCardBackground = Color(0xFFF7F8FC),
+    popupInlineCodeBackground = Color(0xFFEEF1F7),
+    syntaxFunction = Color(0xFF0E639C),
+    syntaxParam = Color(0xFF8A5A00),
+    syntaxKeyword = Color(0xFF6340E0),
+    syntaxType = Color(0xFF2463D6),
+    syntaxString = Color(0xFF1A7F37),
+    syntaxNumber = Color(0xFFB84A00),
+    syntaxOperator = Color(0xFF0B7285),
+    syntaxPunctuation = Color(0xFF474D66),
+    syntaxComment = Color(0xFF5A6080)
 )
 
 val DarkVCodeColors = VCodeColors(
@@ -98,7 +120,18 @@ val DarkVCodeColors = VCodeColors(
     popupTextPrimary = Color(0xFFF1F3FA),
     popupTextSecondary = Color(0xFFA3ACC9),
     popupSelectionBackground = Color(0xFF2B3248),
-    popupSelectionIndicator = Color(0xFFC2CAE0)
+    popupSelectionIndicator = Color(0xFFC2CAE0),
+    popupCodeCardBackground = Color(0xFF161A27),
+    popupInlineCodeBackground = Color(0xFF2B3248),
+    syntaxFunction = Color(0xFF7DCFFF),
+    syntaxParam = Color(0xFFE0AF68),
+    syntaxKeyword = Color(0xFFBB9AF7),
+    syntaxType = Color(0xFF7AA2F7),
+    syntaxString = Color(0xFF9ECE6A),
+    syntaxNumber = Color(0xFFFF9E64),
+    syntaxOperator = Color(0xFF89DCEB),
+    syntaxPunctuation = Color(0xFF8B93B2),
+    syntaxComment = Color(0xFF838AA8)
 )
 
 val LocalVCodeColors = staticCompositionLocalOf { LightVCodeColors }
