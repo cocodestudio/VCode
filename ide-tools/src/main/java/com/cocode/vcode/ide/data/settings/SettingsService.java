@@ -2,6 +2,14 @@ package com.cocode.vcode.ide.data.settings;
 
 import com.cocode.vcode.ide.core.events.ConfigurationEvent;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.formatting.ArrowParens;
+import com.cocode.vcode.ide.core.formatting.EmbeddedLanguageFormatting;
+import com.cocode.vcode.ide.core.formatting.EndOfLine;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.HtmlWhitespaceSensitivity;
+import com.cocode.vcode.ide.core.formatting.ProseWrap;
+import com.cocode.vcode.ide.core.formatting.QuoteProps;
+import com.cocode.vcode.ide.core.formatting.TrailingComma;
 import com.cocode.vcode.ide.core.platform.SafContentPort;
 import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.core.platform.VfsUri;
@@ -261,7 +269,36 @@ public class SettingsService {
             }
         }
 
-        s.jsonFormatOnSave = prefs.getBoolean(PreferenceKeys.JSON_FORMAT_ON_SAVE, s.jsonFormatOnSave);
+        s.formatOnSave = prefs.getBoolean(PreferenceKeys.FORMAT_ON_SAVE, s.formatOnSave);
+        s.formatPrintWidth = FormatterOptions.clampPrintWidth(
+                prefs.getInt(PreferenceKeys.FORMAT_PRINT_WIDTH, s.formatPrintWidth));
+        s.formatSemi = prefs.getBoolean(PreferenceKeys.FORMAT_SEMI, s.formatSemi);
+        s.formatSingleQuote = prefs.getBoolean(PreferenceKeys.FORMAT_SINGLE_QUOTE, s.formatSingleQuote);
+        QuoteProps qp = QuoteProps.fromConfigValue(prefs.getString(PreferenceKeys.FORMAT_QUOTE_PROPS, null));
+        if (qp != null) s.formatQuoteProps = qp;
+        s.formatJsxSingleQuote = prefs.getBoolean(PreferenceKeys.FORMAT_JSX_SINGLE_QUOTE, s.formatJsxSingleQuote);
+        TrailingComma tc = TrailingComma.fromConfigValue(prefs.getString(PreferenceKeys.FORMAT_TRAILING_COMMA, null));
+        if (tc != null) s.formatTrailingComma = tc;
+        s.formatBracketSpacing = prefs.getBoolean(PreferenceKeys.FORMAT_BRACKET_SPACING, s.formatBracketSpacing);
+        s.formatBracketSameLine = prefs.getBoolean(PreferenceKeys.FORMAT_BRACKET_SAME_LINE, s.formatBracketSameLine);
+        ArrowParens ap = ArrowParens.fromConfigValue(prefs.getString(PreferenceKeys.FORMAT_ARROW_PARENS, null));
+        if (ap != null) s.formatArrowParens = ap;
+        s.formatRequirePragma = prefs.getBoolean(PreferenceKeys.FORMAT_REQUIRE_PRAGMA, s.formatRequirePragma);
+        s.formatInsertPragma = prefs.getBoolean(PreferenceKeys.FORMAT_INSERT_PRAGMA, s.formatInsertPragma);
+        ProseWrap pw = ProseWrap.fromConfigValue(prefs.getString(PreferenceKeys.FORMAT_PROSE_WRAP, null));
+        if (pw != null) s.formatProseWrap = pw;
+        HtmlWhitespaceSensitivity hws = HtmlWhitespaceSensitivity.fromConfigValue(
+                prefs.getString(PreferenceKeys.FORMAT_HTML_WHITESPACE_SENSITIVITY, null));
+        if (hws != null) s.formatHtmlWhitespaceSensitivity = hws;
+        s.formatVueIndentScriptAndStyle = prefs.getBoolean(
+                PreferenceKeys.FORMAT_VUE_INDENT_SCRIPT_AND_STYLE, s.formatVueIndentScriptAndStyle);
+        EndOfLine eol = EndOfLine.fromConfigValue(prefs.getString(PreferenceKeys.FORMAT_END_OF_LINE, null));
+        if (eol != null) s.formatEndOfLine = eol;
+        EmbeddedLanguageFormatting elf = EmbeddedLanguageFormatting.fromConfigValue(
+                prefs.getString(PreferenceKeys.FORMAT_EMBEDDED_LANGUAGE_FORMATTING, null));
+        if (elf != null) s.formatEmbeddedLanguageFormatting = elf;
+        s.formatSingleAttributePerLine = prefs.getBoolean(
+                PreferenceKeys.FORMAT_SINGLE_ATTRIBUTE_PER_LINE, s.formatSingleAttributePerLine);
 
         if (channel.authorStore != null) {
             s.gitAuthorName = channel.authorStore.getAuthorName();
@@ -484,7 +521,7 @@ public class SettingsService {
             overrides.put("tabSize", s.tabSize);
             overrides.put("insertSpaces", s.insertSpaces);
             overrides.put("autoIndent", s.autoIndent);
-            overrides.put("jsonFormatOnSave", s.jsonFormatOnSave);
+            overrides.put("formatOnSave", s.formatOnSave);
             overrides.put("autoCloseBrackets", s.autoCloseBrackets);
             overrides.put("autoCloseHtmlTags", s.autoCloseHtmlTags);
         } catch (JSONException ignored) {
@@ -704,7 +741,24 @@ public class SettingsService {
             } else {
                 ed.remove(PreferenceKeys.QUICK_SYMBOLS);
             }
-            ed.putBoolean(PreferenceKeys.JSON_FORMAT_ON_SAVE, s.jsonFormatOnSave);
+            ed.putBoolean(PreferenceKeys.FORMAT_ON_SAVE, s.formatOnSave);
+            ed.putInt(PreferenceKeys.FORMAT_PRINT_WIDTH, FormatterOptions.clampPrintWidth(s.formatPrintWidth));
+            ed.putBoolean(PreferenceKeys.FORMAT_SEMI, s.formatSemi);
+            ed.putBoolean(PreferenceKeys.FORMAT_SINGLE_QUOTE, s.formatSingleQuote);
+            ed.putString(PreferenceKeys.FORMAT_QUOTE_PROPS, s.formatQuoteProps.name());
+            ed.putBoolean(PreferenceKeys.FORMAT_JSX_SINGLE_QUOTE, s.formatJsxSingleQuote);
+            ed.putString(PreferenceKeys.FORMAT_TRAILING_COMMA, s.formatTrailingComma.name());
+            ed.putBoolean(PreferenceKeys.FORMAT_BRACKET_SPACING, s.formatBracketSpacing);
+            ed.putBoolean(PreferenceKeys.FORMAT_BRACKET_SAME_LINE, s.formatBracketSameLine);
+            ed.putString(PreferenceKeys.FORMAT_ARROW_PARENS, s.formatArrowParens.name());
+            ed.putBoolean(PreferenceKeys.FORMAT_REQUIRE_PRAGMA, s.formatRequirePragma);
+            ed.putBoolean(PreferenceKeys.FORMAT_INSERT_PRAGMA, s.formatInsertPragma);
+            ed.putString(PreferenceKeys.FORMAT_PROSE_WRAP, s.formatProseWrap.name());
+            ed.putString(PreferenceKeys.FORMAT_HTML_WHITESPACE_SENSITIVITY, s.formatHtmlWhitespaceSensitivity.name());
+            ed.putBoolean(PreferenceKeys.FORMAT_VUE_INDENT_SCRIPT_AND_STYLE, s.formatVueIndentScriptAndStyle);
+            ed.putString(PreferenceKeys.FORMAT_END_OF_LINE, s.formatEndOfLine.name());
+            ed.putString(PreferenceKeys.FORMAT_EMBEDDED_LANGUAGE_FORMATTING, s.formatEmbeddedLanguageFormatting.name());
+            ed.putBoolean(PreferenceKeys.FORMAT_SINGLE_ATTRIBUTE_PER_LINE, s.formatSingleAttributePerLine);
             ed.putString(PreferenceKeys.GIT_AUTHOR_NAME, s.gitAuthorName != null ? s.gitAuthorName : "");
             ed.putString(PreferenceKeys.GIT_AUTHOR_EMAIL, s.gitAuthorEmail != null ? s.gitAuthorEmail : "");
             ed.putString(PreferenceKeys.GIT_DEFAULT_BRANCH, s.gitDefaultBranch != null ? s.gitDefaultBranch : "main");
@@ -760,9 +814,9 @@ public class SettingsService {
             target.autoIndent = sObj.optBoolean("autoIndent", target.autoIndent);
             target.markProjectOverride("autoIndent", target.autoIndent);
         }
-        if (sObj.has("jsonFormatOnSave")) {
-            target.jsonFormatOnSave = sObj.optBoolean("jsonFormatOnSave", target.jsonFormatOnSave);
-            target.markProjectOverride("jsonFormatOnSave", target.jsonFormatOnSave);
+        if (sObj.has("formatOnSave")) {
+            target.formatOnSave = sObj.optBoolean("formatOnSave", target.formatOnSave);
+            target.markProjectOverride("formatOnSave", target.formatOnSave);
         }
         if (sObj.has("autoCloseBrackets")) {
             target.autoCloseBrackets = sObj.optBoolean("autoCloseBrackets", target.autoCloseBrackets);
@@ -788,7 +842,7 @@ public class SettingsService {
             case "tabSize": return s.tabSize;
             case "insertSpaces": return s.insertSpaces;
             case "autoIndent": return s.autoIndent;
-            case "jsonFormatOnSave": return s.jsonFormatOnSave;
+            case "formatOnSave": return s.formatOnSave;
             case "autoCloseBrackets": return s.autoCloseBrackets;
             case "autoCloseHtmlTags": return s.autoCloseHtmlTags;
             case "fontSize": return s.fontSize;
@@ -802,7 +856,7 @@ public class SettingsService {
             case "tabSize": target.tabSize = global.tabSize; break;
             case "insertSpaces": target.insertSpaces = global.insertSpaces; break;
             case "autoIndent": target.autoIndent = global.autoIndent; break;
-            case "jsonFormatOnSave": target.jsonFormatOnSave = global.jsonFormatOnSave; break;
+            case "formatOnSave": target.formatOnSave = global.formatOnSave; break;
             case "autoCloseBrackets": target.autoCloseBrackets = global.autoCloseBrackets; break;
             case "autoCloseHtmlTags": target.autoCloseHtmlTags = global.autoCloseHtmlTags; break;
             case "fontSize": target.fontSize = global.fontSize; break;

@@ -1,5 +1,13 @@
 package com.cocode.vcode.ide.data.settings;
 
+import com.cocode.vcode.ide.core.formatting.ArrowParens;
+import com.cocode.vcode.ide.core.formatting.EmbeddedLanguageFormatting;
+import com.cocode.vcode.ide.core.formatting.EndOfLine;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.HtmlWhitespaceSensitivity;
+import com.cocode.vcode.ide.core.formatting.ProseWrap;
+import com.cocode.vcode.ide.core.formatting.QuoteProps;
+import com.cocode.vcode.ide.core.formatting.TrailingComma;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.platform.SafContentPort;
 import com.cocode.vcode.ide.core.platform.StoragePaths;
@@ -89,6 +97,28 @@ public final class SettingsJsonSerializer {
         general.put("autoSave", s.autoSave);
         general.put("desktopTerminalEnabled", s.desktopTerminalEnabled);
         root.put("general", general);
+
+        // Formatter settings
+        JSONObject formatter = new JSONObject();
+        formatter.put("formatOnSave", s.formatOnSave);
+        formatter.put("printWidth", s.formatPrintWidth);
+        formatter.put("semi", s.formatSemi);
+        formatter.put("singleQuote", s.formatSingleQuote);
+        formatter.put("quoteProps", s.formatQuoteProps.name());
+        formatter.put("jsxSingleQuote", s.formatJsxSingleQuote);
+        formatter.put("trailingComma", s.formatTrailingComma.name());
+        formatter.put("bracketSpacing", s.formatBracketSpacing);
+        formatter.put("bracketSameLine", s.formatBracketSameLine);
+        formatter.put("arrowParens", s.formatArrowParens.name());
+        formatter.put("requirePragma", s.formatRequirePragma);
+        formatter.put("insertPragma", s.formatInsertPragma);
+        formatter.put("proseWrap", s.formatProseWrap.name());
+        formatter.put("htmlWhitespaceSensitivity", s.formatHtmlWhitespaceSensitivity.name());
+        formatter.put("vueIndentScriptAndStyle", s.formatVueIndentScriptAndStyle);
+        formatter.put("endOfLine", s.formatEndOfLine.name());
+        formatter.put("embeddedLanguageFormatting", s.formatEmbeddedLanguageFormatting.name());
+        formatter.put("singleAttributePerLine", s.formatSingleAttributePerLine);
+        root.put("formatter", formatter);
 
         return root;
     }
@@ -182,6 +212,60 @@ public final class SettingsJsonSerializer {
                 if (gen.has("autoSave")) s.autoSave = gen.optBoolean("autoSave", s.autoSave);
                 if (gen.has("desktopTerminalEnabled"))
                     s.desktopTerminalEnabled = gen.optBoolean("desktopTerminalEnabled", s.desktopTerminalEnabled);
+            }
+        }
+
+        // 4b. Hierarchical: Formatter
+        if (root.has("formatter")) {
+            JSONObject fmt = root.optJSONObject("formatter");
+            if (fmt != null) {
+                if (fmt.has("formatOnSave")) s.formatOnSave = fmt.optBoolean("formatOnSave", s.formatOnSave);
+                if (fmt.has("printWidth"))
+                    s.formatPrintWidth = FormatterOptions.clampPrintWidth(fmt.optInt("printWidth", s.formatPrintWidth));
+                if (fmt.has("semi")) s.formatSemi = fmt.optBoolean("semi", s.formatSemi);
+                if (fmt.has("singleQuote")) s.formatSingleQuote = fmt.optBoolean("singleQuote", s.formatSingleQuote);
+                if (fmt.has("quoteProps")) {
+                    QuoteProps qp = QuoteProps.fromConfigValue(fmt.optString("quoteProps"));
+                    if (qp != null) s.formatQuoteProps = qp;
+                }
+                if (fmt.has("jsxSingleQuote"))
+                    s.formatJsxSingleQuote = fmt.optBoolean("jsxSingleQuote", s.formatJsxSingleQuote);
+                if (fmt.has("trailingComma")) {
+                    TrailingComma tc = TrailingComma.fromConfigValue(fmt.optString("trailingComma"));
+                    if (tc != null) s.formatTrailingComma = tc;
+                }
+                if (fmt.has("bracketSpacing"))
+                    s.formatBracketSpacing = fmt.optBoolean("bracketSpacing", s.formatBracketSpacing);
+                if (fmt.has("bracketSameLine"))
+                    s.formatBracketSameLine = fmt.optBoolean("bracketSameLine", s.formatBracketSameLine);
+                if (fmt.has("arrowParens")) {
+                    ArrowParens ap = ArrowParens.fromConfigValue(fmt.optString("arrowParens"));
+                    if (ap != null) s.formatArrowParens = ap;
+                }
+                if (fmt.has("requirePragma"))
+                    s.formatRequirePragma = fmt.optBoolean("requirePragma", s.formatRequirePragma);
+                if (fmt.has("insertPragma"))
+                    s.formatInsertPragma = fmt.optBoolean("insertPragma", s.formatInsertPragma);
+                if (fmt.has("proseWrap")) {
+                    ProseWrap pw = ProseWrap.fromConfigValue(fmt.optString("proseWrap"));
+                    if (pw != null) s.formatProseWrap = pw;
+                }
+                if (fmt.has("htmlWhitespaceSensitivity")) {
+                    HtmlWhitespaceSensitivity hws = HtmlWhitespaceSensitivity.fromConfigValue(fmt.optString("htmlWhitespaceSensitivity"));
+                    if (hws != null) s.formatHtmlWhitespaceSensitivity = hws;
+                }
+                if (fmt.has("vueIndentScriptAndStyle"))
+                    s.formatVueIndentScriptAndStyle = fmt.optBoolean("vueIndentScriptAndStyle", s.formatVueIndentScriptAndStyle);
+                if (fmt.has("endOfLine")) {
+                    EndOfLine eol = EndOfLine.fromConfigValue(fmt.optString("endOfLine"));
+                    if (eol != null) s.formatEndOfLine = eol;
+                }
+                if (fmt.has("embeddedLanguageFormatting")) {
+                    EmbeddedLanguageFormatting elf = EmbeddedLanguageFormatting.fromConfigValue(fmt.optString("embeddedLanguageFormatting"));
+                    if (elf != null) s.formatEmbeddedLanguageFormatting = elf;
+                }
+                if (fmt.has("singleAttributePerLine"))
+                    s.formatSingleAttributePerLine = fmt.optBoolean("singleAttributePerLine", s.formatSingleAttributePerLine);
             }
         }
 

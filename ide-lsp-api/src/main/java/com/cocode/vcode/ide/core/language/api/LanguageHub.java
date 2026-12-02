@@ -4,12 +4,16 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.events.Disposable;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.FormatterResult;
+import com.cocode.vcode.ide.core.formatting.SkipReason;
 import com.cocode.vcode.ide.core.language.SyntaxParser;
 import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.language.base.DomNode;
 import com.cocode.vcode.ide.core.language.base.SyntaxColorPalette;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -696,6 +700,19 @@ public final class LanguageHub {
     public String formatCode(@Nullable String languageId, @NonNull String code) {
         BaseFormatter formatter = getFormatter(languageId);
         return formatter != null ? formatter.format(code) : null;
+    }
+
+    @NonNull
+    public FormatterResult formatCode(@Nullable String languageId,
+                                      @NonNull String code,
+                                      @NonNull FormatterOptions options,
+                                      int cursorOffset,
+                                      @Nullable CancellationToken token) {
+        BaseFormatter formatter = getFormatter(languageId);
+        if (formatter == null) {
+            return FormatterResult.unchanged(code, cursorOffset, SkipReason.UNSUPPORTED);
+        }
+        return formatter.format(code, options, cursorOffset, token);
     }
 
     @Nullable

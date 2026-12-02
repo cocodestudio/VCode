@@ -44,13 +44,14 @@ public class SettingsJsonSerializerTest {
 
         JSONObject root = SettingsJsonSerializer.serialize(s);
 
-        // Assert root has strictly the 4 categories and NO $schema or extra properties
+        // Assert root has strictly the 5 categories and NO $schema or extra properties
         assertFalse("Must not have $schema", root.has("$schema"));
-        assertEquals("Must have exactly 4 category sections", 4, root.length());
+        assertEquals("Must have exactly 5 category sections", 5, root.length());
         assertTrue(root.has("editor"));
         assertTrue(root.has("appearance"));
         assertTrue(root.has("git"));
         assertTrue(root.has("general"));
+        assertTrue(root.has("formatter"));
 
         // Editor: 16 fields (plus optional quickSymbols)
         JSONObject editor = root.getJSONObject("editor");

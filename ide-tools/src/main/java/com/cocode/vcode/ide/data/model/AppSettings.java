@@ -1,5 +1,14 @@
 package com.cocode.vcode.ide.data.model;
 
+import com.cocode.vcode.ide.core.formatting.ArrowParens;
+import com.cocode.vcode.ide.core.formatting.EmbeddedLanguageFormatting;
+import com.cocode.vcode.ide.core.formatting.EndOfLine;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.FormatterOptionsOverlay;
+import com.cocode.vcode.ide.core.formatting.HtmlWhitespaceSensitivity;
+import com.cocode.vcode.ide.core.formatting.ProseWrap;
+import com.cocode.vcode.ide.core.formatting.QuoteProps;
+import com.cocode.vcode.ide.core.formatting.TrailingComma;
 import com.cocode.vcode.ide.core.platform.DynamicConfigPort;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
@@ -52,9 +61,25 @@ public class AppSettings {
     private final Set<String> projectOverrideKeys = new HashSet<>();
     private final Map<String, Object> projectOverrideValues = new HashMap<>();
 
-    // JSON Validation & Formatting
-    public int jsonIndentSize = 2;
-    public boolean jsonFormatOnSave = false;
+    // Code Formatting (tabWidth/useTabs bind to tabSize/insertSpaces)
+    public boolean formatOnSave = false;
+    public int formatPrintWidth = 80;
+    public boolean formatSemi = true;
+    public boolean formatSingleQuote = false;
+    public QuoteProps formatQuoteProps = QuoteProps.AS_NEEDED;
+    public boolean formatJsxSingleQuote = false;
+    public TrailingComma formatTrailingComma = TrailingComma.ALL;
+    public boolean formatBracketSpacing = true;
+    public boolean formatBracketSameLine = false;
+    public ArrowParens formatArrowParens = ArrowParens.ALWAYS;
+    public boolean formatRequirePragma = false;
+    public boolean formatInsertPragma = false;
+    public ProseWrap formatProseWrap = ProseWrap.PRESERVE;
+    public HtmlWhitespaceSensitivity formatHtmlWhitespaceSensitivity = HtmlWhitespaceSensitivity.CSS;
+    public boolean formatVueIndentScriptAndStyle = false;
+    public EndOfLine formatEndOfLine = EndOfLine.LF;
+    public EmbeddedLanguageFormatting formatEmbeddedLanguageFormatting = EmbeddedLanguageFormatting.AUTO;
+    public boolean formatSingleAttributePerLine = false;
 
     // Git Integration Settings
     public String gitAuthorName = "";
@@ -114,8 +139,24 @@ public class AppSettings {
         this.showQuickSymbolBar = other.showQuickSymbolBar;
         this.quickSymbols = other.quickSymbols != null ? new java.util.ArrayList<>(other.quickSymbols) : null;
 
-        this.jsonIndentSize = other.jsonIndentSize;
-        this.jsonFormatOnSave = other.jsonFormatOnSave;
+        this.formatOnSave = other.formatOnSave;
+        this.formatPrintWidth = other.formatPrintWidth;
+        this.formatSemi = other.formatSemi;
+        this.formatSingleQuote = other.formatSingleQuote;
+        this.formatQuoteProps = other.formatQuoteProps;
+        this.formatJsxSingleQuote = other.formatJsxSingleQuote;
+        this.formatTrailingComma = other.formatTrailingComma;
+        this.formatBracketSpacing = other.formatBracketSpacing;
+        this.formatBracketSameLine = other.formatBracketSameLine;
+        this.formatArrowParens = other.formatArrowParens;
+        this.formatRequirePragma = other.formatRequirePragma;
+        this.formatInsertPragma = other.formatInsertPragma;
+        this.formatProseWrap = other.formatProseWrap;
+        this.formatHtmlWhitespaceSensitivity = other.formatHtmlWhitespaceSensitivity;
+        this.formatVueIndentScriptAndStyle = other.formatVueIndentScriptAndStyle;
+        this.formatEndOfLine = other.formatEndOfLine;
+        this.formatEmbeddedLanguageFormatting = other.formatEmbeddedLanguageFormatting;
+        this.formatSingleAttributePerLine = other.formatSingleAttributePerLine;
 
         this.gitAuthorName = other.gitAuthorName;
         this.gitAuthorEmail = other.gitAuthorEmail;
@@ -352,6 +393,58 @@ public class AppSettings {
     public void setDynamicSetting(String key, Object value) {
         if (key == null) return;
         DynamicConfigPort.Global.get().set(key, value);
+    }
+
+    /**
+     * Converts global formatter settings (including tabSize/insertSpaces) into a [FormatterOptionsOverlay].
+     */
+    @NonNull
+    public FormatterOptionsOverlay toGlobalFormatterOverlay() {
+        return new FormatterOptionsOverlay(
+                FormatterOptions.clampPrintWidth(formatPrintWidth),
+                FormatterOptions.clampTabWidth(tabSize),
+                !insertSpaces,
+                formatSemi,
+                formatSingleQuote,
+                formatQuoteProps,
+                formatJsxSingleQuote,
+                formatTrailingComma,
+                formatBracketSpacing,
+                formatBracketSameLine,
+                formatArrowParens,
+                null,
+                null,
+                null,
+                null,
+                formatRequirePragma,
+                formatInsertPragma,
+                formatProseWrap,
+                formatHtmlWhitespaceSensitivity,
+                formatVueIndentScriptAndStyle,
+                formatEndOfLine,
+                formatEmbeddedLanguageFormatting,
+                formatSingleAttributePerLine,
+                Collections.emptyMap()
+        );
+    }
+
+    /**
+     * Extracts only workspace-overridden indentation keys from `.vcode/settings.json`
+     * so Layer 3 overrides Layer 2 without clobbering Layer 4 (`.formatterrc`).
+     */
+    @NonNull
+    public FormatterOptionsOverlay toWorkspaceFormatterOverlay() {
+        Integer wsTabWidth = hasProjectOverride("tabSize") ? FormatterOptions.clampTabWidth(tabSize) : null;
+        Boolean wsUseTabs = hasProjectOverride("insertSpaces") ? !insertSpaces : null;
+        if (wsTabWidth == null && wsUseTabs == null) {
+            return FormatterOptionsOverlay.EMPTY;
+        }
+        return new FormatterOptionsOverlay(
+                null, wsTabWidth, wsUseTabs,
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                Collections.emptyMap()
+        );
     }
 
     /**
