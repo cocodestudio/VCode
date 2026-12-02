@@ -43,17 +43,17 @@ public class CodeFormatterTest {
     public void testFormatJavaScriptForLoop() {
         String input = "for (let i = 0;\ni < 3;\ni ++ ) {\n}";
         String formatted = CodeFormatter.format(input, FileType.JAVASCRIPT);
-        assertEquals("for (let i = 0; i < 3; i++) {\n}\n", formatted);
+        assertEquals("for (let i = 0; i < 3; i++) {}\n", formatted);
 
         String singleLine = "for (let i = 0; i < 5; i++) {\n  console.log(i);\n}";
         String formattedSingleLine = CodeFormatter.format(singleLine, FileType.JAVASCRIPT);
         assertEquals("for (let i = 0; i < 5; i++) {\n  console.log(i);\n}\n", formattedSingleLine);
 
         String prefixStep = "for (let i = 0; i < 5; ++i) {\n}";
-        assertEquals("for (let i = 0; i < 5; ++i) {\n}\n", CodeFormatter.format(prefixStep, FileType.JAVASCRIPT));
+        assertEquals("for (let i = 0; i < 5; ++i) {}\n", CodeFormatter.format(prefixStep, FileType.JAVASCRIPT));
 
         String emptyFor = "for (;;) {\n}";
-        assertEquals("for (;;) {\n}\n", CodeFormatter.format(emptyFor, FileType.JAVASCRIPT));
+        assertEquals("for (;;) {}\n", CodeFormatter.format(emptyFor, FileType.JAVASCRIPT));
     }
 
     @Test
@@ -80,6 +80,6 @@ public class CodeFormatterTest {
         assertEquals(expected, CodeFormatter.format(input, FileType.JAVASCRIPT));
 
         String eq = "if (a === b && c !== d) {\n}";
-        assertEquals("if (a === b && c !== d) {\n}\n", CodeFormatter.format(eq, FileType.JAVASCRIPT));
+        assertEquals("if (a === b && c !== d) {}\n", CodeFormatter.format(eq, FileType.JAVASCRIPT));
     }
 }

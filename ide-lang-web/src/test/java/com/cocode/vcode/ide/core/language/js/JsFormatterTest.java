@@ -1,5 +1,8 @@
 package com.cocode.vcode.ide.core.language.js;
 
+import com.cocode.vcode.ide.core.formatting.ArrowParens;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.TrailingComma;
 import com.cocode.vcode.ide.core.language.ts.TsFormatter;
 import org.junit.Test;
 
@@ -7,30 +10,29 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Unit tests verifying Prettier-style formatting, import/export statement normalization,
- * multiline dot chaining, and verbatim span preservation across JsFormatter and TsFormatter.
+ * Unit tests verifying default formatting rules (tabWidth = 2, printWidth = 80, trailingComma = ALL)
+ * and custom option overrides across JsFormatter and TsFormatter.
  */
 public class JsFormatterTest {
 
-    private final JsFormatter formatter = new JsFormatter(JsFormatter.DEFAULT_INDENT);
-    private final TsFormatter tsFormatter = new TsFormatter(JsFormatter.DEFAULT_INDENT);
+    private final JsFormatter formatter = new JsFormatter();
+    private final TsFormatter tsFormatter = new TsFormatter();
 
     @Test
     public void testImportStatementFormatting() {
         String input = "import { getAmm }\nfrom\n'app.js'";
-        String expected = "import { getAmm } from 'app.js';\n";
+        String expected = "import { getAmm } from \"app.js\";\n";
         assertEquals(expected, formatter.format(input));
 
-        // Unspaced and multi-identifier imports
         String inputUnspaced = "import {foo,bar} from 'app.js';";
-        String expectedUnspaced = "import { foo, bar } from 'app.js';\n";
+        String expectedUnspaced = "import { foo, bar } from \"app.js\";\n";
         assertEquals(expectedUnspaced, formatter.format(inputUnspaced));
     }
 
     @Test
     public void testExportStatementFormatting() {
         String input = "export { foo, bar }\nfrom\n'app.js'";
-        String expected = "export { foo, bar } from 'app.js';\n";
+        String expected = "export { foo, bar } from \"app.js\";\n";
         assertEquals(expected, formatter.format(input));
 
         String inputLocal = "export { foo, bar }";
@@ -39,90 +41,77 @@ public class JsFormatterTest {
     }
 
     @Test
-    public void testMultipleDotChainingFormatting() {
-        String input = "result.toFixed(2).toChar().toUpperCase();";
-        String expected = "result\n    .toFixed(2)\n    .toChar()\n    .toUpperCase();\n";
-        assertEquals(expected, formatter.format(input));
+    public void testMultipleDotChainingWithPrintWidth() {
+        String shortChain = "result.toFixed(2).toChar().toUpperCase();";
+        assertEquals("result.toFixed(2).toChar().toUpperCase();\n", formatter.format(shortChain));
+
+        String longChain = "veryLongObjectName.firstMethodCall(arg1).secondMethodCall(arg2).thirdMethodCall(arg3).fourthMethodCall(arg4);";
+        String wrapped = formatter.format(longChain);
+        assertTrue(wrapped.contains("\n  .secondMethodCall(arg2)"));
     }
 
     @Test
     public void testSingleDotAccessPreserved() {
         String input = "console.log(\"hello world\");";
-        String expected = "console.log(\"hello world\");\n";
-        assertEquals(expected, formatter.format(input));
+        assertEquals("console.log(\"hello world\");\n", formatter.format(input));
 
         String memberAccess = "let len = arr.length;";
         assertEquals("let len = arr.length;\n", formatter.format(memberAccess));
     }
 
     @Test
-    public void testChainedDotsInsideFunction() {
-        String input = "function calc() {\n    let result = 10;\n    result.toFixed(2).toChar().toUpperCase();\n}";
-        String expected = "function calc() {\n    let result = 10;\n    result\n        .toFixed(2)\n        .toChar()\n        .toUpperCase();\n}\n";
+    public void testDefaultTwoSpaceIndentInsideFunction() {
+        String input = "function calc() {\nlet result = 10;\nreturn result;\n}";
+        String expected = "function calc() {\n  let result = 10;\n  return result;\n}\n";
         assertEquals(expected, formatter.format(input));
     }
 
     @Test
     public void testTypeScriptImportAndChaining() {
         String tsImport = "import type { User }\nfrom\n'./user'";
-        String expectedImport = "import type { User } from './user';\n";
-        assertEquals(expectedImport, new TsFormatter().format(tsImport));
+        String expectedImport = "import type { User } from \"./user\";\n";
+        assertEquals(expectedImport, tsFormatter.format(tsImport));
 
         String tsChain = "result.toFixed(2).toChar().toUpperCase();";
-        String expectedChain = "result\n    .toFixed(2)\n    .toChar()\n    .toUpperCase();\n";
-        assertEquals(expectedChain, tsFormatter.format(tsChain));
+        assertEquals("result.toFixed(2).toChar().toUpperCase();\n", tsFormatter.format(tsChain));
     }
 
     @Test
-    public void testOptionalChainingBreak() {
+    public void testOptionalChainingPreserved() {
         String input = "user?.profile?.address?.zipCode;";
-        String expected = "user\n    ?.profile\n    ?.address\n    ?.zipCode;\n";
-        assertEquals(expected, formatter.format(input));
+        assertEquals("user?.profile?.address?.zipCode;\n", formatter.format(input));
     }
 
     @Test
     public void testPreserveVerbatimSpansWithDots() {
-        // Dots inside string literals or template literals must never trigger chain breaks
         String input = "console.log(\"a.b.c.d\");";
-        String expected = "console.log(\"a.b.c.d\");\n";
-        assertEquals(expected, formatter.format(input));
+        assertEquals("console.log(\"a.b.c.d\");\n", formatter.format(input));
 
         String templateInput = "console.log(`value is ${a.b.c}`);";
-        // Only one top-level call on console.log
-        assertTrue(formatter.format(templateInput).startsWith("console.log"));
+        assertEquals("console.log(`value is ${a.b.c}`);\n", formatter.format(templateInput));
     }
 
     @Test
-    public void testDotsInsideArgumentsDoNotBreakOuterCall() {
-        String input = "console.log(user.address.street);";
-        String expected = "console.log(user.address.street);\n";
-        assertEquals(expected, formatter.format(input));
-    }
-
-    @Test
-    public void testLongImportStatementBreaksToMultiline() {
-        String input = "import { a, b, c, d, e, f, g, h } from 'app.js'";
+    public void testLongImportStatementBreaksToMultilineAtPrintWidth() {
+        String input = "import { alphaSpecifier, betaSpecifier, gammaSpecifier, deltaSpecifier, epsilonSpecifier } from 'app.js'";
         String expected = "import {\n" +
-                "    a,\n" +
-                "    b,\n" +
-                "    c,\n" +
-                "    d,\n" +
-                "    e,\n" +
-                "    f,\n" +
-                "    g,\n" +
-                "    h\n" +
-                "} from 'app.js';\n";
+                "  alphaSpecifier,\n" +
+                "  betaSpecifier,\n" +
+                "  gammaSpecifier,\n" +
+                "  deltaSpecifier,\n" +
+                "  epsilonSpecifier,\n" +
+                "} from \"app.js\";\n";
         assertEquals(expected, formatter.format(input));
     }
 
     @Test
-    public void testLongObjectLiteralBreaksToMultiline() {
-        String input = "let obj = {name: \"Adeel\", lang: \"JS\", app: \"VCode\", versionName: 6.0.0}";
+    public void testLongObjectLiteralBreaksWithTrailingCommaAll() {
+        String input = "let obj = {firstName: \"Adeel\", languageName: \"JS\", appName: \"VCode\", versionTag: \"6.0.0\"}";
         String expected = "let obj = {\n" +
-                "    name: \"Adeel\",\n" +
-                "    lang: \"JS\",\n" +
-                "    app: \"VCode\",\n" +
-                "    versionName: 6.0.0\n" +
+                "  firstName: \"Adeel\",\n" +
+                "  languageName: \"JS\",\n" +
+                "  appName: \"VCode\",\n" +
+                "  versionTag: \"6.0.0\",\n" +
                 "};\n";
         assertEquals(expected, formatter.format(input));
     }
@@ -130,23 +119,30 @@ public class JsFormatterTest {
     @Test
     public void testShortObjectLiteralPreservedOnSingleLine() {
         String input = "let point = { x: 1, y: 2 };";
-        String expected = "let point = { x: 1, y: 2 };\n";
-        assertEquals(expected, formatter.format(input));
+        assertEquals("let point = { x: 1, y: 2 };\n", formatter.format(input));
     }
 
     @Test
-    public void testLongExportStatementBreaksToMultiline() {
-        String input = "export { a, b, c, d, e, f, g, h } from 'app.js'";
-        String expected = "export {\n" +
-                "    a,\n" +
-                "    b,\n" +
-                "    c,\n" +
-                "    d,\n" +
-                "    e,\n" +
-                "    f,\n" +
-                "    g,\n" +
-                "    h\n" +
-                "} from 'app.js';\n";
-        assertEquals(expected, formatter.format(input));
+    public void testCustomOptionOverrides() {
+        String input = "const fn = (x) => { return { a: 'hi', b: 'there', c: 'world', d: 'vcode' }; };";
+        FormatterOptions custom = new FormatterOptions(
+                40,
+                4,
+                false,
+                false,
+                true,
+                com.cocode.vcode.ide.core.formatting.QuoteProps.AS_NEEDED,
+                false,
+                TrailingComma.NONE,
+                false,
+                false,
+                ArrowParens.AVOID
+        );
+        String out = formatter.format(input, custom, 0, null).getFormattedText();
+        assertTrue(out.contains("x => {"));
+        assertTrue(out.contains("    return {"));
+        assertTrue(out.contains("'hi'"));
+        assertTrue(!out.contains(";\n"));
+        assertTrue(!out.contains("'vcode',"));
     }
 }

@@ -37,6 +37,7 @@ import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentHighlight;
 import com.cocode.vcode.ide.core.lsp.model.DocumentHighlightParams;
+import com.cocode.vcode.ide.core.lsp.model.DocumentRangeFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbolParams;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
@@ -91,7 +92,7 @@ public final class TsLspServer implements LspServer {
             .setDocumentSymbolProvider(true)
             .setCodeActionProvider(true)
             .setFormattingProvider(true)
-            .setRangeFormattingProvider(false)
+            .setRangeFormattingProvider(true)
             .setFoldingRangeProvider(true)
             .setSignatureHelpProvider(true)
             .setSemanticTokensProvider(true)
@@ -815,17 +816,14 @@ public final class TsLspServer implements LspServer {
     public List<TextEdit> formatting(DocumentFormattingParams params, CancellationToken token) {
         if (params == null || params.textDocument == null) return Collections.emptyList();
         TextSnapshot doc = getDocument(params.textDocument.uri);
-        if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
-        if (token != null && token.isCancelled()) return Collections.emptyList();
+        return LspFormattingSupport.formatDocument(doc, new TsFormatter(), params, projectIndex, "typescript", token);
+    }
 
-        String text = doc.getText();
-        String formatted = new TsFormatter().format(text);
-        if (formatted != null && !text.endsWith("\n") && formatted.endsWith("\n")) {
-            formatted = formatted.substring(0, formatted.length() - 1);
-        }
-        if (formatted == null || formatted.equals(text)) return Collections.emptyList();
-
-        return Collections.singletonList(new TextEdit(doc.toRange(0, text.length()), formatted));
+    @Override
+    public List<TextEdit> rangeFormatting(DocumentRangeFormattingParams params, CancellationToken token) {
+        if (params == null || params.textDocument == null) return Collections.emptyList();
+        TextSnapshot doc = getDocument(params.textDocument.uri);
+        return LspFormattingSupport.formatRange(doc, new TsFormatter(), params, projectIndex, "typescript", token);
     }
 
     // -------------------------------------------------------------------------
