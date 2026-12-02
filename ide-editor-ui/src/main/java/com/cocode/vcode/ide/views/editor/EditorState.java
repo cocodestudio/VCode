@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.EditOrigin;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRangeKind;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.model.SearchResult;
@@ -20,8 +21,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -70,6 +73,12 @@ public final class EditorState {
         public List<FoldingRange> foldingRanges = Collections.emptyList();
         @NonNull
         public final Set<Integer> collapsedStartLines = new HashSet<>();
+        @Nullable
+        public Set<Integer> pendingRestoreCollapsedStartLines;
+        @NonNull
+        public final Map<Integer, String> foldPillLabels = new HashMap<>();
+        @NonNull
+        public final Map<Integer, Integer> foldHiddenSeverity = new HashMap<>();
         @Nullable
         public boolean[] lineCollapsedMask;
         @NonNull
@@ -422,9 +431,51 @@ public final class EditorState {
     public void clearFolds() {
         decorations.foldingRanges = Collections.emptyList();
         decorations.collapsedStartLines.clear();
+        decorations.pendingRestoreCollapsedStartLines = null;
+        decorations.foldPillLabels.clear();
+        decorations.foldHiddenSeverity.clear();
         if (decorations.lineCollapsedMask != null) {
             Arrays.fill(decorations.lineCollapsedMask, false);
         }
+    }
+
+    /**
+     * Unfolds every collapsed range whose hidden interior contains {@code line}.
+     *
+     * @return true if at least one collapsed range was unfolded
+     */
+    public boolean unfoldRangesContaining(int line) {
+        return unfoldRangesIntersecting(line, line);
+    }
+
+    /**
+     * Unfolds every collapsed range whose hidden interior {@code [startLine + 1, endLine]}
+     * intersects {@code [startLine, endLine]}.
+     *
+     * @return true if at least one collapsed range was unfolded
+     */
+    public boolean unfoldRangesIntersecting(int startLine, int endLine) {
+        if (decorations.collapsedStartLines.isEmpty() || decorations.foldingRanges.isEmpty()) {
+            return false;
+        }
+        int minL = Math.min(startLine, endLine);
+        int maxL = Math.max(startLine, endLine);
+        boolean changed = false;
+        for (int i = 0; i < decorations.foldingRanges.size(); i++) {
+            FoldingRange fr = decorations.foldingRanges.get(i);
+            if (fr == null || !decorations.collapsedStartLines.contains(fr.startLine)) {
+                continue;
+            }
+            if (maxL >= fr.startLine + 1 && minL <= fr.endLine) {
+                decorations.collapsedStartLines.remove(fr.startLine);
+                changed = true;
+            }
+        }
+        if (changed) {
+            updateLineCollapsedMask(content.lineCount());
+            rebuildFoldPillMetadata();
+        }
+        return changed;
     }
 
     /**
@@ -499,6 +550,67 @@ public final class EditorState {
         prevCollapsed.clear();
         prevCollapsed.addAll(nextCollapsed);
         updateLineCollapsedMask(content.lineCount());
+        rebuildFoldPillMetadata();
+    }
+
+    /**
+     * Precomputes display labels and hidden diagnostic severity badges for collapsed fold headers
+     * so {@link EditorRenderer#draw} performs zero string formatting or problem scanning per frame.
+     */
+    public void rebuildFoldPillMetadata() {
+        decorations.foldPillLabels.clear();
+        decorations.foldHiddenSeverity.clear();
+        if (decorations.collapsedStartLines.isEmpty() || decorations.foldingRanges.isEmpty()) {
+            return;
+        }
+        List<Problem> problems = decorations.currentProblems;
+        for (int i = 0; i < decorations.foldingRanges.size(); i++) {
+            FoldingRange fr = decorations.foldingRanges.get(i);
+            if (fr == null || fr.endLine <= fr.startLine
+                    || !decorations.collapsedStartLines.contains(fr.startLine)) {
+                continue;
+            }
+            decorations.foldPillLabels.put(fr.startLine, formatFoldPillLabel(fr));
+
+            if (problems != null && !problems.isEmpty()) {
+                int maxSeverity = 0;
+                for (int pIdx = 0; pIdx < problems.size(); pIdx++) {
+                    Problem p = problems.get(pIdx);
+                    if (p == null) continue;
+                    int pLine = p.getLine();
+                    if (pLine > fr.startLine && pLine <= fr.endLine) {
+                        if (p.getSeverity() == Problem.Severity.ERROR) {
+                            maxSeverity = 2;
+                            break;
+                        } else if (p.getSeverity() == Problem.Severity.WARNING) {
+                            maxSeverity = 1;
+                        }
+                    }
+                }
+                if (maxSeverity > 0) {
+                    decorations.foldHiddenSeverity.put(fr.startLine, maxSeverity);
+                }
+            }
+        }
+    }
+
+    @NonNull
+    public static String formatFoldPillLabel(@NonNull FoldingRange fr) {
+        int hiddenCount = Math.max(1, fr.endLine - fr.startLine);
+        String hint = fr.collapsedText != null ? fr.collapsedText.trim() : null;
+        if (hint != null && !hint.isEmpty()) {
+            if (hint.contains("...")) {
+                return hint.replace("...", "\u22EF");
+            }
+            if (hint.contains("\u22EF")) {
+                return hint;
+            }
+            if (FoldingRangeKind.REGION.equals(fr.kind)) {
+                return "\u22EF " + hint + " (" + hiddenCount + ")";
+            }
+            return "\u22EF " + hint;
+        }
+        return "\u22EF " + hiddenCount + (hiddenCount == 1 ? " line" : " lines");
     }
 
     public void updateLineCollapsedMask(int lineCount) {

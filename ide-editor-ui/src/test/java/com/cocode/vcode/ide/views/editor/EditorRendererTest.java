@@ -79,6 +79,12 @@ public class EditorRendererTest {
         assertEquals(versionBefore, state.getContent().getVersion());
         assertEquals(new ContentPosition(0, 6), state.getCursor());
         assertEquals(new ContentPosition(0, 0), state.getSelectionAnchor());
+
+        // Collapsed fold on line 1 records hit-testable pill bounds at row 1 (y ~ lineHeightPx * 1.5)
+        float pillY = renderer.getLineHeightPx() * 1.5f;
+        float line1EndX = layout.getCursorX(1, state.getContent().lineLength(1));
+        assertEquals(1, renderer.findFoldPillAt(line1EndX + 10f, pillY, 6f));
+        assertEquals(-1, renderer.findFoldPillAt(0f, 0f, 0f));
     }
 
     private static VisualLayoutEngine createLayoutEngine(@NonNull EditorState state) {

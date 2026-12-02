@@ -3,8 +3,13 @@ package com.cocode.vcode.ide.utils;
 
 
 
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -15,8 +20,8 @@ import java.util.regex.Pattern;
 public class ColorParser {
 
     private static final Object lock = new Object();
-    private static final Map<String, Integer> NAMED_COLORS = new HashMap<>();
-    private static volatile java.util.function.Supplier<Map<String, String>> namedColorProvider;
+    private static volatile Map<String, Integer> namedColors = Collections.emptyMap();
+    private static volatile Supplier<Map<String, String>> namedColorProvider;
     private static final Pattern RGB_PATTERN = Pattern.compile("rgba?\\(\\s*([\\d.]+)(%?)\\s*[, ]\\s*([\\d.]+)(%?)\\s*[, ]\\s*([\\d.]+)(%?)(?:\\s*[,/]\\s*([\\d.]+)(%?))?\\s*\\)");
     private static final Pattern HSL_PATTERN = Pattern.compile("hsla?\\(\\s*([\\d.]+)(deg|rad|grad|turn)?\\s*[, ]\\s*([\\d.]+)%?\\s*[, ]\\s*([\\d.]+)%?(?:\\s*[,/]\\s*([\\d.]+)(%?))?\\s*\\)");
     private static final Pattern HWB_PATTERN = Pattern.compile("hwb\\(\\s*([\\d.]+)(deg|rad|grad|turn)?\\s*[, ]\\s*([\\d.]+)%?\\s*[, ]\\s*([\\d.]+)%?(?:\\s*[,/]\\s*([\\d.]+)(%?))?\\s*\\)");
@@ -27,7 +32,7 @@ public class ColorParser {
     private static final Pattern COLOR_FN_PATTERN = Pattern.compile("color\\(\\s*([\\w-]+)\\s+([\\d.]+)%?\\s+([\\d.]+)%?\\s+([\\d.]+)%?(?:\\s*[,/]\\s*([\\d.]+)(%?))?\\s*\\)");
     private static volatile boolean loaded = false;
 
-    public static void setNamedColorProvider(java.util.function.Supplier<Map<String, String>> provider) {
+    public static void setNamedColorProvider(Supplier<Map<String, String>> provider) {
         synchronized (lock) {
             namedColorProvider = provider;
             loaded = false;
@@ -36,49 +41,46 @@ public class ColorParser {
 
     private static void ensureLoaded() {
         if (loaded) return;
+        // Resolve LanguageHub and provider outside lock to avoid AB-BA deadlocks with StaticCompletionLoader.
+        if (namedColorProvider == null) {
+            try {
+                LanguageHub.getInstance();
+            } catch (Throwable ignored) {
+            }
+        }
+        Supplier<Map<String, String>> provider = namedColorProvider;
+        Map<String, String> colorHexMap = provider != null ? provider.get() : null;
         synchronized (lock) {
             if (loaded) return;
-            loadNamedColors();
+            namedColors = buildNamedColors(colorHexMap);
             loaded = true;
         }
     }
 
-    private static void loadNamedColors() {
-        NAMED_COLORS.clear();
-
-        if (namedColorProvider == null) {
-            try {
-                com.cocode.vcode.ide.core.language.api.LanguageHub.getInstance();
-            } catch (Throwable ignored) {
-            }
-        }
-        java.util.function.Supplier<Map<String, String>> provider = namedColorProvider;
-        Map<String, String> colorHexMap = provider != null ? provider.get() : null;
+    private static Map<String, Integer> buildNamedColors(Map<String, String> colorHexMap) {
+        Map<String, Integer> next = new HashMap<>();
         if (colorHexMap != null && !colorHexMap.isEmpty()) {
             for (Map.Entry<String, String> entry : colorHexMap.entrySet()) {
                 String key = entry.getKey();
                 String hex = entry.getValue();
+                if (key == null || hex == null) continue;
                 if ("transparent".equalsIgnoreCase(key) || "transparent".equalsIgnoreCase(hex)) {
-                    NAMED_COLORS.put(key.toLowerCase(), 0);
+                    next.put(key.toLowerCase(Locale.ROOT), 0);
                     continue;
                 }
                 Integer val = parseHex(hex);
                 if (val != null) {
-                    NAMED_COLORS.put(key.toLowerCase(), val);
+                    next.put(key.toLowerCase(Locale.ROOT), val);
                 }
             }
         }
-        NAMED_COLORS.putIfAbsent("transparent", 0);
+        next.putIfAbsent("transparent", 0);
+        return Collections.unmodifiableMap(next);
     }
 
     public static Integer parse(String colorStr) {
         if (colorStr == null) return null;
-        colorStr = colorStr.trim().toLowerCase();
-
-        ensureLoaded();
-        if (NAMED_COLORS.containsKey(colorStr)) {
-            return NAMED_COLORS.get(colorStr);
-        }
+        colorStr = colorStr.trim().toLowerCase(Locale.ROOT);
 
         if (colorStr.startsWith("#")) {
             return parseHex(colorStr);
@@ -124,7 +126,8 @@ public class ColorParser {
             return parseLightDark(colorStr);
         }
 
-        return null;
+        ensureLoaded();
+        return namedColors.get(colorStr);
     }
 
     private static int argb(int a, int r, int g, int b) {

@@ -974,10 +974,12 @@ static TSQuery *get_or_create_query(TSQuery **slot, const TSLanguage *lang, cons
     return res;
 }
 
-JNIEXPORT jintArray JNICALL
-Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetFoldingRanges(
-        JNIEnv *env, jclass clazz, jlong treePtr) {
-    (void)clazz;
+#define FOLD_KIND_BLOCK 0
+#define FOLD_KIND_COMMENT 1
+#define FOLD_KIND_IMPORTS 2
+#define FOLD_KIND_REGION 3
+
+static jintArray get_folding_ranges_impl(JNIEnv *env, jlong treePtr, bool tagged) {
     if (treePtr == 0) return (*env)->NewIntArray(env, 0);
     VCodeTree *vtree = acquire_tree(treePtr);
     if (!vtree) return (*env)->NewIntArray(env, 0);
@@ -993,12 +995,15 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     TSQuery *query = NULL;
     if (lang == tree_sitter_javascript()) {
         const char *src =
-                "[ (statement_block) (class_body) (object) (array) ] @fold.block\n"
+                "[ (statement_block) (class_body) (object) (array) (switch_body) "
+                "  (template_string) (named_imports) (arguments) (formal_parameters) ] @fold.block\n"
                 "(comment) @fold.comment";
         query = get_or_create_query(&s_fold_query_js, lang, src);
     } else if (lang == tree_sitter_typescript()) {
         const char *src =
-                "[ (statement_block) (class_body) (object) (array) ] @fold.block\n"
+                "[ (statement_block) (class_body) (object) (array) (switch_body) "
+                "  (template_string) (named_imports) (arguments) (formal_parameters) "
+                "  (interface_body) (object_type) (enum_body) (internal_module) (module) ] @fold.block\n"
                 "(comment) @fold.comment";
         query = get_or_create_query(&s_fold_query_ts, lang, src);
     } else if (lang == tree_sitter_html()) {
@@ -1033,7 +1038,8 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 
     ts_query_cursor_exec(cursor, query, root);
 
-    int capacity = 128;
+    int stride = tagged ? 3 : 2;
+    int capacity = 192;
     int count = 0;
     int *buf = (int *)malloc(capacity * sizeof(int));
     if (!buf) {
@@ -1058,10 +1064,13 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             uint32_t cap_len = 0;
             const char *cap_name = ts_query_capture_name_for_id(query, match.captures[c].index, &cap_len);
             uint32_t end_row = last_row;
+            int kind_code = FOLD_KIND_BLOCK;
 
             if (cap_name && cap_len == 10 && memcmp(cap_name, "fold.block", 10) == 0) {
                 end_row = last_row - 1;
+                kind_code = FOLD_KIND_BLOCK;
             } else if (cap_name && cap_len == 12 && memcmp(cap_name, "fold.comment", 12) == 0) {
+                kind_code = FOLD_KIND_COMMENT;
                 bool has_trailing_code = false;
                 if (!ends_at_col0 && vtree->utf8_copy != NULL) {
                     uint32_t eb = ts_node_end_byte(node);
@@ -1077,10 +1086,14 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 if (has_trailing_code) {
                     end_row = last_row - 1;
                 }
+            } else if (cap_name && cap_len == 12 && memcmp(cap_name, "fold.imports", 12) == 0) {
+                kind_code = FOLD_KIND_IMPORTS;
+            } else if (cap_name && cap_len == 11 && memcmp(cap_name, "fold.region", 11) == 0) {
+                kind_code = FOLD_KIND_REGION;
             }
 
             if (end_row > sp.row) {
-                if (count + 2 > capacity) {
+                if (count + stride > capacity) {
                     capacity *= 2;
                     int *new_buf = (int *)realloc(buf, capacity * sizeof(int));
                     if (!new_buf) {
@@ -1091,6 +1104,9 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 }
                 buf[count++] = (int)sp.row;
                 buf[count++] = (int)end_row;
+                if (tagged) {
+                    buf[count++] = kind_code;
+                }
             }
         }
     }
@@ -1105,6 +1121,20 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
 cleanup:
     release_tree(vtree);
     return res ? res : (*env)->NewIntArray(env, 0);
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetFoldingRanges(
+        JNIEnv *env, jclass clazz, jlong treePtr) {
+    (void)clazz;
+    return get_folding_ranges_impl(env, treePtr, false);
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_nativeGetFoldingRangesTagged(
+        JNIEnv *env, jclass clazz, jlong treePtr) {
+    (void)clazz;
+    return get_folding_ranges_impl(env, treePtr, true);
 }
 
 JNIEXPORT void JNICALL

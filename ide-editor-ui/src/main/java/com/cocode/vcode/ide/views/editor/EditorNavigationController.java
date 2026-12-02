@@ -32,6 +32,7 @@ public final class EditorNavigationController {
         void scrollToCoords(int x, int y);
         void invalidateView();
         void notifySelectionChanged();
+        default boolean unfoldRangesContaining(int line) { return false; }
     }
 
     private final EditorState state;
@@ -81,17 +82,30 @@ public final class EditorNavigationController {
             return;
         }
         Content content = state.getContent();
+        int lineCount = content.lineCount();
         if (right) {
             if (cursor.column < content.lineLength(cursor.line)) {
                 setCursorPosition(cursor.line, cursor.column + 1, select);
-            } else if (cursor.line < content.lineCount() - 1) {
-                setCursorPosition(cursor.line + 1, 0, select);
+            } else {
+                int nextLine = cursor.line + 1;
+                while (nextLine < lineCount && state.isLineInsideCollapsedBlock(nextLine)) {
+                    nextLine++;
+                }
+                if (nextLine < lineCount) {
+                    setCursorPosition(nextLine, 0, select);
+                }
             }
         } else {
             if (cursor.column > 0) {
                 setCursorPosition(cursor.line, cursor.column - 1, select);
-            } else if (cursor.line > 0) {
-                setCursorPosition(cursor.line - 1, content.lineLength(cursor.line - 1), select);
+            } else {
+                int prevLine = cursor.line - 1;
+                while (prevLine > 0 && state.isLineInsideCollapsedBlock(prevLine)) {
+                    prevLine--;
+                }
+                if (prevLine >= 0 && !state.isLineInsideCollapsedBlock(prevLine)) {
+                    setCursorPosition(prevLine, content.lineLength(prevLine), select);
+                }
             }
         }
     }
@@ -134,7 +148,12 @@ public final class EditorNavigationController {
 
         if (forward) {
             if (col >= lineLen) {
-                return (line < content.lineCount() - 1) ? new ContentPosition(line + 1, 0) : from;
+                int nextLine = line + 1;
+                int lineCount = content.lineCount();
+                while (nextLine < lineCount && state.isLineInsideCollapsedBlock(nextLine)) {
+                    nextLine++;
+                }
+                return nextLine < lineCount ? new ContentPosition(nextLine, 0) : from;
             }
             while (col < lineLen && Character.isWhitespace(content.charAt(line, col))) col++;
             if (col >= lineLen) return new ContentPosition(line, lineLen);
@@ -148,7 +167,13 @@ public final class EditorNavigationController {
         }
 
         if (col <= 0) {
-            return (line > 0) ? new ContentPosition(line - 1, content.lineLength(line - 1)) : from;
+            int prevLine = line - 1;
+            while (prevLine > 0 && state.isLineInsideCollapsedBlock(prevLine)) {
+                prevLine--;
+            }
+            return (prevLine >= 0 && !state.isLineInsideCollapsedBlock(prevLine))
+                    ? new ContentPosition(prevLine, content.lineLength(prevLine))
+                    : from;
         }
         while (col > 0 && Character.isWhitespace(content.charAt(line, col - 1))) col--;
         if (col <= 0) return new ContentPosition(line, 0);
@@ -206,10 +231,20 @@ public final class EditorNavigationController {
         int innerH = host.getViewHeight() - host.getPaddingTopPx() - host.getPaddingBottomPx();
         int linesPerPage = Math.max(1, innerH / Math.max(1, layout.getLineHeightPx()));
         if (!state.getConfig().wordWrap) {
+            int lineCount = content.lineCount();
             int targetLine = up ? Math.max(0, cursor.line - linesPerPage)
-                    : Math.min(content.lineCount() - 1, cursor.line + linesPerPage);
-            while (targetLine > 0 && targetLine < content.lineCount() - 1 && state.isLineInsideCollapsedBlock(targetLine)) {
+                    : Math.min(lineCount - 1, cursor.line + linesPerPage);
+            while (targetLine >= 0 && targetLine < lineCount && state.isLineInsideCollapsedBlock(targetLine)) {
                 targetLine = up ? targetLine - 1 : targetLine + 1;
+            }
+            if (targetLine >= lineCount) {
+                targetLine = lineCount - 1;
+                while (targetLine > 0 && state.isLineInsideCollapsedBlock(targetLine)) {
+                    targetLine--;
+                }
+            }
+            if (targetLine < 0) {
+                targetLine = 0;
             }
             setCursorPosition(targetLine, Math.min(cursor.column, content.lineLength(targetLine)), select);
             return;
@@ -223,7 +258,9 @@ public final class EditorNavigationController {
     public void setSelection(int index) {
         host.flushActiveComposingToUndo();
         Content content = state.getContent();
-        host.setCursor(content.positionAt(Math.max(0, Math.min(index, content.totalLength()))));
+        ContentPosition pos = content.positionAt(Math.max(0, Math.min(index, content.totalLength())));
+        host.unfoldRangesContaining(pos.line);
+        host.setCursor(pos);
         host.setSelectionAnchor(null);
         host.setCursorVisible(true);
         host.scheduleBlink();
@@ -237,11 +274,17 @@ public final class EditorNavigationController {
         Content content = state.getContent();
         int total = content.totalLength();
         if (start == end) {
+            ContentPosition pos = content.positionAt(Math.max(0, Math.min(start, total)));
+            host.unfoldRangesContaining(pos.line);
             host.setSelectionAnchor(null);
-            host.setCursor(content.positionAt(Math.max(0, Math.min(start, total))));
+            host.setCursor(pos);
         } else {
-            host.setSelectionAnchor(content.positionAt(Math.max(0, Math.min(start, total))));
-            host.setCursor(content.positionAt(Math.max(0, Math.min(end, total))));
+            ContentPosition startPos = content.positionAt(Math.max(0, Math.min(start, total)));
+            ContentPosition endPos = content.positionAt(Math.max(0, Math.min(end, total)));
+            host.unfoldRangesContaining(startPos.line);
+            host.unfoldRangesContaining(endPos.line);
+            host.setSelectionAnchor(startPos);
+            host.setCursor(endPos);
         }
         host.postEnsureCursorVisible();
         host.invalidateView();
@@ -265,7 +308,8 @@ public final class EditorNavigationController {
 
     public void scrollToOffset(int flatOffset) {
         ContentPosition pos = state.getContent().positionAt(flatOffset);
-        int targetY = pos.line * layout.getLineHeightPx();
+        host.unfoldRangesContaining(pos.line);
+        int targetY = layout.visualRowOf(pos.line) * layout.getLineHeightPx();
         host.scrollToCoords(0, Math.max(0, targetY - host.getViewHeight() / 3));
     }
 
@@ -274,6 +318,7 @@ public final class EditorNavigationController {
         if (content.lineCount() == 0) return;
         host.flushActiveComposingToUndo();
         int targetLine = Math.max(0, Math.min(line - 1, content.lineCount() - 1));
+        host.unfoldRangesContaining(targetLine);
         int lineLen = content.lineLength(targetLine);
         int targetCol = Math.max(0, Math.min(column > 0 ? column - 1 : 0, lineLen));
         host.setCursor(new ContentPosition(targetLine, targetCol));

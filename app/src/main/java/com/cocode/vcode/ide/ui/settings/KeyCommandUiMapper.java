@@ -54,6 +54,10 @@ public final class KeyCommandUiMapper {
             case COPY_LINE_DOWN: return com.cocode.vcode.ide.editor.ui.R.string.vcode_cmd_copy_line_down;
             case INSERT_LINE_BELOW: return R.string.vcode_cmd_insert_line_below;
             case INSERT_LINE_ABOVE: return R.string.vcode_cmd_insert_line_above;
+            case FOLD_INNERMOST: return R.string.vcode_cmd_fold_innermost;
+            case UNFOLD_INNERMOST: return R.string.vcode_cmd_unfold_innermost;
+            case FOLD_ALL: return R.string.vcode_cmd_fold_all;
+            case UNFOLD_ALL: return R.string.vcode_cmd_unfold_all;
         }
         return R.string.vcode_cmd_save_all;
     }

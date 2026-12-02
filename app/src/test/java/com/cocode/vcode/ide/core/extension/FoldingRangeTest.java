@@ -1,9 +1,11 @@
 package com.cocode.vcode.ide.core.extension;
 
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRangeKind;
 import com.cocode.vcode.ide.core.provider.CssFoldingRangeProvider;
 import com.cocode.vcode.ide.core.provider.HtmlFoldingRangeProvider;
 import com.cocode.vcode.ide.core.provider.JsFoldingRangeProvider;
+import com.cocode.vcode.ide.core.provider.MarkdownFoldingRangeProvider;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import org.junit.Before;
@@ -239,5 +241,157 @@ public class FoldingRangeTest {
         }
 
         assertTrue("Folding range calculation must take < 5 ms (was " + minElapsedMs + " ms)", minElapsedMs < 5);
+    }
+
+    @Test
+    public void testJavaScriptContiguousImportsCommentsTemplateAndRegion() {
+        String js = "import a from 'a';\n" +
+                "import b from 'b';\n" +
+                "import c from 'c';\n" +
+                "// Header line 1\n" +
+                "// Header line 2\n" +
+                "// #region Helpers\n" +
+                "const tpl = `\n" +
+                "  hello\n" +
+                "`;\n" +
+                "switch (x) {\n" +
+                "  case 1:\n" +
+                "    break;\n" +
+                "}\n" +
+                "// #endregion\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///src/step2.js", 1, "javascript", js);
+        List<FoldingRange> ranges = jsFoldingProvider.provideFoldingRanges(snapshot, null);
+
+        boolean hasImports = false;
+        boolean hasLineComments = false;
+        boolean hasRegion = false;
+        boolean hasTemplate = false;
+        boolean hasSwitch = false;
+        for (FoldingRange fr : ranges) {
+            if (fr.startLine == 0 && fr.endLine == 2 && FoldingRangeKind.IMPORTS.equals(fr.kind)
+                    && "3 imports".equals(fr.collapsedText)) {
+                hasImports = true;
+            } else if (fr.startLine == 3 && fr.endLine == 4 && FoldingRangeKind.COMMENT.equals(fr.kind)) {
+                hasLineComments = true;
+            } else if (fr.startLine == 5 && fr.endLine == 13 && FoldingRangeKind.REGION.equals(fr.kind)
+                    && "Helpers".equals(fr.collapsedText)) {
+                hasRegion = true;
+            } else if (fr.startLine == 6 && fr.endLine == 7) {
+                hasTemplate = true;
+            } else if (fr.startLine == 9 && fr.endLine == 11) {
+                hasSwitch = true;
+            }
+        }
+        assertTrue("Expected contiguous imports fold", hasImports);
+        assertTrue("Expected contiguous // comments fold", hasLineComments);
+        assertTrue("Expected #region Helpers fold", hasRegion);
+        assertTrue("Expected template literal fold", hasTemplate);
+        assertTrue("Expected switch fold", hasSwitch);
+    }
+
+    @Test
+    public void testTypeScriptInterfaceAndEnumFolding() {
+        String ts = "interface User {\n" +
+                "  id: number;\n" +
+                "  name: string;\n" +
+                "}\n" +
+                "enum Role {\n" +
+                "  Admin,\n" +
+                "  Member\n" +
+                "}\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///src/types.ts", 1, "typescript", ts);
+        List<FoldingRange> ranges = jsFoldingProvider.provideFoldingRanges(snapshot, null);
+
+        boolean hasInterface = false;
+        boolean hasEnum = false;
+        for (FoldingRange fr : ranges) {
+            if (fr.startLine == 0 && fr.endLine == 2) {
+                hasInterface = true;
+            } else if (fr.startLine == 4 && fr.endLine == 6) {
+                hasEnum = true;
+            }
+        }
+        assertTrue("Expected interface fold", hasInterface);
+        assertTrue("Expected enum fold", hasEnum);
+    }
+
+    @Test
+    public void testHtmlEmbeddedScriptStyleAndRegion() {
+        String html = "<!-- #region Head -->\n" +
+                "<style>\n" +
+                "  .card {\n" +
+                "    color: red;\n" +
+                "  }\n" +
+                "</style>\n" +
+                "<!-- #endregion -->\n" +
+                "<script>\n" +
+                "  function init() {\n" +
+                "    return 1;\n" +
+                "  }\n" +
+                "</script>\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///src/index.html", 1, "html", html);
+        List<FoldingRange> ranges = htmlFoldingProvider.provideFoldingRanges(snapshot, null);
+
+        boolean hasRegion = false;
+        boolean hasCssRule = false;
+        boolean hasJsFn = false;
+        for (FoldingRange fr : ranges) {
+            if (fr.startLine == 0 && fr.endLine == 6 && FoldingRangeKind.REGION.equals(fr.kind)
+                    && "Head".equals(fr.collapsedText)) {
+                hasRegion = true;
+            } else if (fr.startLine == 2 && fr.endLine == 3) {
+                hasCssRule = true;
+            } else if (fr.startLine == 8 && fr.endLine == 9) {
+                hasJsFn = true;
+            }
+        }
+        assertTrue("Expected HTML #region fold", hasRegion);
+        assertTrue("Expected embedded CSS rule fold", hasCssRule);
+        assertTrue("Expected embedded JS function fold", hasJsFn);
+    }
+
+    @Test
+    public void testCssAndMarkdownCollapsedTextHints() {
+        String css = "/* #region Theme */\n" +
+                "/*\n" +
+                " * Palette\n" +
+                " */\n" +
+                ".btn {\n" +
+                "  display: flex;\n" +
+                "}\n" +
+                "/* #endregion */\n";
+        List<FoldingRange> cssRanges = cssFoldingProvider.provideFoldingRanges(
+                new TextSnapshot("file:///src/app.css", 1, "css", css), null);
+        boolean hasCssRegion = false;
+        boolean hasCssCommentHint = false;
+        for (FoldingRange fr : cssRanges) {
+            if (fr.startLine == 0 && fr.endLine == 7 && FoldingRangeKind.REGION.equals(fr.kind)
+                    && "Theme".equals(fr.collapsedText)) {
+                hasCssRegion = true;
+            } else if (fr.startLine == 1 && fr.endLine == 3 && FoldingRangeKind.COMMENT.equals(fr.kind)
+                    && "/* ... */".equals(fr.collapsedText)) {
+                hasCssCommentHint = true;
+            }
+        }
+        assertTrue("Expected CSS #region Theme fold", hasCssRegion);
+        assertTrue("Expected CSS comment collapsedText hint", hasCssCommentHint);
+
+        String md = "```java\n" +
+                "int x = 1;\n" +
+                "int y = 2;\n" +
+                "```\n";
+        MarkdownFoldingRangeProvider mdProvider = new MarkdownFoldingRangeProvider();
+        List<FoldingRange> mdRanges = mdProvider.provideFoldingRanges(
+                new TextSnapshot("file:///README.md", 1, "markdown", md), null);
+        boolean hasFenceHint = false;
+        for (FoldingRange fr : mdRanges) {
+            if (fr.startLine == 0 && fr.endLine == 2 && "```java".equals(fr.collapsedText)) {
+                hasFenceHint = true;
+            }
+        }
+        assertTrue("Expected Markdown fence collapsedText hint", hasFenceHint);
     }
 }

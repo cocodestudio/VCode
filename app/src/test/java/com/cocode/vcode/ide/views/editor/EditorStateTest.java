@@ -1,15 +1,21 @@
 package com.cocode.vcode.ide.views.editor;
 
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRangeKind;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.data.model.AppSettings;
+import com.cocode.vcode.ide.data.model.EditorFile;
 
 import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -123,5 +129,81 @@ public class EditorStateTest {
         state.shiftFoldsForEdit(8, 8, 8);
         assertFalse(state.getDecorations().collapsedStartLines.contains(8));
         assertFalse(state.isLineInsideCollapsedBlock(9));
+    }
+
+    @Test
+    public void testUnfoldRangesContainingAndIntersecting() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8");
+        state.getDecorations().foldingRanges = Arrays.asList(
+                new FoldingRange(0, 3),
+                new FoldingRange(5, 7)
+        );
+        state.getDecorations().collapsedStartLines.add(0);
+        state.getDecorations().collapsedStartLines.add(5);
+        state.updateLineCollapsedMask(state.getContent().lineCount());
+
+        // Line 0 is the header, not hidden interior -> no unfold
+        assertFalse(state.unfoldRangesContaining(0));
+        assertTrue(state.getDecorations().collapsedStartLines.contains(0));
+
+        // Line 2 is inside 0..3 -> unfolds 0, leaves 5 collapsed
+        assertTrue(state.unfoldRangesContaining(2));
+        assertFalse(state.getDecorations().collapsedStartLines.contains(0));
+        assertFalse(state.isLineInsideCollapsedBlock(2));
+        assertTrue(state.getDecorations().collapsedStartLines.contains(5));
+
+        // Intersecting [4, 6] unfolds 5..7
+        assertTrue(state.unfoldRangesIntersecting(4, 6));
+        assertFalse(state.getDecorations().collapsedStartLines.contains(5));
+        assertFalse(state.isLineInsideCollapsedBlock(6));
+    }
+
+    @Test
+    public void testEditorFileAndKeyCommandFoldWiring() {
+        EditorFile file = EditorFile.createVirtual("tab-1", "test.js", "vcode://test.js", "a\nb\nc", FileType.JAVASCRIPT);
+        Set<Integer> collapsed = new HashSet<>(Arrays.asList(1, 5));
+        file.setCollapsedFoldStartLines(collapsed);
+        assertEquals(2, file.getCollapsedFoldStartLines().size());
+        assertTrue(file.getCollapsedFoldStartLines().contains(1));
+        assertTrue(file.getCollapsedFoldStartLines().contains(5));
+
+        assertEquals("Ctrl+Shift+[", KeyCommand.FOLD_INNERMOST.getDefaultKeySpec());
+        assertEquals("Ctrl+Shift+]", KeyCommand.UNFOLD_INNERMOST.getDefaultKeySpec());
+        assertEquals("Ctrl+Shift+-", KeyCommand.FOLD_ALL.getDefaultKeySpec());
+        assertEquals("Ctrl+Shift+=", KeyCommand.UNFOLD_ALL.getDefaultKeySpec());
+    }
+
+    @Test
+    public void testFoldPillLabelFormattingAndHiddenDiagnosticSeverity() {
+        assertEquals("/* \u22EF */", EditorState.formatFoldPillLabel(
+                new FoldingRange(0, 0, 3, 0, FoldingRangeKind.COMMENT, "/* ... */")));
+        assertEquals("<!-- \u22EF -->", EditorState.formatFoldPillLabel(
+                new FoldingRange(0, 0, 2, 0, FoldingRangeKind.COMMENT, "<!-- ... -->")));
+        assertEquals("\u22EF Auth (5)", EditorState.formatFoldPillLabel(
+                new FoldingRange(0, 0, 5, 0, FoldingRangeKind.REGION, "Auth")));
+        assertEquals("\u22EF 12 imports", EditorState.formatFoldPillLabel(
+                new FoldingRange(0, 0, 11, 0, FoldingRangeKind.IMPORTS, "12 imports")));
+        assertEquals("\u22EF 4 lines", EditorState.formatFoldPillLabel(new FoldingRange(0, 4)));
+        assertEquals("\u22EF 1 line", EditorState.formatFoldPillLabel(new FoldingRange(0, 1)));
+
+        EditorState state = new EditorState();
+        state.getContent().loadText("l0\nl1\nl2\nl3\nl4\nl5\nl6");
+        state.getDecorations().foldingRanges = Arrays.asList(
+                new FoldingRange(0, 2),
+                new FoldingRange(4, 6)
+        );
+        state.getDecorations().collapsedStartLines.add(0);
+        state.getDecorations().collapsedStartLines.add(4);
+        state.getDecorations().currentProblems = Arrays.asList(
+                new Problem(null, 1, 0, 1, "Warn", Problem.Severity.WARNING, "W"),
+                new Problem(null, 5, 0, 1, "Err", Problem.Severity.ERROR, "E"),
+                new Problem(null, 6, 0, 1, "Warn2", Problem.Severity.WARNING, "W")
+        );
+        state.rebuildFoldPillMetadata();
+
+        assertEquals(Integer.valueOf(1), state.getDecorations().foldHiddenSeverity.get(0));
+        assertEquals(Integer.valueOf(2), state.getDecorations().foldHiddenSeverity.get(4));
+        assertEquals("\u22EF 2 lines", state.getDecorations().foldPillLabels.get(0));
     }
 }

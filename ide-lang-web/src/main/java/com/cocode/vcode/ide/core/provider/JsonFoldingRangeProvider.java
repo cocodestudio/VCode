@@ -40,6 +40,9 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
                     if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
                         List<FoldingRange> nativeRanges = new ArrayList<>();
                         if (FoldingRangeProvider.collectNativeRanges(lease.nativeTreePtr(), nativeRanges)) {
+                            if (text.contains("#region")) {
+                                FoldingRangeProvider.extractRegionMarkers(text, nativeRanges, token);
+                            }
                             return FoldingRangeProvider.normalizeOutermostRanges(nativeRanges);
                         }
                     }
@@ -47,8 +50,11 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
                 }
             }
 
-            return FoldingRangeProvider.normalizeOutermostRanges(
-                    computeFallbackFoldingRanges(text, token));
+            List<FoldingRange> ranges = computeFallbackFoldingRanges(text, token);
+            if (text.contains("#region")) {
+                FoldingRangeProvider.extractRegionMarkers(text, ranges, token);
+            }
+            return FoldingRangeProvider.normalizeOutermostRanges(ranges);
         } catch (Throwable ignored) {
             return Collections.emptyList();
         }
@@ -94,7 +100,8 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
                             ? currentLine - 1
                             : currentLine;
                     if (endLine > blockCommentStartLine) {
-                        ranges.add(new FoldingRange(blockCommentStartLine, endLine, FoldingRangeKind.COMMENT));
+                        ranges.add(new FoldingRange(
+                                blockCommentStartLine, 0, endLine, 0, FoldingRangeKind.COMMENT, "/* ... */"));
                     }
                     i++;
                 }

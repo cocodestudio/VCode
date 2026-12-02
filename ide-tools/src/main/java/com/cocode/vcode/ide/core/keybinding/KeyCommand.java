@@ -49,7 +49,12 @@ public enum KeyCommand {
     COPY_LINE_UP("editor.action.copyLineUp", KeyCategory.LINE, "Shift+Alt+Up", Scope.EDITOR),
     COPY_LINE_DOWN("editor.action.copyLineDown", KeyCategory.LINE, "Shift+Alt+Down", Scope.EDITOR),
     INSERT_LINE_BELOW("editor.action.insertLineBelow", KeyCategory.LINE, "Ctrl+Enter", Scope.EDITOR),
-    INSERT_LINE_ABOVE("editor.action.insertLineAbove", KeyCategory.LINE, "Ctrl+Shift+Enter", Scope.EDITOR);
+    INSERT_LINE_ABOVE("editor.action.insertLineAbove", KeyCategory.LINE, "Ctrl+Shift+Enter", Scope.EDITOR),
+
+    FOLD_INNERMOST("editor.fold", KeyCategory.EDITOR, "Ctrl+Shift+[", Scope.EDITOR),
+    UNFOLD_INNERMOST("editor.unfold", KeyCategory.EDITOR, "Ctrl+Shift+]", Scope.EDITOR),
+    FOLD_ALL("editor.foldAll", KeyCategory.EDITOR, "Ctrl+Shift+-", Scope.EDITOR),
+    UNFOLD_ALL("editor.unfoldAll", KeyCategory.EDITOR, "Ctrl+Shift+=", Scope.EDITOR);
 
     public enum KeyCategory {
         FILE,

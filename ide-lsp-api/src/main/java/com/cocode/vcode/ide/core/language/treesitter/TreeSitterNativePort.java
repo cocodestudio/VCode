@@ -24,6 +24,11 @@ public interface TreeSitterNativePort {
     int LANG_JSON = 6;
     int LANG_MARKDOWN_INLINE = 7;
 
+    int FOLD_KIND_BLOCK = 0;
+    int FOLD_KIND_COMMENT = 1;
+    int FOLD_KIND_IMPORTS = 2;
+    int FOLD_KIND_REGION = 3;
+
     static int resolveGrammarId(@Nullable String languageId) {
         if (languageId == null) {
             return LANG_NONE;
@@ -58,6 +63,11 @@ public interface TreeSitterNativePort {
     void flattenToSyntaxTree(long treePtr, @NonNull Object targetTree);
 
     @Nullable int[] getFoldingRanges(long treePtr);
+
+    @Nullable
+    default int[] getFoldingRangesTagged(long treePtr) {
+        return null;
+    }
 
     void extractSymbols(long treePtr, @NonNull SymbolCollector collector);
 

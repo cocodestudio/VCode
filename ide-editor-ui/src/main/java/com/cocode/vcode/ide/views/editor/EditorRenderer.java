@@ -43,9 +43,9 @@ import java.util.List;
  */
 public final class EditorRenderer {
 
-    private static final String FOLD_ELLIPSIS = " ...";
     private static final float WAVE_SEGMENT_WIDTH = 40f;
     private static final float WAVE_AMPLITUDE = 4f;
+    private static final String DEFAULT_FOLD_PILL_LABEL = "\u22EF";
 
     private final EditorState state;
     private final VisualLayoutEngine layout;
@@ -63,9 +63,16 @@ public final class EditorRenderer {
     private final Paint mirrorHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint reusableBgDecorationPaint = new Paint();
     private final Paint reusableGenericDecorationPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint foldLineBgPaint = new Paint();
+    private final Paint foldPillBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint foldPillBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint foldPillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint foldPillDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Path staticWavePath = new Path();
     private final RectF snippetHighlightRect = new RectF();
+    private final RectF foldPillRect = new RectF();
+    private final Paint.FontMetricsInt foldPillFm = new Paint.FontMetricsInt();
     private final ContentPosition reusableSnippetStartPos = new ContentPosition(0, 0);
     private final ContentPosition reusableSnippetEndPos = new ContentPosition(0, 0);
     private final ContentPosition reusableSearchStartPos = new ContentPosition(0, 0);
@@ -83,7 +90,12 @@ public final class EditorRenderer {
     private int cachedWarningColor;
     private int cachedInfoColor;
     private int cachedBracketHighlightColor;
+    private int foldPillBorderDefaultColor;
     private volatile int[] rainbowColors;
+
+    private int[] hitPillStartLines = new int[64];
+    private float[] hitPillBounds = new float[64 * 4];
+    private int hitPillCount = 0;
 
     private int[] colorBuffer = new int[1024];
     private boolean[] underlineBuffer = new boolean[1024];
@@ -105,14 +117,20 @@ public final class EditorRenderer {
 
         if (headless) {
             this.textPaint.setTextSize(14f);
+            this.foldPillTextPaint.setTextSize(11f);
+            this.foldPillBorderPaint.setStyle(Paint.Style.STROKE);
+            this.foldPillBorderPaint.setStrokeWidth(1f);
             this.layout.updateFontMetrics(this.lineHeightPx, this.charWidth, this.spaceWidth);
             return;
         }
 
         this.density = context.getResources().getDisplayMetrics().density;
         Typeface codeFont = FontManager.getInstance().getCodeFont(context);
+        Typeface pillFont = FontManager.getInstance().getUiMedium(context);
         this.defaultTextColor = ContextCompat.getColor(context, R.color.vcode_text_primary);
         this.textPaint.setColor(this.defaultTextColor);
+        this.foldPillTextPaint.setTypeface(pillFont);
+        this.foldPillTextPaint.setColor(ContextCompat.getColor(context, R.color.vcode_fold_pill_text));
         applyFontMetrics(context, 14f, codeFont);
 
         initFillPaint(context, this.lineHighlightPaint, R.color.vcode_active_line_highlight);
@@ -120,6 +138,13 @@ public final class EditorRenderer {
         initFillPaint(context, this.handlePaint, R.color.vcode_accent_primary);
         initFillPaint(context, this.searchMatchPaint, R.color.vcode_search_match_bg);
         initFillPaint(context, this.searchActivePaint, R.color.vcode_search_active_bg);
+        initFillPaint(context, this.foldLineBgPaint, R.color.vcode_fold_line_bg);
+        initFillPaint(context, this.foldPillBgPaint, R.color.vcode_fold_pill_bg);
+        this.foldPillBorderDefaultColor = ContextCompat.getColor(context, R.color.vcode_fold_pill_border);
+        this.foldPillBorderPaint.setStyle(Paint.Style.STROKE);
+        this.foldPillBorderPaint.setStrokeWidth(1f * this.density);
+        this.foldPillBorderPaint.setColor(this.foldPillBorderDefaultColor);
+        this.foldPillDotPaint.setStyle(Paint.Style.FILL);
 
         this.cursorPaint.setColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
         this.cursorPaint.setStrokeWidth(2f * this.density);
@@ -182,6 +207,7 @@ public final class EditorRenderer {
         }
         float textSizePx = sizeSp * context.getResources().getDisplayMetrics().scaledDensity;
         textPaint.setTextSize(textSizePx);
+        foldPillTextPaint.setTextSize(Math.max(8f * density, textSizePx * 0.78f));
         Paint.FontMetricsInt fm = textPaint.getFontMetricsInt();
         int measuredHeight = fm.descent - fm.ascent + 2;
         float measuredChar = textPaint.measureText("m");
@@ -206,6 +232,7 @@ public final class EditorRenderer {
                      boolean isFocused,
                      float handleRadiusPx) {
         Content content = state.getContent();
+        hitPillCount = 0;
         if (content.lineCount() == 0) return;
 
         int firstVisualRow = scrollY / lineHeightPx;
@@ -223,6 +250,20 @@ public final class EditorRenderer {
             int cursorVisualRow = layout.absoluteVisualRow(cursor.line, cursor.column);
             float rectTop = paddingTop + cursorVisualRow * lineHeightPx;
             canvas.drawRect(scrollX, rectTop, scrollX + viewW, rectTop + lineHeightPx, lineHighlightPaint);
+        }
+
+        // 1b. Subtle background band on folded header lines (under selection & search highlights)
+        if (!state.getDecorations().collapsedStartLines.isEmpty()) {
+            for (int line = firstLine; line <= lastLine; line++) {
+                if (state.isLineInsideCollapsedBlock(line)
+                        || !state.getDecorations().collapsedStartLines.contains(line)) {
+                    continue;
+                }
+                int visualRow = layout.visualRowOf(line);
+                int subRows = wordWrap ? layout.getSubRowCount(line) : 1;
+                float bandTop = paddingTop + visualRow * lineHeightPx;
+                canvas.drawRect(scrollX, bandTop, scrollX + viewW, bandTop + subRows * lineHeightPx, foldLineBgPaint);
+            }
         }
 
         // 2. Selection background
@@ -244,69 +285,65 @@ public final class EditorRenderer {
                 continue;
             }
             int lineLen = content.lineLength(line);
-            if (lineLen == 0) continue;
-
             int subRows = wordWrap ? layout.getSubRowCount(line) : 1;
-            ContentLine contentLine = content.getLine(line);
-            List<HighlightToken> lineTokens = contentLine.getTokens();
+            if (lineLen > 0) {
+                ContentLine contentLine = content.getLine(line);
+                List<HighlightToken> lineTokens = contentLine.getTokens();
 
-            for (int sr = 0; sr < subRows; sr++) {
-                int srStart = wordWrap ? layout.getSubRowStart(line, sr) : 0;
-                int srEnd = wordWrap ? layout.getSubRowEnd(line, sr) : lineLen;
-                srStart = Math.max(0, Math.min(srStart, lineLen));
-                srEnd = Math.max(srStart, Math.min(srEnd, lineLen));
+                for (int sr = 0; sr < subRows; sr++) {
+                    int srStart = wordWrap ? layout.getSubRowStart(line, sr) : 0;
+                    int srEnd = wordWrap ? layout.getSubRowEnd(line, sr) : lineLen;
+                    srStart = Math.max(0, Math.min(srStart, lineLen));
+                    srEnd = Math.max(srStart, Math.min(srEnd, lineLen));
 
-                int startVisCol;
-                int endVisCol;
-                if (wordWrap) {
-                    startVisCol = srStart;
-                    endVisCol = srEnd;
-                } else {
-                    startVisCol = Math.max(0, (int) (scrollX / charWidth) - 20);
-                    endVisCol = Math.min(lineLen, (int) ((scrollX + viewW) / charWidth) + 20);
-                }
-                startVisCol = Math.max(srStart, Math.min(startVisCol, lineLen));
-                endVisCol = Math.max(startVisCol, Math.min(srEnd, Math.min(endVisCol, lineLen)));
-                if (startVisCol > srStart && startVisCol < srEnd
-                        && Character.isLowSurrogate(contentLine.charAt(startVisCol))
-                        && Character.isHighSurrogate(contentLine.charAt(startVisCol - 1))) {
-                    startVisCol--;
-                }
-                if (endVisCol > startVisCol && endVisCol < srEnd
-                        && Character.isHighSurrogate(contentLine.charAt(endVisCol - 1))
-                        && Character.isLowSurrogate(contentLine.charAt(endVisCol))) {
-                    endVisCol++;
-                }
+                    int startVisCol;
+                    int endVisCol;
+                    if (wordWrap) {
+                        startVisCol = srStart;
+                        endVisCol = srEnd;
+                    } else {
+                        startVisCol = Math.max(0, (int) (scrollX / charWidth) - 20);
+                        endVisCol = Math.min(lineLen, (int) ((scrollX + viewW) / charWidth) + 20);
+                    }
+                    startVisCol = Math.max(srStart, Math.min(startVisCol, lineLen));
+                    endVisCol = Math.max(startVisCol, Math.min(srEnd, Math.min(endVisCol, lineLen)));
+                    if (startVisCol > srStart && startVisCol < srEnd
+                            && Character.isLowSurrogate(contentLine.charAt(startVisCol))
+                            && Character.isHighSurrogate(contentLine.charAt(startVisCol - 1))) {
+                        startVisCol--;
+                    }
+                    if (endVisCol > startVisCol && endVisCol < srEnd
+                            && Character.isHighSurrogate(contentLine.charAt(endVisCol - 1))
+                            && Character.isLowSurrogate(contentLine.charAt(endVisCol))) {
+                        endVisCol++;
+                    }
 
-                int renderLen = Math.max(0, endVisCol - startVisCol);
-                if (renderLen <= 0) continue;
+                    int renderLen = Math.max(0, endVisCol - startVisCol);
+                    if (renderLen <= 0) continue;
 
-                ensureScratchCapacity(renderLen);
-                int copied = content.getLineChars(line, startVisCol, endVisCol, lineBuffer);
-                renderLen = Math.min(renderLen, copied);
-                if (renderLen <= 0) continue;
+                    ensureScratchCapacity(renderLen);
+                    int copied = content.getLineChars(line, startVisCol, endVisCol, lineBuffer);
+                    renderLen = Math.min(renderLen, copied);
+                    if (renderLen <= 0) continue;
 
-                int visualRow = layout.visualRowOf(line) + sr;
-                float x = paddingLeft + (wordWrap ? 0 : layout.getCursorX(line, startVisCol));
-                float baseY = paddingTop + (visualRow * lineHeightPx) - ascent;
+                    int visualRow = layout.visualRowOf(line) + sr;
+                    float x = paddingLeft + (wordWrap ? 0 : layout.getCursorX(line, startVisCol));
+                    float baseY = paddingTop + (visualRow * lineHeightPx) - ascent;
 
-                int effectiveTabSize = Math.max(1, tabSize);
-                float spaceW = spaceWidth > 0 ? spaceWidth : charWidth;
-                drawVisualCol = VisualLayoutEngine.computeVisualCol(contentLine, srStart, startVisCol, effectiveTabSize);
+                    int effectiveTabSize = Math.max(1, tabSize);
+                    float spaceW = spaceWidth > 0 ? spaceWidth : charWidth;
+                    drawVisualCol = VisualLayoutEngine.computeVisualCol(contentLine, srStart, startVisCol, effectiveTabSize);
 
-                if (lineTokens == null || lineTokens.isEmpty()) {
-                    textPaint.setColor(defaultTextColor);
-                    drawLineSegment(canvas, lineBuffer, 0, renderLen, x, baseY, spaceW, effectiveTabSize, defaultTextColor, false);
-                } else {
-                    drawTokenizedSubRow(canvas, lineTokens, startVisCol, renderLen, x, baseY, spaceW, effectiveTabSize);
+                    if (lineTokens == null || lineTokens.isEmpty()) {
+                        textPaint.setColor(defaultTextColor);
+                        drawLineSegment(canvas, lineBuffer, 0, renderLen, x, baseY, spaceW, effectiveTabSize, defaultTextColor, false);
+                    } else {
+                        drawTokenizedSubRow(canvas, lineTokens, startVisCol, renderLen, x, baseY, spaceW, effectiveTabSize);
+                    }
                 }
             }
             if (state.getDecorations().collapsedStartLines.contains(line)) {
-                float lastX = paddingLeft + (wordWrap ? 0 : layout.getCursorX(line, lineLen));
-                int visualRow = layout.visualRowOf(line) + (subRows - 1);
-                float baseY = paddingTop + (visualRow * lineHeightPx) - ascent;
-                textPaint.setColor(defaultTextColor);
-                canvas.drawText(FOLD_ELLIPSIS, lastX, baseY, textPaint);
+                drawFoldPlaceholderPill(canvas, line, lineLen, subRows, paddingLeft, paddingTop);
             }
         }
 
@@ -335,6 +372,90 @@ public final class EditorRenderer {
             drawSelectionHandle(canvas, ContentPosition.max(cursor, selectionAnchor),
                     paddingLeft, paddingTop, false, handleRadiusPx);
         }
+    }
+
+    /**
+     * Returns the fold header {@code startLine} whose rendered pill bounds contain
+     * {@code (docX, docY)} expanded by {@code slopPx}, or {@code -1} if none matches.
+     */
+    public int findFoldPillAt(float docX, float docY, float slopPx) {
+        for (int i = 0; i < hitPillCount; i++) {
+            int base = i * 4;
+            if (docX >= hitPillBounds[base] - slopPx
+                    && docX <= hitPillBounds[base + 2] + slopPx
+                    && docY >= hitPillBounds[base + 1] - slopPx
+                    && docY <= hitPillBounds[base + 3] + slopPx) {
+                return hitPillStartLines[i];
+            }
+        }
+        return -1;
+    }
+
+    private void drawFoldPlaceholderPill(@NonNull Canvas canvas,
+                                         int line,
+                                         int lineLen,
+                                         int subRows,
+                                         float paddingLeft,
+                                         float paddingTop) {
+        float lastX = paddingLeft + layout.getCursorX(line, lineLen);
+        int visualRow = layout.visualRowOf(line) + Math.max(0, subRows - 1);
+        float rowTop = paddingTop + visualRow * lineHeightPx;
+        float pillHeight = lineHeightPx * 0.76f;
+        float pillTop = rowTop + (lineHeightPx - pillHeight) * 0.5f;
+        float pillBottom = pillTop + pillHeight;
+        float cornerRadius = 4f * density;
+        float hPad = 6f * density;
+        float pillLeft = lastX + 6f * density;
+
+        String label = state.getDecorations().foldPillLabels.get(line);
+        if (label == null) {
+            label = DEFAULT_FOLD_PILL_LABEL;
+        }
+        Integer sevObj = state.getDecorations().foldHiddenSeverity.get(line);
+        int severity = sevObj != null ? sevObj : 0;
+
+        float dotRadius = 2.5f * density;
+        float dotReserve = severity > 0 ? (dotRadius * 2f + 4f * density) : 0f;
+        float textW = foldPillTextPaint.measureText(label);
+        float pillRight = pillLeft + hPad + dotReserve + textW + hPad;
+
+        foldPillRect.set(pillLeft, pillTop, pillRight, pillBottom);
+        canvas.drawRoundRect(foldPillRect, cornerRadius, cornerRadius, foldPillBgPaint);
+
+        if (severity == 2) {
+            foldPillBorderPaint.setColor((cachedErrorColor & 0x00FFFFFF) | 0xA6000000);
+        } else if (severity == 1) {
+            foldPillBorderPaint.setColor((cachedWarningColor & 0x00FFFFFF) | 0xA6000000);
+        } else {
+            foldPillBorderPaint.setColor(foldPillBorderDefaultColor);
+        }
+        canvas.drawRoundRect(foldPillRect, cornerRadius, cornerRadius, foldPillBorderPaint);
+
+        if (severity > 0) {
+            foldPillDotPaint.setColor(severity == 2 ? cachedErrorColor : cachedWarningColor);
+            canvas.drawCircle(pillLeft + hPad + dotRadius, (pillTop + pillBottom) * 0.5f, dotRadius, foldPillDotPaint);
+        }
+
+        foldPillTextPaint.getFontMetricsInt(foldPillFm);
+        float textY = (pillTop + pillBottom) * 0.5f - (foldPillFm.ascent + foldPillFm.descent) * 0.5f;
+        canvas.drawText(label, pillLeft + hPad + dotReserve, textY, foldPillTextPaint);
+
+        recordHitPill(line, pillLeft, pillTop, pillRight, pillBottom);
+    }
+
+    private void recordHitPill(int startLine, float left, float top, float right, float bottom) {
+        if (hitPillCount >= hitPillStartLines.length) {
+            int nextCap = hitPillStartLines.length * 2;
+            hitPillStartLines = Arrays.copyOf(hitPillStartLines, nextCap);
+            hitPillBounds = Arrays.copyOf(hitPillBounds, nextCap * 4);
+        }
+        int base = hitPillCount * 4;
+        hitPillStartLines[hitPillCount] = startLine;
+        hitPillBounds[base] = left;
+        hitPillBounds[base + 1] = top;
+        hitPillBounds[base + 2] = right;
+        hitPillBounds[base + 3] = bottom;
+        hitPillCount++;
     }
 
     private void ensureScratchCapacity(int renderLen) {

@@ -15,6 +15,7 @@ import com.cocode.vcode.ide.core.events.DocumentEvent;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRangeKind;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.data.model.AppSettings;
@@ -24,8 +25,10 @@ import com.cocode.vcode.ide.views.LineNumberView;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -269,6 +272,11 @@ public final class EditorConfigurationCoordinator {
     public void setFoldingRanges(@Nullable List<FoldingRange> ranges) {
         List<FoldingRange> safeRanges = ranges != null ? ranges : Collections.emptyList();
         state.getDecorations().foldingRanges = safeRanges;
+        Set<Integer> pendingRestore = state.getDecorations().pendingRestoreCollapsedStartLines;
+        if (pendingRestore != null) {
+            state.getDecorations().collapsedStartLines.addAll(pendingRestore);
+            state.getDecorations().pendingRestoreCollapsedStartLines = null;
+        }
         if (!state.getDecorations().collapsedStartLines.isEmpty()) {
             Set<Integer> validStarts = new HashSet<>();
             for (int i = 0; i < safeRanges.size(); i++) {
@@ -276,6 +284,8 @@ public final class EditorConfigurationCoordinator {
             }
             state.getDecorations().collapsedStartLines.retainAll(validStarts);
         }
+        moveCursorOutOfCollapsedBlock();
+        state.rebuildFoldPillMetadata();
         visualLayoutEngine.rebuildVisualLayout();
         if (lineNumberView != null) {
             lineNumberView.setFoldingRanges(
@@ -291,10 +301,238 @@ public final class EditorConfigurationCoordinator {
             state.getDecorations().collapsedStartLines.remove(startLine);
         } else {
             state.getDecorations().collapsedStartLines.add(startLine);
-            if (state.isLineInsideCollapsedBlock(state.getCursor().line)) {
-                host.setCursorPosition(startLine, state.getContent().lineLength(startLine), false);
+            moveCursorOutOfCollapsedBlock();
+        }
+        syncFoldVisualsAfterBulkChange();
+    }
+
+    public boolean toggleFoldAtCursor() {
+        FoldingRange target = findEnclosingRange(state.getCursor().line, false, true);
+        if (target == null) {
+            return false;
+        }
+        toggleFold(target.startLine);
+        return true;
+    }
+
+    public boolean foldInnermostAtCursor() {
+        int line = state.getCursor().line;
+        List<FoldingRange> ranges = state.getDecorations().foldingRanges;
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        FoldingRange best = null;
+        for (int i = 0; i < ranges.size(); i++) {
+            FoldingRange fr = ranges.get(i);
+            if (fr != null && fr.startLine <= line && line <= fr.endLine
+                    && !collapsed.contains(fr.startLine)) {
+                if (best == null || fr.startLine > best.startLine) {
+                    best = fr;
+                }
             }
         }
+        if (best == null) {
+            return false;
+        }
+        collapsed.add(best.startLine);
+        moveCursorOutOfCollapsedBlock();
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    public boolean unfoldInnermostAtCursor() {
+        FoldingRange target = findEnclosingRange(state.getCursor().line, true, true);
+        if (target == null) {
+            return false;
+        }
+        state.getDecorations().collapsedStartLines.remove(target.startLine);
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    public boolean foldAll() {
+        List<FoldingRange> ranges = state.getDecorations().foldingRanges;
+        if (ranges.isEmpty()) {
+            return false;
+        }
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        int before = collapsed.size();
+        for (int i = 0; i < ranges.size(); i++) {
+            FoldingRange fr = ranges.get(i);
+            if (fr != null) {
+                collapsed.add(fr.startLine);
+            }
+        }
+        if (collapsed.size() == before) {
+            return false;
+        }
+        moveCursorOutOfCollapsedBlock();
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    public boolean unfoldAll() {
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        if (collapsed.isEmpty()) {
+            return false;
+        }
+        collapsed.clear();
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    /**
+     * Collapses all folding ranges at nesting depth {@code >= maxDepth} and expands shallower ones.
+     *
+     * @param maxDepth nesting depth to keep expanded (0 folds all, 1 keeps top-level expanded)
+     */
+    public boolean foldLevel(int maxDepth) {
+        List<FoldingRange> ranges = state.getDecorations().foldingRanges;
+        if (ranges.isEmpty()) {
+            return false;
+        }
+        int threshold = Math.max(0, maxDepth);
+        Set<Integer> nextCollapsed = new HashSet<>();
+        Deque<Integer> endStack = new ArrayDeque<>();
+        for (int i = 0; i < ranges.size(); i++) {
+            FoldingRange fr = ranges.get(i);
+            if (fr == null) {
+                continue;
+            }
+            while (!endStack.isEmpty() && endStack.peek() < fr.startLine) {
+                endStack.pop();
+            }
+            if (endStack.size() >= threshold) {
+                nextCollapsed.add(fr.startLine);
+            }
+            endStack.push(fr.endLine);
+        }
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        if (collapsed.equals(nextCollapsed)) {
+            return false;
+        }
+        collapsed.clear();
+        collapsed.addAll(nextCollapsed);
+        moveCursorOutOfCollapsedBlock();
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    public boolean foldAllComments() {
+        return foldAllOfKind(FoldingRangeKind.COMMENT);
+    }
+
+    public boolean foldAllImports() {
+        return foldAllOfKind(FoldingRangeKind.IMPORTS);
+    }
+
+    private boolean foldAllOfKind(@NonNull String kind) {
+        List<FoldingRange> ranges = state.getDecorations().foldingRanges;
+        if (ranges.isEmpty()) {
+            return false;
+        }
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        int before = collapsed.size();
+        for (int i = 0; i < ranges.size(); i++) {
+            FoldingRange fr = ranges.get(i);
+            if (fr != null && kind.equals(fr.kind)) {
+                collapsed.add(fr.startLine);
+            }
+        }
+        if (collapsed.size() == before) {
+            return false;
+        }
+        moveCursorOutOfCollapsedBlock();
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    @NonNull
+    public Set<Integer> getCollapsedStartLinesSnapshot() {
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        if (!collapsed.isEmpty()) {
+            return new HashSet<>(collapsed);
+        }
+        Set<Integer> pending = state.getDecorations().pendingRestoreCollapsedStartLines;
+        return pending != null ? new HashSet<>(pending) : new HashSet<>();
+    }
+
+    public void restoreCollapsedStartLines(@Nullable Set<Integer> startLines) {
+        if (startLines == null || startLines.isEmpty()) {
+            state.getDecorations().pendingRestoreCollapsedStartLines = null;
+            return;
+        }
+        List<FoldingRange> ranges = state.getDecorations().foldingRanges;
+        if (ranges.isEmpty()) {
+            state.getDecorations().pendingRestoreCollapsedStartLines = new HashSet<>(startLines);
+            return;
+        }
+        state.getDecorations().pendingRestoreCollapsedStartLines = null;
+        Set<Integer> validStarts = new HashSet<>();
+        for (int i = 0; i < ranges.size(); i++) {
+            validStarts.add(ranges.get(i).startLine);
+        }
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        collapsed.clear();
+        for (Integer line : startLines) {
+            if (line != null && validStarts.contains(line)) {
+                collapsed.add(line);
+            }
+        }
+        moveCursorOutOfCollapsedBlock();
+        syncFoldVisualsAfterBulkChange();
+    }
+
+    @Nullable
+    private FoldingRange findEnclosingRange(int line, boolean collapsedOnly, boolean innermost) {
+        List<FoldingRange> ranges = state.getDecorations().foldingRanges;
+        Set<Integer> collapsed = state.getDecorations().collapsedStartLines;
+        FoldingRange best = null;
+        for (int i = 0; i < ranges.size(); i++) {
+            FoldingRange fr = ranges.get(i);
+            if (fr == null) {
+                continue;
+            }
+            if (collapsedOnly && !collapsed.contains(fr.startLine)) {
+                continue;
+            }
+            if (fr.startLine <= line && line <= fr.endLine) {
+                if (best == null || (innermost ? fr.startLine > best.startLine : fr.startLine < best.startLine)) {
+                    best = fr;
+                }
+            }
+        }
+        return best;
+    }
+
+    private void moveCursorOutOfCollapsedBlock() {
+        int cursorLine = state.getCursor().line;
+        if (!state.isLineInsideCollapsedBlock(cursorLine)) {
+            return;
+        }
+        FoldingRange outermost = findEnclosingRange(cursorLine, true, false);
+        if (outermost != null) {
+            host.setCursorPosition(outermost.startLine, state.getContent().lineLength(outermost.startLine), false);
+        }
+    }
+
+    public boolean unfoldRangesContaining(int line) {
+        if (!state.unfoldRangesContaining(line)) {
+            return false;
+        }
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    public boolean unfoldRangesIntersecting(int startLine, int endLine) {
+        if (!state.unfoldRangesIntersecting(startLine, endLine)) {
+            return false;
+        }
+        syncFoldVisualsAfterBulkChange();
+        return true;
+    }
+
+    private void syncFoldVisualsAfterBulkChange() {
+        state.updateLineCollapsedMask(state.getContent().lineCount());
+        state.rebuildFoldPillMetadata();
         visualLayoutEngine.rebuildVisualLayout();
         if (lineNumberView != null) {
             lineNumberView.setFoldingRanges(
@@ -321,6 +559,7 @@ public final class EditorConfigurationCoordinator {
 
     public void applyDiagnostics(@Nullable List<Problem> problems) {
         state.getDecorations().currentProblems = problems != null ? new ArrayList<>(problems) : new ArrayList<>();
+        state.rebuildFoldPillMetadata();
         host.invalidateView();
         notifyDiagnosticsChanged();
     }
@@ -342,6 +581,7 @@ public final class EditorConfigurationCoordinator {
             }
         }
         if (removed) {
+            state.rebuildFoldPillMetadata();
             host.invalidateView();
             notifyDiagnosticsChanged();
             if (onProblemRemovedListener != null) {

@@ -51,6 +51,7 @@ public final class EditorTouchController {
         void onLongPressWordSelected();
         void onEmptyLongPress(@NonNull ContentPosition pressed);
         void onDoubleTapWordSelected();
+        default boolean handleFoldPillTap(float viewX, float viewY) { return false; }
     }
 
     private final EditorState state;
@@ -235,6 +236,9 @@ public final class EditorTouchController {
         @Override
         public boolean onSingleTapUp(@NonNull MotionEvent e) {
             host.flushActiveComposingToUndo();
+            if (host.handleFoldPillTap(e.getX(), e.getY())) {
+                return true;
+            }
             ContentPosition tapped = layout.touchToPosition(e.getX(), e.getY());
             host.setCursorAndClearSelection(tapped);
             host.onTapConfirmed();

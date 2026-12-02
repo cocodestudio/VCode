@@ -45,6 +45,9 @@ public final class MarkdownFoldingRangeProvider implements FoldingRangeProvider 
                                     FoldingRangeProvider.collectNativeRanges(inj.getNativeTreePtr(), nativeRanges);
                                 }
                             }
+                            if (text.contains("#region")) {
+                                FoldingRangeProvider.extractRegionMarkers(text, nativeRanges, token);
+                            }
                             return FoldingRangeProvider.normalizeOutermostRanges(nativeRanges);
                         }
                     }
@@ -56,6 +59,7 @@ public final class MarkdownFoldingRangeProvider implements FoldingRangeProvider 
             List<FoldingRange> ranges = new ArrayList<>();
             String[] lines = text.split("\n", -1);
             int fenceStart = -1;
+            String fenceHint = null;
 
             for (int i = 0; i < lines.length; i++) {
                 if (token != null && token.isCancelled()) return Collections.emptyList();
@@ -63,14 +67,21 @@ public final class MarkdownFoldingRangeProvider implements FoldingRangeProvider 
                 if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
                     if (fenceStart < 0) {
                         fenceStart = i;
+                        String marker = trimmed.substring(0, 3);
+                        String info = trimmed.substring(3).trim();
+                        fenceHint = info.isEmpty() ? marker : (marker + info);
                     } else {
                         int endLine = i - 1;
                         if (endLine > fenceStart) {
-                            ranges.add(new FoldingRange(fenceStart, endLine));
+                            ranges.add(new FoldingRange(fenceStart, 0, endLine, 0, null, fenceHint));
                         }
                         fenceStart = -1;
+                        fenceHint = null;
                     }
                 }
+            }
+            if (text.contains("#region")) {
+                FoldingRangeProvider.extractRegionMarkers(text, ranges, token);
             }
 
             return FoldingRangeProvider.normalizeOutermostRanges(ranges);

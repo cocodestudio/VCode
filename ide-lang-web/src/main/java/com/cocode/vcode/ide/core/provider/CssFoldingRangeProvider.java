@@ -42,10 +42,7 @@ public final class CssFoldingRangeProvider implements FoldingRangeProvider {
                     if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
                         List<FoldingRange> nativeRanges = new ArrayList<>();
                         if (FoldingRangeProvider.collectNativeRanges(lease.nativeTreePtr(), nativeRanges)) {
-                            if (text.contains("/*")) {
-                                FoldingRangeProvider.extractDelimitedBlockComments(
-                                        text, snapshot, "/*", "*/", nativeRanges, token);
-                            }
+                            appendSupplementalRanges(text, snapshot, nativeRanges, token);
                             return FoldingRangeProvider.normalizeOutermostRanges(nativeRanges);
                         }
                     }
@@ -76,13 +73,23 @@ public final class CssFoldingRangeProvider implements FoldingRangeProvider {
                 }
             }
 
-            if (text.contains("/*")) {
-                FoldingRangeProvider.extractDelimitedBlockComments(text, snapshot, "/*", "*/", ranges, token);
-            }
+            appendSupplementalRanges(text, snapshot, ranges, token);
 
             return FoldingRangeProvider.normalizeOutermostRanges(ranges);
         } catch (Throwable ignored) {
             return Collections.emptyList();
+        }
+    }
+
+    private static void appendSupplementalRanges(@NonNull String text,
+                                                 @NonNull TextSnapshot snapshot,
+                                                 @NonNull List<FoldingRange> ranges,
+                                                 @Nullable CancellationToken token) {
+        if (text.contains("/*")) {
+            FoldingRangeProvider.extractDelimitedBlockComments(text, snapshot, "/*", "*/", ranges, token);
+        }
+        if (text.contains("#region")) {
+            FoldingRangeProvider.extractRegionMarkers(text, ranges, token);
         }
     }
 }

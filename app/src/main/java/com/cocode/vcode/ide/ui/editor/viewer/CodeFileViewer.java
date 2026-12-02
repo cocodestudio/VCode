@@ -69,6 +69,7 @@ public class CodeFileViewer implements IFileViewer {
             currentFile.setContent(codeEditText.getTextAsString());
             currentFile.setCursorPosition(codeEditText.getSelectionStart());
             currentFile.setScrollY(codeEditText.getScrollY());
+            currentFile.setCollapsedFoldStartLines(codeEditText.getCollapsedStartLinesSnapshot());
         }
     }
 
@@ -236,6 +237,7 @@ public class CodeFileViewer implements IFileViewer {
                                 }
                             });
                             capturedEditor.setText(content);
+                            capturedEditor.restoreCollapsedStartLines(capturedFile.getCollapsedFoldStartLines());
                         }
                     });
                 } catch (Exception ignored) {
@@ -279,10 +281,14 @@ public class CodeFileViewer implements IFileViewer {
                 }
             });
             codeEditText.setText(file.getContent());
+            codeEditText.restoreCollapsedStartLines(file.getCollapsedFoldStartLines());
         } else {
             // Text is identical, so no async load is triggered.
             // Restore scroll/cursor position if switching from another file OR if viewport/cursor
             // is not yet aligned to the file's saved position (e.g. after container became visible).
+            if (isDifferentFile) {
+                codeEditText.restoreCollapsedStartLines(file.getCollapsedFoldStartLines());
+            }
             if (isDifferentFile || codeEditText.getScrollY() != file.getScrollY() || codeEditText.getSelectionStart() != file.getCursorPosition()) {
                 codeEditText.scrollTo(0, file.getScrollY());
                 codeEditText.setSelection(file.getCursorPosition());

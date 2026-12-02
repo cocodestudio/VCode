@@ -54,6 +54,11 @@ public final class EditorEditCommands {
         void dispatchContentChanged();
         void notifySelectionChanged();
         void postEnsureCursorVisible();
+        default boolean unfoldRangesContaining(int line) { return false; }
+        default boolean foldInnermostAtCursor() { return false; }
+        default boolean unfoldInnermostAtCursor() { return false; }
+        default boolean foldAll() { return false; }
+        default boolean unfoldAll() { return false; }
     }
 
     private final EditorState state;
@@ -83,6 +88,10 @@ public final class EditorEditCommands {
             case OUTDENT: outdent(); return true;
             case INSERT_LINE_BELOW: insertLineBelow(); return true;
             case INSERT_LINE_ABOVE: insertLineAbove(); return true;
+            case FOLD_INNERMOST: return host.foldInnermostAtCursor();
+            case UNFOLD_INNERMOST: return host.unfoldInnermostAtCursor();
+            case FOLD_ALL: return host.foldAll();
+            case UNFOLD_ALL: return host.unfoldAll();
             default: return false;
         }
     }
@@ -124,6 +133,11 @@ public final class EditorEditCommands {
             host.setUndoRedoActive(false);
         }
 
+        host.unfoldRangesContaining(state.getCursor().line);
+        ContentPosition anchorAfter = state.getSelectionAnchor();
+        if (anchorAfter != null) {
+            host.unfoldRangesContaining(anchorAfter.line);
+        }
         host.dispatchContentChanged();
         if (!host.isViewFocused()) host.requestViewFocus();
         host.requestViewLayout();

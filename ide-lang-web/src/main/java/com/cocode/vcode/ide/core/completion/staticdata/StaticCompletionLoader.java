@@ -433,43 +433,45 @@ public final class StaticCompletionLoader {
 
     public static List<CompletionItem> getCssColorCompletionItems() {
         if (cssColorCompletionItemsCache == null) {
+            // Compute outside lock so ColorParser.parse() never nests under StaticCompletionLoader.lock.
+            String[] colors = getCssColors();
+            String[] colorFuncs = getCssColorFunctions();
+            Map<String, String> colorHexMap = getCssSpecification().colorHexMap;
+            List<CompletionItem> list = new ArrayList<>(colors.length + colorFuncs.length);
+            for (String c : colors) {
+                CompletionItem cItem = new CompletionItem(c, c, "", CompletionItem.Type.CSS_VALUE, 0);
+                String hex = colorHexMap.get(c.toLowerCase(java.util.Locale.ROOT));
+                if (hex != null && hex.startsWith("#")) {
+                    CompletionPresentationNormalizer.applyOrigin(cItem, null, hex);
+                    Integer parsed = ColorParser.parse(hex);
+                    if (parsed != null) {
+                        cItem.setCustomColor(parsed);
+                    }
+                } else {
+                    CompletionPresentationNormalizer.applyKind(cItem, "css.color");
+                    Integer parsed = ColorParser.parse(hex != null ? hex : c);
+                    if (parsed != null) {
+                        cItem.setCustomColor(parsed);
+                    }
+                }
+                list.add(cItem);
+            }
+            for (String cf : colorFuncs) {
+                String label;
+                if (cf.contains("$")) {
+                    int p = cf.indexOf('(');
+                    label = p > 0 ? cf.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(cf);
+                } else {
+                    label = cf.replace("|", "");
+                }
+                CompletionItem cfItem = new CompletionItem(label, cf, "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(cfItem, "css.function");
+                list.add(cfItem);
+            }
+            List<CompletionItem> built = Collections.unmodifiableList(list);
             synchronized (lock) {
                 if (cssColorCompletionItemsCache == null) {
-                    String[] colors = getCssColors();
-                    String[] colorFuncs = getCssColorFunctions();
-                    Map<String, String> colorHexMap = getCssSpecification().colorHexMap;
-                    List<CompletionItem> list = new ArrayList<>(colors.length + colorFuncs.length);
-                    for (String c : colors) {
-                        CompletionItem cItem = new CompletionItem(c, c, "", CompletionItem.Type.CSS_VALUE, 0);
-                        String hex = colorHexMap.get(c.toLowerCase(java.util.Locale.ROOT));
-                        if (hex != null && hex.startsWith("#")) {
-                            CompletionPresentationNormalizer.applyOrigin(cItem, null, hex);
-                            Integer parsed = ColorParser.parse(hex);
-                            if (parsed != null) {
-                                cItem.setCustomColor(parsed);
-                            }
-                        } else {
-                            CompletionPresentationNormalizer.applyKind(cItem, "css.color");
-                            Integer parsed = ColorParser.parse(hex != null ? hex : c);
-                            if (parsed != null) {
-                                cItem.setCustomColor(parsed);
-                            }
-                        }
-                        list.add(cItem);
-                    }
-                    for (String cf : colorFuncs) {
-                        String label;
-                        if (cf.contains("$")) {
-                            int p = cf.indexOf('(');
-                            label = p > 0 ? cf.substring(0, p) + "()" : com.cocode.vcode.ide.core.snippet.TextMateSnippetParser.renderPlain(cf);
-                        } else {
-                            label = cf.replace("|", "");
-                        }
-                        CompletionItem cfItem = new CompletionItem(label, cf, "", CompletionItem.Type.CSS_VALUE, 0);
-                        CompletionPresentationNormalizer.applyKind(cfItem, "css.function");
-                        list.add(cfItem);
-                    }
-                    cssColorCompletionItemsCache = Collections.unmodifiableList(list);
+                    cssColorCompletionItemsCache = built;
                 }
             }
         }
@@ -478,9 +480,10 @@ public final class StaticCompletionLoader {
 
     public static TwoTierIndex getCssColorIndex() {
         if (cssColorIndexCache == null) {
+            List<CompletionItem> items = getCssColorCompletionItems();
             synchronized (lock) {
                 if (cssColorIndexCache == null) {
-                    cssColorIndexCache = new TwoTierIndex(getCssColorCompletionItems());
+                    cssColorIndexCache = new TwoTierIndex(items);
                 }
             }
         }

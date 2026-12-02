@@ -3,9 +3,12 @@ package com.cocode.vcode.ide.views;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -28,15 +31,18 @@ import java.util.Set;
 public class LineNumberView extends View {
 
     private static final int DIVIDER_WIDTH_PX = 1;
-    private static final String CHEVRON_COLLAPSED = "▶";
-    private static final String CHEVRON_EXPANDED = "▼";
     // Perf: reuse char buffer to avoid String alloc per line in draw loop
     private final char[] lineNumBuffer = new char[6];
-    // Perf: reuse FontMetricsInt to avoid allocation per frame in onDraw
+    // Perf: reuse FontMetricsInt and Path to avoid allocation per frame in onDraw
     private final Paint.FontMetricsInt fontMetrics = new Paint.FontMetricsInt();
+    private final Path foldChevronPath = new Path();
     private final Map<Integer, FoldingRange> foldingStarts = new HashMap<>();
     private final Set<Integer> collapsedStartLines = new HashSet<>();
     private float density = 1f;
+    private int touchSlop = 8;
+    private float downX = 0f;
+    private float downY = 0f;
+    private boolean isPotentialFoldTap = false;
     private Paint numberPaint;
     private Paint foldChevronPaint;
     private Paint bgPaint;
@@ -49,6 +55,8 @@ public class LineNumberView extends View {
     // Perf: cache color lookups (ContextCompat.getColor is not free)
     private int colorPrimary;
     private int colorSecondary;
+    private int colorAccentPrimary;
+    private int colorChevronExpanded;
     private boolean colorsLoaded = false;
 
     public LineNumberView(Context context) {
@@ -68,6 +76,7 @@ public class LineNumberView extends View {
 
     private void init() {
         density = getContext().getResources().getDisplayMetrics().density;
+        touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         bgPaint.setColor(ContextCompat.getColor(getContext(), R.color.vcode_line_number_bg));
 
@@ -77,8 +86,10 @@ public class LineNumberView extends View {
         numberPaint.setTextAlign(Paint.Align.RIGHT);
 
         foldChevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        foldChevronPaint.setTextSize(spToPx(11));
-        foldChevronPaint.setTextAlign(Paint.Align.LEFT);
+        foldChevronPaint.setStyle(Paint.Style.STROKE);
+        foldChevronPaint.setStrokeCap(Paint.Cap.ROUND);
+        foldChevronPaint.setStrokeJoin(Paint.Join.ROUND);
+        foldChevronPaint.setStrokeWidth(1.5f * density);
 
         dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         dividerPaint.setColor(ContextCompat.getColor(getContext(), R.color.vcode_divider));
@@ -87,6 +98,9 @@ public class LineNumberView extends View {
         // Pre-load colors once — ContextCompat.getColor() is non-trivial
         colorPrimary = ContextCompat.getColor(getContext(), R.color.vcode_text_primary);
         colorSecondary = ContextCompat.getColor(getContext(), R.color.vcode_line_number_text);
+        colorAccentPrimary = ContextCompat.getColor(getContext(), R.color.vcode_accent_primary);
+        int textSecondary = ContextCompat.getColor(getContext(), R.color.vcode_text_secondary);
+        colorChevronExpanded = (textSecondary & 0x00FFFFFF) | 0x8C000000;
         colorsLoaded = true;
 
         setClickable(true);
@@ -119,33 +133,56 @@ public class LineNumberView extends View {
     }
 
     @Override
-    public boolean onTouchEvent(android.view.MotionEvent event) {
+    public boolean onTouchEvent(MotionEvent event) {
         if (editor == null || foldingStarts.isEmpty()) {
             return super.onTouchEvent(event);
         }
-        int action = event.getAction();
-        if (action == android.view.MotionEvent.ACTION_DOWN) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
             int lineH = this.lineHeightPx > 0 ? this.lineHeightPx : editor.getEditorLineHeight();
             if (lineH > 0) {
                 int visualRow = (int) (y / lineH);
                 int line = editor.visualRowToLogicalLine(visualRow);
                 if (foldingStarts.containsKey(line)) {
-                    return true; // Consume ACTION_DOWN so ACTION_UP will be received
-                }
-            }
-            return super.onTouchEvent(event);
-        } else if (action == android.view.MotionEvent.ACTION_UP) {
-            float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
-            int lineH = this.lineHeightPx > 0 ? this.lineHeightPx : editor.getEditorLineHeight();
-            if (lineH > 0) {
-                int visualRow = (int) (y / lineH);
-                int line = editor.visualRowToLogicalLine(visualRow);
-                if (foldingStarts.containsKey(line)) {
-                    editor.toggleFold(line);
+                    downX = event.getX();
+                    downY = event.getY();
+                    isPotentialFoldTap = true;
                     return true;
                 }
             }
+            isPotentialFoldTap = false;
+            return super.onTouchEvent(event);
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (isPotentialFoldTap) {
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                if (dx * dx + dy * dy > (float) touchSlop * touchSlop) {
+                    isPotentialFoldTap = false;
+                }
+            }
+            return isPotentialFoldTap || super.onTouchEvent(event);
+        } else if (action == MotionEvent.ACTION_UP) {
+            boolean shouldToggle = isPotentialFoldTap;
+            isPotentialFoldTap = false;
+            if (shouldToggle) {
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                if (dx * dx + dy * dy <= (float) touchSlop * touchSlop) {
+                    float y = event.getY() + editor.getScrollY() - editor.getEditorPaddingTop();
+                    int lineH = this.lineHeightPx > 0 ? this.lineHeightPx : editor.getEditorLineHeight();
+                    if (lineH > 0) {
+                        int visualRow = (int) (y / lineH);
+                        int line = editor.visualRowToLogicalLine(visualRow);
+                        if (foldingStarts.containsKey(line)) {
+                            editor.toggleFold(line);
+                            return true;
+                        }
+                    }
+                }
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            isPotentialFoldTap = false;
         }
         return super.onTouchEvent(event);
     }
@@ -195,9 +232,21 @@ public class LineNumberView extends View {
 
             if (foldingStarts.containsKey(i)) {
                 boolean isCollapsed = collapsedStartLines.contains(i);
-                foldChevronPaint.setColor(isActive ? _colorPrimary : _colorSecondary);
-                float chevronX = dpToPx(3);
-                canvas.drawText(isCollapsed ? CHEVRON_COLLAPSED : CHEVRON_EXPANDED, chevronX, y, foldChevronPaint);
+                foldChevronPaint.setColor(isCollapsed ? colorAccentPrimary : colorChevronExpanded);
+                float cx = dpToPx(8);
+                float cy = editor.getEditorPaddingTop() + (visualRow * lineH) - scrollY + lineH * 0.5f;
+                float r = Math.min(dpToPx(3.5f), lineH * 0.18f);
+                foldChevronPath.rewind();
+                if (isCollapsed) {
+                    foldChevronPath.moveTo(cx - r * 0.5f, cy - r);
+                    foldChevronPath.lineTo(cx + r * 0.6f, cy);
+                    foldChevronPath.lineTo(cx - r * 0.5f, cy + r);
+                } else {
+                    foldChevronPath.moveTo(cx - r, cy - r * 0.45f);
+                    foldChevronPath.lineTo(cx, cy + r * 0.55f);
+                    foldChevronPath.lineTo(cx + r, cy - r * 0.45f);
+                }
+                canvas.drawPath(foldChevronPath, foldChevronPaint);
             }
         }
     }
@@ -213,12 +262,10 @@ public class LineNumberView extends View {
                 editorTypeface = FontManager.getInstance().getCodeFont(getContext());
             }
             numberPaint.setTypeface(editorTypeface);
-            foldChevronPaint.setTypeface(editorTypeface);
             float editorTextSize = editor.getTextSizePx();
             if (editorTextSize > 0f) {
                 this.textSizePx = editorTextSize;
                 numberPaint.setTextSize(editorTextSize);
-                foldChevronPaint.setTextSize(Math.max(spToPx(8), editorTextSize * 0.85f));
             }
             if (editor.getEditorLineHeight() > 0) {
                 this.lineHeightPx = editor.getEditorLineHeight();
@@ -275,7 +322,6 @@ public class LineNumberView extends View {
         if (Math.abs(this.textSizePx - textSizePx) > 0.01f) {
             this.textSizePx = textSizePx;
             numberPaint.setTextSize(textSizePx);
-            foldChevronPaint.setTextSize(Math.max(spToPx(8), textSizePx * 0.85f));
             if (editor != null) {
                 updateGutterWidth(editor.getLogicalLineCount());
             }
@@ -289,7 +335,6 @@ public class LineNumberView extends View {
     public void setTypeface(@Nullable Typeface typeface) {
         if (typeface != null) {
             numberPaint.setTypeface(typeface);
-            foldChevronPaint.setTypeface(typeface);
             if (editor != null) {
                 updateGutterWidth(editor.getLogicalLineCount());
             }
@@ -317,7 +362,7 @@ public class LineNumberView extends View {
         int digits = String.valueOf(maxLines).length();
         digits = Math.max(digits, 2); // Enforce a minimum 2-digit column width
 
-        int extraChevronSpace = (int) dpToPx(12);
+        int extraChevronSpace = (int) dpToPx(14);
         int newGutterWidth = (int) (numberPaint.measureText("0") * digits + dpToPx(8) * 2 + extraChevronSpace + DIVIDER_WIDTH_PX);
 
         if (gutterWidth != newGutterWidth) {

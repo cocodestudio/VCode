@@ -94,6 +94,7 @@ public final class NativeTreeSitterBridge {
         }
         @Override public void flattenToSyntaxTree(long treePtr, @NonNull Object targetTree) { nativeFlattenToSyntaxTree(treePtr, targetTree); }
         @Override public int[] getFoldingRanges(long treePtr) { return nativeGetFoldingRanges(treePtr); }
+        @Override public int[] getFoldingRangesTagged(long treePtr) { return nativeGetFoldingRangesTagged(treePtr); }
         @Override public void extractSymbols(long treePtr, @NonNull SymbolCollector collector) { nativeExtractSymbols(treePtr, collector); }
         @Override public int[] getSemanticTokens(long treePtr) { return nativeGetSemanticTokens(treePtr); }
         @Override public EmbeddedTreeDescriptor[] extractInjections(long treePtr) { return nativeExtractInjections(treePtr); }
@@ -164,6 +165,8 @@ public final class NativeTreeSitterBridge {
     public static native void nativeFlattenToSyntaxTree(long treePtr, @NonNull Object targetTree);
 
     public static native int[] nativeGetFoldingRanges(long treePtr);
+
+    public static native int[] nativeGetFoldingRangesTagged(long treePtr);
 
     public static native void nativeExtractSymbols(long treePtr, SymbolCollector collector);
 

@@ -111,6 +111,7 @@ public final class EditorInputController {
         void applyTextEdits(@NonNull List<TextEdit> edits);
         boolean isUndoOrApplyingOrSettingText();
         boolean isProgrammaticChange();
+        default boolean unfoldRangesContaining(int line) { return false; }
     }
 
     private final EditorState state;
@@ -512,6 +513,11 @@ public final class EditorInputController {
         }
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();
+        if (cursor.column == 0 && cursor.line > 0 && state.isLineInsideCollapsedBlock(cursor.line - 1)
+                && host.unfoldRangesContaining(cursor.line - 1)) {
+            finishCursorEditVisuals();
+            return;
+        }
         int cursorFlat = content.flatOffset(cursor);
         if (cursorFlat <= 0) return;
 
@@ -544,6 +550,13 @@ public final class EditorInputController {
         }
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();
+        if (cursor.column >= content.lineLength(cursor.line)
+                && cursor.line + 1 < content.lineCount()
+                && state.isLineInsideCollapsedBlock(cursor.line + 1)
+                && host.unfoldRangesContaining(cursor.line + 1)) {
+            finishCursorEditVisuals();
+            return;
+        }
         int cursorFlat = content.flatOffset(cursor);
         if (cursorFlat >= content.totalLength()) return;
 

@@ -67,6 +67,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -509,6 +510,24 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     public boolean isLineCollapsed(int line) { return state.getDecorations().collapsedStartLines.contains(line); }
     public boolean isLineInsideCollapsedBlock(int line) { return state.isLineInsideCollapsedBlock(line); }
     public void toggleFold(int startLine) { configCoordinator.toggleFold(startLine); }
+    public boolean toggleFoldAtCursor() { return configCoordinator.toggleFoldAtCursor(); }
+    public boolean foldInnermostAtCursor() { return configCoordinator.foldInnermostAtCursor(); }
+    public boolean unfoldInnermostAtCursor() { return configCoordinator.unfoldInnermostAtCursor(); }
+    public boolean foldAll() { return configCoordinator.foldAll(); }
+    public boolean unfoldAll() { return configCoordinator.unfoldAll(); }
+    public boolean foldLevel(int maxDepth) { return configCoordinator.foldLevel(maxDepth); }
+    public boolean foldAllComments() { return configCoordinator.foldAllComments(); }
+    public boolean foldAllImports() { return configCoordinator.foldAllImports(); }
+    @NonNull public Set<Integer> getCollapsedStartLinesSnapshot() {
+        return configCoordinator.getCollapsedStartLinesSnapshot();
+    }
+    public void restoreCollapsedStartLines(@Nullable Set<Integer> startLines) {
+        configCoordinator.restoreCollapsedStartLines(startLines);
+    }
+    public boolean unfoldRangesContaining(int line) { return configCoordinator.unfoldRangesContaining(line); }
+    public boolean unfoldRangesIntersecting(int startLine, int endLine) {
+        return configCoordinator.unfoldRangesIntersecting(startLine, endLine);
+    }
 
     @Override public void applyDiagnostics(List<Problem> problems) { configCoordinator.applyDiagnostics(problems); }
     public void addDiagnosticsChangeListener(Runnable l) { configCoordinator.addDiagnosticsChangeListener(l); }

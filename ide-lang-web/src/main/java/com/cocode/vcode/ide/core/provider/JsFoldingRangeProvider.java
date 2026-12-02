@@ -45,10 +45,7 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
                     if (lease.nativeTreePtr() != 0L && TreeSitterNativePort.Global.get().isAvailable()) {
                         List<FoldingRange> nativeRanges = new ArrayList<>();
                         if (FoldingRangeProvider.collectNativeRanges(lease.nativeTreePtr(), nativeRanges)) {
-                            if (text.contains("/*")) {
-                                FoldingRangeProvider.extractDelimitedBlockComments(
-                                        text, snapshot, "/*", "*/", nativeRanges, token);
-                            }
+                            appendSupplementalRanges(text, snapshot, nativeRanges, token);
                             return FoldingRangeProvider.normalizeOutermostRanges(nativeRanges);
                         }
                     }
@@ -82,9 +79,10 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
                 }
             }
 
-            if (text.contains("/*")) {
-                FoldingRangeProvider.extractDelimitedBlockComments(text, snapshot, "/*", "*/", ranges, token);
+            if (text.indexOf('`') >= 0) {
+                extractTemplateStringFolds(text, snapshot, ranges, token);
             }
+            appendSupplementalRanges(text, snapshot, ranges, token);
 
             return FoldingRangeProvider.normalizeOutermostRanges(ranges);
         } catch (Throwable ignored) {
@@ -92,11 +90,101 @@ public final class JsFoldingRangeProvider implements FoldingRangeProvider {
         }
     }
 
-    private static boolean isFoldableType(int type) {
+    static boolean isFoldableType(int type) {
         return type == JsSyntaxTree.N_BLOCK
                 || type == JsSyntaxTree.N_CLASS_DECL
                 || type == JsSyntaxTree.N_OBJECT_LITERAL
                 || type == JsSyntaxTree.N_INTERFACE
-                || type == JsSyntaxTree.N_ENUM;
+                || type == JsSyntaxTree.N_ENUM
+                || type == JsSyntaxTree.N_SWITCH_STMT;
+    }
+
+    private static void appendSupplementalRanges(@NonNull String text,
+                                                 @NonNull TextSnapshot snapshot,
+                                                 @NonNull List<FoldingRange> ranges,
+                                                 @Nullable CancellationToken token) {
+        if (text.contains("import")) {
+            FoldingRangeProvider.extractContiguousImports(text, ranges, token);
+        }
+        if (text.contains("//")) {
+            FoldingRangeProvider.extractContiguousLineComments(text, ranges, token);
+        }
+        if (text.contains("/*")) {
+            FoldingRangeProvider.extractDelimitedBlockComments(text, snapshot, "/*", "*/", ranges, token);
+        }
+        if (text.contains("#region")) {
+            FoldingRangeProvider.extractRegionMarkers(text, ranges, token);
+        }
+    }
+
+    private static void extractTemplateStringFolds(@NonNull String text,
+                                                   @NonNull TextSnapshot snapshot,
+                                                   @NonNull List<FoldingRange> ranges,
+                                                   @Nullable CancellationToken token) {
+        int len = text.length();
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+        int templateStart = -1;
+
+        for (int i = 0; i < len; i++) {
+            if ((i & 0x7F) == 0 && token != null && token.isCancelled()) {
+                return;
+            }
+            char c = text.charAt(i);
+            if (inLineComment) {
+                if (c == '\n') inLineComment = false;
+                continue;
+            }
+            if (inBlockComment) {
+                if (c == '*' && i + 1 < len && text.charAt(i + 1) == '/') {
+                    inBlockComment = false;
+                    i++;
+                }
+                continue;
+            }
+            if (templateStart >= 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == '`') {
+                    int startLine = snapshot.toLine(templateStart);
+                    int closingLine = snapshot.toLine(i);
+                    int endLine = closingLine - 1;
+                    if (endLine > startLine) {
+                        ranges.add(new FoldingRange(startLine, endLine));
+                    }
+                    templateStart = -1;
+                }
+                continue;
+            }
+            if (inSingle) {
+                if (c == '\\') i++;
+                else if (c == '\'') inSingle = false;
+                continue;
+            }
+            if (inDouble) {
+                if (c == '\\') i++;
+                else if (c == '"') inDouble = false;
+                continue;
+            }
+
+            if (c == '/' && i + 1 < len) {
+                char next = text.charAt(i + 1);
+                if (next == '/') {
+                    inLineComment = true;
+                    i++;
+                    continue;
+                }
+                if (next == '*') {
+                    inBlockComment = true;
+                    i++;
+                    continue;
+                }
+            }
+            if (c == '\'') inSingle = true;
+            else if (c == '"') inDouble = true;
+            else if (c == '`') templateStart = i;
+        }
     }
 }

@@ -4,6 +4,9 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 
 import java.io.File;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Model representing an open file session in the editor.
@@ -26,6 +29,7 @@ public class EditorFile {
     private long lastDiskSize = -1;
     private String displayName;
     private String virtualUri;
+    private Set<Integer> collapsedFoldStartLines = new HashSet<>();
 
     /**
      * For files opened via a content:// URI: the original source URI string.
@@ -241,6 +245,17 @@ public class EditorFile {
 
     public void setVirtualUri(String virtualUri) {
         this.virtualUri = virtualUri;
+    }
+
+    public Set<Integer> getCollapsedFoldStartLines() {
+        return Collections.unmodifiableSet(collapsedFoldStartLines);
+    }
+
+    public void setCollapsedFoldStartLines(Set<Integer> startLines) {
+        collapsedFoldStartLines.clear();
+        if (startLines != null) {
+            collapsedFoldStartLines.addAll(startLines);
+        }
     }
 
     /**

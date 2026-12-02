@@ -46,6 +46,10 @@
     <color name="vcode_snippet_tabstop_mirror">#807B82A0</color>
     <color name="vcode_branch_chip_bg">#1A4F8EF7</color>
     <color name="vcode_branch_chip_active_bg">#334F8EF7</color>
+    <color name="vcode_fold_line_bg">#144F8EF7</color>
+    <color name="vcode_fold_pill_bg">#282F45</color>
+    <color name="vcode_fold_pill_border">#3D4663</color>
+    <color name="vcode_fold_pill_text">#B4BCD6</color>
 
     <color name="vcode_diff_added_bg">#1A3A2A</color>
     <color name="vcode_diff_added_text">#3DD68C</color>

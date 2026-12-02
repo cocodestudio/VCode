@@ -677,4 +677,51 @@ public final class EditorHostAdapter implements
     @Override public void syncMetrics(float fontSizeSp, float charWidth, float spaceWidth, int lineHeightPx) {
         cb.syncMetrics(fontSizeSp, charWidth, spaceWidth, lineHeightPx);
     }
+
+    @Override
+    public boolean unfoldRangesContaining(int line) {
+        EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+        return cc != null && cc.unfoldRangesContaining(line);
+    }
+
+    @Override
+    public boolean foldInnermostAtCursor() {
+        EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+        return cc != null && cc.foldInnermostAtCursor();
+    }
+
+    @Override
+    public boolean unfoldInnermostAtCursor() {
+        EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+        return cc != null && cc.unfoldInnermostAtCursor();
+    }
+
+    @Override
+    public boolean foldAll() {
+        EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+        return cc != null && cc.foldAll();
+    }
+
+    @Override
+    public boolean unfoldAll() {
+        EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+        return cc != null && cc.unfoldAll();
+    }
+
+    @Override
+    public boolean handleFoldPillTap(float viewX, float viewY) {
+        EditorRenderer renderer = cb.getRenderer();
+        EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+        if (renderer == null || cc == null) {
+            return false;
+        }
+        float docX = viewX + cb.asView().getScrollX();
+        float docY = viewY + cb.asView().getScrollY();
+        int startLine = renderer.findFoldPillAt(docX, docY, 6f * renderer.getDensity());
+        if (startLine >= 0) {
+            cc.toggleFold(startLine);
+            return true;
+        }
+        return false;
+    }
 }
