@@ -468,10 +468,12 @@ public class TerminalSession {
                     "vcode-terminal-exit", () -> waitForExit(currentGen));
             exitThread.start();
 
-            // Replay previous buffer if present
-            if (initialBuffer != null && !initialBuffer.trim().isEmpty()) {
-                emulator.appendOutput(initialBuffer);
-                if (!initialBuffer.endsWith("\n") && !initialBuffer.endsWith("\r")) {
+            // Replay previous buffer if present (consume once so restart() doesn't replay stale history)
+            String replayBuffer = initialBuffer;
+            initialBuffer = null;
+            if (replayBuffer != null && !replayBuffer.trim().isEmpty()) {
+                emulator.appendOutput(replayBuffer);
+                if (!replayBuffer.endsWith("\n") && !replayBuffer.endsWith("\r")) {
                     emulator.appendOutput("\r\n");
                 }
             }
@@ -511,26 +513,43 @@ public class TerminalSession {
             int bytesRead;
             while (isRunning && sessionGeneration.get() == expectedGen
                     && (bytesRead = is.read(buffer)) != -1) {
+                if (!isRunning || sessionGeneration.get() != expectedGen) {
+                    break;
+                }
                 if (bytesRead == 0) {
                     continue;
                 }
                 String chunk = decodeUtf8Chunk(buffer, bytesRead, carryOverStream, utf8Decoder);
                 chunk = filterLinkerWarning(chunk);
                 if (!chunk.isEmpty()) {
+                    boolean appended = false;
                     synchronized (this) {
+                        // Re-check generation under lock so dying PTY bytes from destroy() never leak into a restarted session
+                        if (!isRunning || sessionGeneration.get() != expectedGen) {
+                            break;
+                        }
                         emulator.appendOutput(chunk);
+                        appended = true;
                     }
-                    notifyOutput();
+                    if (appended) {
+                        notifyOutput();
+                    }
                 }
             }
 
             if (isRunning && sessionGeneration.get() == expectedGen && carryOverStream.size() > 0) {
                 String tail = filterLinkerWarning(flushUtf8CarryOver(carryOverStream, utf8Decoder));
                 if (!tail.isEmpty()) {
+                    boolean appended = false;
                     synchronized (this) {
-                        emulator.appendOutput(tail);
+                        if (isRunning && sessionGeneration.get() == expectedGen) {
+                            emulator.appendOutput(tail);
+                            appended = true;
+                        }
                     }
-                    notifyOutput();
+                    if (appended) {
+                        notifyOutput();
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -671,8 +690,10 @@ public class TerminalSession {
             if (sessionGeneration.get() == expectedGen) {
                 isRunning = false;
                 IdeScheduler.getInstance().runOnUi(() -> {
-                    for (TerminalSessionListener l : listeners) {
-                        l.onProcessTerminated(exitCode);
+                    if (sessionGeneration.get() == expectedGen) {
+                        for (TerminalSessionListener l : listeners) {
+                            l.onProcessTerminated(exitCode);
+                        }
                     }
                 });
             }
@@ -1136,6 +1157,7 @@ public class TerminalSession {
         isAltActive = false;
         historyIndex = history.size();
         if (clearScreen) {
+            initialBuffer = null;
             emulator.clear();
         }
         start();

@@ -9,12 +9,21 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.regex.Pattern;
 
 /**
  * Configures the rootless Linux userland directory hierarchy, shell profiles,
  * {@code pkg} script, library symlinks, and cleanup routines inside {@code $PREFIX}.
  */
 final class BootstrapInstaller {
+
+    // Matches default PS1 lines in /etc/profile (and any stacked '# ' / 'export ' prefixes left by older builds)
+    private static final Pattern DEFAULT_PS1_LINE_PATTERN = Pattern.compile(
+            "(?m)^([\\t ]*)(?:(?:#|export)[\\t ]+)*" + Pattern.quote("PS1='\\h:\\w\\$ '") + "[\\t ]*$"
+    );
+    private static final Pattern COMMENTED_NOOP_LINE_PATTERN = Pattern.compile(
+            "(?m)^([\\t ]*)(?:#[\\t ]*)+:[\\t ]*$"
+    );
 
     boolean isInstalled(@NonNull UserlandEnvironment env) {
         File prefix = env.getPrefixDir();
@@ -278,15 +287,14 @@ final class BootstrapInstaller {
         try {
             if (profileFile.exists()) {
                 String profileContent = PlatformFileOps.readFile(profileFile);
-                boolean modified = false;
-                if (profileContent.contains("PS1='\\h:\\w\\$ '")) {
-                    profileContent = profileContent.replace("PS1='\\h:\\w\\$ '", "# PS1='\\h:\\w\\$ '");
-                    modified = true;
+                if (profileContent == null) {
+                    profileContent = "";
                 }
-                if (profileContent.contains("export PS1='\\h:\\w\\$ '")) {
-                    profileContent = profileContent.replace("export PS1='\\h:\\w\\$ '", "# export PS1='\\h:\\w\\$ '");
-                    modified = true;
-                }
+                // Replace with POSIX ':' no-op instead of '#' so if/then/elif/else blocks never become empty
+                String repairedContent = DEFAULT_PS1_LINE_PATTERN.matcher(profileContent).replaceAll("$1:");
+                repairedContent = COMMENTED_NOOP_LINE_PATTERN.matcher(repairedContent).replaceAll("$1:");
+                boolean modified = !repairedContent.equals(profileContent);
+                profileContent = repairedContent;
                 if (!profileContent.contains("vcode.sh")) {
                     profileContent += "\nif [ -f /etc/profile.d/vcode.sh ]; then . /etc/profile.d/vcode.sh; fi\n";
                     modified = true;
