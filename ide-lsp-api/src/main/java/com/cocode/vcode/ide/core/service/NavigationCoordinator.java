@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DocumentFormattingParams;
+import com.cocode.vcode.ide.core.lsp.model.DocumentRangeFormattingParams;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
@@ -620,8 +621,19 @@ public final class NavigationCoordinator {
     public void requestFormatting(@NonNull String uri,
                                   @NonNull FormattingOptions options,
                                   @NonNull Callback<List<TextEdit>> cb) {
+        requestFormatting(uri, options, null, cb);
+    }
+
+    public void requestFormatting(@NonNull String uri,
+                                  @NonNull FormattingOptions options,
+                                  @Nullable CancellationToken token,
+                                  @NonNull Callback<List<TextEdit>> cb) {
         scheduler.runOnCpu(() -> {
             try {
+                if (token != null && token.isCancelled()) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
                 TextSnapshot snapshot = documentSync.resolveSnapshot(uri);
                 if (snapshot == null) {
                     deliverResult(cb, Collections.emptyList());
@@ -635,7 +647,43 @@ public final class NavigationCoordinator {
                 if (server != null && server.isReady()) {
                     List<TextEdit> edits = server.formatting(
                             new DocumentFormattingParams(new TextDocumentIdentifier(snapshot.getUri()), options),
-                            null);
+                            token);
+                    deliverResult(cb, edits != null ? edits : Collections.emptyList());
+                } else {
+                    deliverResult(cb, Collections.emptyList());
+                }
+            } catch (Throwable t) {
+                deliverError(cb, t.getMessage());
+            }
+        });
+    }
+
+    public void requestRangeFormatting(@NonNull String uri,
+                                       @NonNull LspRange range,
+                                       @NonNull FormattingOptions options,
+                                       @Nullable CancellationToken token,
+                                       @NonNull Callback<List<TextEdit>> cb) {
+        scheduler.runOnCpu(() -> {
+            try {
+                if (token != null && token.isCancelled()) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+                TextSnapshot snapshot = documentSync.resolveSnapshot(uri);
+                if (snapshot == null) {
+                    deliverResult(cb, Collections.emptyList());
+                    return;
+                }
+                String langId = snapshot.getLanguageId();
+                if ("plaintext".equalsIgnoreCase(langId)) {
+                    langId = languageHub.resolveLanguageId(uri);
+                }
+                LspServer server = languageHub.getOrStartServer(langId);
+                if (server != null && server.isReady()) {
+                    List<TextEdit> edits = server.rangeFormatting(
+                            new DocumentRangeFormattingParams(
+                                    new TextDocumentIdentifier(snapshot.getUri()), range, options),
+                            token);
                     deliverResult(cb, edits != null ? edits : Collections.emptyList());
                 } else {
                     deliverResult(cb, Collections.emptyList());

@@ -30,14 +30,24 @@ import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.ModalKeyTarget;
+import com.cocode.vcode.ide.core.formatting.ArrowParens;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.FormatterResult;
+import com.cocode.vcode.ide.core.formatting.QuoteProps;
+import com.cocode.vcode.ide.core.formatting.TrailingComma;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.lsp.EditorHost;
+import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -600,6 +610,53 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     public void replaceRange(int sl, int sc, int el, int ec, String rep) { syncCursorToState(); documentMutations.replaceRange(sl, sc, el, ec, rep); }
     public void replaceRange(int start, int end, String rep) { syncCursorToState(); documentMutations.replaceRange(start, end, rep); }
     public void formatText(String text) { syncCursorToState(); documentMutations.formatText(text); }
+
+    public void formatSelection() {
+        if (!hasSelection()) return;
+        syncCursorToState();
+        int startOff = Math.min(getSelectionStart(), getSelectionEnd());
+        int endOff = Math.max(getSelectionStart(), getSelectionEnd());
+        ContentPosition startPos = state.getContent().positionAt(startOff);
+        ContentPosition endPos = state.getContent().positionAt(endOff);
+        LspRange range = new LspRange(
+                new LspPosition(startPos.line, startPos.column),
+                new LspPosition(endPos.line, endPos.column));
+        if (lspBridge != null && lspBridge.isLspActive()) {
+            lspBridge.requestRangeFormatting(range, new LspCallback<List<TextEdit>>() {
+                @Override
+                public void onResult(List<TextEdit> edits) {
+                    if (edits != null && !edits.isEmpty()) {
+                        applyTextEdits(edits);
+                    }
+                }
+
+                @Override
+                public void onError(String error) {
+                    // Range formatting fallback handled below if needed
+                }
+            });
+            return;
+        }
+        FileType ft = getFileType();
+        String langId = ft != null ? ft.getLspLanguageId() : "plaintext";
+        Content.ContentSnapshot snap = state.getContent().snapshot();
+        int tabSize = getTabSize();
+        IdeScheduler.getInstance().runOnCompute(() -> {
+            BaseFormatter fmt = LanguageHub.getInstance().getFormatter(langId);
+            if (fmt == null) return;
+            String text = snap.toString();
+            FormatterOptions opts = new FormatterOptions(
+                    80, FormatterOptions.clampTabWidth(tabSize), false,
+                    true, false, QuoteProps.AS_NEEDED,
+                    false, TrailingComma.ALL,
+                    true, false, ArrowParens.ALWAYS,
+                    startOff, endOff);
+            FormatterResult res = fmt.format(text, opts, startOff, null);
+            if (res.getChanged()) {
+                IdeScheduler.getInstance().runOnUi(() -> formatText(res.getFormattedText()));
+            }
+        });
+    }
     public void updateRefactoredContent(String text) { syncCursorToState(); documentMutations.updateRefactoredContent(text); }
     public void reloadExternalContent(String text) { reloadExternalContent(text, false); }
     @Override public void reloadExternalContent(String text, boolean deleted) { syncCursorToState(); documentMutations.reloadExternalContent(text, deleted); }

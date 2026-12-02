@@ -64,6 +64,9 @@
             android:name=".ui.settings.SettingsActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.settings.FormatterSettingsActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.packages.PackageManagerActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

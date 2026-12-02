@@ -53,7 +53,7 @@ public class EditorMenuHelper {
                 options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_lock, activity.getString(R.string.vcode_read_only), true, callbacks.isReadOnly(), callbacks::onToggleReadOnly));
             }
             if (CodeFormatter.isFormatSupported(files.get(activeIndex).getFileType())) {
-                options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_wand_magic, "Format Code", callbacks::onFormatCode));
+                options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_wand_magic, activity.getString(R.string.vcode_action_format_code), callbacks::onFormatCode));
             }
             if (!isVirtual) {
                 options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_arrow_right, activity.getString(R.string.vcode_go_to_line), callbacks::onGoToLine));

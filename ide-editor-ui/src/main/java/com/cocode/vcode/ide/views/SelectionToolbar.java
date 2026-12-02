@@ -330,13 +330,21 @@ public class SelectionToolbar {
 
         popup.addDivider();
 
-        // Group 3: Comment / Uncomment
+        // Group 3: Comment / Uncomment & Format Selection
         popup.addItem(R.drawable.ic_code, context.getString(R.string.vcode_action_comment_uncomment), () -> {
             if (editor != null) {
                 editor.toggleComment();
                 hide();
             }
         });
+        if (editor != null && editor.hasSelection()) {
+            popup.addItem(R.drawable.ic_code, context.getString(R.string.vcode_action_format_selection), () -> {
+                if (editor != null) {
+                    editor.formatSelection();
+                    hide();
+                }
+            });
+        }
 
         this.moreMenuPopup = popup.getPopupWindow();
         popup.show();

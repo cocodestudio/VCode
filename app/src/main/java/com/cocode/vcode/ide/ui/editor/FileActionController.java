@@ -8,7 +8,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.MutableLiveData;
 
 import com.cocode.vcode.ide.R;
-import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
+import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.lsp.LspCallback;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
@@ -311,13 +311,9 @@ public final class FileActionController {
             return;
         }
 
-        String rawCode = Objects.requireNonNull(codeEditText.getText()).toString();
         FileType lang = activeFile.getFileType();
-        List<Problem> bracketProblems = BracketMatcher.findMismatches(activeFile.getFile(), rawCode);
-        if (bracketProblems != null && !bracketProblems.isEmpty()) {
-            Toast.makeText(context, R.string.vcode_cannot_format_unbalanced_brackets, Toast.LENGTH_SHORT).show();
-            return;
-        }
+        Content.ContentSnapshot snapshot = codeEditText.getContent() != null
+                ? codeEditText.getContent().snapshot() : null;
         Toast.makeText(context, R.string.vcode_formatting, Toast.LENGTH_SHORT).show();
 
         if (activeViewer instanceof CodeFileViewer) {
@@ -336,39 +332,42 @@ public final class FileActionController {
                         } else if (edits != null) {
                             Toast.makeText(context, R.string.vcode_code_is_already_formatted, Toast.LENGTH_SHORT).show();
                         } else {
-                            formatWithFallbackFormatter(context, viewModel, activeFile, codeEditText, rawCode, lang);
+                            formatWithFallbackFormatter(context, viewModel, activeFile, codeEditText, snapshot, lang);
                         }
                     }
 
                     @Override
                     public void onError(String error) {
-                        formatWithFallbackFormatter(context, viewModel, activeFile, codeEditText, rawCode, lang);
+                        formatWithFallbackFormatter(context, viewModel, activeFile, codeEditText, snapshot, lang);
                     }
                 });
                 return;
             }
         }
-        formatWithFallbackFormatter(context, viewModel, activeFile, codeEditText, rawCode, lang);
+        formatWithFallbackFormatter(context, viewModel, activeFile, codeEditText, snapshot, lang);
     }
 
     private static void formatWithFallbackFormatter(Context context,
                                                     EditorViewModel viewModel,
                                                     EditorFile activeFile,
                                                     CodeEditText codeEditText,
-                                                    String rawCode,
+                                                    @Nullable Content.ContentSnapshot snapshot,
                                                     FileType lang) {
         ExecutorProvider.getInstance().runOnIo(() -> {
-            String formattedCode = CodeFormatter.format(rawCode, lang);
+            String rawCode = snapshot != null ? snapshot.toString() : activeFile.getContent();
+            if (rawCode == null) rawCode = "";
+            final String sourceCode = rawCode;
+            String formattedCode = CodeFormatter.format(sourceCode, lang);
             ExecutorProvider.getInstance().runOnMain(() -> {
                 String normalized = formattedCode;
                 if (normalized != null) {
-                    if (!rawCode.endsWith("\n") && normalized.endsWith("\n")) {
+                    if (!sourceCode.endsWith("\n") && normalized.endsWith("\n")) {
                         normalized = normalized.substring(0, normalized.length() - 1);
-                    } else if (rawCode.endsWith("\n") && !normalized.endsWith("\n")) {
+                    } else if (sourceCode.endsWith("\n") && !normalized.endsWith("\n")) {
                         normalized = normalized + "\n";
                     }
                 }
-                if (!rawCode.equals(normalized) && normalized != null) {
+                if (!sourceCode.equals(normalized) && normalized != null) {
                     activeFile.setContent(normalized);
                     activeFile.setDirty(true);
                     viewModel.notifyFileDirtyStatusChanged();
@@ -401,28 +400,36 @@ public final class FileActionController {
         }
 
         ExtractTagsBottomSheet.show(fm, type, (filename, extractType) -> {
-            String text = editor.getText().toString();
-            TagExtractor.Result result = TagExtractor.extract(text, extractType, filename);
-            if (result.success) {
+            Content.ContentSnapshot snapshot = editor.getContent() != null ? editor.getContent().snapshot() : null;
+            int docLen = editor.length();
+            ExecutorProvider.getInstance().runOnIo(() -> {
+                String text = snapshot != null ? snapshot.toString() : activeFile.getContent();
+                TagExtractor.Result result = TagExtractor.extract(text, extractType, filename);
+                if (!result.success) {
+                    ExecutorProvider.getInstance().runOnMain(() ->
+                            Toast.makeText(context, result.errorMessage, Toast.LENGTH_SHORT).show());
+                    return;
+                }
                 File newFile = new File(activeFile.getFile().getParentFile(), filename);
                 try {
                     FileType targetLang = extractType == TagExtractor.Type.STYLE
                             ? FileType.CSS : FileType.JAVASCRIPT;
                     String formatted = CodeFormatter.format(result.extractedContent, targetLang);
                     FileUtils.writeFile(newFile, formatted);
-                    editor.replaceRange(0, editor.length(), result.modifiedHtml);
-                    viewModel.saveAll();
-                    viewModel.refreshFileTree();
-                    Toast.makeText(context,
-                            context.getString(R.string.vcode_extracted_to_file, filename), Toast.LENGTH_SHORT).show();
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        editor.replaceRange(0, docLen, result.modifiedHtml);
+                        viewModel.saveAll();
+                        viewModel.refreshFileTree();
+                        Toast.makeText(context,
+                                context.getString(R.string.vcode_extracted_to_file, filename), Toast.LENGTH_SHORT).show();
+                    });
                 } catch (IOException e) {
-                    Toast.makeText(context,
-                            context.getString(R.string.vcode_failed_to_write_file, e.getMessage()),
-                            Toast.LENGTH_SHORT).show();
+                    ExecutorProvider.getInstance().runOnMain(() ->
+                            Toast.makeText(context,
+                                    context.getString(R.string.vcode_failed_to_write_file, e.getMessage()),
+                                    Toast.LENGTH_SHORT).show());
                 }
-            } else {
-                Toast.makeText(context, result.errorMessage, Toast.LENGTH_SHORT).show();
-            }
+            });
         });
     }
 }

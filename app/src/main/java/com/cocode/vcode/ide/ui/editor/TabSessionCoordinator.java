@@ -9,6 +9,10 @@ import androidx.lifecycle.Observer;
 
 import com.cocode.vcode.ide.core.events.DocumentEvent;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.formatting.FormatterOptions;
+import com.cocode.vcode.ide.core.formatting.FormatterResult;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.base.BaseFormatter;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
@@ -23,6 +27,7 @@ import com.cocode.vcode.ide.data.model.Result;
 import com.cocode.vcode.ide.data.repository.FileRepository;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.data.repository.ProjectStateRepository;
+import com.cocode.vcode.ide.data.settings.FormatterSettingsBridge;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 
@@ -619,7 +624,49 @@ public final class TabSessionCoordinator {
             return;
         }
 
-        final String contentToSave = ef.getContent();
+        AppSettings settings = host.getCurrentSettings();
+        String rawContent = ef.getContent();
+        File targetFile = ef.getFile();
+        String fileName = targetFile != null ? targetFile.getName().toLowerCase() : "";
+        boolean canFormatOnSave = settings != null && settings.formatOnSave
+                && targetFile != null && !fileName.endsWith(".min.js") && !fileName.endsWith(".min.css");
+
+        if (canFormatOnSave) {
+            String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
+            BaseFormatter fmt = LanguageHub.getInstance().getFormatter(lang);
+            if (fmt != null) {
+                String rootPath = projectRoot != null ? projectRoot.getAbsolutePath() : null;
+                ExecutorProvider.getInstance().runOnIo(() -> {
+                    FormatterOptions opts = FormatterSettingsBridge.resolveOptions(
+                            settings, targetFile.getAbsolutePath(), rootPath, lang);
+                    FormatterResult res = fmt.format(rawContent, opts, 0, null);
+                    String nextContent = rawContent;
+                    if (res.getChanged()) {
+                        String formatted = res.getFormattedText();
+                        if (!rawContent.endsWith("\n") && formatted.endsWith("\n")) {
+                            formatted = formatted.substring(0, formatted.length() - 1);
+                        }
+                        if (!rawContent.equals(formatted)) {
+                            nextContent = formatted;
+                        }
+                    }
+                    final String finalContent = nextContent;
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        if (!rawContent.equals(finalContent) && rawContent.equals(ef.getContent())) {
+                            ef.setContent(finalContent);
+                        }
+                        persistFileToDisk(ef, docs, ef.getContent(), onComplete);
+                    });
+                });
+                return;
+            }
+        }
+
+        persistFileToDisk(ef, docs, rawContent, onComplete);
+    }
+
+    private void persistFileToDisk(EditorFile ef, List<EditorFile> docs, String contentToSave,
+                                   @Nullable Runnable onComplete) {
         LiveData<Result<Boolean>> liveData = fileRepo.writeFile(ef.getFile(), contentToSave);
         liveData.observeForever(new Observer<Result<Boolean>>() {
             @Override

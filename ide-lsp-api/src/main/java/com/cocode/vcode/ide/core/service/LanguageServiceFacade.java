@@ -324,6 +324,21 @@ public final class LanguageServiceFacade {
     }
 
     public void requestFormatting(@NonNull String uri, @NonNull FormattingOptions options, @NonNull Callback<List<TextEdit>> cb) {
-        navigationCoordinator.requestFormatting(uri, options, cb);
+        navigationCoordinator.requestFormatting(uri, options, null, cb);
+    }
+
+    public void requestFormatting(@NonNull String uri,
+                                  @NonNull FormattingOptions options,
+                                  @Nullable CancellationToken token,
+                                  @NonNull Callback<List<TextEdit>> cb) {
+        navigationCoordinator.requestFormatting(uri, options, token, cb);
+    }
+
+    public void requestRangeFormatting(@NonNull String uri,
+                                       @NonNull LspRange range,
+                                       @NonNull FormattingOptions options,
+                                       @Nullable CancellationToken token,
+                                       @NonNull Callback<List<TextEdit>> cb) {
+        navigationCoordinator.requestRangeFormatting(uri, range, options, token, cb);
     }
 }

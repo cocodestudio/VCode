@@ -250,7 +250,40 @@ public final class EditorDocumentMutations {
         }
         if (currentText.equals(formattedText)) return;
 
+        int curLen = currentText.length();
+        int newLen = formattedText.length();
+        int minLen = Math.min(curLen, newLen);
+        int prefixLen = 0;
+        while (prefixLen < minLen && currentText.charAt(prefixLen) == formattedText.charAt(prefixLen)) {
+            prefixLen++;
+        }
+        int suffixLen = 0;
+        int maxSuffix = minLen - prefixLen;
+        while (suffixLen < maxSuffix
+                && currentText.charAt(curLen - 1 - suffixLen) == formattedText.charAt(newLen - 1 - suffixLen)) {
+            suffixLen++;
+        }
+
+        int oldChangeEnd = curLen - suffixLen;
+        int newChangeEnd = newLen - suffixLen;
+        String oldSlice = currentText.substring(prefixLen, oldChangeEnd);
+        String newSlice = formattedText.substring(prefixLen, newChangeEnd);
+
         int originalCursorFlat = state.getSelectionStart();
+        int remappedCursor;
+        if (originalCursorFlat <= prefixLen) {
+            remappedCursor = originalCursorFlat;
+        } else if (originalCursorFlat >= oldChangeEnd) {
+            remappedCursor = newLen - (curLen - originalCursorFlat);
+        } else {
+            int offsetInOld = originalCursorFlat - prefixLen;
+            int newSliceLen = newChangeEnd - prefixLen;
+            remappedCursor = prefixLen + Math.min(offsetInOld, Math.max(0, newSliceLen));
+        }
+        remappedCursor = Math.max(0, Math.min(remappedCursor, newLen));
+
+        int oldScrollX = host.getScrollXPx();
+        int oldScrollY = host.getScrollYPx();
         UndoStack.EditorSnapshot before = host.snapshotAt(state.getCursor(), state.getSelectionAnchor());
 
         host.dismissAutoCompletePopup();
@@ -260,18 +293,17 @@ public final class EditorDocumentMutations {
             UndoStack undoStack = state.getUndoStack();
             undoStack.beginAtomicGroup();
             try {
-                int lineCount = content.lineCount();
-                int lastLine = lineCount > 0 ? lineCount - 1 : 0;
-                int lastCol = lineCount > 0 ? content.lineLength(lastLine) : 0;
+                ContentPosition startPos = content.positionAt(prefixLen);
+                ContentPosition endPos = content.positionAt(oldChangeEnd);
 
-                content.replace(0, 0, lastLine, lastCol, formattedText, EditOrigin.FORMAT);
+                content.replace(startPos.line, startPos.column, endPos.line, endPos.column, newSlice, EditOrigin.FORMAT);
 
-                ContentPosition newCursor = content.positionAt(Math.min(originalCursorFlat, formattedText.length()));
+                ContentPosition newCursor = content.positionAt(remappedCursor);
                 host.setCursor(newCursor);
                 host.setSelectionAnchor(null);
                 host.setLongestLineLength(content.longestLineLength());
-                undoStack.recordReplace(0, 0, lastLine, lastCol, currentText, formattedText,
-                        before, host.snapshotAt(newCursor, null));
+                undoStack.recordReplace(startPos.line, startPos.column, endPos.line, endPos.column,
+                        oldSlice, newSlice, before, host.snapshotAt(newCursor, null));
             } finally {
                 undoStack.endAtomicGroup();
             }
@@ -279,13 +311,13 @@ public final class EditorDocumentMutations {
             host.setProgrammaticChangeFlag(false);
         }
 
+        host.scrollToCoords(oldScrollX, oldScrollY);
         host.setCursorVisible(true);
         host.scheduleBlink();
         host.requestViewLayout();
         host.invalidateView();
         host.scheduleHighlight();
         host.notifySelectionChanged();
-        host.postEnsureCursorVisible();
     }
 
     public void updateRefactoredContent(@Nullable String newContent) {
@@ -526,13 +558,25 @@ public final class EditorDocumentMutations {
 
     public void applyTextEdits(@Nullable List<TextEdit> edits) {
         if (edits == null || edits.isEmpty()) return;
+        Content content = state.getContent();
+        int docTotal = content.totalLength();
+        if (edits.size() == 1) {
+            TextEdit single = edits.get(0);
+            if (single != null && single.range != null && single.range.start != null && single.range.end != null
+                    && single.range.start.line == 0 && single.range.start.character == 0
+                    && toOffset(single.range.end) >= docTotal) {
+                formatText(single.newText != null ? single.newText : "");
+                return;
+            }
+        }
+
         List<TextEdit> sorted = new ArrayList<>(edits);
         Collections.sort(sorted, (a, b) -> compareEditPositionsDescending(a, b));
 
+        int oldScrollX = host.getScrollXPx();
+        int oldScrollY = host.getScrollYPx();
         host.beginAtomicUndoGroup();
         try {
-            Content content = state.getContent();
-            int docTotal = content.totalLength();
             String currentDocText = docTotal > 0 ? content.getText() : "";
             boolean docHadTrailingNl = currentDocText.endsWith("\n");
 
@@ -549,6 +593,7 @@ public final class EditorDocumentMutations {
         } finally {
             host.endAtomicUndoGroup();
         }
+        host.scrollToCoords(oldScrollX, oldScrollY);
     }
 
     public int toOffset(@Nullable LspPosition pos) {

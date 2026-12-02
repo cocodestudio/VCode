@@ -45,6 +45,38 @@
     <string name="vcode_setting_customize_quick_symbols_desc">Configure, add, or remove quick symbol keys</string>
     <string name="vcode_setting_desktop_terminal">Linux Environment</string>
     <string name="vcode_setting_desktop_terminal_desc">Enable rootless Linux userland with bash, coreutils, and pkg manager</string>
+    <string name="vcode_setting_code_formatter">Code Formatter</string>
+    <string name="vcode_setting_code_formatter_desc">Configure print width, quotes, trailing commas, prose wrap, and .formatterrc</string>
+    <string name="vcode_formatter_reset_defaults">Reset to Defaults</string>
+    <string name="vcode_formatter_save_project_rc">Save to Project .formatterrc</string>
+    <string name="vcode_formatter_saved_project_rc">Saved .formatterrc to project root</string>
+    <string name="vcode_formatter_no_project_open">Open a project to save .formatterrc</string>
+    <string name="vcode_formatter_project_rc_banner">Project .formatterrc override active — project files use .formatterrc rules</string>
+    <string name="vcode_formatter_live_preview">Live Preview</string>
+    <string name="vcode_formatter_section_general">General &amp; Automation</string>
+    <string name="vcode_formatter_section_js_ts">JavaScript &amp; TypeScript</string>
+    <string name="vcode_formatter_section_html_jsx">HTML &amp; JSX</string>
+    <string name="vcode_formatter_section_md_pragma">Markdown &amp; Pragma</string>
+    <string name="vcode_formatter_opt_format_on_save">Format on Save</string>
+    <string name="vcode_formatter_opt_print_width">Print Width</string>
+    <string name="vcode_formatter_opt_tab_width">Tab Width</string>
+    <string name="vcode_formatter_opt_use_tabs">Use Tabs</string>
+    <string name="vcode_formatter_opt_end_of_line">End of Line</string>
+    <string name="vcode_formatter_opt_embedded">Embedded Language Formatting</string>
+    <string name="vcode_formatter_opt_semi">Semicolons</string>
+    <string name="vcode_formatter_opt_single_quote">Single Quotes</string>
+    <string name="vcode_formatter_opt_quote_props">Quote Props</string>
+    <string name="vcode_formatter_opt_trailing_comma">Trailing Commas</string>
+    <string name="vcode_formatter_opt_bracket_spacing">Bracket Spacing</string>
+    <string name="vcode_formatter_opt_arrow_parens">Arrow Function Parens</string>
+    <string name="vcode_formatter_opt_jsx_single_quote">JSX Single Quotes</string>
+    <string name="vcode_formatter_opt_bracket_same_line">Bracket Same Line</string>
+    <string name="vcode_formatter_opt_single_attr_per_line">Single Attribute Per Line</string>
+    <string name="vcode_formatter_opt_html_ws">HTML Whitespace Sensitivity</string>
+    <string name="vcode_formatter_opt_vue_indent">Indent Script &amp; Style</string>
+    <string name="vcode_formatter_opt_prose_wrap">Prose Wrap</string>
+    <string name="vcode_formatter_opt_require_pragma">Require Pragma</string>
+    <string name="vcode_formatter_opt_insert_pragma">Insert Pragma</string>
     <string name="vcode_desktop_terminal_low_ram_warning">Your device has %1$s RAM. Running desktop runtimes (Python/Node/Git CLI) on devices with \u22642GB RAM may trigger Android background tab killing. Proceed with installation?</string>
     <string name="vcode_desktop_terminal_installing">Initializing Linux environment\u2026</string>
     <string name="vcode_desktop_terminal_installed">Linux environment is active</string>
@@ -426,6 +458,7 @@
 
     <!--    Custom View: Editor Tab-->
     <string name="vcode_action_save">Save</string>
+    <string name="vcode_action_format_code">Format Code</string>
 
     <!--    Custom View: Snackbar-->
     <string name="vcode_retry">Retry</string>

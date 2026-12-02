@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.lsp.model.FormattingOptions;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
@@ -35,6 +36,7 @@ public final class HoverAndSignatureController {
 
     private final BridgeContext context;
     private final Runnable signatureHelpRunnable = this::performSignatureHelp;
+    private volatile CancellationToken pendingFormattingToken;
 
     public HoverAndSignatureController(@NonNull BridgeContext context) {
         this.context = context;
@@ -159,16 +161,29 @@ public final class HoverAndSignatureController {
     }
 
     public void requestFormatting(@Nullable LspCallback<List<TextEdit>> callback) {
+        requestFormattingInternal(null, callback);
+    }
+
+    public void requestRangeFormatting(@NonNull LspRange range, @Nullable LspCallback<List<TextEdit>> callback) {
+        requestFormattingInternal(range, callback);
+    }
+
+    private void requestFormattingInternal(@Nullable LspRange range, @Nullable LspCallback<List<TextEdit>> callback) {
         EditorHost editor = context.getEditor();
         File currentFile = context.getCurrentFile();
         if (editor == null || currentFile == null || editor.getContent() == null) {
             if (callback != null) callback.onResult(Collections.emptyList());
             return;
         }
+        CancellationToken prev = pendingFormattingToken;
+        if (prev != null) {
+            prev.cancel();
+        }
         Content content = editor.getContent();
         context.flushPendingChangesSync();
         final int requestVersion = context.getDocVersion().get();
         final CancellationToken token = new CancellationToken();
+        pendingFormattingToken = token;
         final Content.ContentSnapshot contentSnap = content.snapshot();
         final String currentUri = currentFile.getAbsolutePath();
         final FileType resolvedType = editor.getFileType() != null ? editor.getFileType() : context.getFileType();
@@ -186,8 +201,13 @@ public final class HoverAndSignatureController {
                 return;
             }
             context.ensureDocumentOpen(doc);
-            LanguageServiceFacade.getInstance().requestFormatting(doc.getUri(), new FormattingOptions(tabSize, true),
-                    new VersionedCallback<>(callback, token, requestVersion));
+            FormattingOptions opts = new FormattingOptions(tabSize, true);
+            VersionedCallback<List<TextEdit>> versionedCb = new VersionedCallback<>(callback, token, requestVersion);
+            if (range != null) {
+                LanguageServiceFacade.getInstance().requestRangeFormatting(doc.getUri(), range, opts, token, versionedCb);
+            } else {
+                LanguageServiceFacade.getInstance().requestFormatting(doc.getUri(), opts, token, versionedCb);
+            }
         });
     }
 

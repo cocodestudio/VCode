@@ -12,6 +12,7 @@
     <string name="vcode_action_select_all">Select All</string>
     <string name="vcode_action_more_options">More options</string>
     <string name="vcode_action_comment_uncomment">Comment/Uncomment</string>
+    <string name="vcode_action_format_selection">Format Selection</string>
     <string name="vcode_find_hint">Find...</string>
     <string name="vcode_replace_with_hint">Replace with...</string>
     <string name="vcode_replace_btn">Replace</string>

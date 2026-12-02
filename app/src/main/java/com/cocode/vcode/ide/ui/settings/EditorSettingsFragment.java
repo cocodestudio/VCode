@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.ui.settings;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -90,10 +91,15 @@ public class EditorSettingsFragment extends Fragment {
         binding.tvCustomizeQuickSymbolsDesc.setTypeface(fm.getUiFont(requireContext()));
         binding.tvDesktopTerminal.setTypeface(fm.getUiMedium(requireContext()));
         binding.tvDesktopTerminalDesc.setTypeface(fm.getUiFont(requireContext()));
+        binding.tvCodeFormatter.setTypeface(fm.getUiMedium(requireContext()));
+        binding.tvCodeFormatterDesc.setTypeface(fm.getUiFont(requireContext()));
     }
 
     private void setupListeners() {
         binding.btnBack.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
+
+        binding.opCodeFormatter.setOnClickListener(v ->
+                startActivity(new Intent(requireContext(), FormatterSettingsActivity.class)));
 
         binding.opShowLineNumbers.setOnClickListener(_view ->
                 binding.switchLineNumbers.setChecked(!binding.switchLineNumbers.isChecked()));

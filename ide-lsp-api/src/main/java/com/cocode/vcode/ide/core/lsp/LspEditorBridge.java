@@ -8,6 +8,7 @@ import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -155,6 +156,11 @@ public class LspEditorBridge {
 
     public void requestFormatting(LspCallback<List<TextEdit>> callback) {
         intelligenceController.getHoverAndSignatureController().requestFormatting(callback);
+    }
+
+    public void requestRangeFormatting(LspRange range,
+                                       LspCallback<List<TextEdit>> callback) {
+        intelligenceController.getHoverAndSignatureController().requestRangeFormatting(range, callback);
     }
 
     public void detach() {
