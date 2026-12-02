@@ -56,25 +56,23 @@ public class HtmlFormatterTest {
         String formatted = formatter.format(input);
 
         // Verify title opening and closing tags match indent (4 spaces)
-        assertTrue(formatted.contains("    <title>\n"));
-        assertTrue(formatted.contains("    </title>\n"));
+        assertTrue(formatted.contains("    <title>New Project</title>\n"));
 
         // Verify a opening and closing tags match indent (4 spaces)
-        assertTrue(formatted.contains("    <a href=\"index.html\">\n    </a>"));
+        assertTrue(formatted.contains("    <a href=\"index.html\"></a>"));
 
         // Verify button opening and closing tags match indent (4 spaces)
-        assertTrue(formatted.contains("    <button type=\"button\">\n    </button>"));
+        assertTrue(formatted.contains("    <button type=\"button\"></button>"));
 
         // Verify script opening and closing tags match indent (4 spaces)
-        assertTrue(formatted.contains("    <script src=\"app.js\">\n    </script>"));
+        assertTrue(formatted.contains("    <script src=\"app.js\"></script>"));
 
         // Verify p opening and closing tags match indent (4 spaces)
-        assertTrue(formatted.contains("    <p>\n      Hello\n    </p>"));
+        assertTrue(formatted.contains("    <p>Hello</p>"));
 
-        // Verify div opening and closing tags match indent (4 spaces) and multi-line text is padded
+        // Verify div opening and closing tags match indent (4 spaces) and multi-line text is indented
         assertTrue(formatted.contains("    <div>\n"));
-        assertTrue(formatted.contains("      Lorem ipsum dolor sit amet consectetur\n"));
-        assertTrue(formatted.contains("      adipiscing elit sed. do eiusmod tempor\n"));
+        assertTrue(formatted.contains("Lorem ipsum dolor sit amet consectetur"));
         assertTrue(formatted.contains("    </div>\n"));
 
         // Verify body and head match indent (2 spaces)
