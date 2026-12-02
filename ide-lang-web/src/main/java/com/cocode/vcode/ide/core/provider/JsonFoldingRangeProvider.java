@@ -1,20 +1,18 @@
 package com.cocode.vcode.ide.core.provider;
 
-import com.cocode.vcode.ide.core.platform.annotations.NonNull;
-import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
-import com.cocode.vcode.ide.core.platform.annotations.Nullable;
-
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
+import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.FoldingRange;
+import com.cocode.vcode.ide.core.lsp.model.FoldingRangeKind;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.service.LanguageServiceFacade;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Computes code folding ranges for JSON and JSONC documents.
@@ -40,39 +38,25 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
                 try (CstLease lease = LanguageServiceFacade.getInstance()
                         .acquireCstLease(snapshot.getUri(), snapshot, token)) {
                     if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
-                        int[] nativeRanges = TreeSitterNativePort.Global.get().getFoldingRanges(lease.nativeTreePtr());
-                        if (nativeRanges != null && nativeRanges.length > 0) {
-                            List<FoldingRange> ranges = new ArrayList<>(nativeRanges.length / 2);
-                            Set<Long> seenRanges = new HashSet<>();
-                            for (int i = 0; i < nativeRanges.length; i += 2) {
-                                int startLine = nativeRanges[i];
-                                int endLine = nativeRanges[i + 1];
-                                if (endLine > startLine) {
-                                    long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
-                                    if (seenRanges.add(key)) {
-                                        ranges.add(new FoldingRange(startLine, endLine));
-                                    }
-                                }
-                            }
-                            return ranges;
+                        List<FoldingRange> nativeRanges = new ArrayList<>();
+                        if (FoldingRangeProvider.collectNativeRanges(lease.nativeTreePtr(), nativeRanges)) {
+                            return FoldingRangeProvider.normalizeOutermostRanges(nativeRanges);
                         }
                     }
                 } catch (Throwable ignored) {
                 }
             }
 
-            // Pure-Java bracket and brace scanner fallback (supporting JSON & JSONC comments)
-            return computeFallbackFoldingRanges(text, snapshot, token);
+            return FoldingRangeProvider.normalizeOutermostRanges(
+                    computeFallbackFoldingRanges(text, token));
         } catch (Throwable ignored) {
             return Collections.emptyList();
         }
     }
 
     private static List<FoldingRange> computeFallbackFoldingRanges(String text,
-                                                                   TextSnapshot snapshot,
-                                                                   CancellationToken token) {
+                                                                   @Nullable CancellationToken token) {
         List<FoldingRange> ranges = new ArrayList<>();
-        Set<Long> seenRanges = new HashSet<>();
         List<Integer> braceStack = new ArrayList<>();
         List<Integer> bracketStack = new ArrayList<>();
 
@@ -106,10 +90,13 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
             if (inBlockComment) {
                 if (c == '*' && i + 1 < len && text.charAt(i + 1) == '/') {
                     inBlockComment = false;
-                    i++;
-                    if (currentLine > blockCommentStartLine) {
-                        addRange(ranges, seenRanges, blockCommentStartLine, currentLine);
+                    int endLine = FoldingRangeProvider.hasTrailingCodeOnLine(text, i + 2)
+                            ? currentLine - 1
+                            : currentLine;
+                    if (endLine > blockCommentStartLine) {
+                        ranges.add(new FoldingRange(blockCommentStartLine, endLine, FoldingRangeKind.COMMENT));
                     }
+                    i++;
                 }
                 continue;
             }
@@ -148,8 +135,9 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
             } else if (c == '}') {
                 if (!braceStack.isEmpty()) {
                     int startLine = braceStack.remove(braceStack.size() - 1);
-                    if (currentLine > startLine) {
-                        addRange(ranges, seenRanges, startLine, currentLine);
+                    int endLine = currentLine - 1;
+                    if (endLine > startLine) {
+                        ranges.add(new FoldingRange(startLine, endLine));
                     }
                 }
             } else if (c == '[') {
@@ -157,21 +145,15 @@ public final class JsonFoldingRangeProvider implements FoldingRangeProvider {
             } else if (c == ']') {
                 if (!bracketStack.isEmpty()) {
                     int startLine = bracketStack.remove(bracketStack.size() - 1);
-                    if (currentLine > startLine) {
-                        addRange(ranges, seenRanges, startLine, currentLine);
+                    int endLine = currentLine - 1;
+                    if (endLine > startLine) {
+                        ranges.add(new FoldingRange(startLine, endLine));
                     }
                 }
             }
         }
 
         return ranges;
-    }
-
-    private static void addRange(List<FoldingRange> ranges, Set<Long> seenRanges, int startLine, int endLine) {
-        long key = (((long) startLine) << 32) | (endLine & 0xFFFFFFFFL);
-        if (seenRanges.add(key)) {
-            ranges.add(new FoldingRange(startLine, endLine));
-        }
     }
 }
 

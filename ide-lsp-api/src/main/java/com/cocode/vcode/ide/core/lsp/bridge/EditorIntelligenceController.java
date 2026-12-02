@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.editor.text.EditOrigin;
 import com.cocode.vcode.ide.core.editor.text.TextTransaction;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.EditorBridgeCallback;
 import com.cocode.vcode.ide.core.lsp.EditorHost;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
@@ -66,6 +67,9 @@ public final class EditorIntelligenceController implements BridgeContext {
 
     private final Object docSyncLock = new Object();
     private final Object snapshotCacheLock = new Object();
+    private final Object foldingTokenLock = new Object();
+    @Nullable
+    private CancellationToken pendingFoldingToken;
     private volatile TextSnapshot cachedSnapshotDoc = null;
     private volatile int lastSnapshotVersion = -1;
     private volatile long lastSnapshotContentVersion = -1L;
@@ -108,6 +112,7 @@ public final class EditorIntelligenceController implements BridgeContext {
                 return;
             }
             diagnosticCoordinator.cancelPendingDiagnostics();
+            cancelPendingFoldingRanges();
             synchronized (docSyncLock) {
                 int newVersion = docVersion.incrementAndGet();
                 LspPosition pos = new LspPosition(line, column);
@@ -130,6 +135,7 @@ public final class EditorIntelligenceController implements BridgeContext {
                 return;
             }
             diagnosticCoordinator.cancelPendingDiagnostics();
+            cancelPendingFoldingRanges();
             synchronized (docSyncLock) {
                 int newVersion = docVersion.incrementAndGet();
                 com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
@@ -152,6 +158,7 @@ public final class EditorIntelligenceController implements BridgeContext {
                 return;
             }
             diagnosticCoordinator.cancelPendingDiagnostics();
+            cancelPendingFoldingRanges();
             synchronized (docSyncLock) {
                 int newVersion = docVersion.incrementAndGet();
                 com.cocode.vcode.ide.core.lsp.model.LspRange range = new com.cocode.vcode.ide.core.lsp.model.LspRange(
@@ -257,6 +264,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         }
 
         diagnosticCoordinator.cancelPendingDiagnostics();
+        cancelPendingFoldingRanges();
         this.contentSyncPending = (file != null);
         if (contentSyncPending) {
             final File expectedFile = file;
@@ -283,6 +291,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         contentSyncPending = false;
         completionController.cancelPendingCompletion();
         diagnosticCoordinator.cancelPendingDiagnostics();
+        cancelPendingFoldingRanges();
         debouncedJobs.cancel(JOB_CHANGE_SYNC);
         debouncedJobs.cancel(JOB_PROJECT_INDEX);
 
@@ -301,6 +310,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         contentSyncPending = false;
         completionController.cancelPendingCompletion();
         diagnosticCoordinator.cancelPendingDiagnostics();
+        cancelPendingFoldingRanges();
         debouncedJobs.cancel(JOB_CHANGE_SYNC);
         debouncedJobs.cancel(JOB_PROJECT_INDEX);
 
@@ -318,6 +328,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         contentSyncPending = false;
         diagnosticCoordinator.cancelPendingDiagnostics();
         completionController.cancelPendingCompletion();
+        cancelPendingFoldingRanges();
         debouncedJobs.cancel(JOB_CHANGE_SYNC);
         hoverAndSignatureController.cancelSignatureHelp();
         debouncedJobs.cancel(JOB_PROJECT_INDEX);
@@ -452,8 +463,10 @@ public final class EditorIntelligenceController implements BridgeContext {
         String normalizedUri = UriNormalizer.normalize(currentFile.getAbsolutePath());
         if (normalizedUri == null) return;
 
+        long expectedVersion;
         synchronized (docSyncLock) {
             long currentContentVersion = content.getVersion();
+            expectedVersion = currentContentVersion;
             int currentDocVersion = docVersion.get();
             TextSnapshot existing = DocumentStore.getInstance().getSnapshot(normalizedUri);
             FileType resolvedType = editor.getFileType() != null ? editor.getFileType() : fileType;
@@ -473,7 +486,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         }
         invalidateSnapshotCache();
 
-        requestAndApplyFoldingRanges(currentFile.getAbsolutePath());
+        requestAndApplyFoldingRanges(currentFile.getAbsolutePath(), expectedVersion);
     }
 
     @Override
@@ -486,7 +499,7 @@ public final class EditorIntelligenceController implements BridgeContext {
         final String currentUri = currentFile.getAbsolutePath();
         final FileType resolvedType = editor.getFileType() != null ? editor.getFileType() : fileType;
         lastSyncedVersion = capturedVersion;
-        lastFlushedContentVersion = content.getVersion();
+        lastFlushedContentVersion = contentSnap.getVersion();
 
         IdeScheduler.getInstance().runOnCompute(() -> {
             if (!attached) return;
@@ -506,23 +519,79 @@ public final class EditorIntelligenceController implements BridgeContext {
                 }
                 LanguageServiceFacade.getInstance().didOpen(doc.getUri(), doc.getLanguageId(), doc.getVersion(), doc.getText());
             }
-            requestAndApplyFoldingRanges(doc.getUri());
+            requestAndApplyFoldingRanges(doc.getUri(), contentSnap.getVersion());
         });
     }
 
-    private void requestAndApplyFoldingRanges(@NonNull String uri) {
-        LanguageServiceFacade.getInstance().requestFoldingRanges(uri, new Callback<List<FoldingRange>>() {
+    public void cancelPendingFoldingRanges() {
+        CancellationToken prev;
+        synchronized (foldingTokenLock) {
+            prev = pendingFoldingToken;
+            pendingFoldingToken = null;
+        }
+        if (prev != null) {
+            prev.cancel();
+        }
+    }
+
+    @Nullable
+    private static String normalizeUri(@Nullable String pathOrUri) {
+        if (pathOrUri == null || pathOrUri.isEmpty()) {
+            return null;
+        }
+        String norm = UriNormalizer.normalize(pathOrUri);
+        return norm != null ? norm : pathOrUri;
+    }
+
+    public void requestAndApplyFoldingRanges(@NonNull String uri, long expectedVersion) {
+        final String expectedUri = normalizeUri(uri);
+        if (expectedUri == null) {
+            return;
+        }
+        final CancellationToken requestToken = new CancellationToken();
+        final CancellationToken previousToken;
+        synchronized (foldingTokenLock) {
+            previousToken = pendingFoldingToken;
+            pendingFoldingToken = requestToken;
+        }
+        if (previousToken != null) {
+            previousToken.cancel();
+        }
+
+        LanguageServiceFacade.getInstance().requestFoldingRanges(uri, requestToken, new Callback<List<FoldingRange>>() {
             @Override
             public void onResult(List<FoldingRange> ranges) {
+                if (requestToken.isCancelled()) {
+                    return;
+                }
                 IdeScheduler.getInstance().runOnUi(() -> {
-                    if (editor != null && attached) {
-                        editor.setFoldingRanges(ranges != null ? ranges : Collections.emptyList());
+                    synchronized (foldingTokenLock) {
+                        if (pendingFoldingToken == requestToken) {
+                            pendingFoldingToken = null;
+                        }
                     }
+                    if (requestToken.isCancelled() || !attached || editor == null) {
+                        return;
+                    }
+                    File activeFile = currentFile;
+                    String activeUri = activeFile != null ? normalizeUri(activeFile.getAbsolutePath()) : null;
+                    Content liveContent = editor.getContent();
+                    if (activeUri == null || !expectedUri.equals(activeUri)
+                            || liveContent == null || liveContent.getVersion() != expectedVersion) {
+                        return;
+                    }
+                    editor.setFoldingRanges(ranges != null ? ranges : Collections.emptyList());
                 });
             }
 
             @Override
-            public void onError(String errorMessage) {}
+            public void onError(String errorMessage) {
+                synchronized (foldingTokenLock) {
+                    if (pendingFoldingToken == requestToken) {
+                        pendingFoldingToken = null;
+                    }
+                }
+            }
         });
     }
 

@@ -419,6 +419,88 @@ public final class EditorState {
         config.forceLargeFileHighlighting = settings.forceLargeFileHighlighting;
     }
 
+    public void clearFolds() {
+        decorations.foldingRanges = Collections.emptyList();
+        decorations.collapsedStartLines.clear();
+        if (decorations.lineCollapsedMask != null) {
+            Arrays.fill(decorations.lineCollapsedMask, false);
+        }
+    }
+
+    /**
+     * Synchronously adjusts folding ranges and collapsed header lines for an edit spanning
+     * {@code [editStartLine, oldEndLine]} -> {@code [editStartLine, newEndLine]}, unfolding any
+     * collapsed region overlapped by the mutation and refreshing {@code lineCollapsedMask}.
+     */
+    public void shiftFoldsForEdit(int editStartLine, int oldEndLine, int newEndLine) {
+        if (decorations.foldingRanges.isEmpty() && decorations.collapsedStartLines.isEmpty()) {
+            return;
+        }
+        int delta = newEndLine - oldEndLine;
+        Set<Integer> prevCollapsed = decorations.collapsedStartLines;
+        Set<Integer> nextCollapsed = new HashSet<>();
+
+        if (decorations.foldingRanges.isEmpty()) {
+            for (Integer start : prevCollapsed) {
+                if (start < editStartLine) {
+                    nextCollapsed.add(start);
+                } else if (start > oldEndLine) {
+                    int shifted = start + delta;
+                    if (shifted >= 0) {
+                        nextCollapsed.add(shifted);
+                    }
+                }
+            }
+            prevCollapsed.clear();
+            prevCollapsed.addAll(nextCollapsed);
+            updateLineCollapsedMask(content.lineCount());
+            return;
+        }
+
+        List<FoldingRange> nextRanges = new ArrayList<>(decorations.foldingRanges.size());
+        for (int i = 0; i < decorations.foldingRanges.size(); i++) {
+            FoldingRange fr = decorations.foldingRanges.get(i);
+            if (fr == null) {
+                continue;
+            }
+            if (fr.endLine < editStartLine) {
+                nextRanges.add(fr);
+                if (prevCollapsed.contains(fr.startLine)) {
+                    nextCollapsed.add(fr.startLine);
+                }
+            } else if (fr.startLine > oldEndLine) {
+                int shiftedStart = fr.startLine + delta;
+                int shiftedEnd = fr.endLine + delta;
+                if (shiftedStart >= 0 && shiftedEnd > shiftedStart) {
+                    nextRanges.add(new FoldingRange(
+                            shiftedStart, fr.startCharacter, shiftedEnd, fr.endCharacter,
+                            fr.kind, fr.collapsedText));
+                    if (prevCollapsed.contains(fr.startLine)) {
+                        nextCollapsed.add(shiftedStart);
+                    }
+                }
+            } else {
+                // Overlapped header or hidden interior: unfold immediately to avoid editing hidden lines.
+                if (delta == 0) {
+                    if (fr.endLine > fr.startLine) {
+                        nextRanges.add(fr);
+                    }
+                } else if (fr.startLine <= editStartLine && fr.endLine > oldEndLine) {
+                    int shiftedEnd = fr.endLine + delta;
+                    if (shiftedEnd > fr.startLine) {
+                        nextRanges.add(new FoldingRange(
+                                fr.startLine, fr.startCharacter, shiftedEnd, fr.endCharacter,
+                                fr.kind, fr.collapsedText));
+                    }
+                }
+            }
+        }
+        decorations.foldingRanges = nextRanges;
+        prevCollapsed.clear();
+        prevCollapsed.addAll(nextCollapsed);
+        updateLineCollapsedMask(content.lineCount());
+    }
+
     public void updateLineCollapsedMask(int lineCount) {
         if (decorations.lineCollapsedMask == null || decorations.lineCollapsedMask.length < lineCount) {
             decorations.lineCollapsedMask = new boolean[lineCount + 64];

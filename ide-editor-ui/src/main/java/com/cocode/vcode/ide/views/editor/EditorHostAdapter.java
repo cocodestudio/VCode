@@ -248,11 +248,27 @@ public final class EditorHostAdapter implements
      */
     public void attachContentChangeListener(@NonNull Content content) {
         content.addChangeListener(new ContentChangeListener() {
+            private void syncFoldsForEdit(int editStartLine, int oldEndLine, int newEndLine) {
+                EditorConfigurationCoordinator cc = cb.getConfigCoordinator();
+                if (cc != null) {
+                    cc.shiftFoldsForEdit(editStartLine, oldEndLine, newEndLine);
+                } else {
+                    state.shiftFoldsForEdit(editStartLine, oldEndLine, newEndLine);
+                }
+            }
+
             @Override public void onInsert(int line, int col, CharSequence inserted) {
                 cb.updateLongestLine(line);
                 int addedNewlines = EditorHighlightController.countNewlines(inserted);
                 state.getDecorations().bracketMatchOpen = null;
                 state.getDecorations().bracketMatchClose = null;
+                boolean wholeLinePrefix = col == 0 && addedNewlines > 0 && inserted != null
+                        && inserted.length() > 0 && inserted.charAt(inserted.length() - 1) == '\n';
+                if (wholeLinePrefix) {
+                    syncFoldsForEdit(line, line - 1, line + addedNewlines - 1);
+                } else {
+                    syncFoldsForEdit(line, line, line + addedNewlines);
+                }
                 EditorHighlightController hc = cb.getHighlightController();
                 if (hc != null) {
                     hc.markHighlightDirtyFromEdit(line, line + addedNewlines, addedNewlines);
@@ -275,6 +291,12 @@ public final class EditorHostAdapter implements
                 cb.setLongestLineDirty(true);
                 state.getDecorations().bracketMatchOpen = null;
                 state.getDecorations().bracketMatchClose = null;
+                boolean wholeLineDelete = el > sl && sc == 0 && ec == 0;
+                if (wholeLineDelete) {
+                    syncFoldsForEdit(sl, el - 1, sl - 1);
+                } else {
+                    syncFoldsForEdit(sl, el, sl);
+                }
                 EditorHighlightController hc = cb.getHighlightController();
                 if (hc != null) {
                     hc.markHighlightDirtyFromEdit(sl, sl, -(el - sl));
@@ -306,6 +328,14 @@ public final class EditorHostAdapter implements
                 int removedLines = Math.max(0, el - sl);
                 state.getDecorations().bracketMatchOpen = null;
                 state.getDecorations().bracketMatchClose = null;
+                boolean wholeLineReplace = el > sl && sc == 0 && ec == 0
+                        && (inserted == null || inserted.length() == 0
+                            || (addedNewlines > 0 && inserted.charAt(inserted.length() - 1) == '\n'));
+                if (wholeLineReplace) {
+                    syncFoldsForEdit(sl, el - 1, sl + addedNewlines - 1);
+                } else {
+                    syncFoldsForEdit(sl, el, sl + addedNewlines);
+                }
                 EditorHighlightController hc = cb.getHighlightController();
                 if (hc != null) {
                     hc.markHighlightDirtyFromEdit(sl, sl + addedNewlines, addedNewlines - removedLines);

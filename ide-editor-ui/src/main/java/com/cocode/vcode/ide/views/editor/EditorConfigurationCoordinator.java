@@ -253,6 +253,19 @@ public final class EditorConfigurationCoordinator {
         }
     }
 
+    public void shiftFoldsForEdit(int editStartLine, int oldEndLine, int newEndLine) {
+        if (state.getDecorations().foldingRanges.isEmpty()
+                && state.getDecorations().collapsedStartLines.isEmpty()) {
+            return;
+        }
+        state.shiftFoldsForEdit(editStartLine, oldEndLine, newEndLine);
+        if (lineNumberView != null) {
+            lineNumberView.setFoldingRanges(
+                    state.getDecorations().foldingRanges,
+                    state.getDecorations().collapsedStartLines);
+        }
+    }
+
     public void setFoldingRanges(@Nullable List<FoldingRange> ranges) {
         List<FoldingRange> safeRanges = ranges != null ? ranges : Collections.emptyList();
         state.getDecorations().foldingRanges = safeRanges;

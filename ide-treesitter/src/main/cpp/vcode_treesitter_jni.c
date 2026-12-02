@@ -932,6 +932,7 @@ static bool ci_equal(const char *a, const char *b) {
 
 // Global compiled queries cache and mutex
 static TSQuery *s_fold_query_js = NULL;
+static TSQuery *s_fold_query_ts = NULL;
 static TSQuery *s_fold_query_html = NULL;
 static TSQuery *s_fold_query_css = NULL;
 static TSQuery *s_fold_query_md = NULL;
@@ -990,20 +991,35 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     if (!lang) goto cleanup;
 
     TSQuery *query = NULL;
-    if (lang == tree_sitter_javascript() || lang == tree_sitter_typescript()) {
-        const char *src = "[ (statement_block) (class_body) (object) (array) (comment) ] @fold";
+    if (lang == tree_sitter_javascript()) {
+        const char *src =
+                "[ (statement_block) (class_body) (object) (array) ] @fold.block\n"
+                "(comment) @fold.comment";
         query = get_or_create_query(&s_fold_query_js, lang, src);
+    } else if (lang == tree_sitter_typescript()) {
+        const char *src =
+                "[ (statement_block) (class_body) (object) (array) ] @fold.block\n"
+                "(comment) @fold.comment";
+        query = get_or_create_query(&s_fold_query_ts, lang, src);
     } else if (lang == tree_sitter_html()) {
-        const char *src = "[ (element) (comment) ] @fold";
+        const char *src =
+                "(element) @fold.block\n"
+                "(comment) @fold.comment";
         query = get_or_create_query(&s_fold_query_html, lang, src);
     } else if (lang == tree_sitter_css()) {
-        const char *src = "[ (block) (comment) ] @fold";
+        const char *src =
+                "(block) @fold.block\n"
+                "(comment) @fold.comment";
         query = get_or_create_query(&s_fold_query_css, lang, src);
     } else if (lang == tree_sitter_markdown()) {
-        const char *src = "[ (fenced_code_block) (section) (block_quote) (list) ] @fold";
+        const char *src =
+                "(fenced_code_block) @fold.block\n"
+                "[ (section) (block_quote) (list) ] @fold.region";
         query = get_or_create_query(&s_fold_query_md, lang, src);
     } else if (lang == tree_sitter_json()) {
-        const char *src = "[ (object) (array) (comment) ] @fold";
+        const char *src =
+                "[ (object) (array) ] @fold.block\n"
+                "(comment) @fold.comment";
         query = get_or_create_query(&s_fold_query_json, lang, src);
     }
 
@@ -1026,20 +1042,55 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
     }
 
     TSQueryMatch match;
-    while (ts_query_cursor_next_match(cursor, &match)) {
+    bool oom = false;
+    while (!oom && ts_query_cursor_next_match(cursor, &match)) {
         for (uint16_t c = 0; c < match.capture_count; c++) {
             TSNode node = match.captures[c].node;
             TSPoint sp = ts_node_start_point(node);
             TSPoint ep = ts_node_end_point(node);
-            if (ep.row > sp.row) {
+            if (ep.row <= sp.row) continue;
+
+            // Tree-sitter points ending at column 0 sit right after the previous line's newline.
+            bool ends_at_col0 = (ep.column == 0);
+            uint32_t last_row = ends_at_col0 ? (ep.row - 1) : ep.row;
+            if (last_row <= sp.row) continue;
+
+            uint32_t cap_len = 0;
+            const char *cap_name = ts_query_capture_name_for_id(query, match.captures[c].index, &cap_len);
+            uint32_t end_row = last_row;
+
+            if (cap_name && cap_len == 10 && memcmp(cap_name, "fold.block", 10) == 0) {
+                end_row = last_row - 1;
+            } else if (cap_name && cap_len == 12 && memcmp(cap_name, "fold.comment", 12) == 0) {
+                bool has_trailing_code = false;
+                if (!ends_at_col0 && vtree->utf8_copy != NULL) {
+                    uint32_t eb = ts_node_end_byte(node);
+                    for (uint32_t p = eb; p < vtree->utf8_len; p++) {
+                        uint8_t ch = vtree->utf8_copy[p];
+                        if (ch == '\n') break;
+                        if (ch != ' ' && ch != '\t' && ch != '\r') {
+                            has_trailing_code = true;
+                            break;
+                        }
+                    }
+                }
+                if (has_trailing_code) {
+                    end_row = last_row - 1;
+                }
+            }
+
+            if (end_row > sp.row) {
                 if (count + 2 > capacity) {
                     capacity *= 2;
                     int *new_buf = (int *)realloc(buf, capacity * sizeof(int));
-                    if (!new_buf) break;
+                    if (!new_buf) {
+                        oom = true;
+                        break;
+                    }
                     buf = new_buf;
                 }
                 buf[count++] = (int)sp.row;
-                buf[count++] = (int)ep.row;
+                buf[count++] = (int)end_row;
             }
         }
     }

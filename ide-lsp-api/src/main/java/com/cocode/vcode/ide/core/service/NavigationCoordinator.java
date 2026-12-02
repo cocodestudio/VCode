@@ -4,6 +4,7 @@ import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspServer;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
 import com.cocode.vcode.ide.core.lsp.model.CodeActionKind;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
@@ -33,6 +34,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Coordinates hover, signature help, go-to-definition, find references, rename,
@@ -46,6 +48,7 @@ public final class NavigationCoordinator {
     private final DocumentSyncCoordinator documentSync;
     private final DiagnosticsCoordinator diagnosticsCoordinator;
     private final CrossLanguageNavigationHelper crossLanguage;
+    private final Map<String, CancellationToken> activeFoldingTokens = new ConcurrentHashMap<>();
 
     public NavigationCoordinator(@NonNull DocumentStore documentStore,
                                  @NonNull Scheduler scheduler,
@@ -546,14 +549,32 @@ public final class NavigationCoordinator {
     public void requestFoldingRanges(@NonNull String uri,
                                      @Nullable CancellationToken token,
                                      @NonNull Callback<List<FoldingRange>> cb) {
+        if (token != null && token.isCancelled()) {
+            return;
+        }
+        String normUri = UriNormalizer.normalize(uri);
+        final String key = normUri != null ? normUri : uri;
+        final CancellationToken effectiveToken = new CancellationToken();
+        final Runnable parentCancelListener = token != null ? effectiveToken::cancel : null;
+        if (token != null) {
+            token.onCancelled(parentCancelListener);
+        }
+        CancellationToken previous = activeFoldingTokens.put(key, effectiveToken);
+        if (previous != null) {
+            previous.cancel();
+        }
+
         scheduler.runOnCpu(() -> {
             try {
-                if (token != null && token.isCancelled()) {
+                if (effectiveToken.isCancelled()) {
                     return;
                 }
                 TextSnapshot snapshot = documentSync.resolveSnapshot(uri);
+                if (effectiveToken.isCancelled()) {
+                    return;
+                }
                 if (snapshot == null) {
-                    deliverResult(cb, Collections.emptyList());
+                    deliverFoldingResult(cb, Collections.emptyList(), effectiveToken);
                     return;
                 }
                 LanguagePlugin.FoldingRangeProvider provider =
@@ -565,16 +586,33 @@ public final class NavigationCoordinator {
                     }
                 }
                 if (provider != null) {
-                    List<FoldingRange> ranges = provider.provideFoldingRanges(snapshot, token);
-                    if (token != null && token.isCancelled()) {
+                    List<FoldingRange> ranges = provider.provideFoldingRanges(snapshot, effectiveToken);
+                    if (effectiveToken.isCancelled()) {
                         return;
                     }
-                    deliverResult(cb, ranges != null ? ranges : Collections.emptyList());
+                    deliverFoldingResult(cb, ranges != null ? ranges : Collections.emptyList(), effectiveToken);
                 } else {
-                    deliverResult(cb, Collections.emptyList());
+                    deliverFoldingResult(cb, Collections.emptyList(), effectiveToken);
                 }
             } catch (Throwable t) {
-                deliverError(cb, t.getMessage());
+                if (!effectiveToken.isCancelled()) {
+                    deliverError(cb, t.getMessage());
+                }
+            } finally {
+                activeFoldingTokens.remove(key, effectiveToken);
+                if (token != null && parentCancelListener != null) {
+                    token.removeListener(parentCancelListener);
+                }
+            }
+        });
+    }
+
+    private void deliverFoldingResult(@NonNull Callback<List<FoldingRange>> callback,
+                                      @NonNull List<FoldingRange> result,
+                                      @NonNull CancellationToken token) {
+        scheduler.runOnMain(() -> {
+            if (!token.isCancelled()) {
+                callback.onResult(result);
             }
         });
     }

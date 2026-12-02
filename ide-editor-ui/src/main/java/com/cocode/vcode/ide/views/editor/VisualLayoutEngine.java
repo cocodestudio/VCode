@@ -562,9 +562,13 @@ public final class VisualLayoutEngine {
         int lo = 0;
         int hi = n - 1;
         while (lo < hi) {
-            int mid = (lo + hi + 1) / 2;
+            int mid = (lo + hi + 1) >>> 1;
             if (visualRowStarts[mid] <= visualRow) lo = mid;
             else hi = mid - 1;
+        }
+        // Prefer the visible line sharing this visualRowStart; only step back when collapsed at EOF.
+        while (lo + 1 < n && state.isLineInsideCollapsedBlock(lo) && visualRowStarts[lo + 1] <= visualRow) {
+            lo++;
         }
         while (lo > 0 && state.isLineInsideCollapsedBlock(lo)) {
             lo--;

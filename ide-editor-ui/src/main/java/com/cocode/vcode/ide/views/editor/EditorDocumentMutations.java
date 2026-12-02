@@ -152,6 +152,7 @@ public final class EditorDocumentMutations {
                     host.setLongestLineDirty(false);
                     host.resetHighlightState();
                     host.onHighlighterContentReloaded();
+                    state.clearFolds();
                     host.rebuildVisualLayout();
                     host.requestViewLayout();
                     host.invalidateView();

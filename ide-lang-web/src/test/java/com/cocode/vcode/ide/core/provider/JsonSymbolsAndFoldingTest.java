@@ -54,26 +54,44 @@ public class JsonSymbolsAndFoldingTest {
         assertNotNull("Folding ranges must not be null", ranges);
         assertFalse("Folding ranges must not be empty", ranges.isEmpty());
 
-        // Must fold root object (line 0 to line 10)
+        // Must fold root object (line 0 to line 9, keeping closing } on 10 visible)
         boolean hasRootFold = false;
-        // Must fold nested server object (line 1 to line 4)
+        // Must fold nested server object (line 1 to line 3, keeping closing } on 4 visible)
         boolean hasServerFold = false;
-        // Must fold tags array (line 5 to line 9)
+        // Must fold tags array (line 5 to line 8, keeping closing ] on 9 visible)
         boolean hasTagsFold = false;
 
         for (FoldingRange range : ranges) {
-            if (range.startLine == 0 && range.endLine == 10) {
+            if (range.startLine == 0 && range.endLine == 9) {
                 hasRootFold = true;
-            } else if (range.startLine == 1 && range.endLine == 4) {
+            } else if (range.startLine == 1 && range.endLine == 3) {
                 hasServerFold = true;
-            } else if (range.startLine == 5 && range.endLine == 9) {
+            } else if (range.startLine == 5 && range.endLine == 8) {
                 hasTagsFold = true;
             }
         }
 
-        assertTrue("Root object must have a folding range (0 to 10)", hasRootFold);
-        assertTrue("Nested 'server' object must have a folding range (1 to 4)", hasServerFold);
-        assertTrue("Nested 'tags' array must have a folding range (5 to 9)", hasTagsFold);
+        assertTrue("Root object must have a folding range (0 to 9)", hasRootFold);
+        assertTrue("Nested 'server' object must have a folding range (1 to 3)", hasServerFold);
+        assertTrue("Nested 'tags' array must have a folding range (5 to 8)", hasTagsFold);
+    }
+
+    @Test
+    public void testJsonDuplicateStartLineDeduplicatesToOutermostAndSkipsEmptyBlocks() {
+        String json = "{\"a\": {\n"
+                + "  \"x\": 1\n"
+                + "},\n"
+                + "  \"empty\": {\n"
+                + "  },\n"
+                + "  \"tail\": 2\n"
+                + "}\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///workspace/nested.json", 1, "json", json);
+        List<FoldingRange> ranges = foldingProvider.provideFoldingRanges(snapshot, null);
+
+        assertEquals(1, ranges.size());
+        assertEquals(0, ranges.get(0).startLine);
+        assertEquals(5, ranges.get(0).endLine);
     }
 
     @Test

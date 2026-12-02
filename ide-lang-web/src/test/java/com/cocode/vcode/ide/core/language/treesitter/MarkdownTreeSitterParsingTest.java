@@ -87,6 +87,6 @@ public class MarkdownTreeSitterParsingTest {
 
         FoldingRange codeBlockRange = ranges.get(0);
         assertEquals(4, codeBlockRange.startLine);
-        assertEquals(10, codeBlockRange.endLine);
+        assertEquals(9, codeBlockRange.endLine);
     }
 }

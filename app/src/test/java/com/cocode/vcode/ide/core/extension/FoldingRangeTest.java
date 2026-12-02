@@ -56,15 +56,15 @@ public class FoldingRangeTest {
         boolean hasClassRange = false;
 
         for (FoldingRange fr : ranges) {
-            if (fr.startLine == 0 && fr.endLine == 6) {
+            if (fr.startLine == 0 && fr.endLine == 5) {
                 hasFunctionRange = true;
-            } else if (fr.startLine == 7 && fr.endLine == 9) {
+            } else if (fr.startLine == 7 && fr.endLine == 8) {
                 hasClassRange = true;
             }
         }
 
-        assertTrue("Must include folding range for calculateTotal function spanning lines 0 to 6", hasFunctionRange);
-        assertTrue("Must include folding range for AppState class spanning lines 7 to 9", hasClassRange);
+        assertTrue("Must include folding range for calculateTotal function spanning lines 0 to 5 (closing brace on 6 stays visible)", hasFunctionRange);
+        assertTrue("Must include folding range for AppState class spanning lines 7 to 8 (closing brace on 9 stays visible)", hasClassRange);
     }
 
     @Test
@@ -113,13 +113,13 @@ public class FoldingRangeTest {
         for (FoldingRange fr : ranges) {
             if (fr.startLine == 1 && fr.endLine == 3 && "comment".equals(fr.kind)) {
                 hasCommentFold = true;
-            } else if (fr.startLine == 4 && fr.endLine == 8) {
+            } else if (fr.startLine == 4 && fr.endLine == 7) {
                 hasDivFold = true;
             }
         }
 
         assertTrue("Must include HTML comment folding range", hasCommentFold);
-        assertTrue("Must include div element folding range", hasDivFold);
+        assertTrue("Must include div element folding range excluding closing </div>", hasDivFold);
     }
 
     @Test
@@ -145,15 +145,66 @@ public class FoldingRangeTest {
         boolean hasMediaFold = false;
 
         for (FoldingRange fr : ranges) {
-            if (fr.startLine == 1 && fr.endLine == 4) {
+            if (fr.startLine == 1 && fr.endLine == 3) {
                 hasBodyFold = true;
-            } else if (fr.startLine == 5 && fr.endLine == 9) {
+            } else if (fr.startLine == 5 && fr.endLine == 8) {
                 hasMediaFold = true;
             }
         }
 
-        assertTrue("Must include CSS body ruleset folding range", hasBodyFold);
-        assertTrue("Must include CSS @media at-rule folding range", hasMediaFold);
+        assertTrue("Must include CSS body ruleset folding range excluding closing }", hasBodyFold);
+        assertTrue("Must include CSS @media at-rule folding range excluding closing }", hasMediaFold);
+    }
+
+    @Test
+    public void testIfElseKeepsClosingElseLineVisibleAndFoldable() {
+        String js = "if (a) {\n" +
+                "  foo();\n" +
+                "} else {\n" +
+                "  bar();\n" +
+                "}\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///src/branch.js", 1, "javascript", js);
+        List<FoldingRange> ranges = jsFoldingProvider.provideFoldingRanges(snapshot, null);
+
+        assertEquals(2, ranges.size());
+        assertEquals(0, ranges.get(0).startLine);
+        assertEquals(1, ranges.get(0).endLine);
+        assertEquals(2, ranges.get(1).startLine);
+        assertEquals(3, ranges.get(1).endLine);
+    }
+
+    @Test
+    public void testDuplicateStartLineDeduplicatesToOutermostAndSkipsEmptyTwoLineBlock() {
+        String js = "function outer() { const cfg = {\n" +
+                "  a: 1\n" +
+                "};\n" +
+                "  return cfg;\n" +
+                "}\n" +
+                "function empty() {\n" +
+                "}\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///src/dedup.js", 1, "javascript", js);
+        List<FoldingRange> ranges = jsFoldingProvider.provideFoldingRanges(snapshot, null);
+
+        assertEquals(1, ranges.size());
+        assertEquals(0, ranges.get(0).startLine);
+        assertEquals(3, ranges.get(0).endLine);
+    }
+
+    @Test
+    public void testBlockCommentWithTrailingCodeKeepsClosingLineVisible() {
+        String js = "/*\n" +
+                " * Inline header\n" +
+                " */ const x = 1;\n";
+
+        TextSnapshot snapshot = new TextSnapshot("file:///src/trailing.js", 1, "javascript", js);
+        List<FoldingRange> ranges = jsFoldingProvider.provideFoldingRanges(snapshot, null);
+
+        assertEquals(1, ranges.size());
+        assertEquals(0, ranges.get(0).startLine);
+        assertEquals(1, ranges.get(0).endLine);
+        assertEquals("comment", ranges.get(0).kind);
     }
 
     @Test
