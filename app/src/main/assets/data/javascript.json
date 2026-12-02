@@ -1940,13 +1940,13 @@
     "boolean": [
       {
         "name": "toString",
-        "signature": "(toString): any",
-        "doc": "Standard boolean.toString method."
+        "signature": "toString()",
+        "doc": "Returns a string representation of the specified boolean value ('true' or 'false')."
       },
       {
         "name": "valueOf",
-        "signature": "(valueOf): any",
-        "doc": "Standard boolean.valueOf method."
+        "signature": "valueOf()",
+        "doc": "Returns the primitive value of a Boolean object."
       }
     ],
     "promise": [
@@ -4473,7 +4473,31 @@
     "childNodes": "nodelist",
     "children": "nodelist",
     "classList": "classlist",
-    "style": "style"
+    "style": "style",
+    "isArray": "boolean",
+    "isNaN": "boolean",
+    "isFinite": "boolean",
+    "isInteger": "boolean",
+    "isSafeInteger": "boolean",
+    "isRawJSON": "boolean",
+    "hasOwn": "boolean",
+    "hasOwnProperty": "boolean",
+    "is": "boolean",
+    "isSealed": "boolean",
+    "isFrozen": "boolean",
+    "isExtensible": "boolean",
+    "includes": "boolean",
+    "startsWith": "boolean",
+    "endsWith": "boolean",
+    "some": "boolean",
+    "every": "boolean",
+    "test": "boolean",
+    "has": "boolean",
+    "matches": "boolean",
+    "hasAttribute": "boolean",
+    "hasAttributes": "boolean",
+    "contains": "boolean",
+    "supports": "boolean"
   },
   "promiseFunctions": [
     "fetch",

@@ -256,6 +256,13 @@ public final class JsMemberCompletionProvider {
         }
 
         if (objectIsMethod) {
+            String globalCallType = mapGlobalCallReturnType(objectToken);
+            if (globalCallType != null) {
+                List<CompletionItem> callMembers = JsMemberChainResolver.getTypeMembers(cachedTree, globalCallType, word);
+                if (callMembers != null && !callMembers.isEmpty()) {
+                    return CompletionRanker.filterAndRank(callMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                }
+            }
             String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(objectToken);
             if (chainType != null) {
                 String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(chainType);
@@ -263,6 +270,28 @@ public final class JsMemberCompletionProvider {
             }
         }
         return null;
+    }
+
+    @Nullable
+    private static String mapGlobalCallReturnType(@Nullable String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "Boolean": return "@BOOLEAN";
+            case "String": return "@STRING";
+            case "Number": return "@NUMBER";
+            case "Array": return "@ARRAY";
+            case "Object": return "@OBJECT";
+            case "Date": return "@STRING";
+            case "RegExp": return "@REGEXP";
+            case "Map": return "@MAP";
+            case "Set": return "@SET";
+            case "Error":
+            case "TypeError":
+            case "RangeError":
+            case "SyntaxError":
+            case "ReferenceError": return "@ERROR";
+            default: return null;
+        }
     }
 
     private JsMemberChainResolver.ChainState initializeChainState(
@@ -403,6 +432,8 @@ public final class JsMemberCompletionProvider {
                 state.inferredType = "@PROMISE";
             } else if (baseIsMethod && "getComputedStyle".equals(baseToken)) {
                 state.inferredType = "@CSS_STYLE_DECL";
+            } else if (baseIsMethod && mapGlobalCallReturnType(baseToken) != null) {
+                state.inferredType = mapGlobalCallReturnType(baseToken);
             } else if (baseIsMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(baseToken)) {
                 String baseChainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(baseToken);
                 if (baseChainType != null) state.inferredType = "@" + baseChainType.toUpperCase();
@@ -476,6 +507,7 @@ public final class JsMemberCompletionProvider {
             JsChainResolver.ResolvedSymbol res = JsChainResolver.resolveImport(importAnn, currentFile);
             if (res != null) {
                 state.activeTree = res.tree;
+                state.activeSource = res.source;
                 state.activeNodeId = res.nodeId;
                 state.isNamespace = res.isNamespace;
                 state.inferredType = res.typeAnn;
@@ -493,6 +525,19 @@ public final class JsMemberCompletionProvider {
                             state.inferredType = "@INLINE_SHAPE_NODE:" + state.activeNodeId;
                         } else if (state.inferredType == null) {
                             state.inferredType = state.activeTree.nodeTypeAnn[state.activeNodeId];
+                            if (state.inferredType == null && !baseIsMethod
+                                    && state.activeTree.nodeType[state.activeNodeId] == JsSyntaxTree.N_VAR_DECL) {
+                                String targetSrc = JsTypeGuardAndAstResolver.findSourceTextForTree(state.activeTree, currentFile);
+                                String symName = state.activeTree.nodeName[state.activeNodeId];
+                                if (targetSrc != null && symName != null && !symName.isEmpty()) {
+                                    int declPos = state.activeTree.nodeStart[state.activeNodeId] + symName.length();
+                                    ConcurrentHashMap<String, String> importedVarTypes = new ConcurrentHashMap<>();
+                                    JsTypeResolver.inferVariableType(
+                                            targetSrc, declPos, symName, targetSrc.length(),
+                                            state.activeTree, ScopeTree.build(state.activeTree), importedVarTypes, currentFile);
+                                    state.inferredType = importedVarTypes.get(symName);
+                                }
+                            }
                         }
                     }
                 }
@@ -522,8 +567,9 @@ public final class JsMemberCompletionProvider {
         }
 
         if (baseIsMethod && state.activeTree != null && state.activeNodeId > 0) {
+            String activeText = state.activeTree == cachedTree ? text : state.activeSource;
             String retType = JsTypeResolver.findReturnTypeForDeclNode(
-                    state.activeTree, state.activeTree == cachedTree ? text : null, state.activeNodeId, currentFile);
+                    state.activeTree, activeText, state.activeNodeId, currentFile);
             if (retType != null && !retType.isEmpty()) {
                 state.inferredType = retType;
                 if (retType.startsWith("@INLINE_SHAPE_NODE:")) {
@@ -568,6 +614,9 @@ public final class JsMemberCompletionProvider {
             case "@ARRAY": return "@ARRAY";
             case "@NUMBER_LITERAL":
             case "@NUMBER": return "@NUMBER";
+            case "@BOOLEAN_LITERAL":
+            case "true":
+            case "false":
             case "@BOOLEAN": return "@BOOLEAN";
             case "@REGEXP": return "@REGEXP";
             case "@DATE": return "@DATE";

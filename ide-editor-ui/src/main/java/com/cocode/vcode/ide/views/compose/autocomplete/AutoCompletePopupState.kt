@@ -6,6 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem
 import com.cocode.vcode.ide.core.lsp.model.CompletionItemTag
 
@@ -19,7 +20,8 @@ data class AutoCompletePopupState(
     val activePrefix: String = "",
     val isPathMode: Boolean = false,
     val isAboveCursor: Boolean = false,
-    val isVisible: Boolean = false
+    val isVisible: Boolean = false,
+    val maxListHeightDp: Dp = Dp.Unspecified
 )
 
 /**

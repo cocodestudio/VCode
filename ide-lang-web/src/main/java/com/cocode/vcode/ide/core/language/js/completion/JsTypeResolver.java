@@ -346,7 +346,7 @@ public final class JsTypeResolver {
                 if (ann != null && (ann.startsWith("@IMPORT:") || ann.startsWith("@REQUIRE:") || ann.startsWith("@REQUIRE_PROP:"))) {
                     JsChainResolver.ResolvedSymbol imp = JsChainResolver.resolveImport(ann, currentFile);
                     if (imp != null && imp.tree != null && imp.nodeId > 0) {
-                        return findReturnTypeForDeclNode(imp.tree, null, imp.nodeId, currentFile);
+                        return findReturnTypeForDeclNode(imp.tree, imp.source, imp.nodeId, currentFile);
                     }
                 }
                 String declRet = findReturnTypeForDeclNode(cachedTree, text, declId, currentFile);

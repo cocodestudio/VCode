@@ -2944,6 +2944,10 @@ static const char *s_high_query_js_src =
         "(template_string) @string\n"
         "(regex) @string\n"
         "(number) @number\n"
+        "(true) @boolean\n"
+        "(false) @boolean\n"
+        "(null) @boolean\n"
+        "(undefined) @boolean\n"
         "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
         "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
         "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
@@ -2966,6 +2970,10 @@ static const char *s_high_query_ts_src =
         "(template_string) @string\n"
         "(regex) @string\n"
         "(number) @number\n"
+        "(true) @boolean\n"
+        "(false) @boolean\n"
+        "(null) @boolean\n"
+        "(undefined) @boolean\n"
         "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
         "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
         "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
@@ -3016,8 +3024,8 @@ static const char *s_high_query_json_src =
         "(pair key: (string) @property)\n"
         "(string) @string\n"
         "(number) @number\n"
-        "(true) @keyword\n"
-        "(false) @keyword\n"
+        "(true) @boolean\n"
+        "(false) @boolean\n"
         "(null) @keyword\n"
         "[ \"{\" \"}\" \"[\" \"]\" \":\" \",\" ] @operator";
 
@@ -3239,6 +3247,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             else if (strcmp(cap_name, "attribute") == 0) tokenType = 9;
             else if (strcmp(cap_name, "operator") == 0) tokenType = 10;
             else if (strcmp(cap_name, "property") == 0) tokenType = 11;
+            else if (strcmp(cap_name, "boolean") == 0) tokenType = 12;
 
             uint32_t n_sb = ts_node_start_byte(node);
             uint32_t n_eb = ts_node_end_byte(node);
@@ -3622,7 +3631,8 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
         bool custom_children_pushed = false;
 
         if (strcmp(type_name, "function_declaration") == 0 ||
-            strcmp(type_name, "generator_function_declaration") == 0) {
+            strcmp(type_name, "generator_function_declaration") == 0 ||
+            strcmp(type_name, "function_signature") == 0) {
             target_type = N_FUNC_DECL;
             uint32_t fcc = ts_node_child_count(node);
             for (uint32_t ci = 0; ci < fcc; ci++) {
@@ -4342,6 +4352,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                     }
                 } else if (strcmp(ptype, "variable_declarator") == 0 ||
                     strcmp(ptype, "function_declaration") == 0 ||
+                    strcmp(ptype, "function_signature") == 0 ||
                     strcmp(ptype, "class_declaration") == 0 ||
                     strcmp(ptype, "method_definition") == 0 ||
                     strcmp(ptype, "interface_declaration") == 0 ||

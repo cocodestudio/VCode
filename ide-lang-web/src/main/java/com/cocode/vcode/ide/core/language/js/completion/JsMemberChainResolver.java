@@ -32,6 +32,7 @@ public final class JsMemberChainResolver {
      */
     public static final class ChainState {
         public JsSyntaxTree activeTree;
+        public String activeSource;
         public int activeNodeId;
         public boolean isNamespace;
         public String inferredType;
@@ -181,6 +182,30 @@ public final class JsMemberChainResolver {
         if ("@WINDOW".equals(inferredType) || "window".equals(baseToken)) {
             if ("getComputedStyle".equals(memberName)) return "@CSS_STYLE_DECL";
             if ("document".equals(memberName)) return "@DOCUMENT";
+        }
+        if (inferredType == null) {
+            if ("Array".equals(baseToken)) {
+                if ("isArray".equals(memberName)) return "@BOOLEAN";
+                if ("from".equals(memberName) || "of".equals(memberName)) return "@ARRAY";
+            } else if ("Object".equals(baseToken)) {
+                if ("hasOwn".equals(memberName) || "is".equals(memberName)
+                        || "isFrozen".equals(memberName) || "isSealed".equals(memberName)
+                        || "isExtensible".equals(memberName)) return "@BOOLEAN";
+                if ("keys".equals(memberName) || "values".equals(memberName) || "entries".equals(memberName)) return "@ARRAY";
+                if ("assign".equals(memberName) || "create".equals(memberName)) return "@OBJECT";
+            } else if ("Number".equals(baseToken)) {
+                if ("isNaN".equals(memberName) || "isFinite".equals(memberName)
+                        || "isInteger".equals(memberName) || "isSafeInteger".equals(memberName)) return "@BOOLEAN";
+                if ("parseInt".equals(memberName) || "parseFloat".equals(memberName)) return "@NUMBER";
+            } else if ("JSON".equals(baseToken)) {
+                if ("isRawJSON".equals(memberName)) return "@BOOLEAN";
+                if ("stringify".equals(memberName)) return "@STRING";
+                if ("parse".equals(memberName) || "rawJSON".equals(memberName)) return "@OBJECT";
+            } else if ("Math".equals(baseToken)) {
+                return "@NUMBER";
+            } else if ("Date".equals(baseToken)) {
+                if ("now".equals(memberName) || "parse".equals(memberName) || "UTC".equals(memberName)) return "@NUMBER";
+            }
         }
         if ("@DOM_ELEMENT".equals(inferredType) || (inferredType != null && inferredType.startsWith("@DOM_ELEMENT:"))) {
             if ("classList".equals(memberName)) return "@DOM_TOKEN_LIST";

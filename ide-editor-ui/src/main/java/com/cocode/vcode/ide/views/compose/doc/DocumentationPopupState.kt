@@ -21,5 +21,6 @@ data class DocumentationPopupState(
     val bodyMarkdown: String = "",
     val isAboveCursor: Boolean = true,
     val isVisible: Boolean = false,
-    val maxWidthDp: Dp = 360.dp
+    val maxWidthDp: Dp = 360.dp,
+    val maxScrollHeightDp: Dp = 160.dp
 )

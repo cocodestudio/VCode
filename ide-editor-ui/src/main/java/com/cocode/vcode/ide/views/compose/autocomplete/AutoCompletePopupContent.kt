@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem
 import com.cocode.vcode.ide.views.compose.popup.BouncyPopupSurface
@@ -27,7 +28,8 @@ fun AutoCompletePopupContent(
     state: AutoCompletePopupState,
     animationsEnabled: Boolean,
     onItemSelected: (CompletionItem) -> Unit,
-    onExitAnimationComplete: () -> Unit
+    onExitAnimationComplete: () -> Unit,
+    onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(state.selectedIndex, state.items.size) {
@@ -41,7 +43,12 @@ fun AutoCompletePopupContent(
     }
 
     val rowHeight = if (state.isPathMode) PATH_ROW_HEIGHT_DP else CODE_ROW_HEIGHT_DP
-    val maxListHeight = rowHeight * MAX_VISIBLE_ROWS
+    val defaultMaxListHeight = rowHeight * MAX_VISIBLE_ROWS
+    val maxListHeight = if (state.maxListHeightDp != Dp.Unspecified) {
+        minOf(defaultMaxListHeight, state.maxListHeightDp)
+    } else {
+        defaultMaxListHeight
+    }
 
     BouncyPopupSurface(
         visible = state.isVisible,
@@ -49,6 +56,7 @@ fun AutoCompletePopupContent(
         animationsEnabled = animationsEnabled,
         shape = POPUP_SHAPE,
         modifier = Modifier.fillMaxWidth(),
+        onContentSizeChanged = onContentSizeChanged,
         onExitAnimationComplete = onExitAnimationComplete
     ) {
         LazyColumn(

@@ -54,7 +54,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 8;
+    private static final int BINARY_CACHE_VERSION = 9;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 

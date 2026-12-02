@@ -32,12 +32,19 @@ public final class JsChainResolver {
         public final int nodeId;
         public final String typeAnn;
         public final boolean isNamespace;
+        @Nullable
+        public final String source;
 
         public ResolvedSymbol(JsSyntaxTree tree, int nodeId, String typeAnn, boolean isNamespace) {
+            this(tree, nodeId, typeAnn, isNamespace, null);
+        }
+
+        public ResolvedSymbol(JsSyntaxTree tree, int nodeId, String typeAnn, boolean isNamespace, @Nullable String source) {
             this.tree = tree;
             this.nodeId = nodeId;
             this.typeAnn = typeAnn;
             this.isNamespace = isNamespace;
+            this.source = source;
         }
     }
 
@@ -505,6 +512,14 @@ public final class JsChainResolver {
             } else if (isMethodCall && "then".equals(identifier)) {
                 String args = text.substring(parenStart + 1, parenEnd).trim();
                 chain.add(0, "!THEN:" + args);
+            } else if (!isMethodCall && ("true".equals(identifier) || "false".equals(identifier))) {
+                int beforeLit = skipWhitespaceAndCommentsBack(text, i);
+                if (beforeLit >= 0 && text.charAt(beforeLit) == '.') {
+                    chain.add(0, identifier);
+                } else {
+                    chain.add(0, "@BOOLEAN_LITERAL");
+                    break;
+                }
             } else {
                 chain.add(0, isMethodCall ? identifier + "()" : identifier);
             }
@@ -787,19 +802,19 @@ public final class JsChainResolver {
 
         JsSyntaxTree targetTree = targetResult.tree;
         if (isNamespace) {
-            return new ResolvedSymbol(targetTree, 0, "@NAMESPACE", true);
+            return new ResolvedSymbol(targetTree, 0, "@NAMESPACE", true, targetResult.source);
         }
         if (isRequire) {
             int exportNode = findExportInTree(targetTree, "default");
             if (exportNode > 0) {
-                return new ResolvedSymbol(targetTree, exportNode, targetTree.nodeTypeAnn[exportNode], false);
+                return new ResolvedSymbol(targetTree, exportNode, targetTree.nodeTypeAnn[exportNode], false, targetResult.source);
             }
-            return new ResolvedSymbol(targetTree, 0, "@NAMESPACE", true);
+            return new ResolvedSymbol(targetTree, 0, "@NAMESPACE", true, targetResult.source);
         }
 
         int exportNode = findExportInTree(targetTree, exportName);
         if (exportNode > 0) {
-            return new ResolvedSymbol(targetTree, exportNode, targetTree.nodeTypeAnn[exportNode], false);
+            return new ResolvedSymbol(targetTree, exportNode, targetTree.nodeTypeAnn[exportNode], false, targetResult.source);
         }
         return null;
     }

@@ -45,6 +45,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     protected final int colorStringOverride;
     protected final int colorNumberOverride;
     protected final int colorOperatorOverride;
+    protected final int colorBooleanOverride;
 
     private static final int MAX_PENDING_EDITS = 64;
 
@@ -78,6 +79,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0;
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = activePalette.getColor(SyntaxColorPalette.COLOR_HTML_BRACKET);
+            this.colorBooleanOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JS_BOOLEAN);
         } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
             this.colorTag = activePalette.getColor(SyntaxColorPalette.COLOR_CSS_SELECTOR);
             this.colorAttribute = activePalette.getColor(SyntaxColorPalette.COLOR_CSS_PROPERTY);
@@ -89,6 +91,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = activePalette.getColor(SyntaxColorPalette.COLOR_CSS_VALUE);
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = activePalette.getColor(SyntaxColorPalette.COLOR_HTML_BRACKET);
+            this.colorBooleanOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JS_BOOLEAN);
         } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
             this.colorTag = 0;
             this.colorAttribute = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_KEY);
@@ -96,10 +99,11 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorFunction = 0;
             this.colorType = 0;
             this.colorVariable = 0;
-            this.colorKeywordOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_BOOLEAN);
+            this.colorKeywordOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_NULL);
             this.colorStringOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_STRING);
             this.colorNumberOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_NUMBER);
             this.colorOperatorOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_BRACKET);
+            this.colorBooleanOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JSON_BOOLEAN);
         } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
             this.colorTag = 0;
             this.colorAttribute = 0;
@@ -111,6 +115,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = activePalette.getColor(SyntaxColorPalette.COLOR_MD_CODE);
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = 0;
+            this.colorBooleanOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JS_BOOLEAN);
         } else {
             this.colorTag = activePalette.getColor(SyntaxColorPalette.COLOR_HTML_TAG);
             this.colorAttribute = activePalette.getColor(SyntaxColorPalette.COLOR_HTML_ATTRIBUTE);
@@ -122,6 +127,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0;
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = 0;
+            this.colorBooleanOverride = activePalette.getColor(SyntaxColorPalette.COLOR_JS_BOOLEAN);
         }
     }
 
@@ -145,6 +151,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0;
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = 0xFF7DCFFF;
+            this.colorBooleanOverride = 0xFFF7768E;
         } else if ("css".equalsIgnoreCase(languageId) || "scss".equalsIgnoreCase(languageId)) {
             this.colorFunction = 0xFFF7768E;
             this.colorType = 0xFF7AA2F7;
@@ -156,6 +163,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0xFFBB9AF7;
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = 0xFF7DCFFF;
+            this.colorBooleanOverride = 0xFFF7768E;
         } else if ("json".equalsIgnoreCase(languageId) || "jsonc".equalsIgnoreCase(languageId)) {
             this.colorFunction = 0;
             this.colorType = 0;
@@ -167,6 +175,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0xFF9ECE6A;
             this.colorNumberOverride = 0xFFFF9E64;
             this.colorOperatorOverride = 0xFF000CBF;
+            this.colorBooleanOverride = 0xFFF7768E;
         } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
             this.colorFunction = 0xFFF7768E;
             this.colorType = 0xFFBB9AF7;
@@ -178,6 +187,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0xFF9ECE6A;
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = 0;
+            this.colorBooleanOverride = 0xFFF7768E;
         } else {
             this.colorFunction = 0xFF7DCFFF;
             this.colorType = 0xFF7AA2F7;
@@ -189,6 +199,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorStringOverride = 0;
             this.colorNumberOverride = 0;
             this.colorOperatorOverride = 0;
+            this.colorBooleanOverride = 0xFFF7768E;
         }
     }
 
@@ -397,6 +408,8 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
                 return colorOperatorOverride != 0 ? colorOperatorOverride : colorOperator;
             case HighlightToken.TYPE_PROPERTY:
                 return colorProperty;
+            case HighlightToken.TYPE_BOOLEAN:
+                return colorBooleanOverride;
             default:
                 return 0;
         }

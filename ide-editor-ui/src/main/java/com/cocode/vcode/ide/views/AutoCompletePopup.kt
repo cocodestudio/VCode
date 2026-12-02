@@ -15,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.core.language.api.CompletionRanker
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem
 import com.cocode.vcode.ide.editor.ui.R
@@ -44,6 +46,7 @@ open class AutoCompletePopup {
     private val context: Context?
     private val popupWindow: PopupWindow?
     private val composeView: ComposeView?
+    private val hostContainer: ViewGroup?
     private val viewTreeOwner: ComposePopupViewTreeOwner?
     private val dismissListener: PopupWindow.OnDismissListener
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -59,6 +62,12 @@ open class AutoCompletePopup {
     private var activeCursorOffset = 0
     private var lastPopupX = 0
     private var lastPopupY = 0
+    private var composeContentWidth = 0
+    private var composeContentHeight = 0
+    private var lastAnchorYTop = 0
+    private var lastAnchorYBottom = 0
+    private var lastPlacedWidth = 0
+    private var lastPlacedHeight = 0
     private var initialShowCursorOffset = 0
     private var initialPrefix = ""
     private var logicallyShowing = false
@@ -74,6 +83,7 @@ open class AutoCompletePopup {
         this.context = null
         this.popupWindow = null
         this.composeView = null
+        this.hostContainer = null
         this.viewTreeOwner = null
         this.dismissListener = PopupWindow.OnDismissListener {}
     }
@@ -96,13 +106,18 @@ open class AutoCompletePopup {
             logicallyShowing = false
             activeEditorView = null
             selectedIndex = 0
+            composeContentWidth = 0
+            composeContentHeight = 0
+            lastPlacedWidth = 0
+            lastPlacedHeight = 0
             popupState = popupState.copy(isVisible = false)
             owner.onDismiss()
         }
 
-        val hostContainer = owner.createPopupHostContainer(context, cv)
+        val container = owner.createPopupHostContainer(context, cv)
+        this.hostContainer = container
         val pw = PopupWindow(
-            hostContainer,
+            container,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             false
@@ -110,6 +125,7 @@ open class AutoCompletePopup {
         pw.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         pw.isOutsideTouchable = false
         pw.isFocusable = false
+        pw.isClippingEnabled = false
         pw.elevation = 0f
         // Instant window dismissal avoids Android 15 HWUI/Vulkan transition races; Compose handles motion.
         pw.animationStyle = 0
@@ -358,8 +374,34 @@ open class AutoCompletePopup {
         this.listener = listener
     }
 
+    open fun getPopupWindowWidth(): Int =
+        if (isShowing()) ComposePopupViewTreeOwner.resolveWindowSize(popupWindow, composeView, hostContainer, horizontal = true) else 0
+
+    open fun getPopupWindowHeight(): Int =
+        if (isShowing()) ComposePopupViewTreeOwner.resolveWindowSize(popupWindow, composeView, hostContainer, horizontal = false) else 0
+
+    open fun getComposeContentWidth(): Int = if (isShowing()) composeContentWidth else 0
+
+    open fun getComposeContentHeight(): Int = if (isShowing()) composeContentHeight else 0
+
+    open fun isClippedRight(): Boolean {
+        val cw = getComposeContentWidth()
+        val pwW = getPopupWindowWidth()
+        return cw > 0 && pwW > 0 && cw > pwW
+    }
+
+    open fun isClippedBottom(): Boolean {
+        val ch = getComposeContentHeight()
+        val pwH = getPopupWindowHeight()
+        return ch > 0 && pwH > 0 && ch > pwH
+    }
+
     private fun finalizePopupWindowDismiss() {
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
+        composeContentWidth = 0
+        composeContentHeight = 0
+        lastPlacedWidth = 0
+        lastPlacedHeight = 0
         val pw = popupWindow
         if (pw != null && pw.isShowing) {
             pw.dismiss()
@@ -388,9 +430,53 @@ open class AutoCompletePopup {
                             if (!logicallyShowing) {
                                 finalizePopupWindowDismiss()
                             }
+                        },
+                        onContentSizeChanged = { widthPx, heightPx ->
+                            handleComposeSizeChanged(widthPx, heightPx)
                         }
                     )
                 }
+            }
+        }
+    }
+
+    private fun handleComposeSizeChanged(widthPx: Int, heightPx: Int) {
+        if (widthPx <= 0 || heightPx <= 0) return
+        composeContentWidth = widthPx
+        composeContentHeight = heightPx
+        if (!isShowing()) return
+        val curWinW = getPopupWindowWidth()
+        val curWinH = getPopupWindowHeight()
+        if (Math.abs(heightPx - lastPlacedHeight) > 2 ||
+            Math.abs(widthPx - lastPlacedWidth) > 2 ||
+            (curWinW > 0 && Math.abs(widthPx - curWinW) > 1) ||
+            (curWinH > 0 && Math.abs(heightPx - curWinH) > 1)
+        ) {
+            mainHandler.post {
+                val editor = activeEditorView ?: return@post
+                if (!isShowing()) return@post
+                val ctx = context ?: return@post
+                val pw = popupWindow ?: return@post
+                val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, PopupAnimationPolicy.OUTER_PADDING_DP.value)
+                val visibleFrame = Rect()
+                editor.getWindowVisibleDisplayFrame(visibleFrame)
+                val frameTop = if (visibleFrame.height() > 0) visibleFrame.top else 0
+                val frameBottom = if (visibleFrame.height() > 0) visibleFrame.bottom else ctx.resources.displayMetrics.heightPixels
+                val gapPx = ViewDisplayUtils.dpToPx(ctx, 4f)
+
+                var y = if (popupState.isAboveCursor) {
+                    Math.max(frameTop - outerPaddingPx, lastAnchorYTop - heightPx - gapPx + outerPaddingPx)
+                } else {
+                    lastAnchorYBottom + gapPx - outerPaddingPx
+                }
+                if (y + heightPx - outerPaddingPx > frameBottom) {
+                    y = Math.max(frameTop - outerPaddingPx, frameBottom - heightPx + outerPaddingPx)
+                }
+                val targetW = if (lastPlacedWidth > 0) lastPlacedWidth else widthPx
+                lastPopupY = y
+                lastPlacedWidth = targetW
+                lastPlacedHeight = heightPx
+                pw.update(lastPopupX, y, targetW, heightPx)
             }
         }
     }
@@ -411,6 +497,7 @@ open class AutoCompletePopup {
         }
         val rowHeightDp = if (isPathMode) PATH_ROW_HEIGHT_DP else CODE_ROW_HEIGHT_DP
 
+        val density = ctx.resources.displayMetrics.density
         val outerPaddingDp = PopupAnimationPolicy.OUTER_PADDING_DP.value
         val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, outerPaddingDp)
         val screenWidth = ctx.resources.displayMetrics.widthPixels
@@ -434,12 +521,16 @@ open class AutoCompletePopup {
             windowYTop = coords[1]
             windowYBottom = coords[2]
         }
+        lastAnchorYTop = windowYTop
+        lastAnchorYBottom = windowYBottom
 
         // Offset by outerPaddingPx so the visible Surface aligns with the cursor edge while preserving
         // a 6dp transparent border around the card for shadow blur and spring overshoot headroom.
         var x = windowX - outerPaddingPx
         val visibleFrame = Rect()
         editorView.getWindowVisibleDisplayFrame(visibleFrame)
+        val frameTop = if (visibleFrame.height() > 0) visibleFrame.top else 0
+        val frameBottom = if (visibleFrame.height() > 0) visibleFrame.bottom else ctx.resources.displayMetrics.heightPixels
 
         val gapPx = ViewDisplayUtils.dpToPx(ctx, 4f)
         val yBelow = windowYBottom + gapPx - outerPaddingPx
@@ -447,23 +538,23 @@ open class AutoCompletePopup {
 
         var isAboveCursor = false
         val y: Int
-        if (yBelow + estimatedHeight - outerPaddingPx > visibleFrame.bottom) {
+        if (yBelow + estimatedHeight - outerPaddingPx > frameBottom) {
             isAboveCursor = true
-            if (yAbove < visibleFrame.top) {
-                y = visibleFrame.top
+            if (yAbove < frameTop - outerPaddingPx) {
+                y = frameTop - outerPaddingPx
                 estimatedHeight = Math.max(
                     ViewDisplayUtils.dpToPx(ctx, MIN_HEIGHT_DP.toFloat()),
-                    windowYTop - visibleFrame.top - ViewDisplayUtils.dpToPx(ctx, 4f)
+                    windowYTop - frameTop - gapPx + outerPaddingPx * 2
                 )
             } else {
                 y = yAbove
             }
         } else {
             y = yBelow
-            if (y + estimatedHeight > visibleFrame.bottom) {
+            if (y + estimatedHeight - outerPaddingPx > frameBottom) {
                 estimatedHeight = Math.max(
                     ViewDisplayUtils.dpToPx(ctx, MIN_HEIGHT_DP.toFloat()),
-                    visibleFrame.bottom - y - ViewDisplayUtils.dpToPx(ctx, 4f)
+                    frameBottom - y + outerPaddingPx
                 )
             }
         }
@@ -473,9 +564,17 @@ open class AutoCompletePopup {
         }
         x = Math.max(0, x)
 
+        val borderPx = ViewDisplayUtils.dpToPx(ctx, BORDER_ALLOWANCE_DP.toFloat())
+        val maxListHeightPx = (estimatedHeight - outerPaddingPx * 2 - borderPx).coerceAtLeast(
+            ViewDisplayUtils.dpToPx(ctx, rowHeightDp.toFloat())
+        )
+        val maxListHeightDp = (maxListHeightPx / density).dp
+
         lastPopupX = x
         lastPopupY = y
-        pw.height = estimatedHeight
+        lastPlacedWidth = popupWidth
+        lastPlacedHeight = estimatedHeight
+        pw.height = ViewGroup.LayoutParams.WRAP_CONTENT
 
         val resolvedPrefix = activePrefixOverride ?: popupState.activePrefix
         popupState = AutoCompletePopupState(
@@ -484,15 +583,18 @@ open class AutoCompletePopup {
             activePrefix = resolvedPrefix,
             isPathMode = isPathMode,
             isAboveCursor = isAboveCursor,
-            isVisible = true
+            isVisible = true,
+            maxListHeightDp = maxListHeightDp
         )
 
         ensureComposeContent(ctx, editorView)
         viewTreeOwner?.onShow()
 
         if (pw.isShowing) {
-            pw.update(x, y, popupWidth, estimatedHeight)
+            val targetH = if (composeContentHeight > 0) composeContentHeight else estimatedHeight
+            pw.update(x, y, popupWidth, targetH)
         } else {
+            pw.height = ViewGroup.LayoutParams.WRAP_CONTENT
             pw.showAtLocation(editorView, Gravity.NO_GRAVITY, x, y)
         }
     }

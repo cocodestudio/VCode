@@ -37,7 +37,7 @@ final class JsBuiltinReturnInference {
                 int methodTok = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, dotOrParen), end);
                 if (methodTok < end) {
                     String m = JsTypeInference.getWord(source, stream, methodTok);
-                    if ("isInteger".equals(m) || "isNaN".equals(m) || "isFinite".equals(m)) return "@BOOLEAN";
+                    if ("isInteger".equals(m) || "isNaN".equals(m) || "isFinite".equals(m) || "isSafeInteger".equals(m)) return "@BOOLEAN";
                     if ("parseInt".equals(m) || "parseFloat".equals(m)) return "@NUMBER";
                 }
             }
@@ -82,6 +82,10 @@ final class JsBuiltinReturnInference {
             int methodTok = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, dotOrParen), end);
             if (methodTok < end) {
                 String m = JsTypeInference.getWord(source, stream, methodTok);
+                if ("hasOwn".equals(m) || "is".equals(m) || "isFrozen".equals(m)
+                        || "isSealed".equals(m) || "isExtensible".equals(m)) {
+                    return "@BOOLEAN";
+                }
                 if ("keys".equals(m) || "values".equals(m) || "entries".equals(m)) return "@ARRAY";
                 if ("assign".equals(m) || "create".equals(m)) return "@OBJECT";
             }
@@ -210,6 +214,14 @@ final class JsBuiltinReturnInference {
                     case "some":
                     case "every":
                     case "delete":
+                    case "matches":
+                    case "hasAttribute":
+                    case "hasAttributes":
+                    case "contains":
+                    case "supports":
+                    case "hasOwnProperty":
+                    case "isPrototypeOf":
+                    case "propertyIsEnumerable":
                         return "@BOOLEAN";
 
                     case "split":

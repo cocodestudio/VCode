@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
+import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
@@ -512,13 +513,30 @@ public final class JsTypeGuardAndAstResolver {
         String sourceText = currentBufferText != null ? currentBufferText : findSourceTextForTree(tree, currentFile);
         if (sourceText == null) return null;
 
+        ScopeTree scopeTree = ScopeTree.build(tree);
         List<String> retTypes = new ArrayList<>();
-        collectReturnExpressionTypes(tree, sourceText, funcNodeId, retTypes, 0);
+        collectReturnExpressionTypes(tree, scopeTree, sourceText, funcNodeId, retTypes, 0);
+        if (retTypes.isEmpty() && tree.nodeType[funcNodeId] == JsSyntaxTree.N_ARROW_FUNC) {
+            int s = Math.max(0, tree.nodeStart[funcNodeId]);
+            int e = Math.min(sourceText.length(), tree.nodeEnd[funcNodeId]);
+            if (s < e) {
+                String arrowSrc = sourceText.substring(s, e);
+                int arrowIdx = arrowSrc.indexOf("=>");
+                if (arrowIdx >= 0) {
+                    String body = arrowSrc.substring(arrowIdx + 2).trim();
+                    if (!body.startsWith("{")) {
+                        String inferred = JsTypeInference.inferFromText(body, tree, scopeTree, null);
+                        if (inferred != null && !inferred.isEmpty()) retTypes.add(inferred);
+                    }
+                }
+            }
+        }
         return retTypes.isEmpty() ? null : retTypes.get(0);
     }
 
     private static void collectReturnExpressionTypes(
             @NonNull JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
             @NonNull String sourceText,
             int nodeId,
             @NonNull List<String> out,
@@ -540,7 +558,7 @@ public final class JsTypeGuardAndAstResolver {
                             if ("this".equals(after) || after.startsWith("this.")) {
                                 out.add(after);
                             } else {
-                                String inferred = JsTypeInference.inferFromText(after, tree, null, null);
+                                String inferred = JsTypeInference.inferFromText(after, tree, scopeTree, null);
                                 if (inferred != null && !inferred.isEmpty()) out.add(inferred);
                             }
                         }
@@ -548,7 +566,7 @@ public final class JsTypeGuardAndAstResolver {
                 }
             }
             if (t != JsSyntaxTree.N_FUNC_DECL && t != JsSyntaxTree.N_ARROW_FUNC && t != JsSyntaxTree.N_METHOD) {
-                collectReturnExpressionTypes(tree, sourceText, child, out, depth + 1);
+                collectReturnExpressionTypes(tree, scopeTree, sourceText, child, out, depth + 1);
             }
             child = tree.nodeSibling[child];
         }

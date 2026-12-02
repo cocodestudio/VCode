@@ -43,7 +43,6 @@ import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 private val POPUP_SHAPE = RoundedCornerShape(10.dp)
 private val OVERLOAD_PILL_SHAPE = RoundedCornerShape(6.dp)
 private val MIN_POPUP_WIDTH_DP = 100.dp
-private val MAX_SCROLL_HEIGHT_DP = 160.dp
 
 /**
  * Animated Jetpack Compose container for [DocumentationPopup], rendering both Signature Help
@@ -54,6 +53,7 @@ fun DocumentationPopupContent(
     state: DocumentationPopupState,
     animationsEnabled: Boolean,
     onCycleOverload: (Int) -> Unit = {},
+    onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null,
     onExitAnimationComplete: () -> Unit = {}
 ) {
     val colors = VCodeTheme.colors
@@ -64,6 +64,7 @@ fun DocumentationPopupContent(
         isAboveCursor = state.isAboveCursor,
         animationsEnabled = animationsEnabled,
         shape = POPUP_SHAPE,
+        onContentSizeChanged = onContentSizeChanged,
         onExitAnimationComplete = onExitAnimationComplete
     ) {
         Column(
@@ -115,7 +116,7 @@ fun DocumentationPopupContent(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = MAX_SCROLL_HEIGHT_DP)
+                                    .heightIn(max = state.maxScrollHeightDp)
                                     .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -188,7 +189,7 @@ fun DocumentationPopupContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = MAX_SCROLL_HEIGHT_DP)
+                                .heightIn(max = state.maxScrollHeightDp)
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 12.dp, vertical = 9.dp)
                         ) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.PopupWindow
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
@@ -75,19 +76,57 @@ class ComposePopupViewTreeOwner {
      * `PopupDecorView`, the resolved ViewTree owners are stamped onto that `PopupDecorView`
      * before [ComposeView.onAttachedToWindow] initializes the WindowRecomposer.
      */
-    fun createPopupHostContainer(context: Context, composeView: ComposeView): ViewGroup {
+    fun createPopupHostContainer(
+        context: Context,
+        composeView: ComposeView,
+        matchParentWidth: Boolean = true
+    ): ViewGroup {
+        val maxW = context.resources.displayMetrics.widthPixels
+        val maxH = context.resources.displayMetrics.heightPixels
         return object : FrameLayout(context) {
             override fun onAttachedToWindow() {
                 propagateOwnersToRoot(composeView, this)
                 super.onAttachedToWindow()
             }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // Measure Compose against display-bounded AT_MOST specs so growing content is
+                // never trapped by a smaller PopupWindow layout size from the previous frame.
+                val wMode = MeasureSpec.getMode(widthMeasureSpec)
+                val childWidthSpec = when {
+                    matchParentWidth && wMode == MeasureSpec.EXACTLY -> widthMeasureSpec
+                    maxW > 0 -> MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST)
+                    else -> widthMeasureSpec
+                }
+                val childHeightSpec = if (maxH > 0) {
+                    MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
+                } else {
+                    heightMeasureSpec
+                }
+                composeView.measure(childWidthSpec, childHeightSpec)
+                val measuredW = if (matchParentWidth && wMode == MeasureSpec.EXACTLY) {
+                    MeasureSpec.getSize(widthMeasureSpec)
+                } else {
+                    composeView.measuredWidth
+                }
+                setMeasuredDimension(measuredW, composeView.measuredHeight)
+            }
+
+            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+                composeView.layout(0, 0, composeView.measuredWidth, composeView.measuredHeight)
+            }
         }.apply {
             clipChildren = false
             clipToPadding = false
+            val widthParam = if (matchParentWidth) {
+                ViewGroup.LayoutParams.MATCH_PARENT
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
             addView(
                 composeView,
                 ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    widthParam,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
@@ -217,6 +256,31 @@ class ComposePopupViewTreeOwner {
             controller.performAttach()
             controller.performRestore(null)
             registry.currentState = Lifecycle.State.CREATED
+        }
+    }
+
+    companion object {
+        /**
+         * Resolves the real laid-out window dimension in pixels for a showing [PopupWindow],
+         * checking the attached root decor view when the window uses `WRAP_CONTENT`.
+         */
+        @JvmStatic
+        fun resolveWindowSize(
+            popupWindow: PopupWindow?,
+            composeView: ComposeView?,
+            hostContainer: ViewGroup?,
+            horizontal: Boolean
+        ): Int {
+            if (popupWindow == null || !popupWindow.isShowing) return 0
+            val rootDim = if (horizontal) composeView?.rootView?.width ?: 0 else composeView?.rootView?.height ?: 0
+            val hostDim = if (horizontal) hostContainer?.width ?: 0 else hostContainer?.height ?: 0
+            val viewDim = maxOf(rootDim, hostDim)
+            val explicit = if (horizontal) popupWindow.width else popupWindow.height
+            return when {
+                explicit > 0 && viewDim > 0 -> minOf(explicit, viewDim)
+                explicit > 0 -> explicit
+                else -> viewDim
+            }
         }
     }
 }

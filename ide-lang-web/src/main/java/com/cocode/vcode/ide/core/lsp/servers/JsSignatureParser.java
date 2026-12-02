@@ -163,6 +163,12 @@ public class JsSignatureParser {
             int declType = tree.nodeType[declNodeId];
 
             if (declType == JsSyntaxTree.N_FUNC_DECL || declType == JsSyntaxTree.N_ARROW_FUNC || declType == JsSyntaxTree.N_METHOD) {
+                if (declType == JsSyntaxTree.N_FUNC_DECL) {
+                    List<SignatureInformation> overloads = collectFunctionOverloads(text, tree, scopeTree, resolved[0], baseIdentifier);
+                    if (overloads.size() > 1) {
+                        return new SignatureHelp(overloads, 0, argIndex, activeOpenParen);
+                    }
+                }
                 parsedParamNames = extractParamNames(tree, declNodeId);
                 signature = String.join(", ", parsedParamNames);
                 sourceLabel = (declType == JsSyntaxTree.N_METHOD) ? "Method" : "Local function";
@@ -645,6 +651,100 @@ public class JsSignatureParser {
             if (!p.isEmpty()) result.add(p);
         }
         return result;
+    }
+
+    private static List<SignatureInformation> collectFunctionOverloads(
+            String text,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree,
+            int declScopeId,
+            String funcName) {
+        if (tree == null || funcName == null || funcName.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Integer> sigOnlyNodes = new ArrayList<>();
+        List<Integer> allNodes = new ArrayList<>();
+        int[] tuples = scopeTree != null ? scopeTree.symbols.get(funcName) : null;
+        if (tuples != null) {
+            for (int i = 0; i + 2 < tuples.length; i += 3) {
+                int symScope = tuples[i];
+                int n = tuples[i + 1];
+                int kind = tuples[i + 2];
+                if (symScope == declScopeId && kind == JsSyntaxTree.N_FUNC_DECL && n > 0 && n < tree.nodeCount) {
+                    allNodes.add(n);
+                    if (!hasBlockChild(tree, n)) {
+                        sigOnlyNodes.add(n);
+                    }
+                }
+            }
+        }
+        // When >= 2 TypeScript overload signatures exist, expose those public overload headers.
+        List<Integer> targetNodes = sigOnlyNodes.size() >= 2 ? sigOnlyNodes : allNodes;
+        if (targetNodes.size() <= 1) {
+            return Collections.emptyList();
+        }
+        List<SignatureInformation> result = new ArrayList<>(targetNodes.size());
+        for (int declNode : targetNodes) {
+            result.add(buildLocalFunctionSignature(text, tree, declNode, funcName));
+        }
+        return result;
+    }
+
+    private static boolean hasBlockChild(JsSyntaxTree tree, int nodeId) {
+        int child = tree.nodeChild[nodeId];
+        int guard = 0;
+        while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+            if (tree.nodeType[child] == JsSyntaxTree.N_BLOCK) {
+                return true;
+            }
+            child = tree.nodeSibling[child];
+        }
+        return false;
+    }
+
+    private static SignatureInformation buildLocalFunctionSignature(
+            String text,
+            JsSyntaxTree tree,
+            int declNode,
+            String funcName) {
+        DocCommentParser.DocCommentInfo overloadDoc = DocCommentParser.extractDoc(text, tree.nodeStart[declNode]);
+        List<String> paramLabels = new ArrayList<>();
+        List<ParameterInformation> paramInfos = new ArrayList<>();
+        int pChild = tree.nodeChild[declNode];
+        int pLoop = 0;
+        while (pChild > 0 && pChild < tree.nodeCount && ++pLoop <= tree.nodeCount) {
+            if (tree.nodeType[pChild] == JsSyntaxTree.N_PARAM) {
+                String pName = tree.nodeName[pChild] != null ? tree.nodeName[pChild] : "arg";
+                String pType = normalizeTypeAnnotation(tree.nodeTypeAnn[pChild]);
+                String pDisplay = pType != null ? (pName + ": " + pType) : pName;
+                paramLabels.add(pDisplay);
+                String pDoc = (overloadDoc != null) ? overloadDoc.paramDocs.get(pName) : null;
+                if (pDoc == null && overloadDoc != null && overloadDoc.paramTypes.containsKey(pName)) {
+                    pDoc = "Type: " + overloadDoc.paramTypes.get(pName);
+                }
+                paramInfos.add(new ParameterInformation(pDisplay, pDoc));
+            }
+            pChild = tree.nodeSibling[pChild];
+        }
+        String retType = normalizeTypeAnnotation(tree.nodeTypeAnn[declNode]);
+        StringBuilder label = new StringBuilder(funcName).append('(').append(String.join(", ", paramLabels)).append(')');
+        if (retType != null) {
+            label.append(": ").append(retType);
+        }
+        String docText = (overloadDoc != null && !overloadDoc.description.isEmpty())
+                ? overloadDoc.description
+                : "Local function";
+        return new SignatureInformation(label.toString(), docText, paramInfos);
+    }
+
+    @Nullable
+    private static String normalizeTypeAnnotation(@Nullable String raw) {
+        if (raw == null) return null;
+        String t = raw.trim();
+        if (t.startsWith(":")) {
+            t = t.substring(1).trim();
+        }
+        return t.isEmpty() ? null : t;
     }
 
     private static List<String> extractParamNames(JsSyntaxTree tree, int funcNode) {

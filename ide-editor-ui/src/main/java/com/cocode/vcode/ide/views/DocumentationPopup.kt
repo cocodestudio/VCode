@@ -65,8 +65,10 @@ open class DocumentationPopup {
     private var lastScreenY = 0
     private var lastPopupX = 0
     private var lastPopupY = 0
-    private var lastMeasuredWidth = 0
-    private var lastMeasuredHeight = 0
+    private var composeContentWidth = 0
+    private var composeContentHeight = 0
+    private var lastPlacedWidth = 0
+    private var lastPlacedHeight = 0
 
     private var activeSignatureHelp: SignatureHelp? = null
     private var activeSignatureIndex = 0
@@ -107,25 +109,8 @@ open class DocumentationPopup {
         }
         this.composeView = cv
 
-        val container = owner.createPopupHostContainer(context, cv)
+        val container = owner.createPopupHostContainer(context, cv, matchParentWidth = false)
         this.hostContainer = container
-
-        cv.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            val measuredW = r - l
-            val measuredH = b - t
-            if (isShowing() && measuredW > 0 && measuredH > 0) {
-                val outerPx = ViewDisplayUtils.dpToPx(context, PopupAnimationPolicy.OUTER_PADDING_DP.value)
-                val targetW = measuredW + outerPx * 2
-                val targetH = measuredH + outerPx * 2
-                if (Math.abs(targetW - lastMeasuredWidth) > 2 || Math.abs(targetH - lastMeasuredHeight) > 2) {
-                    mainHandler.post {
-                        if (isShowing()) {
-                            updatePosition()
-                        }
-                    }
-                }
-            }
-        }
 
         val pw = PopupWindow(
             container,
@@ -136,6 +121,7 @@ open class DocumentationPopup {
         pw.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         pw.isOutsideTouchable = false
         pw.isFocusable = false
+        pw.isClippingEnabled = false
         pw.elevation = 0f
         // Instant window dismissal avoids Android 15 HWUI/Vulkan transition races; Compose handles motion.
         pw.animationStyle = 0
@@ -145,6 +131,10 @@ open class DocumentationPopup {
             currentMode = PopupMode.NONE
             activeAnchorView = null
             activeCursorOffset = -1
+            composeContentWidth = 0
+            composeContentHeight = 0
+            lastPlacedWidth = 0
+            lastPlacedHeight = 0
             popupState = popupState.copy(isVisible = false)
             owner.onDismiss()
         }
@@ -214,6 +204,28 @@ open class DocumentationPopup {
     open fun getLastPopupX(): Int = lastPopupX
 
     open fun getLastPopupY(): Int = lastPopupY
+
+    open fun getPopupWindowWidth(): Int =
+        if (isShowing()) ComposePopupViewTreeOwner.resolveWindowSize(popupWindow, composeView, hostContainer, horizontal = true) else 0
+
+    open fun getPopupWindowHeight(): Int =
+        if (isShowing()) ComposePopupViewTreeOwner.resolveWindowSize(popupWindow, composeView, hostContainer, horizontal = false) else 0
+
+    open fun getComposeContentWidth(): Int = if (isShowing()) composeContentWidth else 0
+
+    open fun getComposeContentHeight(): Int = if (isShowing()) composeContentHeight else 0
+
+    open fun isClippedRight(): Boolean {
+        val cw = getComposeContentWidth()
+        val pwW = getPopupWindowWidth()
+        return cw > 0 && pwW > 0 && cw > pwW
+    }
+
+    open fun isClippedBottom(): Boolean {
+        val ch = getComposeContentHeight()
+        val pwH = getPopupWindowHeight()
+        return ch > 0 && pwH > 0 && ch > pwH
+    }
 
     open fun dismiss() {
         currentMode = PopupMode.NONE
@@ -370,6 +382,9 @@ open class DocumentationPopup {
                         state = popupState,
                         animationsEnabled = animate,
                         onCycleOverload = { delta -> cycleSignatureOverload(delta) },
+                        onContentSizeChanged = { widthPx, heightPx ->
+                            handleComposeSizeChanged(widthPx, heightPx)
+                        },
                         onExitAnimationComplete = {
                             if (!logicallyShowing) {
                                 finalizePopupWindowDismiss()
@@ -381,8 +396,32 @@ open class DocumentationPopup {
         }
     }
 
+    private fun handleComposeSizeChanged(widthPx: Int, heightPx: Int) {
+        if (widthPx <= 0 || heightPx <= 0) return
+        composeContentWidth = widthPx
+        composeContentHeight = heightPx
+        if (!isShowing()) return
+        val curWinW = getPopupWindowWidth()
+        val curWinH = getPopupWindowHeight()
+        if (Math.abs(widthPx - lastPlacedWidth) > 1 ||
+            Math.abs(heightPx - lastPlacedHeight) > 1 ||
+            (curWinW > 0 && Math.abs(widthPx - curWinW) > 1) ||
+            (curWinH > 0 && Math.abs(heightPx - curWinH) > 1)
+        ) {
+            mainHandler.post {
+                if (isShowing()) {
+                    repositionWithMeasuredSize(composeContentWidth, composeContentHeight)
+                }
+            }
+        }
+    }
+
     private fun finalizePopupWindowDismiss() {
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
+        composeContentWidth = 0
+        composeContentHeight = 0
+        lastPlacedWidth = 0
+        lastPlacedHeight = 0
         val pw = popupWindow
         if (pw != null && pw.isShowing) {
             pw.dismiss()
@@ -432,6 +471,12 @@ open class DocumentationPopup {
         )
     }
 
+    private var lastSpacingDp = EDITOR_SPACING_DP
+    private var lastBelowExtraDp = 0f
+    private var lastAnchorX = 0
+    private var lastAnchorYTop = 0
+    private var lastAnchorYBottom = 0
+
     private fun positionPopup(
         anchor: View,
         anchorX: Int,
@@ -442,12 +487,21 @@ open class DocumentationPopup {
     ) {
         val ctx = context ?: return
         val pw = popupWindow ?: return
-        val container = hostContainer ?: return
+
+        this.lastAnchorX = anchorX
+        this.lastAnchorYTop = anchorYTop
+        this.lastAnchorYBottom = anchorYBottom
+        this.lastSpacingDp = spacingDp
+        this.lastBelowExtraDp = belowExtraDp
 
         val screenWidth = ctx.resources.displayMetrics.widthPixels
         val density = ctx.resources.displayMetrics.density
         val outerPaddingDp = PopupAnimationPolicy.OUTER_PADDING_DP.value
         val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, outerPaddingDp)
+
+        val visibleFrame = Rect()
+        anchor.getWindowVisibleDisplayFrame(visibleFrame)
+        val availableFrameH = if (visibleFrame.height() > 0) visibleFrame.height() else ctx.resources.displayMetrics.heightPixels
 
         val maxContentWidthPx = Math.min(
             ViewDisplayUtils.dpToPx(ctx, MAX_CONTENT_WIDTH_DP),
@@ -458,6 +512,9 @@ open class DocumentationPopup {
             maxContentWidthPx
         )
         val maxContentWidthDp = (maxContentWidthPx / density).dp
+        val maxScrollDp = MAX_SCROLL_HEIGHT_DP.coerceAtMost(
+            ((availableFrameH - outerPaddingPx * 2) / density - 64f).coerceAtLeast(72f)
+        ).dp
 
         val sigList = activeSignatureHelp?.signatures ?: emptyList()
         popupState = DocumentationPopupState(
@@ -471,7 +528,8 @@ open class DocumentationPopup {
             bodyMarkdown = bodyMarkdown,
             isAboveCursor = true,
             isVisible = true,
-            maxWidthDp = maxContentWidthDp
+            maxWidthDp = maxContentWidthDp,
+            maxScrollHeightDp = maxScrollDp
         )
 
         ensureComposeContent(anchor)
@@ -480,36 +538,66 @@ open class DocumentationPopup {
         val maxPopupWidthPx = maxContentWidthPx + outerPaddingPx * 2
         val minPopupWidthPx = minContentWidthPx + outerPaddingPx * 2
 
-        var popupWidth: Int
-        var popupHeight: Int
-        val cv = composeView
-        if (pw.isShowing && container.isAttachedToWindow && cv != null && cv.isAttachedToWindow) {
-            container.measure(
-                View.MeasureSpec.makeMeasureSpec(maxPopupWidthPx, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            if (container.measuredWidth > 0 && container.measuredHeight > 0) {
-                popupWidth = container.measuredWidth.coerceIn(minPopupWidthPx, maxPopupWidthPx)
-                container.measure(
-                    View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                )
-                popupHeight = container.measuredHeight
-            } else {
-                popupWidth = estimateFallbackWidthPx(ctx, minPopupWidthPx, maxPopupWidthPx)
-                popupHeight = estimateFallbackHeightPx(ctx, outerPaddingPx)
-            }
+        val initialWidth = if (pw.isShowing && composeContentWidth > 0) {
+            composeContentWidth
         } else {
-            // ComposeView before window attachment cannot resolve WindowRecomposer during measure().
-            popupWidth = estimateFallbackWidthPx(ctx, minPopupWidthPx, maxPopupWidthPx)
-            popupHeight = estimateFallbackHeightPx(ctx, outerPaddingPx)
+            estimateFallbackWidthPx(ctx, minPopupWidthPx, maxPopupWidthPx)
+        }
+        val initialHeight = if (pw.isShowing && composeContentHeight > 0) {
+            composeContentHeight
+        } else {
+            estimateFallbackHeightPx(ctx, outerPaddingPx)
         }
 
-        lastMeasuredWidth = popupWidth
-        lastMeasuredHeight = popupHeight
+        applyWindowPlacement(
+            anchor = anchor,
+            anchorX = anchorX,
+            anchorYTop = anchorYTop,
+            anchorYBottom = anchorYBottom,
+            spacingDp = spacingDp,
+            belowExtraDp = belowExtraDp,
+            popupWidth = initialWidth,
+            popupHeight = initialHeight,
+            showIfHidden = true
+        )
+    }
+
+    private fun repositionWithMeasuredSize(widthPx: Int, heightPx: Int) {
+        val anchor = activeAnchorView ?: return
+        if (!isShowing() || widthPx <= 0 || heightPx <= 0) return
+        applyWindowPlacement(
+            anchor = anchor,
+            anchorX = lastAnchorX,
+            anchorYTop = lastAnchorYTop,
+            anchorYBottom = lastAnchorYBottom,
+            spacingDp = lastSpacingDp,
+            belowExtraDp = lastBelowExtraDp,
+            popupWidth = widthPx,
+            popupHeight = heightPx,
+            showIfHidden = false
+        )
+    }
+
+    private fun applyWindowPlacement(
+        anchor: View,
+        anchorX: Int,
+        anchorYTop: Int,
+        anchorYBottom: Int,
+        spacingDp: Float,
+        belowExtraDp: Float,
+        popupWidth: Int,
+        popupHeight: Int,
+        showIfHidden: Boolean
+    ) {
+        val ctx = context ?: return
+        val pw = popupWindow ?: return
+        val screenWidth = ctx.resources.displayMetrics.widthPixels
+        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, PopupAnimationPolicy.OUTER_PADDING_DP.value)
 
         val visibleFrame = Rect()
         anchor.getWindowVisibleDisplayFrame(visibleFrame)
+        val frameTop = if (visibleFrame.height() > 0) visibleFrame.top else 0
+        val frameBottom = if (visibleFrame.height() > 0) visibleFrame.bottom else ctx.resources.displayMetrics.heightPixels
 
         val spacingPx = ViewDisplayUtils.dpToPx(ctx, spacingDp)
         val belowGapPx = if (belowExtraDp > 0f) ViewDisplayUtils.dpToPx(ctx, belowExtraDp) else spacingPx
@@ -518,20 +606,20 @@ open class DocumentationPopup {
 
         var isAboveCursor = true
         var y: Int
-        if (yAbove >= visibleFrame.top - outerPaddingPx) {
+        if (yAbove + outerPaddingPx >= frameTop) {
             y = yAbove
-        } else if (yBelow + popupHeight - outerPaddingPx <= visibleFrame.bottom) {
+        } else if (yBelow + popupHeight - outerPaddingPx <= frameBottom) {
             isAboveCursor = false
             y = yBelow
         } else {
-            y = Math.max(visibleFrame.top - outerPaddingPx, yAbove)
+            y = Math.max(frameTop - outerPaddingPx, yAbove)
         }
 
-        if (y + popupHeight - outerPaddingPx > visibleFrame.bottom) {
-            y = Math.max(visibleFrame.top - outerPaddingPx, visibleFrame.bottom - popupHeight + outerPaddingPx)
+        if (y + popupHeight - outerPaddingPx > frameBottom) {
+            y = Math.max(frameTop - outerPaddingPx, frameBottom - popupHeight + outerPaddingPx)
         }
-        if (y < visibleFrame.top - outerPaddingPx) {
-            y = visibleFrame.top - outerPaddingPx
+        if (y + outerPaddingPx < frameTop) {
+            y = frameTop - outerPaddingPx
         }
 
         val marginPx = ViewDisplayUtils.dpToPx(ctx, SCREEN_EDGE_MARGIN_DP)
@@ -549,12 +637,17 @@ open class DocumentationPopup {
 
         lastPopupX = x
         lastPopupY = y
-        pw.width = popupWidth
-        pw.height = popupHeight
+        lastPlacedWidth = popupWidth
+        lastPlacedHeight = popupHeight
 
         if (pw.isShowing) {
-            pw.update(x, y, popupWidth, popupHeight)
-        } else {
+            val targetW = if (composeContentWidth > 0) composeContentWidth else popupWidth
+            val targetH = if (composeContentHeight > 0) composeContentHeight else popupHeight
+            pw.update(x, y, targetW, targetH)
+        } else if (showIfHidden) {
+            // Start in WRAP_CONTENT on initial showAtLocation; handleComposeSizeChanged locks exact px next.
+            pw.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            pw.height = ViewGroup.LayoutParams.WRAP_CONTENT
             pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
         }
     }

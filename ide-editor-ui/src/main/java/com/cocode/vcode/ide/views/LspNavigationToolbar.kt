@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.views
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.core.lsp.LspCallback
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge
 import com.cocode.vcode.ide.core.lsp.SymbolExtractor
@@ -64,8 +66,12 @@ open class LspNavigationToolbar {
     private var probeGeneration = 0
     private var currentOffset = -1
     private var logicallyVisible = false
-    private var lastMeasuredWidth = 0
-    private var lastMeasuredHeight = 0
+    private var lastPopupX = 0
+    private var lastPopupY = 0
+    private var composeContentWidth = 0
+    private var composeContentHeight = 0
+    private var lastPlacedWidth = 0
+    private var lastPlacedHeight = 0
 
     private val forcedExitDismissRunnable = Runnable {
         if (!logicallyVisible) {
@@ -95,25 +101,8 @@ open class LspNavigationToolbar {
         }
         this.composeView = cv
 
-        val container = owner.createPopupHostContainer(context, cv)
+        val container = owner.createPopupHostContainer(context, cv, matchParentWidth = false)
         this.hostContainer = container
-
-        cv.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            val measuredW = r - l
-            val measuredH = b - t
-            if (isVisible() && measuredW > 0 && measuredH > 0) {
-                val outerPx = ViewDisplayUtils.dpToPx(context, PopupAnimationPolicy.OUTER_PADDING_DP.value)
-                val targetW = measuredW + outerPx * 2
-                val targetH = measuredH + outerPx * 2
-                if (Math.abs(targetW - lastMeasuredWidth) > 2 || Math.abs(targetH - lastMeasuredHeight) > 2) {
-                    mainHandler.post {
-                        if (isVisible()) {
-                            updatePosition()
-                        }
-                    }
-                }
-            }
-        }
 
         val pw = PopupWindow(
             container,
@@ -132,6 +121,10 @@ open class LspNavigationToolbar {
             mainHandler.removeCallbacks(forcedExitDismissRunnable)
             logicallyVisible = false
             currentOffset = -1
+            composeContentWidth = 0
+            composeContentHeight = 0
+            lastPlacedWidth = 0
+            lastPlacedHeight = 0
             clearCachedResults()
             toolbarState = toolbarState.copy(isVisible = false)
             owner.onDismiss()
@@ -422,6 +415,32 @@ open class LspNavigationToolbar {
         }
     }
 
+    open fun getLastPopupX(): Int = lastPopupX
+
+    open fun getLastPopupY(): Int = lastPopupY
+
+    open fun getPopupWindowWidth(): Int =
+        if (isVisible()) ComposePopupViewTreeOwner.resolveWindowSize(popupWindow, composeView, hostContainer, horizontal = true) else 0
+
+    open fun getPopupWindowHeight(): Int =
+        if (isVisible()) ComposePopupViewTreeOwner.resolveWindowSize(popupWindow, composeView, hostContainer, horizontal = false) else 0
+
+    open fun getComposeContentWidth(): Int = if (isVisible()) composeContentWidth else 0
+
+    open fun getComposeContentHeight(): Int = if (isVisible()) composeContentHeight else 0
+
+    open fun isClippedRight(): Boolean {
+        val cw = getComposeContentWidth()
+        val pwW = getPopupWindowWidth()
+        return cw > 0 && pwW > 0 && cw > pwW
+    }
+
+    open fun isClippedBottom(): Boolean {
+        val ch = getComposeContentHeight()
+        val pwH = getPopupWindowHeight()
+        return ch > 0 && pwH > 0 && ch > pwH
+    }
+
     private fun ensureComposeContent(anchor: View) {
         val cv = composeView ?: return
         viewTreeOwner?.attach(cv, anchor)
@@ -434,6 +453,9 @@ open class LspNavigationToolbar {
                         state = toolbarState,
                         animationsEnabled = animate,
                         onActionClick = { action -> performAction(action) },
+                        onContentSizeChanged = { widthPx, heightPx ->
+                            handleComposeSizeChanged(widthPx, heightPx)
+                        },
                         onExitAnimationComplete = {
                             if (!logicallyVisible) {
                                 finalizePopupWindowDismiss()
@@ -445,8 +467,32 @@ open class LspNavigationToolbar {
         }
     }
 
+    private fun handleComposeSizeChanged(widthPx: Int, heightPx: Int) {
+        if (widthPx <= 0 || heightPx <= 0) return
+        composeContentWidth = widthPx
+        composeContentHeight = heightPx
+        if (!isVisible()) return
+        val curWinW = getPopupWindowWidth()
+        val curWinH = getPopupWindowHeight()
+        if (Math.abs(widthPx - lastPlacedWidth) > 1 ||
+            Math.abs(heightPx - lastPlacedHeight) > 1 ||
+            (curWinW > 0 && Math.abs(widthPx - curWinW) > 1) ||
+            (curWinH > 0 && Math.abs(heightPx - curWinH) > 1)
+        ) {
+            mainHandler.post {
+                if (isVisible()) {
+                    applyWindowPlacement(composeContentWidth, composeContentHeight, showIfHidden = false)
+                }
+            }
+        }
+    }
+
     private fun finalizePopupWindowDismiss() {
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
+        composeContentWidth = 0
+        composeContentHeight = 0
+        lastPlacedWidth = 0
+        lastPlacedHeight = 0
         val pw = popupWindow
         if (pw != null && pw.isShowing) {
             pw.dismiss()
@@ -456,8 +502,6 @@ open class LspNavigationToolbar {
 
     private fun updatePosition() {
         val ctx = context ?: return
-        val pw = popupWindow ?: return
-        val container = hostContainer ?: return
         val ed = editor ?: return
         if (!logicallyVisible || currentOffset == -1) return
 
@@ -472,44 +516,52 @@ open class LspNavigationToolbar {
             return
         }
 
-        ensureComposeContent(ed)
-        viewTreeOwner?.onShow()
-
         val density = ctx.resources.displayMetrics.density
         val screenW = ctx.resources.displayMetrics.widthPixels
-        val screenH = ctx.resources.displayMetrics.heightPixels
-        val outerPaddingDp = PopupAnimationPolicy.OUTER_PADDING_DP.value
-        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, outerPaddingDp)
+        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, PopupAnimationPolicy.OUTER_PADDING_DP.value)
         val maxWidth = ctx.resources.getDimensionPixelSize(R.dimen.dialog_max_width)
         val maxAllowedContentWidth = Math.min((screenW * 0.92f).toInt(), maxWidth)
         val maxAllowedPopupWidth = maxAllowedContentWidth + outerPaddingPx * 2
+        val maxWidthDp = (maxAllowedContentWidth / density).dp
 
-        var popupWidth: Int
-        var popupHeight: Int
-        val cv = composeView
-        if (pw.isShowing && container.isAttachedToWindow && cv != null && cv.isAttachedToWindow) {
-            container.measure(
-                View.MeasureSpec.makeMeasureSpec(maxAllowedPopupWidth, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            if (container.measuredWidth > 0 && container.measuredHeight > 0) {
-                popupWidth = container.measuredWidth.coerceAtMost(maxAllowedPopupWidth)
-                popupHeight = container.measuredHeight
-            } else {
-                popupWidth = estimateFallbackWidthPx(ctx, outerPaddingPx, maxAllowedPopupWidth)
-                popupHeight = ViewDisplayUtils.dpToPx(ctx, BUTTON_HEIGHT_DP) + outerPaddingPx * 2
-            }
-        } else {
-            popupWidth = estimateFallbackWidthPx(ctx, outerPaddingPx, maxAllowedPopupWidth)
-            popupHeight = ViewDisplayUtils.dpToPx(ctx, BUTTON_HEIGHT_DP) + outerPaddingPx * 2
+        if (toolbarState.maxWidthDp != maxWidthDp) {
+            toolbarState = toolbarState.copy(maxWidthDp = maxWidthDp)
         }
 
-        lastMeasuredWidth = popupWidth
-        lastMeasuredHeight = popupHeight
+        ensureComposeContent(ed)
+        viewTreeOwner?.onShow()
+
+        val initialWidth = if (popupWindow?.isShowing == true && composeContentWidth > 0) {
+            composeContentWidth
+        } else {
+            estimateFallbackWidthPx(ctx, outerPaddingPx, maxAllowedPopupWidth)
+        }
+        val initialHeight = if (popupWindow?.isShowing == true && composeContentHeight > 0) {
+            composeContentHeight
+        } else {
+            ViewDisplayUtils.dpToPx(ctx, BUTTON_HEIGHT_DP + SURFACE_BORDER_TOTAL_DP) + outerPaddingPx * 2
+        }
+
+        applyWindowPlacement(initialWidth, initialHeight, showIfHidden = true)
+    }
+
+    private fun applyWindowPlacement(popupWidth: Int, popupHeight: Int, showIfHidden: Boolean) {
+        val ctx = context ?: return
+        val pw = popupWindow ?: return
+        val ed = editor ?: return
+        if (!logicallyVisible || currentOffset == -1) return
+
+        val density = ctx.resources.displayMetrics.density
+        val screenW = ctx.resources.displayMetrics.widthPixels
+        val outerPaddingPx = ViewDisplayUtils.dpToPx(ctx, PopupAnimationPolicy.OUTER_PADDING_DP.value)
+        val visibleFrame = Rect()
+        ed.getWindowVisibleDisplayFrame(visibleFrame)
+        val frameTop = if (visibleFrame.height() > 0) visibleFrame.top else 0
+        val frameBottom = if (visibleFrame.height() > 0) visibleFrame.bottom else ctx.resources.displayMetrics.heightPixels
 
         val margin = (0.2f * density).toInt()
         val graceH = (24f * density).toInt()
-        val graceV = (16f * density).toInt()
+        val graceV = (8f * density).toInt()
 
         val coords = ed.getCursorScreenCoords(currentOffset)
         val anchorX = coords[0]
@@ -521,7 +573,7 @@ open class LspNavigationToolbar {
             x = graceH - outerPaddingPx
         }
         if (x + popupWidth - outerPaddingPx > screenW - graceH) {
-            x = screenW - popupWidth - graceH + outerPaddingPx
+            x = Math.max(graceH - outerPaddingPx, screenW - popupWidth - graceH + outerPaddingPx)
         }
 
         val yAbove = anchorYTop - popupHeight - margin + outerPaddingPx
@@ -529,29 +581,39 @@ open class LspNavigationToolbar {
 
         var isAboveCursor = true
         var y: Int
-        if (yAbove >= graceV - outerPaddingPx) {
+        if (yAbove + outerPaddingPx >= frameTop + graceV) {
             y = yAbove
-        } else if (yBelow + popupHeight - outerPaddingPx <= screenH - graceV) {
+        } else if (yBelow + popupHeight - outerPaddingPx <= frameBottom - graceV) {
             isAboveCursor = false
             y = yBelow
         } else {
             y = yAbove
         }
 
-        if (y + outerPaddingPx < graceV) y = graceV - outerPaddingPx
-        if (y + popupHeight - outerPaddingPx > screenH - graceV) {
-            y = screenH - popupHeight - graceV + outerPaddingPx
+        if (y + outerPaddingPx < frameTop + graceV) {
+            y = frameTop + graceV - outerPaddingPx
+        }
+        if (y + popupHeight - outerPaddingPx > frameBottom - graceV) {
+            y = Math.max(frameTop + graceV - outerPaddingPx, frameBottom - popupHeight - graceV + outerPaddingPx)
         }
 
         if (toolbarState.isAboveCursor != isAboveCursor) {
             toolbarState = toolbarState.copy(isAboveCursor = isAboveCursor)
         }
 
-        pw.width = popupWidth
-        pw.height = popupHeight
+        lastPopupX = x
+        lastPopupY = y
+        lastPlacedWidth = popupWidth
+        lastPlacedHeight = popupHeight
+
         if (pw.isShowing) {
-            pw.update(x, y, popupWidth, popupHeight)
-        } else {
+            val targetW = if (composeContentWidth > 0) composeContentWidth else popupWidth
+            val targetH = if (composeContentHeight > 0) composeContentHeight else popupHeight
+            pw.update(x, y, targetW, targetH)
+        } else if (showIfHidden) {
+            // Start in WRAP_CONTENT on initial showAtLocation; handleComposeSizeChanged locks exact px next.
+            pw.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            pw.height = ViewGroup.LayoutParams.WRAP_CONTENT
             pw.showAtLocation(ed, Gravity.NO_GRAVITY, x, y)
         }
     }
@@ -564,12 +626,13 @@ open class LspNavigationToolbar {
             toolbarState.showHover
         ).count { it }.coerceAtLeast(1)
         val dividersDp = (visibleCount - 1).coerceAtLeast(0) * 1f
-        val contentW = ViewDisplayUtils.dpToPx(ctx, visibleCount * BUTTON_WIDTH_DP + dividersDp)
+        val contentW = ViewDisplayUtils.dpToPx(ctx, visibleCount * BUTTON_WIDTH_DP + dividersDp + SURFACE_BORDER_TOTAL_DP)
         return (contentW + outerPaddingPx * 2).coerceAtMost(maxPopupW)
     }
 
     companion object {
         private const val BUTTON_WIDTH_DP = 42f
         private const val BUTTON_HEIGHT_DP = 38f
+        private const val SURFACE_BORDER_TOTAL_DP = 2f
     }
 }

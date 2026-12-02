@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ fun LspNavigationToolbarContent(
     state: LspNavigationToolbarState,
     animationsEnabled: Boolean,
     onActionClick: (String) -> Unit,
+    onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null,
     onExitAnimationComplete: () -> Unit = {}
 ) {
     val colors = VCodeTheme.colors
@@ -71,10 +73,13 @@ fun LspNavigationToolbarContent(
         isAboveCursor = state.isAboveCursor,
         animationsEnabled = animationsEnabled,
         shape = PILL_SHAPE,
+        onContentSizeChanged = onContentSizeChanged,
         onExitAnimationComplete = onExitAnimationComplete
     ) {
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .widthIn(max = state.maxWidthDp)
+                .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically
         ) {
             visibleActions.forEachIndexed { index, spec ->

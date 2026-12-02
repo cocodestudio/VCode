@@ -498,6 +498,43 @@ public final class JsTypeInference {
             String merged = mergeBranchTypes(inferred);
             if (merged != null) return merged;
         }
+
+        // 3. Check top-level logical AND `a && b` (boolean when every resolved branch is boolean)
+        curr = start;
+        depth = 0;
+        slices.clear();
+        sliceStart = start;
+        while (curr < end) {
+            byte t = stream.types[curr];
+            char c = source.charAt(stream.tokenStart[curr]);
+            if (t == TokenStream.TK_PUNCT && (c == '(' || c == '[' || c == '{')) {
+                depth++;
+            } else if (t == TokenStream.TK_PUNCT && (c == ')' || c == ']' || c == '}')) {
+                if (depth > 0) depth--;
+            } else if (depth == 0 && t == TokenStream.TK_OPERATOR) {
+                String op = getWord(source, stream, curr);
+                int nextRaw = skipToken(stream, curr);
+                boolean isDoubleAmp = "&&".equals(op)
+                        || ("&".equals(op) && nextRaw < end && source.charAt(stream.tokenStart[nextRaw]) == '&');
+                if (isDoubleAmp) {
+                    int afterOp = "&".equals(op) ? skipToken(stream, nextRaw) : nextRaw;
+                    slices.add(new int[]{sliceStart, curr});
+                    sliceStart = afterOp;
+                    curr = afterOp;
+                    continue;
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        if (!slices.isEmpty()) {
+            slices.add(new int[]{sliceStart, end});
+            java.util.List<String> inferred = new java.util.ArrayList<>(slices.size());
+            for (int[] slice : slices) {
+                inferred.add(inferFromTokens(source, stream, slice[0], slice[1], tree, scopeTree, varTypeMap));
+            }
+            String merged = mergeBranchTypes(inferred);
+            if ("@BOOLEAN".equals(merged)) return "@BOOLEAN";
+        }
         return null;
     }
 
@@ -536,6 +573,25 @@ public final class JsTypeInference {
                     if ("===".equals(op) || "!==".equals(op) || "==".equals(op) || "!=".equals(op)
                             || "<=".equals(op) || ">=".equals(op)) {
                         hasRelational = true;
+                    } else if ("=".equals(op)) {
+                        // JsLexer emits each '=' as its own operator token, so collapse '==' and '==='.
+                        int nextTok = skipToken(stream, curr);
+                        if (nextTok < end && stream.types[nextTok] == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[nextTok]) == '=') {
+                            hasRelational = true;
+                            while (nextTok < end && stream.types[nextTok] == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[nextTok]) == '=') {
+                                curr = nextTok;
+                                nextTok = skipToken(stream, curr);
+                            }
+                        }
+                    } else if ("!".equals(op)) {
+                        int nextTok = skipToken(stream, curr);
+                        if (nextTok < end && stream.types[nextTok] == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[nextTok]) == '=') {
+                            hasRelational = true;
+                            while (nextTok < end && stream.types[nextTok] == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[nextTok]) == '=') {
+                                curr = nextTok;
+                                nextTok = skipToken(stream, curr);
+                            }
+                        }
                     } else if ("<".equals(op)) {
                         int nextTok = skipToken(stream, curr);
                         if (nextTok >= end || stream.types[nextTok] != TokenStream.TK_OPERATOR || source.charAt(stream.tokenStart[nextTok]) != '<') {
@@ -652,6 +708,9 @@ public final class JsTypeInference {
             return "@ARRAY_OF_STRING";
         } else if (next < end && (stream.types[next] == TokenStream.TK_IDENTIFIER || stream.types[next] == TokenStream.TK_KEYWORD)) {
             String firstWord = getWord(source, stream, next);
+            if ("true".equals(firstWord) || "false".equals(firstWord)) {
+                return "@ARRAY_OF_BOOLEAN";
+            }
             if ("Promise".equals(firstWord)) {
                 int dotTok = skipWs(stream, skipToken(stream, next), end);
                 if (dotTok < end && stream.types[dotTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[dotTok]) == '.') {

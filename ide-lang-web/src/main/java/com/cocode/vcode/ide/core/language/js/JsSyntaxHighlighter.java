@@ -548,9 +548,9 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                 }
                 if (isKeyword(lineStr, i, j)) {
                     if (isBoolean(lineStr, i, j)) {
-                        tokens.add(new HighlightToken(lineIndex, i, j, colorBoolean, false));
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorBoolean, HighlightToken.TYPE_BOOLEAN, false, false, 0, null));
                     } else {
-                        tokens.add(new HighlightToken(lineIndex, i, j, colorKeyword, false));
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorKeyword, HighlightToken.TYPE_KEYWORD, false, false, 0, null));
                     }
                     lastTokenType = isRegexAllowedAfterKeyword(lineStr, i, j) ? 0 : 1;
                 } else {

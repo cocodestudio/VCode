@@ -183,12 +183,12 @@ public class JsonSyntaxHighlighter extends SyntaxHighlighter {
                 int wlen = j - i;
                 if (wlen == 4) {
                     if (match(lineStr, i, j, "true")) {
-                        tokens.add(new HighlightToken(lineIndex, i, j, colorBoolean, false));
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorBoolean, HighlightToken.TYPE_BOOLEAN, false, false, 0, null));
                     } else if (match(lineStr, i, j, "null")) {
-                        tokens.add(new HighlightToken(lineIndex, i, j, colorNull, false));
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorNull, HighlightToken.TYPE_KEYWORD, false, false, 0, null));
                     }
                 } else if (wlen == 5 && match(lineStr, i, j, "false")) {
-                    tokens.add(new HighlightToken(lineIndex, i, j, colorBoolean, false));
+                    tokens.add(new HighlightToken(lineIndex, i, j, colorBoolean, HighlightToken.TYPE_BOOLEAN, false, false, 0, null));
                 }
                 i = j;
                 continue;

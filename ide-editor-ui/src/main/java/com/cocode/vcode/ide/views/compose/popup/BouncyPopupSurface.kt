@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -38,6 +39,7 @@ fun BouncyPopupSurface(
     animationsEnabled: Boolean,
     shape: Shape = RoundedCornerShape(10.dp),
     modifier: Modifier = Modifier,
+    onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null,
     onExitAnimationComplete: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
@@ -118,8 +120,14 @@ fun BouncyPopupSurface(
         }
     }
 
+    val containerModifier = if (onContentSizeChanged != null) {
+        modifier.onSizeChanged { size -> onContentSizeChanged(size.width, size.height) }
+    } else {
+        modifier
+    }
+
     Box(
-        modifier = modifier
+        modifier = containerModifier
             .padding(PopupAnimationPolicy.OUTER_PADDING_DP)
             .graphicsLayer {
                 scaleX = scale.value
