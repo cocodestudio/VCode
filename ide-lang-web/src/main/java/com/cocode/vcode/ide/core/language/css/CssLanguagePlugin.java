@@ -35,6 +35,7 @@ public final class CssLanguagePlugin implements LanguagePlugin {
             .setDefinitionProvider(true)
             .setReferencesProvider(true)
             .setFormattingProvider(true)
+            .setRangeFormattingProvider(true)
             .setHoverProvider(true)
             .setDocumentSymbolProvider(true)
             .setFoldingRangeProvider(true)

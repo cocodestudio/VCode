@@ -299,7 +299,7 @@ public class JsonLspServerTest {
     @Test
     public void testFormattingCleansTrailingCommaAndIndents() {
         String uri = "file:///workspace/messy.json";
-        String content = "{\"a\":1, \"b\":[2,3]}";
+        String content = "{\"a\":1, \"b\":[2,3], \"description\":\"long enough to wrap beyond eighty columns in formatter\",}";
         server.didOpen(new TextDocumentItem(uri, "json", 1, content));
 
         List<TextEdit> edits = server.formatting(new DocumentFormattingParams(uri, null), null);

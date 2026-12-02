@@ -34,6 +34,7 @@ public final class JsonLanguagePlugin implements LanguagePlugin {
             .setDocumentSymbolProvider(true)
             .setCodeActionProvider(true)
             .setFormattingProvider(true)
+            .setRangeFormattingProvider(true)
             .setFoldingRangeProvider(true)
             .build();
 
