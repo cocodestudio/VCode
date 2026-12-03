@@ -262,4 +262,15 @@ public class CodeEditorLayout extends LinearLayout {
         super.onAttachedToWindow();
         post(this::syncLineNumberView);
     }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (selectionToolbar != null) {
+            selectionToolbar.hideImmediate();
+        }
+        if (lspNavigationToolbar != null) {
+            lspNavigationToolbar.hideImmediate();
+        }
+        super.onDetachedFromWindow();
+    }
 }

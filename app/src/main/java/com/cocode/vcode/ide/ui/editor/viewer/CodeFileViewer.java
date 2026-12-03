@@ -385,7 +385,7 @@ public class CodeFileViewer implements IFileViewer {
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
         if (editorLayout != null && editorLayout.getSelectionToolbar() != null) {
-            editorLayout.getSelectionToolbar().hide();
+            editorLayout.getSelectionToolbar().hideImmediate();
         }
         if (editorLayout != null && editorLayout.getLspNavigationToolbar() != null) {
             editorLayout.getLspNavigationToolbar().hide();
@@ -397,7 +397,7 @@ public class CodeFileViewer implements IFileViewer {
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
         if (editorLayout != null && editorLayout.getSelectionToolbar() != null) {
-            editorLayout.getSelectionToolbar().hide();
+            editorLayout.getSelectionToolbar().hideImmediate();
         }
         if (editorLayout != null && editorLayout.getLspNavigationToolbar() != null) {
             editorLayout.getLspNavigationToolbar().hide();
