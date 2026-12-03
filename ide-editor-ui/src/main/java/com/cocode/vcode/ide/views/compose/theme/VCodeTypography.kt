@@ -43,8 +43,12 @@ data class VCodeTypography(
             )
         }
 
+        @Volatile
+        private var cached: VCodeTypography? = null
+
         fun fromContext(context: Context?): VCodeTypography {
             if (context == null) return Fallback
+            cached?.let { return it }
             // Warm FontManager's shared Typeface cache for Java/Canvas views alongside Compose.
             runCatching {
                 FontManager.getInstance().getCodeFont(context)
@@ -54,7 +58,7 @@ data class VCodeTypography(
 
             val codeFamily = loadCodeFontFamily(assets)
             val uiFamily = loadUiFontFamily(assets)
-            return create(codeFamily, uiFamily)
+            return create(codeFamily, uiFamily).also { cached = it }
         }
 
         private fun loadCodeFontFamily(assets: AssetManager): FontFamily {

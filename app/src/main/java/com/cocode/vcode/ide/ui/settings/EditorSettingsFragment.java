@@ -1,6 +1,5 @@
 package com.cocode.vcode.ide.ui.settings;
 
-import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -98,8 +97,12 @@ public class EditorSettingsFragment extends Fragment {
     private void setupListeners() {
         binding.btnBack.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
 
-        binding.opCodeFormatter.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), FormatterSettingsActivity.class)));
+        binding.opCodeFormatter.setOnClickListener(v -> {
+            if (requireActivity() instanceof SettingsActivity) {
+                ((SettingsActivity) requireActivity()).navigateToCategory(
+                        FormatterSettingsFragment.newInstance());
+            }
+        });
 
         binding.opShowLineNumbers.setOnClickListener(_view ->
                 binding.switchLineNumbers.setChecked(!binding.switchLineNumbers.isChecked()));
