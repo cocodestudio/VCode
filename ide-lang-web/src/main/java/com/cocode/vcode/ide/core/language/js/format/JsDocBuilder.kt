@@ -316,7 +316,7 @@ object JsDocBuilder {
         parts.add(text("${decl.kind} "))
         val declDocs = decl.declarations.map { d ->
             val p = ArrayList<Doc>()
-            p.add(text(d.id))
+            p.add(text(formatBindingPattern(d.id, options)))
             if (d.definite) p.add(text("!"))
             if (d.typeAnnotation != null) p.add(text(": ${normalizeTypeText(d.typeAnnotation)}"))
             if (d.init != null) {
@@ -360,7 +360,7 @@ object JsDocBuilder {
         val paramDocs = params.map { p ->
             val sb = ArrayList<Doc>()
             if (p.isRest) sb.add(text("..."))
-            sb.add(text(p.nameOrPattern))
+            sb.add(text(formatBindingPattern(p.nameOrPattern, options)))
             if (p.optional) sb.add(text("?"))
             if (p.typeAnnotation != null) sb.add(text(": ${normalizeTypeText(p.typeAnnotation)}"))
             if (p.defaultValue != null) {
@@ -685,9 +685,13 @@ object JsDocBuilder {
                     }
                     when {
                         p.kind == "method" || p.kind == "get" || p.kind == "set" -> {
-                            val prefix = if (p.kind == "method") Doc.EMPTY else text("${p.kind} ")
+                            val prefixStr = buildString {
+                                if (p.isAsync) append("async ")
+                                if (p.kind == "get" || p.kind == "set") append("${p.kind} ")
+                                if (p.isGenerator) append("*")
+                            }
                             concat(
-                                prefix,
+                                if (prefixStr.isEmpty()) Doc.EMPTY else text(prefixStr),
                                 keyDoc,
                                 buildParamsGroup(p.methodParams ?: emptyList(), source, options),
                                 if (p.methodReturnType != null) text(": ${p.methodReturnType}") else Doc.EMPTY,
@@ -725,8 +729,79 @@ object JsDocBuilder {
         val edge = if (options.bracketSpacing) line else softline
         return group(
             concat(text("{"), indent(concat(edge, concat(inner))), edge, text("}")),
-            shouldBreak = hasComments
+            shouldBreak = hasComments || obj.isMultiline
         )
+    }
+
+    private fun formatBindingPattern(raw: String, options: FormatterOptions): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return raw
+        val sb = StringBuilder(trimmed.length + 8)
+        var i = 0
+        val len = trimmed.length
+        while (i < len) {
+            val c = trimmed[i]
+            if (c == '"' || c == '\'' || c == '`') {
+                sb.append(c)
+                i++
+                while (i < len) {
+                    val sc = trimmed[i]
+                    sb.append(sc)
+                    if (sc == '\\' && i + 1 < len) {
+                        i++
+                        sb.append(trimmed[i])
+                    } else if (sc == c) {
+                        i++
+                        break
+                    }
+                    i++
+                }
+                continue
+            }
+            if (c.isWhitespace()) {
+                while (i < len && trimmed[i].isWhitespace()) i++
+                continue
+            }
+            when (c) {
+                '{' -> {
+                    sb.append('{')
+                    val nextNonWs = nextNonWsChar(trimmed, i + 1)
+                    if (options.bracketSpacing && nextNonWs != '}' && nextNonWs != null) {
+                        sb.append(' ')
+                    }
+                }
+                '}' -> {
+                    val prevNonWs = if (sb.isNotEmpty()) sb[sb.length - 1] else '\u0000'
+                    if (options.bracketSpacing && prevNonWs != '{' && prevNonWs != ' ') {
+                        sb.append(' ')
+                    }
+                    sb.append('}')
+                }
+                ',' -> sb.append(", ")
+                ':' -> sb.append(": ")
+                '=' -> sb.append(" = ")
+                '.' -> {
+                    if (i + 2 < len && trimmed[i + 1] == '.' && trimmed[i + 2] == '.') {
+                        sb.append("...")
+                        i += 2
+                    } else {
+                        sb.append(c)
+                    }
+                }
+                else -> sb.append(c)
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun nextNonWsChar(s: String, start: Int): Char? {
+        var i = start
+        while (i < s.length) {
+            if (!s[i].isWhitespace()) return s[i]
+            i++
+        }
+        return null
     }
 
     private fun determineObjectQuoteMode(obj: ObjectExpr, options: FormatterOptions): QuoteProps {

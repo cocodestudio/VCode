@@ -354,14 +354,17 @@ object JsFormatParser {
         val methodBody: BlockStmt?,
         start: Int,
         end: Int,
-        hasBlankLineBefore: Boolean = false
+        hasBlankLineBefore: Boolean = false,
+        val isAsync: Boolean = false,
+        val isGenerator: Boolean = false
     ) : BaseNode(start, end, hasBlankLineBefore)
 
     class ObjectExpr(
         val properties: List<ObjectProp>,
         val danglingComments: MutableList<JsFormatLexer.Comment> = ArrayList(),
         start: Int,
-        end: Int
+        end: Int,
+        val isMultiline: Boolean = false
     ) : BaseNode(start, end), Expr
 
     class SpreadExpr(val argument: Expr, start: Int, end: Int) : BaseNode(start, end), Expr
@@ -1489,6 +1492,7 @@ object JsFormatParser {
         private fun parseObjectLiteral(): ObjectExpr {
             val open = expect(TokType.PUNCT, "{")
             val props = ArrayList<ObjectProp>()
+            val firstHadNewline = !check(TokType.PUNCT, "}") && peek().hasNewlineBefore
             while (!check(TokType.PUNCT, "}") && peek().type != TokType.EOF && !hasErrors) {
                 val pStart = peek().start
                 val blankBefore = peek().blankLinesBefore > 0
@@ -1499,8 +1503,18 @@ object JsFormatParser {
                     continue
                 }
 
+                var isAsync = false
+                if (check(TokType.KEYWORD, "async") &&
+                    peek(1).text != ":" && peek(1).text != "," && peek(1).text != "}" && peek(1).text != "("
+                ) {
+                    isAsync = true
+                    advance()
+                }
+                val isGen = match(TokType.PUNCT, "*")
+
                 var kind = "init"
-                if ((check(TokType.KEYWORD, "get") || check(TokType.KEYWORD, "set")) &&
+                if (!isAsync && !isGen &&
+                    (check(TokType.KEYWORD, "get") || check(TokType.KEYWORD, "set")) &&
                     peek(1).text != ":" && peek(1).text != "," && peek(1).text != "}" && peek(1).text != "("
                 ) {
                     kind = advance().text
@@ -1523,7 +1537,7 @@ object JsFormatParser {
                     val params = parseParamList()
                     val ret = if (match(TokType.PUNCT, ":")) parseTypeText() else null
                     val body = parseBlock()
-                    props.add(ObjectProp(false, computed, false, kind, keyStr, keyExpr, null, params, ret, body, pStart, body.end, blankBefore))
+                    props.add(ObjectProp(false, computed, false, kind, keyStr, keyExpr, null, params, ret, body, pStart, body.end, blankBefore, isAsync, isGen))
                 } else if (match(TokType.PUNCT, ":")) {
                     val valExpr = parseAssignmentExpr()
                     props.add(ObjectProp(false, computed, false, "init", keyStr, keyExpr, valExpr, null, null, null, pStart, valExpr.end, blankBefore))
@@ -1536,7 +1550,7 @@ object JsFormatParser {
                 if (!match(TokType.PUNCT, ",")) break
             }
             val close = expect(TokType.PUNCT, "}")
-            return ObjectExpr(props, ArrayList(), open.start, close.end)
+            return ObjectExpr(props, ArrayList(), open.start, close.end, isMultiline = props.isNotEmpty() && firstHadNewline)
         }
 
         private fun parseFuncExpr(isAsync: Boolean): FuncExpr {
