@@ -29,6 +29,7 @@ public class SelectionToolbar {
     private final ClipboardManager clipboardManager;
     private CodeEditText editor;
     private PopupWindow moreMenuPopup;
+    private CustomPopupMenu moreMenu;
 
     public SelectionToolbar(Context context) {
         this.context = context;
@@ -143,6 +144,10 @@ public class SelectionToolbar {
     }
 
     public void dismissMoreMenu() {
+        if (moreMenu != null) {
+            moreMenu.dismissImmediate();
+            moreMenu = null;
+        }
         if (moreMenuPopup != null) {
             if (moreMenuPopup.isShowing()) {
                 moreMenuPopup.dismiss();
@@ -152,11 +157,16 @@ public class SelectionToolbar {
     }
 
     boolean isMoreMenuShowing() {
-        return moreMenuPopup != null && moreMenuPopup.isShowing();
+        return (moreMenu != null && moreMenu.isShowing())
+                || (moreMenuPopup != null && moreMenuPopup.isShowing());
     }
 
     PopupWindow getMoreMenuPopup() {
         return moreMenuPopup;
+    }
+
+    CustomPopupMenu getMoreMenu() {
+        return moreMenu;
     }
 
     /**
@@ -296,7 +306,10 @@ public class SelectionToolbar {
             popup.setTokenView(editor);
         }
         popup.setAlignRight(true);
-        popup.setOnDismissListener(() -> moreMenuPopup = null);
+        popup.setOnDismissListener(() -> {
+            moreMenuPopup = null;
+            moreMenu = null;
+        });
 
         // Group 1: Copy Line Up / Down
         popup.addItem(R.drawable.ic_copy, context.getString(R.string.vcode_cmd_copy_line_up), () -> {
@@ -346,6 +359,7 @@ public class SelectionToolbar {
             });
         }
 
+        this.moreMenu = popup;
         this.moreMenuPopup = popup.getPopupWindow();
         popup.show();
     }

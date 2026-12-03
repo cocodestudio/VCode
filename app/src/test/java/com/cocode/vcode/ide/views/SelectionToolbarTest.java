@@ -206,6 +206,7 @@ public class SelectionToolbarTest {
         toolbar.show();
         View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertTrue(toolbar.isMoreMenuShowing());
 
         toolbar.hide();
@@ -221,18 +222,12 @@ public class SelectionToolbarTest {
         toolbar.show();
         View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertTrue(toolbar.isMoreMenuShowing());
 
-        android.widget.PopupWindow popup = toolbar.getMoreMenuPopup();
-        assertNotNull(popup);
-        View popupView = popup.getContentView();
-        assertNotNull(popupView);
-
-        android.view.ViewGroup container = popupView.findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
-        assertNotNull(container);
-        View copyLineDownItem = container.getChildAt(1);
-        assertNotNull(copyLineDownItem);
-        copyLineDownItem.performClick();
+        CustomPopupMenu menu = toolbar.getMoreMenu();
+        assertNotNull(menu);
+        assertTrue(menu.performItemClick(1));
 
         assertEquals("line 1\nline 1\nline 2", editor.getText().toString());
         assertFalse(toolbar.isMoreMenuShowing());
@@ -247,16 +242,12 @@ public class SelectionToolbarTest {
         toolbar.show();
         View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertTrue(toolbar.isMoreMenuShowing());
 
-        android.widget.PopupWindow popup = toolbar.getMoreMenuPopup();
-        assertNotNull(popup);
-        android.view.ViewGroup container = popup.getContentView().findViewById(com.cocode.vcode.ide.editor.ui.R.id.popup_container);
-        assertNotNull(container);
-
-        View commentItem = container.getChildAt(container.getChildCount() - 1);
-        assertNotNull(commentItem);
-        commentItem.performClick();
+        CustomPopupMenu menu = toolbar.getMoreMenu();
+        assertNotNull(menu);
+        assertTrue(menu.performItemClick(menu.getEntryCount() - 1));
 
         assertEquals("// const a = 1;", editor.getText().toString());
         assertFalse(toolbar.isMoreMenuShowing());
@@ -271,17 +262,15 @@ public class SelectionToolbarTest {
         toolbar.show();
         View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertTrue(toolbar.isMoreMenuShowing());
 
+        CustomPopupMenu menu = toolbar.getMoreMenu();
+        assertNotNull(menu);
         android.widget.PopupWindow popup = toolbar.getMoreMenuPopup();
         assertNotNull(popup);
-        View popupView = popup.getContentView();
-        assertTrue(popupView instanceof com.google.android.material.card.MaterialCardView);
-        com.google.android.material.card.MaterialCardView popupCard = (com.google.android.material.card.MaterialCardView) popupView;
-
-        int expectedColor = androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface);
-        assertNotNull(popupCard.getCardBackgroundColor());
-        assertEquals(expectedColor, popupCard.getCardBackgroundColor().getDefaultColor());
+        assertEquals(0f, popup.getElevation(), 0.01f);
+        assertEquals(0, popup.getAnimationStyle());
     }
 
     @Test
@@ -292,23 +281,24 @@ public class SelectionToolbarTest {
         toolbar.show();
         View btnMore = toolbar.findViewById(com.cocode.vcode.ide.editor.ui.R.id.btnMore);
         btnMore.performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         assertTrue(toolbar.isMoreMenuShowing());
 
+        CustomPopupMenu menu = toolbar.getMoreMenu();
+        assertNotNull(menu);
         android.widget.PopupWindow popup = toolbar.getMoreMenuPopup();
         assertNotNull(popup);
 
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        int maxAllowedWidth = (int) (screenWidth * 0.92f);
+        int outerPaddingTotal = Math.round(6f * context.getResources().getDisplayMetrics().density) * 2;
+        int maxAllowedWidth = (int) (screenWidth * 0.92f) + outerPaddingTotal;
+        int windowWidth = menu.getPopupWindowWidth();
 
-        // Width must be substantially smaller than full width / maxAllowedWidth, fitting content (~200dp)
-        assertTrue("Popup width (" + popup.getWidth() + ") should be less than max allowed width (" + maxAllowedWidth + ")",
-                popup.getWidth() < maxAllowedWidth);
-        assertTrue("Popup width should be greater than 0", popup.getWidth() > 0);
-
-        // Check card elevation is 0 to avoid M3 blue surface tint
-        View popupView = popup.getContentView();
-        assertTrue(popupView instanceof com.google.android.material.card.MaterialCardView);
-        com.google.android.material.card.MaterialCardView popupCard = (com.google.android.material.card.MaterialCardView) popupView;
-        assertEquals(0f, popupCard.getCardElevation(), 0.01f);
+        assertTrue("Popup width (" + windowWidth + ") should be <= max allowed width (" + maxAllowedWidth + ")",
+                windowWidth <= maxAllowedWidth);
+        assertTrue("Popup width should be greater than 0", windowWidth > 0);
+        assertEquals(7, menu.getEntryCount());
+        assertFalse(menu.isClippedRight());
+        assertFalse(menu.isClippedBottom());
     }
 }

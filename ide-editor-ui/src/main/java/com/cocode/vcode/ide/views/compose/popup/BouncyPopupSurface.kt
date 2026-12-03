@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,6 +40,7 @@ fun BouncyPopupSurface(
     animationsEnabled: Boolean,
     shape: Shape = RoundedCornerShape(10.dp),
     modifier: Modifier = Modifier,
+    backgroundColor: Color? = null,
     onContentSizeChanged: ((widthPx: Int, heightPx: Int) -> Unit)? = null,
     onExitAnimationComplete: () -> Unit = {},
     content: @Composable () -> Unit
@@ -146,7 +148,7 @@ fun BouncyPopupSurface(
                 spotColor = PopupAnimationPolicy.SPOT_SHADOW
             ),
             shape = shape,
-            color = colors.popupBackground,
+            color = backgroundColor ?: colors.popupBackground,
             border = BorderStroke(1.dp, colors.popupBorder),
             shadowElevation = 0.dp,
             content = content
