@@ -2597,6 +2597,11 @@ public class JsParser {
 
         boolean inAlias = false;
 
+        boolean isRest = false;
+
+        int elemIndex = 0;
+
+        StringBuilder excludedKeys = new StringBuilder();
 
         while (i < stream.length) {
 
@@ -2604,8 +2609,17 @@ public class JsParser {
 
             if (i >= stream.length) break;
 
-
             byte t = stream.types[i];
+
+            int off = stream.tokenStart[i];
+            if (off + 2 < source.length() && source.charAt(off) == '.' && source.charAt(off + 1) == '.' && source.charAt(off + 2) == '.') {
+                int targetOff = off + 3;
+                while (i < stream.length && stream.tokenStart[i] < targetOff) {
+                    i = skipToken(stream, i);
+                }
+                isRest = true;
+                continue;
+            }
 
             if (t == TokenStream.TK_PUNCT) {
 
@@ -2618,10 +2632,21 @@ public class JsParser {
                         int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
 
                         if (emitType == JsSyntaxTree.N_VAR_DECL) tree.nodeExtra[dNode] = flag;
+                        if (isRest) tree.nodeExtra[dNode] |= JsSyntaxTree.FLAG_REST;
 
                         if (openChar == '{') {
-                            String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
-                            tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                            if (isRest) {
+                                tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_REST:" + excludedKeys;
+                            } else {
+                                String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
+                                tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                                if (excludedKeys.length() > 0) excludedKeys.append(',');
+                                excludedKeys.append(propName);
+                            }
+                        } else if (openChar == '[') {
+                            tree.nodeTypeAnn[dNode] = isRest
+                                    ? "@ARRAY_REST:" + elemIndex + ":"
+                                    : "@ARRAY_DESTRUCTURE:" + elemIndex + ":";
                         }
 
                     }
@@ -2650,6 +2675,8 @@ public class JsParser {
 
                     inAlias = false;
 
+                    isRest = false;
+
                     i = parseDestructuredVars(source, stream, tree, i, parent, flag, c, nestedClose, emitType, nextPrefix);
 
                     continue;
@@ -2665,10 +2692,21 @@ public class JsParser {
                         int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
 
                         if (emitType == JsSyntaxTree.N_VAR_DECL) tree.nodeExtra[dNode] = flag;
+                        if (isRest) tree.nodeExtra[dNode] |= JsSyntaxTree.FLAG_REST;
 
                         if (openChar == '{') {
-                            String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
-                            tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                            if (isRest) {
+                                tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_REST:" + excludedKeys;
+                            } else {
+                                String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
+                                tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                                if (excludedKeys.length() > 0) excludedKeys.append(',');
+                                excludedKeys.append(propName);
+                            }
+                        } else if (openChar == '[') {
+                            tree.nodeTypeAnn[dNode] = isRest
+                                    ? "@ARRAY_REST:" + elemIndex + ":"
+                                    : "@ARRAY_DESTRUCTURE:" + elemIndex + ":";
                         }
 
                         propName = null;
@@ -2677,21 +2715,28 @@ public class JsParser {
 
                     }
 
+                    if (openChar == '[') elemIndex++;
                     inAlias = false;
+                    isRest = false;
 
                 }
 
             } else if (t == TokenStream.TK_OPERATOR && source.charAt(stream.tokenStart[i]) == '=') {
 
+                int dNode = 0;
                 if (localName != null) {
 
-                    int dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
+                    dNode = tree.addNode(emitType, pendingNodeStart, getOffset(stream, source, skipToken(stream, i)), parent, localName);
 
                     if (emitType == JsSyntaxTree.N_VAR_DECL) tree.nodeExtra[dNode] = flag;
 
                     if (openChar == '{') {
                         String fullProp = (propPrefix != null && !propPrefix.isEmpty()) ? propPrefix + propName : propName;
                         tree.nodeTypeAnn[dNode] = "@DESTRUCTURE_PROP:" + fullProp;
+                        if (excludedKeys.length() > 0) excludedKeys.append(',');
+                        excludedKeys.append(propName);
+                    } else if (openChar == '[') {
+                        tree.nodeTypeAnn[dNode] = "@ARRAY_DESTRUCTURE:" + elemIndex + ":";
                     }
 
                     propName = null;
@@ -2701,8 +2746,10 @@ public class JsParser {
                 }
 
                 inAlias = false;
+                isRest = false;
 
                 i = skipToken(stream, i);
+                int defStart = skipWhitespaceAndComments(stream, i);
 
                 int depth = 0;
 
@@ -2732,6 +2779,13 @@ public class JsParser {
 
                     i = skipToken(stream, i);
 
+                }
+
+                if (dNode > 0 && defStart < i && tree.nodeTypeAnn[dNode] != null) {
+                    String defType = inferBaseType(source, stream, defStart, i, tree, null);
+                    if (defType != null && !defType.isEmpty() && !"@ANY".equals(defType)) {
+                        tree.nodeTypeAnn[dNode] = tree.nodeTypeAnn[dNode] + "|" + defType;
+                    }
                 }
 
                 continue;

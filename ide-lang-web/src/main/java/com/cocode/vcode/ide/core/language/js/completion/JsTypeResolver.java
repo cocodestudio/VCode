@@ -61,8 +61,13 @@ public final class JsTypeResolver {
                     int pNode = cachedTree.nodeParent[declNodeId];
                     if (pNode > 0 && pNode < cachedTree.nodeCount && cachedTree.nodeType[pNode] == JsSyntaxTree.N_PARAM
                             && ("{destructure}".equals(cachedTree.nodeName[pNode]) || "[destructure]".equals(cachedTree.nodeName[pNode]))) {
+                        String ownAnn = cachedTree.nodeTypeAnn[declNodeId];
+                        if (ownAnn != null && !ownAnn.isEmpty()
+                                && !ownAnn.startsWith("@DESTRUCTURE_PROP:") && !ownAnn.startsWith("@DESTRUCTURE_INDEX:")) {
+                            return ownAnn;
+                        }
                         targetParamId = pNode;
-                        destructureAnn = cachedTree.nodeTypeAnn[declNodeId];
+                        destructureAnn = ownAnn;
                         if (destructureAnn == null) destructureAnn = "@DESTRUCTURE_PROP:" + paramName;
                     }
 
@@ -107,6 +112,10 @@ public final class JsTypeResolver {
                     }
 
                     if (resolvedBase != null) {
+                        if (destructureAnn != null) {
+                            String normBase = JsTypeGuardAndAstResolver.normalizeTypeScriptType(resolvedBase);
+                            if (normBase != null) resolvedBase = normBase;
+                        }
                         return unwrapDestructuredCallbackType(resolvedBase, destructureAnn, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
                     }
                 }
@@ -638,10 +647,15 @@ public final class JsTypeResolver {
         if (parentId <= 0 || parentId >= tree.nodeCount || !"{destructure}".equals(tree.nodeName[parentId])) return null;
 
         String typeAnn = tree.nodeTypeAnn[declNodeId];
-        String propPath = (typeAnn != null && typeAnn.startsWith("@DESTRUCTURE_PROP:"))
-                ? typeAnn.substring(18) : tree.nodeName[declNodeId];
-        if (propPath == null || propPath.isEmpty()) return null;
+        String defaultFallbackType = null;
+        if (typeAnn != null && typeAnn.contains("|")) {
+            int pipe = typeAnn.indexOf('|');
+            defaultFallbackType = typeAnn.substring(pipe + 1).trim();
+            typeAnn = typeAnn.substring(0, pipe).trim();
+        }
 
+        String rhsType = null;
+        int rhsTypeNode = 0;
         int child = tree.nodeChild[parentId];
         int rhsNode = 0;
         int childLoop = 0;
@@ -652,16 +666,21 @@ public final class JsTypeResolver {
             }
             child = tree.nodeSibling[child];
         }
-        if (rhsNode <= 0 || rhsNode >= tree.nodeCount) return null;
-
-        String rhsType = null;
-        int rhsTypeNode = 0;
-        if (tree.nodeType[rhsNode] == JsSyntaxTree.N_OBJECT_LITERAL) {
+        if (rhsNode <= 0 || rhsNode >= tree.nodeCount) {
+            if (tree.nodeTypeAnn[parentId] != null && !tree.nodeTypeAnn[parentId].isEmpty()) {
+                rhsType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(tree.nodeTypeAnn[parentId]);
+            } else {
+                return defaultFallbackType;
+            }
+        } else if (tree.nodeType[rhsNode] == JsSyntaxTree.N_OBJECT_LITERAL) {
             rhsType = "@INLINE_SHAPE_NODE:" + rhsNode;
             rhsTypeNode = rhsNode;
         } else {
+            if (tree.nodeTypeAnn[rhsNode] != null && !tree.nodeTypeAnn[rhsNode].isEmpty()) {
+                rhsType = tree.nodeTypeAnn[rhsNode];
+            }
             String rhsExpr = tree.nodeName[rhsNode];
-            if (rhsExpr != null && !rhsExpr.isEmpty()) {
+            if (rhsType == null && rhsExpr != null && !rhsExpr.isEmpty()) {
                 String[] segments = rhsExpr.split("\\.");
                 if (segments.length > 0) {
                     String base = segments[0].trim();
@@ -687,7 +706,12 @@ public final class JsTypeResolver {
                                 rhsType = "@INLINE_SHAPE_NODE:" + objLit;
                                 rhsTypeNode = objLit;
                             } else {
-                                rhsType = tree.nodeTypeAnn[baseDeclId];
+                                int nt = tree.nodeType[baseDeclId];
+                                if (nt == JsSyntaxTree.N_INTERFACE || nt == JsSyntaxTree.N_CLASS_DECL || nt == JsSyntaxTree.N_TYPE_ALIAS) {
+                                    rhsType = tree.nodeName[baseDeclId];
+                                } else {
+                                    rhsType = tree.nodeTypeAnn[baseDeclId];
+                                }
                                 rhsTypeNode = baseDeclId;
                             }
                         }
@@ -710,8 +734,69 @@ public final class JsTypeResolver {
                     }
                 }
             }
+            if ((rhsType == null || "@ANY".equals(rhsType)) && rhsExpr != null && !rhsExpr.isEmpty()) {
+                String exprInferred = JsTypeInference.inferFromText(rhsExpr, tree, scopeTree, null);
+                if (exprInferred != null && !"@ANY".equals(exprInferred)) {
+                    rhsType = exprInferred;
+                }
+            }
         }
-        if (rhsType == null) return null;
+        if (rhsType == null) return defaultFallbackType;
+
+        if (typeAnn != null && typeAnn.startsWith("@ARRAY_DESTRUCTURE:")) {
+            int idx = 0;
+            try {
+                String raw = typeAnn.substring(19);
+                int c = raw.indexOf(':');
+                idx = Integer.parseInt(c >= 0 ? raw.substring(0, c) : raw);
+            } catch (NumberFormatException ignored) {
+            }
+            String elem = extractTupleIndexType(JsTypeGuardAndAstResolver.normalizeTypeScriptType(rhsType), idx);
+            if ((elem == null || "@ANY".equals(elem)) && defaultFallbackType != null) elem = defaultFallbackType;
+            if (elem != null && !"@ANY".equals(elem)) {
+                tree.nodeTypeAnn[declNodeId] = elem;
+                return elem;
+            }
+            return defaultFallbackType;
+        }
+        if (typeAnn != null && typeAnn.startsWith("@ARRAY_REST:")) {
+            String normRhs = JsTypeGuardAndAstResolver.normalizeTypeScriptType(rhsType);
+            String res = (normRhs != null && (normRhs.startsWith("@ARRAY") || normRhs.startsWith("@TUPLE_OF_TS:")))
+                    ? normRhs : "@ARRAY";
+            tree.nodeTypeAnn[declNodeId] = res;
+            return res;
+        }
+        if (typeAnn != null && typeAnn.startsWith("@DESTRUCTURE_REST:")) {
+            String excludedCsv = typeAnn.substring(18);
+            java.util.Set<String> excluded = new java.util.HashSet<>();
+            for (String k : excludedCsv.split(",")) {
+                String tk = k.trim();
+                if (!tk.isEmpty()) excluded.add(tk);
+            }
+            String[] keys = null;
+            if (rhsTypeNode > 0 && tree.shapeTable.containsKey(rhsTypeNode)) {
+                keys = tree.shapeTable.get(rhsTypeNode);
+            } else if (rhsType.startsWith("@INLINE_SHAPE:")) {
+                keys = rhsType.substring(14).split(",");
+            }
+            if (keys != null) {
+                java.util.List<String> remaining = new java.util.ArrayList<>();
+                for (String k : keys) {
+                    String tk = k != null ? k.trim() : "";
+                    if (!tk.isEmpty() && !excluded.contains(tk)) remaining.add(tk);
+                }
+                if (!remaining.isEmpty()) {
+                    String restShape = "@INLINE_SHAPE:" + String.join(",", remaining);
+                    tree.nodeTypeAnn[declNodeId] = restShape;
+                    return restShape;
+                }
+            }
+            return "@OBJECT";
+        }
+
+        String propPath = (typeAnn != null && typeAnn.startsWith("@DESTRUCTURE_PROP:"))
+                ? typeAnn.substring(18) : tree.nodeName[declNodeId];
+        if (propPath == null || propPath.isEmpty()) return defaultFallbackType;
 
         String currentResolvedType = rhsType;
         int currentNode = rhsTypeNode;
@@ -721,6 +806,10 @@ public final class JsTypeResolver {
             StepResult step = stepResolvedType(tree, currentResolvedType, currentNode, propName, propName, dotPos, currentFile);
             currentResolvedType = step.type;
             currentNode = step.nodeId;
+        }
+
+        if ((currentResolvedType == null || "@ANY".equals(currentResolvedType)) && defaultFallbackType != null) {
+            currentResolvedType = defaultFallbackType;
         }
 
         if (currentResolvedType != null) {
