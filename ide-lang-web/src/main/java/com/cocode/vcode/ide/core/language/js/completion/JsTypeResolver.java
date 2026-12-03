@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.language.js.completion;
 
+import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
@@ -524,6 +525,18 @@ public final class JsTypeResolver {
             int funcNodeId,
             @Nullable File currentFile) {
         if (funcNodeId <= 0 || funcNodeId >= tree.nodeCount) return null;
+        if (tree.nodeType[funcNodeId] == JsSyntaxTree.N_VAR_DECL) {
+            int child = tree.nodeChild[funcNodeId];
+            int guard = 0;
+            while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+                int ct = tree.nodeType[child];
+                if (ct == JsSyntaxTree.N_ARROW_FUNC || ct == JsSyntaxTree.N_FUNC_DECL) {
+                    funcNodeId = child;
+                    break;
+                }
+                child = tree.nodeSibling[child];
+            }
+        }
         String directAnn = tree.nodeTypeAnn[funcNodeId];
         String retType = null;
         if (directAnn != null && !directAnn.isEmpty()) {
@@ -1380,6 +1393,40 @@ public final class JsTypeResolver {
         return null;
     }
 
+    @Nullable
+    public static String extractJsDocParamType(
+            @Nullable String text,
+            @Nullable JsSyntaxTree tree,
+            int paramNodeId,
+            @Nullable String paramName) {
+        if (text == null || tree == null || paramNodeId <= 0 || paramNodeId >= tree.nodeCount
+                || paramName == null || paramName.isEmpty()) {
+            return null;
+        }
+        int cur = tree.nodeParent[paramNodeId];
+        int guard = 0;
+        while (cur > 0 && cur < tree.nodeCount && ++guard <= 16) {
+            int nt = tree.nodeType[cur];
+            if (nt == JsSyntaxTree.N_FUNC_DECL || nt == JsSyntaxTree.N_ARROW_FUNC || nt == JsSyntaxTree.N_METHOD) {
+                int declOffset = tree.nodeStart[cur];
+                int parent = tree.nodeParent[cur];
+                if (parent > 0 && parent < tree.nodeCount && (tree.nodeType[parent] == JsSyntaxTree.N_VAR_DECL || tree.nodeType[parent] == JsSyntaxTree.N_EXPORT)) {
+                    declOffset = tree.nodeStart[parent];
+                }
+                DocCommentParser.DocCommentInfo doc = DocCommentParser.extractDoc(text, declOffset);
+                if (doc != null && doc.paramTypes != null) {
+                    String pType = doc.paramTypes.get(paramName);
+                    if (pType != null && !pType.trim().isEmpty()) {
+                        return JsTypeGuardAndAstResolver.normalizeTypeScriptType(pType.trim());
+                    }
+                }
+                return null;
+            }
+            cur = tree.nodeParent[cur];
+        }
+        return null;
+    }
+
     public static void inferVariableType(
             String text,
             int afterDeclEnd,
@@ -1423,6 +1470,11 @@ public final class JsTypeResolver {
                 int iterStart = p;
                 while (p < maxEnd && JsChainResolver.isWordChar(text.charAt(p))) p++;
                 if (p > iterStart) varTypeMap.put(varName, "@ELEMENT_OF:" + text.substring(iterStart, p));
+            } else {
+                String assignedType = inferSubsequentAssignmentType(text, afterDeclEnd, varName, scanLimit, cachedTree, cachedScopeTree, varTypeMap);
+                if (assignedType != null) {
+                    storeInferredVarType(varTypeMap, varName, assignedType);
+                }
             }
             return;
         }
@@ -1452,15 +1504,7 @@ public final class JsTypeResolver {
         }
 
         if (inferred != null) {
-            if (inferred.startsWith("@ARRAY_OF_") || inferred.startsWith("@TUPLE_OF_")
-                    || inferred.startsWith("@UNION_TYPES:") || inferred.startsWith("@PROMISE")
-                    || inferred.startsWith("@REQUIRE:") || inferred.startsWith("@REQUIRE_PROP:")
-                    || inferred.startsWith("@IMPORT:") || inferred.startsWith("@INLINE_")
-                    || !inferred.startsWith("@")) {
-                varTypeMap.put(varName, inferred);
-            } else {
-                varTypeMap.put(varName, inferred.substring(1).toLowerCase());
-            }
+            storeInferredVarType(varTypeMap, varName, inferred);
         } else if (snippet.startsWith("new ")) {
             String afterNew = snippet.substring(4).trim();
             int paren = afterNew.indexOf('(');
@@ -1478,6 +1522,46 @@ public final class JsTypeResolver {
         } else if (snippet.startsWith("getComputedStyle(") || snippet.startsWith("window.getComputedStyle(")) {
             varTypeMap.put(varName, "css_style_decl");
         }
+    }
+
+    private static void storeInferredVarType(@NonNull ConcurrentHashMap<String, String> varTypeMap, String varName, String inferred) {
+        if (inferred.startsWith("@ARRAY_OF_") || inferred.startsWith("@TUPLE_OF_")
+                || inferred.startsWith("@UNION_TYPES:") || inferred.startsWith("@PROMISE")
+                || inferred.startsWith("@REQUIRE:") || inferred.startsWith("@REQUIRE_PROP:")
+                || inferred.startsWith("@IMPORT:") || inferred.startsWith("@INLINE_")
+                || !inferred.startsWith("@")) {
+            varTypeMap.put(varName, inferred);
+        } else {
+            varTypeMap.put(varName, inferred.substring(1).toLowerCase());
+        }
+    }
+
+    @Nullable
+    private static String inferSubsequentAssignmentType(
+            String text,
+            int afterDeclEnd,
+            String varName,
+            int scanLimit,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull ConcurrentHashMap<String, String> varTypeMap) {
+        int searchEnd = Math.min(afterDeclEnd + 1500, scanLimit);
+        if (afterDeclEnd >= searchEnd) return null;
+        String window = text.substring(afterDeclEnd, searchEnd);
+        Matcher m = Pattern.compile("(?<![.\\w$])" + Pattern.quote(varName) + "\\s*=\\s*([^=;\n][^;\n]*)").matcher(window);
+        while (m.find()) {
+            int eqIdx = window.indexOf('=', m.start());
+            if (eqIdx > 0 && (window.charAt(eqIdx - 1) == '!' || window.charAt(eqIdx - 1) == '<' || window.charAt(eqIdx - 1) == '>')) {
+                continue;
+            }
+            String rhs = m.group(1).trim();
+            if (rhs.isEmpty() || rhs.startsWith(">")) continue;
+            String inferred = JsTypeInference.inferFromText(rhs, cachedTree, cachedScopeTree, varTypeMap);
+            if (inferred != null && !"@ANY".equals(inferred)) {
+                return inferred;
+            }
+        }
+        return null;
     }
 
     private static int findDeclarationInitializerEquals(String text, int start, int maxEnd) {

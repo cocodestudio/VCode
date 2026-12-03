@@ -1,7 +1,9 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
+import com.cocode.vcode.ide.core.language.js.completion.JsTypeGuardAndAstResolver;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -139,6 +141,10 @@ public final class JsTypeInference {
         }
 
         // 6. Global built-in calls and runtime functions
+        String assignShape = inferObjectAssignShape(source, stream, start, end, tree, scopeTree, varTypeMap);
+        if (assignShape != null) {
+            return assignShape;
+        }
         String builtinType = JsBuiltinReturnInference.checkBuiltinCalls(source, stream, start, end);
         if (builtinType != null) {
             return builtinType;
@@ -180,7 +186,7 @@ public final class JsTypeInference {
 
         // Object literal: `{...}`
         if (firstType == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[start]) == '{') {
-            return "@OBJECT";
+            return inferObjectLiteralShape(source, stream, start, end, tree, scopeTree, varTypeMap);
         }
 
         // 8. Chained HOF & method calls: e.g. `users.filter(...).map(u => u.name)`, `str.toUpperCase()`
@@ -558,7 +564,8 @@ public final class JsTypeInference {
                     if (depth > 0) depth--;
                 }
             } else if (depth == 0 && (t == TokenStream.TK_KEYWORD || t == TokenStream.TK_IDENTIFIER)) {
-                if ("as".equals(getWord(source, stream, curr))) {
+                String w = getWord(source, stream, curr);
+                if ("as".equals(w) || "satisfies".equals(w)) {
                     lastAsTok = curr;
                 }
             }
@@ -570,6 +577,28 @@ public final class JsTypeInference {
             if (afterAs < end) {
                 String castType = getWord(source, stream, afterAs);
                 int afterType = skipWs(stream, skipToken(stream, afterAs), end);
+                if (afterType < end && "<".equals(getWord(source, stream, afterType))) {
+                    int typeStartOffset = stream.tokenStart[afterAs];
+                    int angleDepth = 0;
+                    int scan = afterType;
+                    int typeEndOffset = skipToken(stream, afterAs);
+                    while (scan < end) {
+                        String tokText = getWord(source, stream, scan);
+                        if ("<".equals(tokText)) angleDepth++;
+                        else if (">".equals(tokText)) {
+                            angleDepth--;
+                            if (angleDepth == 0) {
+                                typeEndOffset = skipToken(stream, scan);
+                                break;
+                            }
+                        }
+                        scan = skipToken(stream, scan);
+                    }
+                    if (typeEndOffset > typeStartOffset) {
+                        return JsTypeGuardAndAstResolver.normalizeTypeScriptType(
+                                source.substring(typeStartOffset, typeEndOffset).trim());
+                    }
+                }
                 boolean isArray = false;
                 if (afterType < end && source.charAt(stream.tokenStart[afterType]) == '[') {
                     isArray = true;
@@ -1107,6 +1136,10 @@ public final class JsTypeInference {
                     if (ann != null && !ann.isEmpty()) {
                         return normalizeToInternalType(ann);
                     }
+                    int childObj = findChildObjectLiteralNode(tree, declNodeId);
+                    if (childObj > 0) {
+                        return "@INLINE_SHAPE_NODE:" + childObj;
+                    }
                 }
             }
         }
@@ -1118,11 +1151,293 @@ public final class JsTypeInference {
                     if (ann != null && !ann.isEmpty()) {
                         return normalizeToInternalType(ann);
                     }
+                    int childObj = findChildObjectLiteralNode(tree, i);
+                    if (childObj > 0) {
+                        return "@INLINE_SHAPE_NODE:" + childObj;
+                    }
                 }
             }
         }
 
         return null;
+    }
+
+    private static int findChildObjectLiteralNode(JsSyntaxTree tree, int nodeId) {
+        if (tree == null || nodeId <= 0 || nodeId >= tree.nodeCount) return 0;
+        int child = tree.nodeChild[nodeId];
+        int guard = 0;
+        while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+            if (tree.nodeType[child] == JsSyntaxTree.N_OBJECT_LITERAL) {
+                return child;
+            }
+            child = tree.nodeSibling[child];
+        }
+        return 0;
+    }
+
+    private static String inferObjectAssignShape(
+            String source,
+            TokenStream stream,
+            int start,
+            int end,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree,
+            Map<String, String> varTypeMap) {
+        if (start >= end || !"Object".equals(getWord(source, stream, start))) return null;
+        int dotTok = skipWs(stream, skipToken(stream, start), end);
+        if (dotTok >= end || stream.types[dotTok] != TokenStream.TK_PUNCT || source.charAt(stream.tokenStart[dotTok]) != '.') {
+            return null;
+        }
+        int methodTok = skipWs(stream, skipToken(stream, dotTok), end);
+        if (methodTok >= end || !"assign".equals(getWord(source, stream, methodTok))) {
+            return null;
+        }
+        int openP = skipWs(stream, skipToken(stream, methodTok), end);
+        if (openP >= end || stream.types[openP] != TokenStream.TK_PUNCT || source.charAt(stream.tokenStart[openP]) != '(') {
+            return null;
+        }
+        int closeP = findMatchingParen(source, stream, openP, end);
+        if (closeP == -1) return null;
+        int afterClose = skipWs(stream, skipToken(stream, closeP), end);
+        if (afterClose < end) return null;
+
+        Map<String, String> merged = new LinkedHashMap<>();
+        int curr = skipWs(stream, skipToken(stream, openP), closeP);
+        int argStart = curr;
+        int depth = 0;
+        while (curr <= closeP) {
+            boolean atComma = false;
+            if (curr < closeP && stream.types[curr] == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[curr]);
+                if (c == '(' || c == '[' || c == '{') depth++;
+                else if (c == ')' || c == ']' || c == '}') depth--;
+                else if (c == ',' && depth == 0) atComma = true;
+            }
+            if (atComma || curr == closeP) {
+                if (argStart < curr) {
+                    String argType = inferFromTokens(source, stream, argStart, curr, tree, scopeTree, varTypeMap);
+                    if (argType != null) {
+                        collectPropertiesIntoShape(argType, tree, merged);
+                    }
+                }
+                argStart = skipWs(stream, skipToken(stream, curr), closeP);
+            }
+            if (curr == closeP) break;
+            curr = skipToken(stream, curr);
+        }
+        return merged.isEmpty() ? "@OBJECT" : formatInlineTsObject(merged);
+    }
+
+    private static String inferObjectLiteralShape(
+            String source,
+            TokenStream stream,
+            int start,
+            int end,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree,
+            Map<String, String> varTypeMap) {
+        Map<String, String> props = new LinkedHashMap<>();
+        int curr = skipToken(stream, start);
+        int depth = 1;
+        while (curr < end && depth > 0) {
+            curr = skipWs(stream, curr, end);
+            if (curr >= end) break;
+            byte t = stream.types[curr];
+            if (t == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[curr]);
+                if (c == '{') {
+                    depth++;
+                    curr = skipToken(stream, curr);
+                    continue;
+                }
+                if (c == '}') {
+                    depth--;
+                    curr = skipToken(stream, curr);
+                    continue;
+                }
+                if (c == ',' && depth == 1) {
+                    curr = skipToken(stream, curr);
+                    continue;
+                }
+            }
+            if (depth != 1) {
+                curr = skipToken(stream, curr);
+                continue;
+            }
+
+            // Spread property: `...expr` (tokenized either as single `...` or three `.` tokens)
+            if ("...".equals(getWord(source, stream, curr))) {
+                int exprStart = skipWs(stream, skipToken(stream, curr), end);
+                int exprEnd = findTopLevelEntryEnd(source, stream, exprStart, end);
+                if (exprStart < exprEnd) {
+                    String spreadType = inferFromTokens(source, stream, exprStart, exprEnd, tree, scopeTree, varTypeMap);
+                    if (spreadType != null) {
+                        collectPropertiesIntoShape(spreadType, tree, props);
+                    }
+                }
+                curr = exprEnd;
+                continue;
+            }
+            if (source.charAt(stream.tokenStart[curr]) == '.') {
+                int d2 = skipToken(stream, curr);
+                int d3 = d2 < end ? skipToken(stream, d2) : end;
+                if (d2 < end && d3 < end
+                        && source.charAt(stream.tokenStart[d2]) == '.'
+                        && source.charAt(stream.tokenStart[d3]) == '.') {
+                    int exprStart = skipWs(stream, skipToken(stream, d3), end);
+                    int exprEnd = findTopLevelEntryEnd(source, stream, exprStart, end);
+                    if (exprStart < exprEnd) {
+                        String spreadType = inferFromTokens(source, stream, exprStart, exprEnd, tree, scopeTree, varTypeMap);
+                        if (spreadType != null) {
+                            collectPropertiesIntoShape(spreadType, tree, props);
+                        }
+                    }
+                    curr = exprEnd;
+                    continue;
+                }
+            }
+
+            // Named or shorthand property at top level of `{ ... }`
+            if (t == TokenStream.TK_IDENTIFIER || t == TokenStream.TK_KEYWORD || t == TokenStream.TK_STRING) {
+                String key = getWord(source, stream, curr);
+                if (t == TokenStream.TK_STRING && key.length() >= 2) {
+                    key = key.substring(1, key.length() - 1);
+                }
+                int afterKey = skipWs(stream, skipToken(stream, curr), end);
+                if (afterKey < end && stream.types[afterKey] == TokenStream.TK_PUNCT) {
+                    char nextCh = source.charAt(stream.tokenStart[afterKey]);
+                    if (nextCh == ':') {
+                        int valStart = skipWs(stream, skipToken(stream, afterKey), end);
+                        int valEnd = findTopLevelEntryEnd(source, stream, valStart, end);
+                        String valType = valStart < valEnd
+                                ? inferFromTokens(source, stream, valStart, valEnd, tree, scopeTree, varTypeMap)
+                                : null;
+                        props.put(key, valType != null && !valType.isEmpty() ? valType : "@ANY");
+                        curr = valEnd;
+                        continue;
+                    } else if (nextCh == ',' || nextCh == '}') {
+                        String shorthandType = resolveIdentifierType(key, tree, scopeTree, varTypeMap);
+                        props.put(key, shorthandType != null && !shorthandType.isEmpty() ? shorthandType : "@ANY");
+                        curr = afterKey;
+                        continue;
+                    } else if (nextCh == '(') {
+                        int closeP = findMatchingParen(source, stream, afterKey, end);
+                        if (closeP != -1) {
+                            props.put(key, "@FUNCTION");
+                            curr = findTopLevelEntryEnd(source, stream, skipToken(stream, closeP), end);
+                            continue;
+                        }
+                    }
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        return props.isEmpty() ? "@OBJECT" : formatInlineTsObject(props);
+    }
+
+    private static int findTopLevelEntryEnd(String source, TokenStream stream, int start, int limit) {
+        int curr = start;
+        int dBrace = 0;
+        int dParen = 0;
+        int dBracket = 0;
+        while (curr < limit) {
+            if (stream.types[curr] == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[curr]);
+                if (c == '{') dBrace++;
+                else if (c == '}') {
+                    if (dBrace == 0 && dParen == 0 && dBracket == 0) return curr;
+                    if (dBrace > 0) dBrace--;
+                } else if (c == '(') dParen++;
+                else if (c == ')') {
+                    if (dParen > 0) dParen--;
+                } else if (c == '[') dBracket++;
+                else if (c == ']') {
+                    if (dBracket > 0) dBracket--;
+                } else if (c == ',' && dBrace == 0 && dParen == 0 && dBracket == 0) {
+                    return curr;
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        return limit;
+    }
+
+    private static void collectPropertiesIntoShape(String typeTag, JsSyntaxTree tree, Map<String, String> out) {
+        if (typeTag == null || typeTag.isEmpty()) return;
+        if (typeTag.startsWith("@INLINE_TS_OBJECT:")) {
+            out.putAll(JsTypeGuardAndAstResolver.extractObjectTypePropertyMap(typeTag.substring(18)));
+            return;
+        }
+        if (typeTag.startsWith("@INLINE_SHAPE:")) {
+            for (String k : typeTag.substring(14).split(",")) {
+                String trimmed = k.trim();
+                if (!trimmed.isEmpty()) out.put(trimmed, "@ANY");
+            }
+            return;
+        }
+        if (typeTag.startsWith("@INLINE_SHAPE_NODE:") && tree != null) {
+            try {
+                int nodeId = Integer.parseInt(typeTag.substring(19));
+                int child = (nodeId > 0 && nodeId < tree.nodeCount) ? tree.nodeChild[nodeId] : 0;
+                int guard = 0;
+                while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+                    int nt = tree.nodeType[child];
+                    String nm = tree.nodeName[child];
+                    if (nm != null && !nm.isEmpty() && (nt == JsSyntaxTree.N_PROPERTY || nt == JsSyntaxTree.N_METHOD || nt == JsSyntaxTree.N_IDENTIFIER)) {
+                        String ann = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[child] : null;
+                        if (ann != null && !ann.isEmpty()) {
+                            out.put(nm, ann);
+                        } else {
+                            int nestedObj = findChildObjectLiteralNode(tree, child);
+                            if (nestedObj > 0) {
+                                out.put(nm, "@INLINE_SHAPE_NODE:" + nestedObj);
+                            } else {
+                                out.put(nm, nt == JsSyntaxTree.N_METHOD ? "@FUNCTION" : "@ANY");
+                            }
+                        }
+                    }
+                    child = tree.nodeSibling[child];
+                }
+            } catch (NumberFormatException ignored) {
+            }
+            return;
+        }
+        if (!typeTag.startsWith("@") && tree != null) {
+            for (int i = 1; i < tree.nodeCount; i++) {
+                int nt = tree.nodeType[i];
+                if (typeTag.equals(tree.nodeName[i])) {
+                    if (nt == JsSyntaxTree.N_TYPE_ALIAS && tree.nodeTypeAnn[i] != null) {
+                        out.putAll(JsTypeGuardAndAstResolver.extractObjectTypePropertyMap(tree.nodeTypeAnn[i]));
+                        return;
+                    }
+                    if (nt == JsSyntaxTree.N_INTERFACE || nt == JsSyntaxTree.N_CLASS_DECL) {
+                        int child = tree.nodeChild[i];
+                        int guard = 0;
+                        while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+                            String nm = tree.nodeName[child];
+                            if (nm != null && !nm.isEmpty() && !"constructor".equals(nm)) {
+                                String ann = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[child] : null;
+                                out.put(nm, ann != null && !ann.isEmpty() ? ann : "@ANY");
+                            }
+                            child = tree.nodeSibling[child];
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private static String formatInlineTsObject(Map<String, String> props) {
+        StringBuilder sb = new StringBuilder("@INLINE_TS_OBJECT:{");
+        boolean first = true;
+        for (Map.Entry<String, String> entry : props.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append(entry.getKey()).append(':').append(entry.getValue());
+        }
+        sb.append('}');
+        return sb.toString();
     }
 
     private static int findMatchingParen(String source, TokenStream stream, int openParenIdx, int limit) {

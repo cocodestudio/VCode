@@ -171,7 +171,20 @@ public final class JsMemberCompletionProvider {
                     List<CompletionItem> ifaceMembers = JsClassMemberResolver.getInterfaceMembers(cachedTree, declNodeId, word);
                     if (!ifaceMembers.isEmpty()) return CompletionRanker.filterAndRank(ifaceMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
                 }
+                String declAnnCheck = cachedTree.nodeTypeAnn[declNodeId];
+                boolean hasExplicitDeclAnn = declAnnCheck != null && !declAnnCheck.isEmpty()
+                        && !"object".equalsIgnoreCase(declAnnCheck) && !"@OBJECT".equals(declAnnCheck)
+                        && !declAnnCheck.startsWith("@ELEMENT_OF:") && !declAnnCheck.startsWith("@AWAIT_ELEMENT_OF:")
+                        && !declAnnCheck.startsWith("@TUPLE_ELEM:") && !declAnnCheck.startsWith("@PROP_OF:")
+                        && !declAnnCheck.startsWith("@DESTRUCTURE_");
                 String[] shape = cachedTree.shapeTable.get(declNodeId);
+                String varMapType = varTypeMap.get(objectToken);
+                boolean hasSpreadOrRicherVarType = varMapType != null && (varMapType.startsWith(":")
+                        || (varMapType.startsWith("@INLINE_TS_OBJECT:")
+                        && (shape == null || JsTypeGuardAndAstResolver.extractObjectTypePropertyMap(varMapType.substring(18)).size() > shape.length)));
+                if (hasExplicitDeclAnn || hasSpreadOrRicherVarType) {
+                    return null;
+                }
                 if (shape == null) {
                     String declAnn = cachedTree.nodeTypeAnn[declNodeId];
                     if (declAnn != null && (declAnn.startsWith("@ELEMENT_OF:") || declAnn.startsWith("@AWAIT_ELEMENT_OF:")
@@ -400,13 +413,32 @@ public final class JsMemberCompletionProvider {
                     if (state.inferredType == null && cachedTree.nodeTypeAnn[declNodeId] != null && !cachedTree.nodeTypeAnn[declNodeId].isEmpty()) {
                         state.inferredType = cachedTree.nodeTypeAnn[declNodeId];
                     }
-                } else if (cachedTree.nodeTypeAnn[declNodeId] != null && !cachedTree.nodeTypeAnn[declNodeId].isEmpty()) {
+                } else if (cachedTree.nodeTypeAnn[declNodeId] != null && !cachedTree.nodeTypeAnn[declNodeId].isEmpty()
+                        && !"object".equalsIgnoreCase(cachedTree.nodeTypeAnn[declNodeId])
+                        && !"@OBJECT".equals(cachedTree.nodeTypeAnn[declNodeId])) {
                     state.inferredType = cachedTree.nodeTypeAnn[declNodeId];
                 }
             }
         }
 
-        if (state.inferredType == null) state.inferredType = varTypeMap.get(baseToken);
+        if (state.inferredType == null) {
+            String vType = varTypeMap.get(baseToken);
+            if (vType != null && vType.startsWith("@INLINE_TS_OBJECT:") && cachedTree != null && cachedScopeTree != null) {
+                int[] sym = cachedScopeTree.lookupSymbol(baseToken, cachedScopeTree.findScopeAt(dotPos, cachedTree), dotPos, cachedTree);
+                if (sym != null && sym[1] > 0) {
+                    int objLit = JsChainResolver.findChildObjectLiteral(cachedTree, sym[1]);
+                    if (objLit > 0) {
+                        String[] astShape = cachedTree.shapeTable.get(sym[1]);
+                        if (astShape == null) astShape = cachedTree.shapeTable.get(objLit);
+                        int tsCount = JsTypeGuardAndAstResolver.extractObjectTypePropertyMap(vType.substring(18)).size();
+                        if (astShape != null && tsCount <= astShape.length) {
+                            vType = null;
+                        }
+                    }
+                }
+            }
+            state.inferredType = vType;
+        }
         if (state.inferredType == null || "@ANY".equals(state.inferredType)
                 || "@OBJECT".equals(state.inferredType) || "@JSON_DATA".equals(state.inferredType)) {
             JsChainResolver.ResolvedSymbol fetchParamSym =
@@ -480,7 +512,20 @@ public final class JsMemberCompletionProvider {
                     state.baseImportAnn = typeAnn;
                 } else {
                     state.activeNodeId = declNodeId;
-                    if (cachedTree.shapeTable.containsKey(declNodeId)) {
+                    boolean hasExplicitTsAnn = typeAnn != null && !typeAnn.isEmpty()
+                            && !"object".equalsIgnoreCase(typeAnn)
+                            && !"@OBJECT".equals(typeAnn)
+                            && !typeAnn.startsWith("@ELEMENT_OF:")
+                            && !typeAnn.startsWith("@AWAIT_ELEMENT_OF:")
+                            && !typeAnn.startsWith("@TUPLE_ELEM:")
+                            && !typeAnn.startsWith("@PROP_OF:")
+                            && !typeAnn.startsWith("@DESTRUCTURE_");
+                    String mapShape = varTypeMap != null ? varTypeMap.get(baseToken) : null;
+                    if (hasExplicitTsAnn) {
+                        state.inferredType = typeAnn;
+                    } else if (mapShape != null && mapShape.startsWith("@INLINE_TS_OBJECT:")) {
+                        state.inferredType = mapShape;
+                    } else if (cachedTree.shapeTable.containsKey(declNodeId)) {
                         state.inferredType = "@INLINE_SHAPE_NODE:" + declNodeId;
                     } else {
                         int objLit = JsChainResolver.findChildObjectLiteral(cachedTree, declNodeId);
@@ -601,12 +646,18 @@ public final class JsMemberCompletionProvider {
             }
         }
 
+        state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(state.inferredType);
+
         if (cachedTree != null && !baseIsMethod) {
             String narrowed = JsTypeGuardAndAstResolver.findNarrowedTypeForSymbol(cachedTree, text, baseToken, dotPos);
-            if (narrowed != null) state.inferredType = narrowed;
+            if ("@TRUTHY_NARROW".equals(narrowed)) {
+                state.inferredType = stripNullishFromType(state.inferredType);
+            } else if (narrowed != null && narrowed.startsWith("@IN_PROP:")) {
+                state.inferredType = narrowUnionByProperty(cachedTree, state.inferredType, narrowed.substring(9), currentFile);
+            } else if (narrowed != null) {
+                state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(narrowed);
+            }
         }
-
-        state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(state.inferredType);
 
         if (state.inferredType != null && !state.inferredType.startsWith("@") && !state.inferredType.startsWith("module:")
                 && state.activeTree == cachedTree && cachedTree != null && cachedScopeTree != null) {
@@ -623,6 +674,45 @@ public final class JsMemberCompletionProvider {
             }
         }
         return state;
+    }
+
+    @Nullable
+    private static String stripNullishFromType(@Nullable String typeStr) {
+        if (typeStr == null) return null;
+        if (typeStr.startsWith("@UNION_TYPES:")) {
+            List<String> branches = JsTypeGuardAndAstResolver.splitUnionTypes(typeStr.substring(13));
+            List<String> kept = new ArrayList<>();
+            for (String b : branches) {
+                if (!"@NULL".equals(b) && !"@UNDEFINED".equals(b) && !"null".equals(b) && !"undefined".equals(b)) {
+                    kept.add(b);
+                }
+            }
+            if (kept.size() == 1) return kept.get(0);
+            if (!kept.isEmpty()) return "@UNION_TYPES:" + String.join(",", kept);
+            return typeStr;
+        }
+        if ("@NULL".equals(typeStr) || "@UNDEFINED".equals(typeStr)) return "@ANY";
+        return JsTypeGuardAndAstResolver.normalizeTypeScriptType(typeStr);
+    }
+
+    @Nullable
+    private static String narrowUnionByProperty(
+            @NonNull JsSyntaxTree tree,
+            @Nullable String typeStr,
+            @NonNull String reqProp,
+            @Nullable File currentFile) {
+        if (typeStr == null || !typeStr.startsWith("@UNION_TYPES:")) return typeStr;
+        List<String> branches = JsTypeGuardAndAstResolver.splitUnionTypes(typeStr.substring(13));
+        List<String> matching = new ArrayList<>();
+        for (String b : branches) {
+            if (JsTypeGuardAndAstResolver.extractTypePropertyMap(tree, b, currentFile).containsKey(reqProp)
+                    || JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(tree, b, reqProp, currentFile) != null) {
+                matching.add(b);
+            }
+        }
+        if (matching.size() == 1) return matching.get(0);
+        if (!matching.isEmpty()) return "@UNION_TYPES:" + String.join(",", matching);
+        return typeStr;
     }
 
     @Nullable

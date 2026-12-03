@@ -328,7 +328,7 @@ public final class JsChainResolver {
         int i = dotPos - 1;
         while (i >= 0) {
             i = skipWhitespaceAndCommentsBack(text, i);
-            if (i >= 0 && text.charAt(i) == '?') {
+            if (i >= 0 && (text.charAt(i) == '?' || text.charAt(i) == '!')) {
                 i = skipWhitespaceAndCommentsBack(text, i - 1);
             }
             if (i < 0) break;
@@ -759,7 +759,16 @@ public final class JsChainResolver {
 
     @Nullable
     public static ResolvedSymbol resolveImport(String typeAnn, @Nullable File currentFile) {
-        if (typeAnn == null || currentFile == null) return null;
+        return resolveImport(typeAnn, currentFile, 0, new java.util.HashSet<>());
+    }
+
+    @Nullable
+    private static ResolvedSymbol resolveImport(
+            String typeAnn,
+            @Nullable File currentFile,
+            int depth,
+            java.util.Set<String> visited) {
+        if (typeAnn == null || currentFile == null || depth > 5) return null;
 
         String modulePath = null;
         String exportName = null;
@@ -812,9 +821,60 @@ public final class JsChainResolver {
             return new ResolvedSymbol(targetTree, 0, "@NAMESPACE", true, targetResult.source);
         }
 
+        String visitKey = targetFile.getAbsolutePath() + ":" + (exportName != null ? exportName : "*");
+        if (!visited.add(visitKey)) return null;
+
         int exportNode = findExportInTree(targetTree, exportName);
         if (exportNode > 0) {
-            return new ResolvedSymbol(targetTree, exportNode, targetTree.nodeTypeAnn[exportNode], false, targetResult.source);
+            String expAnn = targetTree.nodeTypeAnn[exportNode];
+            if (expAnn != null && (expAnn.startsWith("@IMPORT:") || expAnn.startsWith("@REQUIRE:") || expAnn.startsWith("@REQUIRE_PROP:"))) {
+                ResolvedSymbol chained = resolveImport(expAnn, targetFile, depth + 1, visited);
+                if (chained != null) return chained;
+            }
+            return new ResolvedSymbol(targetTree, exportNode, expAnn, false, targetResult.source);
+        }
+
+        if (targetResult.source != null && exportName != null) {
+            ResolvedSymbol barrel = resolveBarrelReExport(targetResult.source, exportName, targetFile, depth, visited);
+            if (barrel != null) return barrel;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedSymbol resolveBarrelReExport(
+            String source,
+            String exportName,
+            File currentFile,
+            int depth,
+            java.util.Set<String> visited) {
+        java.util.regex.Matcher namedM = java.util.regex.Pattern.compile(
+                "export\\s*\\{([^}]+)\\}\\s*from\\s*['\"]([^'\"]+)['\"]").matcher(source);
+        while (namedM.find()) {
+            String specifiers = namedM.group(1);
+            String fromPath = namedM.group(2);
+            for (String spec : specifiers.split(",")) {
+                String trimmed = spec.trim();
+                if (trimmed.isEmpty()) continue;
+                String origName = trimmed;
+                String aliasName = trimmed;
+                int asIdx = trimmed.indexOf(" as ");
+                if (asIdx > 0) {
+                    origName = trimmed.substring(0, asIdx).trim();
+                    aliasName = trimmed.substring(asIdx + 4).trim();
+                }
+                if (exportName.equals(aliasName)) {
+                    ResolvedSymbol res = resolveImport("@IMPORT:" + fromPath + ":" + origName, currentFile, depth + 1, visited);
+                    if (res != null) return res;
+                }
+            }
+        }
+        java.util.regex.Matcher starM = java.util.regex.Pattern.compile(
+                "export\\s*\\*\\s*from\\s*['\"]([^'\"]+)['\"]").matcher(source);
+        while (starM.find()) {
+            String fromPath = starM.group(1);
+            ResolvedSymbol res = resolveImport("@IMPORT:" + fromPath + ":" + exportName, currentFile, depth + 1, visited);
+            if (res != null) return res;
         }
         return null;
     }

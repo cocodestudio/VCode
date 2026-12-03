@@ -117,22 +117,55 @@ public final class JsTypeGuardAndAstResolver {
         while (t.startsWith("(") && t.endsWith(")")) {
             t = t.substring(1, t.length() - 1).trim();
         }
-        if (t.contains("|")) {
-            String[] parts = t.split("\\|");
-            String nonNullPart = null;
-            for (String p : parts) {
+        List<String> unionParts = splitTopLevel(t, '|');
+        if (unionParts.size() > 1) {
+            List<String> nonNullParts = new ArrayList<>();
+            for (String p : unionParts) {
                 String trimmed = p.trim();
                 if (!trimmed.isEmpty() && !"null".equals(trimmed) && !"undefined".equals(trimmed) && !"void".equals(trimmed)) {
-                    nonNullPart = trimmed;
-                    break;
+                    nonNullParts.add(trimmed);
                 }
             }
-            if (nonNullPart != null) t = nonNullPart;
+            if (nonNullParts.size() == 1) {
+                t = nonNullParts.get(0);
+            } else if (nonNullParts.size() > 1) {
+                List<String> normalized = new ArrayList<>(nonNullParts.size());
+                for (String part : nonNullParts) {
+                    String np = normalizeTypeScriptType(part);
+                    if (np != null && !np.isEmpty()) normalized.add(np);
+                }
+                if (normalized.size() == 1) return normalized.get(0);
+                if (normalized.size() > 1) return "@UNION_TYPES:" + String.join(",", normalized);
+            }
+        }
+        List<String> intersectionParts = splitTopLevel(t, '&');
+        if (intersectionParts.size() > 1) {
+            List<String> normalized = new ArrayList<>(intersectionParts.size());
+            for (String part : intersectionParts) {
+                String np = normalizeTypeScriptType(part);
+                if (np != null && !np.isEmpty()) normalized.add(np);
+            }
+            if (normalized.size() == 1) return normalized.get(0);
+            if (normalized.size() > 1) return "@INTERSECTION_TYPES:" + String.join("&", normalized);
         }
         while (t.startsWith("(") && t.endsWith(")")) {
             t = t.substring(1, t.length() - 1).trim();
         }
         t = t.replaceAll("\\[\\s*\\]", "[]");
+
+        if (t.startsWith("Awaited<") && t.endsWith(">")) {
+            String inner = normalizeTypeScriptType(t.substring(8, t.length() - 1).trim());
+            if (inner != null) {
+                if (inner.startsWith("@PROMISE_OF_TS:")) {
+                    return normalizeTypeScriptType(inner.substring(15));
+                }
+                if (inner.startsWith("@PROMISE_INLINE_SHAPE:")) {
+                    return "@INLINE_SHAPE:" + inner.substring(22);
+                }
+                if ("@PROMISE".equals(inner)) return "@ANY";
+                return inner;
+            }
+        }
 
         if (t.endsWith("[]")) return "@ARRAY_OF_TS:" + t.substring(0, t.length() - 2).trim();
         if ((t.startsWith("Array<") || t.startsWith("ReadonlyArray<")) && t.endsWith(">")) {
@@ -218,6 +251,10 @@ public final class JsTypeGuardAndAstResolver {
     }
 
     public static List<String> splitTopLevelCommas(String text) {
+        return splitTopLevel(text, ',');
+    }
+
+    public static List<String> splitTopLevel(String text, char separator) {
         List<String> list = new ArrayList<>();
         if (text == null || text.trim().isEmpty()) return list;
         int start = 0;
@@ -235,7 +272,7 @@ public final class JsTypeGuardAndAstResolver {
             else if (c == '}' && curlyDepth > 0) curlyDepth--;
             else if (c == '(') parenDepth++;
             else if (c == ')' && parenDepth > 0) parenDepth--;
-            else if (c == ',' && angleDepth == 0 && squareDepth == 0 && curlyDepth == 0 && parenDepth == 0) {
+            else if (c == separator && angleDepth == 0 && squareDepth == 0 && curlyDepth == 0 && parenDepth == 0) {
                 String part = text.substring(start, i).trim();
                 if (!part.isEmpty()) list.add(part);
                 start = i + 1;
@@ -251,7 +288,7 @@ public final class JsTypeGuardAndAstResolver {
     public static List<String> splitUnionTypes(String payload) {
         List<String> branches = new ArrayList<>();
         if (payload == null || payload.isEmpty()) return branches;
-        for (String raw : payload.split(",")) {
+        for (String raw : splitTopLevelCommas(payload)) {
             String trimmed = raw.trim();
             if (trimmed.isEmpty()) continue;
             if (!trimmed.startsWith("@") && !branches.isEmpty()) {
@@ -344,6 +381,20 @@ public final class JsTypeGuardAndAstResolver {
         if (Pattern.compile("Array\\.isArray\\s*\\(\\s*" + quotedSymbol + "\\s*\\)").matcher(cond).find() && !isElseBranch) {
             return "@ARRAY";
         }
+
+        Matcher mIn = Pattern.compile("['\"]([A-Za-z_$][A-Za-z0-9_$]*)['\"]\\s+in\\s+" + quotedSymbol + "(?![\\w$])").matcher(cond);
+        if (mIn.find() && !isElseBranch) {
+            return "@IN_PROP:" + mIn.group(1);
+        }
+
+        if (!isElseBranch) {
+            String trimmedCond = cond.trim();
+            if (trimmedCond.equals(symbol)
+                    || Pattern.compile("(?:^|[(&|])\\s*" + quotedSymbol + "\\s*(?:$|[)&|])").matcher(trimmedCond).find()
+                    || Pattern.compile(quotedSymbol + "\\s*!==?\\s*(?:null|undefined)").matcher(trimmedCond).find()) {
+                return "@TRUTHY_NARROW";
+            }
+        }
         return null;
     }
 
@@ -379,7 +430,17 @@ public final class JsTypeGuardAndAstResolver {
             String typeName,
             String memberName,
             @Nullable File currentFile) {
-        return resolveMemberTypeFromAst(tree, typeName, memberName, currentFile, new HashSet<>(), 0);
+        return resolveMemberTypeFromAst(tree, typeName, memberName, currentFile, null);
+    }
+
+    @Nullable
+    public static String resolveMemberTypeFromAst(
+            JsSyntaxTree tree,
+            String typeName,
+            String memberName,
+            @Nullable File currentFile,
+            @Nullable String currentBufferText) {
+        return resolveMemberTypeFromAst(tree, typeName, memberName, currentFile, currentBufferText, new HashSet<>(), 0);
     }
 
     @Nullable
@@ -388,9 +449,40 @@ public final class JsTypeGuardAndAstResolver {
             String typeName,
             String memberName,
             @Nullable File currentFile,
+            @Nullable String currentBufferText,
             Set<String> visited,
             int depth) {
         if (typeName == null || memberName == null || depth > 10 || !visited.add(typeName)) return null;
+
+        if (typeName.startsWith("@INTERSECTION_TYPES:")) {
+            for (String part : splitTopLevel(typeName.substring(20), '&')) {
+                String resolved = resolveMemberTypeFromAst(tree, part.trim(), memberName, currentFile, currentBufferText, visited, depth + 1);
+                if (resolved != null) return resolved;
+            }
+            return null;
+        }
+        if (typeName.startsWith("@RECORD_OF:")) {
+            return normalizeTypeScriptType(typeName.substring(11));
+        }
+
+        String resolvedUtil = resolveUtilityOrGenericType(tree, typeName, currentFile);
+        if (resolvedUtil != null && !resolvedUtil.equals(typeName)) {
+            if (resolvedUtil.startsWith("@INLINE_TS_OBJECT:")) {
+                String propType = extractObjectTypePropertyMap(resolvedUtil.substring(18)).get(memberName);
+                if (propType != null) return normalizeTypeScriptType(propType);
+            } else {
+                String resolved = resolveMemberTypeFromAst(tree, resolvedUtil, memberName, currentFile, currentBufferText, visited, depth + 1);
+                if (resolved != null) return resolved;
+            }
+        }
+
+        int angleIdx = typeName.indexOf('<');
+        if (angleIdx > 0 && typeName.endsWith(">")) {
+            String baseGeneric = typeName.substring(0, angleIdx).trim();
+            String argsRaw = typeName.substring(angleIdx + 1, typeName.length() - 1).trim();
+            String genericMember = resolveGenericMemberType(tree, baseGeneric, argsRaw, memberName, currentFile, currentBufferText);
+            if (genericMember != null) return genericMember;
+        }
 
         JsSyntaxTree searchTree = tree;
         File resolvedFile = currentFile;
@@ -440,7 +532,7 @@ public final class JsTypeGuardAndAstResolver {
                 }
                 String extendsName = searchTree.nodeTypeAnn[foundOwnerId];
                 if (extendsName != null && !extendsName.isEmpty()) {
-                    String parentResolved = resolveMemberTypeFromAst(searchTree, extendsName, memberName, resolvedFile, visited, depth + 1);
+                    String parentResolved = resolveMemberTypeFromAst(searchTree, extendsName, memberName, resolvedFile, currentBufferText, visited, depth + 1);
                     if (parentResolved != null) return parentResolved;
                 }
             } else if (ownerType == JsSyntaxTree.N_TYPE_ALIAS) {
@@ -448,6 +540,11 @@ public final class JsTypeGuardAndAstResolver {
                 if (aliasAnn != null) {
                     String propType = extractObjectTypePropertyMap(aliasAnn).get(memberName);
                     if (propType != null) return propType;
+                    String normAlias = normalizeTypeScriptType(aliasAnn);
+                    if (normAlias != null && !normAlias.equals(typeName)) {
+                        String resolved = resolveMemberTypeFromAst(searchTree, normAlias, memberName, resolvedFile, currentBufferText, visited, depth + 1);
+                        if (resolved != null) return resolved;
+                    }
                 }
             }
         }
@@ -650,5 +747,303 @@ public final class JsTypeGuardAndAstResolver {
             }
         }
         return null;
+    }
+
+    /**
+     * Resolves TypeScript utility types ({@code Partial}, {@code Required}, {@code Readonly},
+     * {@code Pick}, {@code Omit}, {@code Record}, {@code ReturnType}, {@code Awaited}) into
+     * concrete internal type representations or target type names.
+     */
+    @Nullable
+    public static String resolveUtilityOrGenericType(
+            @Nullable JsSyntaxTree tree,
+            @Nullable String typeName,
+            @Nullable File currentFile) {
+        if (typeName == null) return null;
+        String t = typeName.trim();
+        int angle = t.indexOf('<');
+        if (angle <= 0 || !t.endsWith(">")) return null;
+        String util = t.substring(0, angle).trim();
+        String inner = t.substring(angle + 1, t.length() - 1).trim();
+        List<String> args = splitTopLevelCommas(inner);
+        if (args.isEmpty()) return null;
+
+        switch (util) {
+            case "Partial":
+            case "Required":
+            case "Readonly":
+                return normalizeTypeScriptType(args.get(0));
+            case "Awaited": {
+                String norm = normalizeTypeScriptType(args.get(0));
+                if (norm != null && norm.startsWith("@PROMISE_OF_TS:")) {
+                    return normalizeTypeScriptType(norm.substring(15));
+                }
+                return norm;
+            }
+            case "Pick":
+            case "Omit": {
+                if (args.size() < 2) return null;
+                Map<String, String> baseProps = extractTypePropertyMap(tree, args.get(0).trim(), currentFile, new HashSet<>(), 0);
+                if (baseProps.isEmpty()) return null;
+                Set<String> keys = extractStringUnionKeys(args.get(1));
+                Map<String, String> filtered = new LinkedHashMap<>();
+                for (Map.Entry<String, String> e : baseProps.entrySet()) {
+                    boolean inKeys = keys.contains(e.getKey());
+                    if (("Pick".equals(util) && inKeys) || ("Omit".equals(util) && !inKeys)) {
+                        filtered.put(e.getKey(), e.getValue());
+                    }
+                }
+                return formatInlineTsObject(filtered);
+            }
+            case "Record": {
+                if (args.size() < 2) return null;
+                String valType = args.get(1).trim();
+                Set<String> keys = extractStringUnionKeys(args.get(0));
+                if (!keys.isEmpty()) {
+                    Map<String, String> recMap = new LinkedHashMap<>();
+                    for (String k : keys) recMap.put(k, valType);
+                    return formatInlineTsObject(recMap);
+                }
+                return "@RECORD_OF:" + valType;
+            }
+            case "ReturnType": {
+                String target = args.get(0).trim();
+                if (target.startsWith("typeof ") && tree != null) {
+                    String fnName = target.substring(7).trim();
+                    for (int i = 1; i < tree.nodeCount; i++) {
+                        int nt = tree.nodeType[i];
+                        if (fnName.equals(tree.nodeName[i]) && (nt == JsSyntaxTree.N_FUNC_DECL || nt == JsSyntaxTree.N_ARROW_FUNC || nt == JsSyntaxTree.N_VAR_DECL)) {
+                            if (tree.nodeTypeAnn[i] != null && !tree.nodeTypeAnn[i].isEmpty()) {
+                                String ann = tree.nodeTypeAnn[i];
+                                int arrow = ann.indexOf("=>");
+                                return normalizeTypeScriptType(arrow >= 0 ? ann.substring(arrow + 2).trim() : ann);
+                            }
+                            String bodyRet = inferFunctionReturnTypeFromBody(tree, null, i, currentFile);
+                            if (bodyRet != null) return normalizeTypeScriptType(bodyRet);
+                        }
+                    }
+                } else if (tree != null) {
+                    int aliasId = findTypeDeclarationNode(tree, target);
+                    if (aliasId > 0 && tree.nodeType[aliasId] == JsSyntaxTree.N_TYPE_ALIAS && tree.nodeTypeAnn[aliasId] != null) {
+                        String ann = tree.nodeTypeAnn[aliasId];
+                        int arrow = ann.indexOf("=>");
+                        if (arrow >= 0) return normalizeTypeScriptType(ann.substring(arrow + 2).trim());
+                    }
+                }
+                return null;
+            }
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * Collects all named properties and their raw type annotations for an interface, class,
+     * type alias, intersection, or inline TS object.
+     */
+    @NonNull
+    public static Map<String, String> extractTypePropertyMap(
+            @Nullable JsSyntaxTree tree,
+            @Nullable String typeName,
+            @Nullable File currentFile) {
+        return extractTypePropertyMap(tree, typeName, currentFile, new HashSet<>(), 0);
+    }
+
+    @NonNull
+    private static Map<String, String> extractTypePropertyMap(
+            @Nullable JsSyntaxTree tree,
+            @Nullable String typeName,
+            @Nullable File currentFile,
+            Set<String> visited,
+            int depth) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (typeName == null || typeName.isEmpty() || depth > 8 || !visited.add(typeName)) return out;
+        String t = typeName.trim();
+        if (t.startsWith("@INLINE_TS_OBJECT:")) {
+            out.putAll(extractObjectTypePropertyMap(t.substring(18)));
+            return out;
+        }
+        if (t.startsWith("{") && t.endsWith("}")) {
+            out.putAll(extractObjectTypePropertyMap(t));
+            return out;
+        }
+        if (t.startsWith("@INTERSECTION_TYPES:")) {
+            for (String p : splitTopLevel(t.substring(20), '&')) {
+                out.putAll(extractTypePropertyMap(tree, p.trim(), currentFile, visited, depth + 1));
+            }
+            return out;
+        }
+        List<String> inter = splitTopLevel(t, '&');
+        if (inter.size() > 1) {
+            for (String p : inter) {
+                out.putAll(extractTypePropertyMap(tree, p.trim(), currentFile, visited, depth + 1));
+            }
+            return out;
+        }
+        String resolvedUtil = resolveUtilityOrGenericType(tree, t, currentFile);
+        if (resolvedUtil != null && !resolvedUtil.equals(t)) {
+            return extractTypePropertyMap(tree, resolvedUtil, currentFile, visited, depth + 1);
+        }
+        if (tree == null) return out;
+        int ownerId = findTypeDeclarationNode(tree, t);
+        if (ownerId <= 0) return out;
+        int ownerType = tree.nodeType[ownerId];
+        if (ownerType == JsSyntaxTree.N_TYPE_ALIAS && tree.nodeTypeAnn[ownerId] != null) {
+            String ann = tree.nodeTypeAnn[ownerId].trim();
+            Map<String, String> objProps = extractObjectTypePropertyMap(ann);
+            if (!objProps.isEmpty()) {
+                out.putAll(objProps);
+            } else {
+                out.putAll(extractTypePropertyMap(tree, ann, currentFile, visited, depth + 1));
+            }
+            return out;
+        }
+        if (ownerType == JsSyntaxTree.N_INTERFACE || ownerType == JsSyntaxTree.N_CLASS_DECL) {
+            String ext = tree.nodeTypeAnn[ownerId];
+            if (ext != null && !ext.isEmpty()) {
+                out.putAll(extractTypePropertyMap(tree, ext, currentFile, visited, depth + 1));
+            }
+            int child = tree.nodeChild[ownerId];
+            int guard = 0;
+            while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
+                String nm = tree.nodeName[child];
+                if (nm != null && !nm.isEmpty() && !"constructor".equals(nm)) {
+                    String ann = tree.nodeTypeAnn[child];
+                    if (ann != null && !ann.isEmpty()) {
+                        out.put(nm, ann);
+                    } else {
+                        out.put(nm, tree.nodeType[child] == JsSyntaxTree.N_METHOD ? "@FUNCTION" : "@ANY");
+                    }
+                }
+                child = tree.nodeSibling[child];
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Resolves a generic type instantiation like {@code Box<User>} into a substituted
+     * property map when {@code Box<T>} is declared as a class, interface, or type alias.
+     */
+    @Nullable
+    public static Map<String, String> resolveGenericTypePropertyMap(
+            @Nullable JsSyntaxTree tree,
+            @NonNull String baseName,
+            @NonNull String argsRaw,
+            @Nullable File currentFile) {
+        return resolveGenericTypePropertyMap(tree, baseName, argsRaw, currentFile, null);
+    }
+
+    @Nullable
+    public static Map<String, String> resolveGenericTypePropertyMap(
+            @Nullable JsSyntaxTree tree,
+            @NonNull String baseName,
+            @NonNull String argsRaw,
+            @Nullable File currentFile,
+            @Nullable String currentBufferText) {
+        if (tree == null) return null;
+        int ownerId = findTypeDeclarationNode(tree, baseName);
+        if (ownerId <= 0) return null;
+        String src = currentBufferText != null ? currentBufferText : findSourceTextForTree(tree, currentFile);
+        if (src == null) return null;
+        List<String> paramNames = extractGenericParamNames(src, tree.nodeStart[ownerId], tree.nodeEnd[ownerId]);
+        List<String> argTypes = splitTopLevelCommas(argsRaw);
+        if (paramNames.isEmpty() || argTypes.isEmpty()) return null;
+
+        Map<String, String> subst = new LinkedHashMap<>();
+        int count = Math.min(paramNames.size(), argTypes.size());
+        for (int i = 0; i < count; i++) {
+            subst.put(paramNames.get(i), argTypes.get(i).trim());
+        }
+        Map<String, String> baseProps = extractTypePropertyMap(tree, baseName, currentFile, new HashSet<>(), 0);
+        if (baseProps.isEmpty()) return null;
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : baseProps.entrySet()) {
+            out.put(e.getKey(), substituteTypeParams(e.getValue(), subst));
+        }
+        return out;
+    }
+
+    @Nullable
+    private static String resolveGenericMemberType(
+            JsSyntaxTree tree,
+            String baseGeneric,
+            String argsRaw,
+            String memberName,
+            @Nullable File currentFile,
+            @Nullable String currentBufferText) {
+        Map<String, String> props = resolveGenericTypePropertyMap(tree, baseGeneric, argsRaw, currentFile, currentBufferText);
+        if (props == null) return null;
+        String raw = props.get(memberName);
+        return raw != null ? normalizeTypeScriptType(raw) : null;
+    }
+
+    private static List<String> extractGenericParamNames(String src, int start, int end) {
+        List<String> params = new ArrayList<>();
+        int s = Math.max(0, start);
+        int e = Math.min(src.length(), end);
+        if (s >= e) return params;
+        int openAngle = src.indexOf('<', s);
+        int brace = src.indexOf('{', s);
+        if (openAngle < 0 || openAngle >= e || (brace >= 0 && openAngle > brace)) return params;
+        int depth = 0;
+        int closeAngle = -1;
+        for (int i = openAngle; i < e; i++) {
+            char c = src.charAt(i);
+            if (c == '<') depth++;
+            else if (c == '>') {
+                depth--;
+                if (depth == 0) {
+                    closeAngle = i;
+                    break;
+                }
+            }
+        }
+        if (closeAngle <= openAngle) return params;
+        for (String raw : splitTopLevelCommas(src.substring(openAngle + 1, closeAngle))) {
+            String name = raw.trim();
+            int sp = name.indexOf(' ');
+            if (sp > 0) name = name.substring(0, sp).trim();
+            int eq = name.indexOf('=');
+            if (eq > 0) name = name.substring(0, eq).trim();
+            if (!name.isEmpty()) params.add(name);
+        }
+        return params;
+    }
+
+    private static String substituteTypeParams(String typeStr, Map<String, String> subst) {
+        if (typeStr == null || subst.isEmpty()) return typeStr;
+        String t = typeStr.trim();
+        if (subst.containsKey(t)) return subst.get(t);
+        String out = t;
+        for (Map.Entry<String, String> e : subst.entrySet()) {
+            out = out.replaceAll("\\b" + Pattern.quote(e.getKey()) + "\\b", Matcher.quoteReplacement(e.getValue()));
+        }
+        return out;
+    }
+
+    private static Set<String> extractStringUnionKeys(String expr) {
+        Set<String> keys = new java.util.LinkedHashSet<>();
+        if (expr == null) return keys;
+        for (String part : splitTopLevel(expr, '|')) {
+            String p = part.trim();
+            if ((p.startsWith("'") && p.endsWith("'") && p.length() >= 2)
+                    || (p.startsWith("\"") && p.endsWith("\"") && p.length() >= 2)) {
+                keys.add(p.substring(1, p.length() - 1));
+            }
+        }
+        return keys;
+    }
+
+    private static String formatInlineTsObject(Map<String, String> props) {
+        StringBuilder sb = new StringBuilder("@INLINE_TS_OBJECT:{");
+        boolean first = true;
+        for (Map.Entry<String, String> e : props.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        sb.append('}');
+        return sb.toString();
     }
 }

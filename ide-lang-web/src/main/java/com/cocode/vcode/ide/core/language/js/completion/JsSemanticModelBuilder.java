@@ -9,6 +9,7 @@ import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
@@ -183,14 +184,19 @@ public final class JsSemanticModelBuilder {
                     } else if (parentId > 0 && parentId < syntaxTree.nodeCount && "{destructure}".equals(syntaxTree.nodeName[parentId])) {
                         String dType = JsTypeResolver.resolveDestructuredType(syntaxTree, scopeTree, id, syntaxTree.nodeStart[id], 0, currentFile);
                         if (dType != null) varTypeMap.put(name, dType);
-                    } else if (existingAnn != null) {
+                    } else if (existingAnn != null && !existingAnn.isEmpty()
+                            && !"object".equalsIgnoreCase(existingAnn) && !"@OBJECT".equals(existingAnn)) {
                         varTypeMap.put(name, existingAnn);
                     } else {
-                        String jsDocType = JsTypeResolver.extractJsDocType(text, syntaxTree.nodeStart[id]);
+                        String jsDocType = type == JsSyntaxTree.N_PARAM
+                                ? JsTypeResolver.extractJsDocParamType(text, syntaxTree, id, name)
+                                : JsTypeResolver.extractJsDocType(text, syntaxTree.nodeStart[id]);
                         if (jsDocType != null) {
-                            varTypeMap.put(name, jsDocType.toLowerCase());
+                            varTypeMap.put(name, type == JsSyntaxTree.N_PARAM || jsDocType.startsWith("@") || jsDocType.indexOf('<') >= 0
+                                    ? jsDocType : jsDocType.toLowerCase());
                         } else if (type == JsSyntaxTree.N_VAR_DECL) {
-                            int declPos = syntaxTree.nodeStart[id] + name.length();
+                            int nameIdx = text.indexOf(name, syntaxTree.nodeStart[id]);
+                            int declPos = (nameIdx >= 0 ? nameIdx : syntaxTree.nodeStart[id]) + name.length();
                             JsTypeResolver.inferVariableType(text, declPos, name, text.length(), syntaxTree, scopeTree, varTypeMap, currentFile);
                         }
                     }
@@ -208,6 +214,7 @@ public final class JsSemanticModelBuilder {
                     }
                 }
             }
+            collectDynamicPropertyAssignments(text, syntaxTree, scopeTree, varTypeMap);
         }
 
         List<int[]> classRanges = new ArrayList<>();
@@ -897,5 +904,32 @@ public final class JsSemanticModelBuilder {
             i++;
         }
         return keys;
+    }
+
+    private static void collectDynamicPropertyAssignments(
+            @NonNull String text,
+            @NonNull JsSyntaxTree syntaxTree,
+            @NonNull ScopeTree scopeTree,
+            @NonNull ConcurrentHashMap<String, String> varTypeMap) {
+        Matcher m = Pattern.compile("(?<![.\\w$])([A-Za-z_$][A-Za-z0-9_$]*)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*([^=;\n][^;\n]*)").matcher(text);
+        while (m.find()) {
+            String obj = m.group(1);
+            String prop = m.group(2);
+            String rhs = m.group(3).trim();
+            if ("this".equals(obj) || "prototype".equals(prop) || "exports".equals(obj) || "module".equals(obj)) {
+                continue;
+            }
+            if (rhs.isEmpty() || rhs.startsWith(">")) continue;
+            int eqIdx = text.indexOf('=', m.start());
+            if (eqIdx > 0 && (text.charAt(eqIdx - 1) == '!' || text.charAt(eqIdx - 1) == '<' || text.charAt(eqIdx - 1) == '>')) {
+                continue;
+            }
+            String inferred = JsTypeInference.inferFromText(rhs, syntaxTree, scopeTree, varTypeMap);
+            if (inferred != null && !inferred.isEmpty()) {
+                varTypeMap.put("@DYN_PROP:" + obj + "." + prop, inferred);
+            } else {
+                varTypeMap.putIfAbsent("@DYN_PROP:" + obj + "." + prop, "@ANY");
+            }
+        }
     }
 }

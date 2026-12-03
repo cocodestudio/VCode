@@ -128,6 +128,13 @@ public final class JsMemberChainResolver {
 
             if (state.inferredType != null && state.inferredType.startsWith("@INLINE_SHAPE_NODE:") && state.activeTree != null) {
                 stepIntoInlineShapeNode(state, memberName, isMethod, text, dotPos, analysis, currentFile);
+                if (k == 1 && state.exactMissingProperty && varTypeMap != null && baseToken != null) {
+                    String dynPropType = varTypeMap.get("@DYN_PROP:" + baseToken + "." + memberName);
+                    if (dynPropType != null && !dynPropType.isEmpty()) {
+                        state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(dynPropType);
+                        state.exactMissingProperty = false;
+                    }
+                }
                 continue;
             }
 
@@ -135,6 +142,15 @@ public final class JsMemberChainResolver {
                 Map<String, String> propMap = JsTypeGuardAndAstResolver.extractObjectTypePropertyMap(state.inferredType.substring(18));
                 String memberType = propMap.get(memberName);
                 state.inferredType = memberType != null ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(memberType) : "@ANY";
+                continue;
+            }
+            if (state.inferredType != null && state.inferredType.startsWith("@INTERSECTION_TYPES:")) {
+                String resolved = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(state.activeTree, state.inferredType, memberName, currentFile);
+                state.inferredType = resolved != null ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(resolved) : "@ANY";
+                continue;
+            }
+            if (state.inferredType != null && state.inferredType.startsWith("@RECORD_OF:")) {
+                state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(state.inferredType.substring(11));
                 continue;
             }
 
@@ -151,7 +167,8 @@ public final class JsMemberChainResolver {
             }
 
             if (state.inferredType != null && !state.inferredType.startsWith("@") && state.activeTree != null) {
-                String memberType = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(state.activeTree, state.inferredType, memberName, currentFile);
+                String activeText = state.activeTree == cachedTree ? text : state.activeSource;
+                String memberType = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(state.activeTree, state.inferredType, memberName, currentFile, activeText);
                 if (memberType != null) {
                     state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(memberType);
                     continue;
@@ -159,6 +176,16 @@ public final class JsMemberChainResolver {
             }
 
             stepViaBuiltinOrChainTable(state, memberName, isMethod);
+
+            if (k == 1 && (state.exactMissingProperty || "@ANY".equals(state.inferredType) || state.inferredType == null)
+                    && varTypeMap != null && baseToken != null) {
+                String dynPropType = varTypeMap.get("@DYN_PROP:" + baseToken + "." + memberName);
+                if (dynPropType != null && !dynPropType.isEmpty()) {
+                    state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(dynPropType);
+                    state.exactMissingProperty = false;
+                    continue;
+                }
+            }
 
             if ("@ANY".equals(state.inferredType) && !isMethod && cachedScopeTree != null && cachedTree != null) {
                 if (JsClassMemberResolver.isPrecededByNewlineAfterDot(text, dotPos, memberName)) {
@@ -313,6 +340,12 @@ public final class JsMemberChainResolver {
         if ("@ARRAY_OF_STRING".equals(cur)) return "@STRING";
         if ("@ARRAY_OF_BOOLEAN".equals(cur)) return "@BOOLEAN";
         if ("@ARRAY".equals(cur)) return "@ANY";
+        if (cur != null && cur.startsWith("Record<") && cur.endsWith(">")) {
+            cur = JsTypeGuardAndAstResolver.resolveUtilityOrGenericType(state.activeTree, cur, currentFile);
+        }
+        if (cur != null && cur.startsWith("@RECORD_OF:")) {
+            return JsTypeGuardAndAstResolver.normalizeTypeScriptType(cur.substring(11));
+        }
         if (cur != null && cur.startsWith("@TUPLE_OF_TS:")) {
             String tupleData = cur.substring(13);
             String idxStr = memberName.substring(1, memberName.length() - (memberName.endsWith("]") ? 1 : 0)).trim();
@@ -557,6 +590,20 @@ public final class JsMemberChainResolver {
     public static List<CompletionItem> getTypeMembers(JsSyntaxTree tree, String typeName, String word) {
         if (typeName == null || typeName.isEmpty()) return Collections.emptyList();
 
+        if (typeName.startsWith("@INTERSECTION_TYPES:")) {
+            Map<String, CompletionItem> merged = new LinkedHashMap<>();
+            for (String part : JsTypeGuardAndAstResolver.splitTopLevel(typeName.substring(20), '&')) {
+                List<CompletionItem> subItems = getTypeMembers(tree, part.trim(), word);
+                if (subItems != null) {
+                    for (CompletionItem ci : subItems) {
+                        String baseName = JsBuiltinMemberCatalog.getBaseMemberName(ci.getLabel());
+                        if (!baseName.isEmpty() && !merged.containsKey(baseName)) merged.put(baseName, ci);
+                    }
+                }
+            }
+            return merged.isEmpty() ? Collections.emptyList() : new ArrayList<>(merged.values());
+        }
+
         if (typeName.startsWith("@UNION_TYPES:")) {
             List<String> unionBranches = JsTypeGuardAndAstResolver.splitUnionTypes(typeName.substring(13));
             List<List<CompletionItem>> branchLists = new ArrayList<>();
@@ -756,6 +803,31 @@ public final class JsMemberChainResolver {
             return JsBuiltinMemberCatalog.buildMemberList("Boolean", JsStandardLibrary.PROTOTYPE_METHODS.get("boolean"), word, CompletionItem.Type.FUNCTION);
         }
 
+        if (typeName.indexOf('<') > 0 && typeName.endsWith(">")) {
+            String resolvedUtil = JsTypeGuardAndAstResolver.resolveUtilityOrGenericType(tree, typeName, null);
+            if (resolvedUtil != null && !resolvedUtil.equals(typeName)) {
+                return getTypeMembers(tree, resolvedUtil, word);
+            }
+            int angle = typeName.indexOf('<');
+            String baseGeneric = typeName.substring(0, angle).trim();
+            String argsRaw = typeName.substring(angle + 1, typeName.length() - 1).trim();
+            Map<String, String> genProps = JsTypeGuardAndAstResolver.resolveGenericTypePropertyMap(tree, baseGeneric, argsRaw, null);
+            if (genProps != null && !genProps.isEmpty()) {
+                List<CompletionItem> items = new ArrayList<>();
+                int rLen = word != null ? word.length() : 0;
+                for (Map.Entry<String, String> entry : genProps.entrySet()) {
+                    CompletionItem.Type type = "@FUNCTION".equals(entry.getValue()) ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
+                    CompletionItem ci = new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), type, 0);
+                    ci.setProximityBoost(140);
+                    ci.setReplaceLength(rLen);
+                    items.add(ci);
+                }
+                return (word != null && !word.isEmpty())
+                        ? CompletionRanker.filterAndRank(items, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS)
+                        : items;
+            }
+        }
+
         if (tree != null) {
             for (int i = 1; i < tree.nodeCount; i++) {
                 int id = tree.nodesByOffset != null && i < tree.nodesByOffset.length ? tree.nodesByOffset[i] : i;
@@ -787,6 +859,47 @@ public final class JsMemberChainResolver {
         return Collections.emptyList();
     }
 
+    private static List<CompletionItem> collectDynamicPropItems(
+            @Nullable String baseToken,
+            @Nullable String word,
+            @Nullable Map<String, String> varTypeMap) {
+        if (baseToken == null || baseToken.isEmpty() || varTypeMap == null || varTypeMap.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String prefix = "@DYN_PROP:" + baseToken + ".";
+        List<CompletionItem> items = new ArrayList<>();
+        int rLen = word != null ? word.length() : 0;
+        for (Map.Entry<String, String> entry : varTypeMap.entrySet()) {
+            if (entry.getKey().startsWith(prefix)) {
+                String propName = entry.getKey().substring(prefix.length());
+                if (!propName.isEmpty() && !propName.contains(".")) {
+                    CompletionItem ci = CompletionPresentationNormalizer.applyKind(
+                            new CompletionItem(propName, propName, entry.getValue(), CompletionItem.Type.VALUE, 0),
+                            "js.property");
+                    ci.setProximityBoost(145);
+                    ci.setReplaceLength(rLen);
+                    items.add(ci);
+                }
+            }
+        }
+        return items;
+    }
+
+    private static List<CompletionItem> mergeUniqueMemberLists(
+            List<CompletionItem> primary,
+            List<CompletionItem> secondary) {
+        if (secondary == null || secondary.isEmpty()) return primary;
+        if (primary == null || primary.isEmpty()) return secondary;
+        Map<String, CompletionItem> merged = new LinkedHashMap<>();
+        for (CompletionItem ci : primary) {
+            merged.putIfAbsent(JsBuiltinMemberCatalog.getBaseMemberName(ci.getLabel()), ci);
+        }
+        for (CompletionItem ci : secondary) {
+            merged.putIfAbsent(JsBuiltinMemberCatalog.getBaseMemberName(ci.getLabel()), ci);
+        }
+        return new ArrayList<>(merged.values());
+    }
+
     @Nullable
     public static List<CompletionItem> resolveFinalTypeMembers(
             @NonNull ChainState state,
@@ -816,12 +929,14 @@ public final class JsMemberChainResolver {
 
         String inferredType = state.inferredType;
         if (inferredType != null) {
+            List<CompletionItem> dynItems = collectDynamicPropItems(baseToken, word, analysis.getVarTypeMap());
             List<CompletionItem> typeItems = getTypeMembers(state.activeTree, inferredType, word);
-            if (!typeItems.isEmpty()) {
+            if (!typeItems.isEmpty() || !dynItems.isEmpty()) {
+                List<CompletionItem> merged = mergeUniqueMemberLists(typeItems, dynItems);
                 if (inferredType.startsWith("@UNION_TYPES:") && (word == null || word.isEmpty())) {
-                    return typeItems;
+                    return merged;
                 }
-                return CompletionRanker.filterAndRank(typeItems, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                return CompletionRanker.filterAndRank(merged, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
             }
         }
 
