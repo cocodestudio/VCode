@@ -121,6 +121,8 @@ public final class JsTypeInference {
                     case "Headers": return "@HEADERS";
                     case "Request": return "@REQUEST";
                     case "Response": return "@RESPONSE";
+                    case "Blob": return "@BLOB";
+                    case "AbortController": return "@ABORT_CONTROLLER";
                     case "Error":
                     case "TypeError":
                     case "RangeError":

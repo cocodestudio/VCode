@@ -208,10 +208,12 @@ public final class JsTypeGuardAndAstResolver {
             return "@DOM_EVENT:" + t;
         }
         if ("Response".equals(t) || "Request".equals(t) || "Headers".equals(t) || "FormData".equals(t)
-                || "URL".equals(t) || "URLSearchParams".equals(t) || "Map".equals(t) || "Set".equals(t)
+                || "URL".equals(t) || "URLSearchParams".equals(t) || "Blob".equals(t)
+                || "Map".equals(t) || "Set".equals(t)
                 || "Date".equals(t) || "RegExp".equals(t)) {
             return "@" + t.toUpperCase();
         }
+        if ("AbortController".equals(t)) return "@ABORT_CONTROLLER";
         return t;
     }
 

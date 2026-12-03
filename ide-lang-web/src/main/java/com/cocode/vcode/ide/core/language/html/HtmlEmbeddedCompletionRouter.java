@@ -194,6 +194,7 @@ public final class HtmlEmbeddedCompletionRouter {
                 .scopedHtmlSymbols(new ArrayList<>(cachedHtmlJsSymbols))
                 .scopedHtmlIds(new ArrayList<>(cachedHtmlIdItems))
                 .scopedHtmlClasses(new ArrayList<>(cachedHtmlClassItems))
+                .embeddedRegion(true)
                 .build();
     }
 

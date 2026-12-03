@@ -3786,6 +3786,454 @@
         "doc": "Standard filereader.onerror method.",
         "snippetTemplate": "onerror(${1:onerror})"
       }
+    ],
+    "urlsearchparams": [
+      {
+        "name": "append",
+        "signature": "append(name, value)",
+        "doc": "Appends a specified key/value pair as a new search parameter.",
+        "snippetTemplate": "append('${1:name}', '${2:value}')"
+      },
+      {
+        "name": "delete",
+        "signature": "delete(name, value?)",
+        "doc": "Deletes search parameters that match a name (and optional value).",
+        "snippetTemplate": "delete('${1:name}')"
+      },
+      {
+        "name": "entries",
+        "signature": "entries()",
+        "doc": "Returns an iterator allowing iteration through all key/value pairs.",
+        "snippetTemplate": "entries()"
+      },
+      {
+        "name": "forEach",
+        "signature": "forEach(callbackFn, thisArg?)",
+        "doc": "Allows iteration through all values contained in this object via a callback function.",
+        "snippetTemplate": "forEach((${1:value}, ${2:key}) => {\n\t$0\n})"
+      },
+      {
+        "name": "get",
+        "signature": "get(name)",
+        "doc": "Returns the first value associated with the given search parameter.",
+        "snippetTemplate": "get('${1:name}')"
+      },
+      {
+        "name": "getAll",
+        "signature": "getAll(name)",
+        "doc": "Returns all the values associated with a given search parameter.",
+        "snippetTemplate": "getAll('${1:name}')"
+      },
+      {
+        "name": "has",
+        "signature": "has(name, value?)",
+        "doc": "Returns a boolean value indicating if such a given parameter exists.",
+        "snippetTemplate": "has('${1:name}')"
+      },
+      {
+        "name": "keys",
+        "signature": "keys()",
+        "doc": "Returns an iterator allowing iteration through all keys.",
+        "snippetTemplate": "keys()"
+      },
+      {
+        "name": "set",
+        "signature": "set(name, value)",
+        "doc": "Sets the value associated with a given search parameter to the given value.",
+        "snippetTemplate": "set('${1:name}', '${2:value}')"
+      },
+      {
+        "name": "size",
+        "signature": "size",
+        "doc": "Indicates the total number of search parameter entries.",
+        "snippetTemplate": "size"
+      },
+      {
+        "name": "sort",
+        "signature": "sort()",
+        "doc": "Sorts all key/value pairs, if any, by their keys.",
+        "snippetTemplate": "sort()"
+      },
+      {
+        "name": "toString",
+        "signature": "toString()",
+        "doc": "Returns a string containing a query string suitable for use in a URL.",
+        "snippetTemplate": "toString()"
+      },
+      {
+        "name": "values",
+        "signature": "values()",
+        "doc": "Returns an iterator allowing iteration through all values.",
+        "snippetTemplate": "values()"
+      }
+    ],
+    "headers": [
+      {
+        "name": "append",
+        "signature": "append(name, value)",
+        "doc": "Appends a new value onto an existing header inside a Headers object.",
+        "snippetTemplate": "append('${1:name}', '${2:value}')"
+      },
+      {
+        "name": "delete",
+        "signature": "delete(name)",
+        "doc": "Deletes a header from a Headers object.",
+        "snippetTemplate": "delete('${1:name}')"
+      },
+      {
+        "name": "entries",
+        "signature": "entries()",
+        "doc": "Returns an iterator allowing to go through all key/value pairs.",
+        "snippetTemplate": "entries()"
+      },
+      {
+        "name": "forEach",
+        "signature": "forEach(callbackFn, thisArg?)",
+        "doc": "Executes a provided function once for each header.",
+        "snippetTemplate": "forEach((${1:value}, ${2:key}) => {\n\t$0\n})"
+      },
+      {
+        "name": "get",
+        "signature": "get(name)",
+        "doc": "Returns a string of all the values of a header within a Headers object with a given name.",
+        "snippetTemplate": "get('${1:name}')"
+      },
+      {
+        "name": "getSetCookie",
+        "signature": "getSetCookie()",
+        "doc": "Returns an array containing the values of all Set-Cookie headers.",
+        "snippetTemplate": "getSetCookie()"
+      },
+      {
+        "name": "has",
+        "signature": "has(name)",
+        "doc": "Returns a boolean stating whether a Headers object contains a certain header.",
+        "snippetTemplate": "has('${1:name}')"
+      },
+      {
+        "name": "keys",
+        "signature": "keys()",
+        "doc": "Returns an iterator allowing to go through all keys.",
+        "snippetTemplate": "keys()"
+      },
+      {
+        "name": "set",
+        "signature": "set(name, value)",
+        "doc": "Sets a new value for an existing header inside a Headers object, or adds the header if it does not exist.",
+        "snippetTemplate": "set('${1:name}', '${2:value}')"
+      },
+      {
+        "name": "values",
+        "signature": "values()",
+        "doc": "Returns an iterator allowing to go through all values.",
+        "snippetTemplate": "values()"
+      }
+    ],
+    "request": [
+      {
+        "name": "url",
+        "signature": "url",
+        "doc": "Contains the URL of the request.",
+        "snippetTemplate": "url"
+      },
+      {
+        "name": "method",
+        "signature": "method",
+        "doc": "Contains the request method (GET, POST, etc.).",
+        "snippetTemplate": "method"
+      },
+      {
+        "name": "headers",
+        "signature": "headers",
+        "doc": "Contains the associated Headers object of the request.",
+        "snippetTemplate": "headers"
+      },
+      {
+        "name": "body",
+        "signature": "body",
+        "doc": "A ReadableStream of the body contents.",
+        "snippetTemplate": "body"
+      },
+      {
+        "name": "bodyUsed",
+        "signature": "bodyUsed",
+        "doc": "Stores a boolean that declares whether the body has been used in a response yet.",
+        "snippetTemplate": "bodyUsed"
+      },
+      {
+        "name": "cache",
+        "signature": "cache",
+        "doc": "Contains the cache mode of the request.",
+        "snippetTemplate": "cache"
+      },
+      {
+        "name": "credentials",
+        "signature": "credentials",
+        "doc": "Contains the credentials of the request.",
+        "snippetTemplate": "credentials"
+      },
+      {
+        "name": "mode",
+        "signature": "mode",
+        "doc": "Contains the mode of the request (cors, no-cors, same-origin).",
+        "snippetTemplate": "mode"
+      },
+      {
+        "name": "signal",
+        "signature": "signal",
+        "doc": "Returns the AbortSignal associated with the request.",
+        "snippetTemplate": "signal"
+      },
+      {
+        "name": "clone",
+        "signature": "clone()",
+        "doc": "Creates a copy of the current Request object.",
+        "snippetTemplate": "clone()"
+      },
+      {
+        "name": "json",
+        "signature": "json()",
+        "doc": "Returns a promise which resolves with the result of parsing the body text as JSON.",
+        "snippetTemplate": "json()"
+      },
+      {
+        "name": "text",
+        "signature": "text()",
+        "doc": "Returns a promise that resolves with a text representation of the request body.",
+        "snippetTemplate": "text()"
+      },
+      {
+        "name": "blob",
+        "signature": "blob()",
+        "doc": "Returns a promise that resolves with a Blob representation of the request body.",
+        "snippetTemplate": "blob()"
+      },
+      {
+        "name": "arrayBuffer",
+        "signature": "arrayBuffer()",
+        "doc": "Returns a promise that resolves with an ArrayBuffer representation of the request body.",
+        "snippetTemplate": "arrayBuffer()"
+      },
+      {
+        "name": "formData",
+        "signature": "formData()",
+        "doc": "Returns a promise that resolves with a FormData representation of the request body.",
+        "snippetTemplate": "formData()"
+      }
+    ],
+    "abortcontroller": [
+      {
+        "name": "signal",
+        "signature": "signal",
+        "doc": "Returns an AbortSignal object instance.",
+        "snippetTemplate": "signal"
+      },
+      {
+        "name": "abort",
+        "signature": "abort(reason?)",
+        "doc": "Aborts a DOM request before it has completed.",
+        "snippetTemplate": "abort(${1:reason})"
+      }
+    ],
+    "typedarray": [
+      {
+        "name": "buffer",
+        "signature": "buffer",
+        "doc": "Returns the ArrayBuffer referenced by the TypedArray.",
+        "snippetTemplate": "buffer"
+      },
+      {
+        "name": "byteLength",
+        "signature": "byteLength",
+        "doc": "Returns the length (in bytes) of the TypedArray.",
+        "snippetTemplate": "byteLength"
+      },
+      {
+        "name": "byteOffset",
+        "signature": "byteOffset",
+        "doc": "Returns the offset (in bytes) of the TypedArray from the start of its ArrayBuffer.",
+        "snippetTemplate": "byteOffset"
+      },
+      {
+        "name": "length",
+        "signature": "length",
+        "doc": "Returns the number of elements held in the TypedArray.",
+        "snippetTemplate": "length"
+      },
+      {
+        "name": "BYTES_PER_ELEMENT",
+        "signature": "BYTES_PER_ELEMENT",
+        "doc": "Returns a number value of the element size.",
+        "snippetTemplate": "BYTES_PER_ELEMENT"
+      },
+      {
+        "name": "set",
+        "signature": "set(array, targetOffset?)",
+        "doc": "Stores multiple values in the typed array.",
+        "snippetTemplate": "set(${1:array})"
+      },
+      {
+        "name": "subarray",
+        "signature": "subarray(begin?, end?)",
+        "doc": "Returns a new TypedArray on the same ArrayBuffer store.",
+        "snippetTemplate": "subarray(${1:0}, ${2:end})"
+      },
+      {
+        "name": "slice",
+        "signature": "slice(start?, end?)",
+        "doc": "Extracts a section of an array and returns a new array.",
+        "snippetTemplate": "slice(${1:start}, ${2:end})"
+      },
+      {
+        "name": "at",
+        "signature": "at(index)",
+        "doc": "Takes an integer value and returns the item at that index.",
+        "snippetTemplate": "at(${1:index})"
+      },
+      {
+        "name": "forEach",
+        "signature": "forEach(callbackFn)",
+        "doc": "Calls a function for each element in the array.",
+        "snippetTemplate": "forEach((${1:value}, ${2:index}) => {\n\t$0\n})"
+      },
+      {
+        "name": "map",
+        "signature": "map(callbackFn)",
+        "doc": "Creates a new array with the results of calling a provided function.",
+        "snippetTemplate": "map((${1:value}) => ${2:value})"
+      },
+      {
+        "name": "filter",
+        "signature": "filter(callbackFn)",
+        "doc": "Creates a new array with all elements that pass the test.",
+        "snippetTemplate": "filter((${1:value}) => ${2:true})"
+      },
+      {
+        "name": "reduce",
+        "signature": "reduce(callbackFn, initialValue?)",
+        "doc": "Applies a function against an accumulator and each value.",
+        "snippetTemplate": "reduce((${1:acc}, ${2:cur}) => ${3:acc})"
+      },
+      {
+        "name": "fill",
+        "signature": "fill(value, start?, end?)",
+        "doc": "Fills all the elements of an array with a static value.",
+        "snippetTemplate": "fill(${1:0})"
+      },
+      {
+        "name": "find",
+        "signature": "find(predicate)",
+        "doc": "Returns the first element in the array that satisfies the predicate.",
+        "snippetTemplate": "find((${1:value}) => ${2:true})"
+      },
+      {
+        "name": "includes",
+        "signature": "includes(searchElement, fromIndex?)",
+        "doc": "Determines whether a typed array includes a certain element.",
+        "snippetTemplate": "includes(${1:value})"
+      },
+      {
+        "name": "indexOf",
+        "signature": "indexOf(searchElement, fromIndex?)",
+        "doc": "Returns the first index at which a given element can be found.",
+        "snippetTemplate": "indexOf(${1:value})"
+      },
+      {
+        "name": "join",
+        "signature": "join(separator?)",
+        "doc": "Joins all elements of an array into a string.",
+        "snippetTemplate": "join(',')"
+      },
+      {
+        "name": "reverse",
+        "signature": "reverse()",
+        "doc": "Reverses a typed array in place.",
+        "snippetTemplate": "reverse()"
+      },
+      {
+        "name": "sort",
+        "signature": "sort(compareFn?)",
+        "doc": "Sorts the elements of a typed array in place.",
+        "snippetTemplate": "sort()"
+      }
+    ],
+    "bigint": [
+      {
+        "name": "toString",
+        "signature": "toString(radix?)",
+        "doc": "Returns a string representing the specified BigInt object.",
+        "snippetTemplate": "toString(${1:10})"
+      },
+      {
+        "name": "valueOf",
+        "signature": "valueOf()",
+        "doc": "Returns the wrapped primitive value of a BigInt object.",
+        "snippetTemplate": "valueOf()"
+      },
+      {
+        "name": "toLocaleString",
+        "signature": "toLocaleString(locales?, options?)",
+        "doc": "Returns a string with a language-sensitive representation of this BigInt.",
+        "snippetTemplate": "toLocaleString()"
+      }
+    ],
+    "symbol": [
+      {
+        "name": "description",
+        "signature": "description",
+        "doc": "A read-only string containing the description of the Symbol.",
+        "snippetTemplate": "description"
+      },
+      {
+        "name": "toString",
+        "signature": "toString()",
+        "doc": "Returns a string representing the specified Symbol object.",
+        "snippetTemplate": "toString()"
+      },
+      {
+        "name": "valueOf",
+        "signature": "valueOf()",
+        "doc": "Returns the primitive value of a Symbol object.",
+        "snippetTemplate": "valueOf()"
+      }
+    ],
+    "function": [
+      {
+        "name": "call",
+        "signature": "call(thisArg, ...args)",
+        "doc": "Calls a function with a given this value and arguments provided individually.",
+        "snippetTemplate": "call(${1:thisArg})"
+      },
+      {
+        "name": "apply",
+        "signature": "apply(thisArg, argsArray?)",
+        "doc": "Calls a function with a given this value, and arguments provided as an array.",
+        "snippetTemplate": "apply(${1:thisArg}, [${2:args}])"
+      },
+      {
+        "name": "bind",
+        "signature": "bind(thisArg, ...args)",
+        "doc": "Creates a new function that has its this keyword set to the provided value.",
+        "snippetTemplate": "bind(${1:thisArg})"
+      },
+      {
+        "name": "name",
+        "signature": "name",
+        "doc": "The name of the function.",
+        "snippetTemplate": "name"
+      },
+      {
+        "name": "length",
+        "signature": "length",
+        "doc": "The number of parameters expected by the function.",
+        "snippetTemplate": "length"
+      },
+      {
+        "name": "toString",
+        "signature": "toString()",
+        "doc": "Returns a string representing the source code of the function.",
+        "snippetTemplate": "toString()"
+      }
     ]
   },
   "dotMethods": {
@@ -4440,7 +4888,6 @@
     "repeat": "string",
     "normalize": "string",
     "charAt": "string",
-    "at": "string",
     "toLocaleLowerCase": "string",
     "toLocaleUpperCase": "string",
     "then": "promise",
@@ -7520,7 +7967,7 @@
       "padStart": "@STRING",
       "padEnd": "@STRING",
       "concat": "@STRING",
-      "split": "@ARRAY",
+      "split": "@ARRAY_OF_STRING",
       "match": "@ARRAY",
       "search": "@NUMBER",
       "at": "@STRING",
@@ -7597,7 +8044,9 @@
       "clear": "@UNDEFINED",
       "keys": "@ARRAY",
       "values": "@ARRAY",
-      "entries": "@ARRAY"
+      "entries": "@ARRAY",
+      "forEach": "@UNDEFINED",
+      "set": "@MAP"
     },
     "@SET": {
       "has": "@BOOLEAN",
@@ -7606,13 +8055,94 @@
       "clear": "@UNDEFINED",
       "keys": "@ARRAY",
       "values": "@ARRAY",
-      "entries": "@ARRAY"
+      "entries": "@ARRAY",
+      "forEach": "@UNDEFINED",
+      "add": "@SET"
     },
     "@REGEXP": {
       "test": "@BOOLEAN",
       "exec": "@ARRAY",
       "source": "@STRING",
       "flags": "@STRING"
+    },
+    "@URLSEARCHPARAMS": {
+      "get": "@STRING",
+      "getAll": "@ARRAY_OF_STRING",
+      "has": "@BOOLEAN",
+      "delete": "@UNDEFINED",
+      "append": "@UNDEFINED",
+      "set": "@UNDEFINED",
+      "sort": "@UNDEFINED",
+      "toString": "@STRING",
+      "size": "@NUMBER",
+      "keys": "@ARRAY_OF_STRING",
+      "values": "@ARRAY_OF_STRING",
+      "entries": "@ARRAY"
+    },
+    "@HEADERS": {
+      "get": "@STRING",
+      "getSetCookie": "@ARRAY_OF_STRING",
+      "has": "@BOOLEAN",
+      "delete": "@UNDEFINED",
+      "append": "@UNDEFINED",
+      "set": "@UNDEFINED",
+      "keys": "@ARRAY_OF_STRING",
+      "values": "@ARRAY_OF_STRING",
+      "entries": "@ARRAY"
+    },
+    "@REQUEST": {
+      "url": "@STRING",
+      "method": "@STRING",
+      "headers": "@HEADERS",
+      "bodyUsed": "@BOOLEAN",
+      "cache": "@STRING",
+      "credentials": "@STRING",
+      "mode": "@STRING",
+      "clone": "@REQUEST",
+      "json": "@PROMISE",
+      "text": "@PROMISE_OF_TS:@STRING",
+      "blob": "@PROMISE_OF_TS:@BLOB"
+    },
+    "@BLOB": {
+      "size": "@NUMBER",
+      "type": "@STRING",
+      "text": "@PROMISE_OF_TS:@STRING",
+      "arrayBuffer": "@PROMISE",
+      "slice": "@BLOB",
+      "stream": "@OBJECT"
+    },
+    "@ABORT_CONTROLLER": {
+      "signal": "@OBJECT",
+      "abort": "@UNDEFINED"
+    },
+    "@TYPED_ARRAY": {
+      "length": "@NUMBER",
+      "byteLength": "@NUMBER",
+      "byteOffset": "@NUMBER",
+      "BYTES_PER_ELEMENT": "@NUMBER",
+      "slice": "@TYPED_ARRAY",
+      "subarray": "@TYPED_ARRAY",
+      "map": "@TYPED_ARRAY",
+      "filter": "@TYPED_ARRAY",
+      "find": "@NUMBER",
+      "at": "@NUMBER",
+      "includes": "@BOOLEAN",
+      "indexOf": "@NUMBER",
+      "join": "@STRING"
+    },
+    "@BIGINT": {
+      "toString": "@STRING",
+      "toLocaleString": "@STRING"
+    },
+    "@SYMBOL": {
+      "description": "@STRING",
+      "toString": "@STRING"
+    },
+    "@FUNCTION": {
+      "bind": "@FUNCTION",
+      "name": "@STRING",
+      "length": "@NUMBER",
+      "toString": "@STRING"
     }
   },
   "builtins": [

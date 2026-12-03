@@ -213,8 +213,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         String langId = getLanguageId();
         boolean isTs = "typescript".equals(langId);
+        boolean isEmbedded = requestContext != null && requestContext.isEmbeddedRegion();
         JsContextScanner.JsContext ctx;
-        try (CstLease lease = acquireActiveCstLease(fullText, langId)) {
+        try (CstLease lease = isEmbedded ? null : acquireActiveCstLease(fullText, langId)) {
             ctx = CstContextResolver.resolveJsContextFromLease(lease, fullText, cursorPos, isTs);
         }
 
@@ -324,19 +325,21 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     public JsDocumentAnalysis ensureDocumentIndexed(String text, @Nullable CompletionRequestContext requestContext) {
+        boolean isEmbedded = requestContext != null && requestContext.isEmbeddedRegion();
         JsDocumentAnalysis analysis = semanticModelBuilder.ensureDocumentIndexed(
                 text, requestContext, currentFile, isClassicScriptMode(),
                 threadScopedHtmlSymbols.get(), threadScopedHtmlIds.get(), threadScopedHtmlClasses.get(),
-                builtinItems, src -> acquireActiveCstLease(src, getLanguageId()));
+                builtinItems, src -> isEmbedded ? null : acquireActiveCstLease(src, getLanguageId()));
         lastAnalysis = analysis;
         return analysis;
     }
 
     public JsDocumentAnalysis buildDocumentAnalysis(String text, @Nullable CompletionRequestContext requestContext) {
+        boolean isEmbedded = requestContext != null && requestContext.isEmbeddedRegion();
         return semanticModelBuilder.buildDocumentAnalysis(
                 text, requestContext, currentFile, isClassicScriptMode(),
                 threadScopedHtmlSymbols.get(), threadScopedHtmlIds.get(), threadScopedHtmlClasses.get(),
-                builtinItems, src -> acquireActiveCstLease(src, getLanguageId()));
+                builtinItems, src -> isEmbedded ? null : acquireActiveCstLease(src, getLanguageId()));
     }
 
     public JsSyntaxTree getCachedTree() {

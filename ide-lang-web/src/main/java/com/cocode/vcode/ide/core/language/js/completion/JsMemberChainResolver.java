@@ -97,6 +97,19 @@ public final class JsMemberChainResolver {
             boolean isMethod = member.endsWith("()");
             String memberName = isMethod ? member.substring(0, member.length() - 2) : member;
 
+            if ("import".equals(baseToken) && "meta".equals(memberName) && state.inferredType == null) {
+                state.inferredType = "@IMPORT_META";
+                continue;
+            }
+            if ("@IMPORT_META".equals(state.inferredType)) {
+                if ("url".equals(memberName) || "dirname".equals(memberName) || "filename".equals(memberName) || "resolve".equals(memberName)) {
+                    state.inferredType = "@STRING";
+                } else {
+                    state.inferredType = "@OBJECT";
+                }
+                continue;
+            }
+
             String builtinDomOrStdStep = resolveBuiltinDomStep(state.inferredType, baseToken, memberName);
             if (builtinDomOrStdStep != null) {
                 state.inferredType = builtinDomOrStdStep;
@@ -642,6 +655,73 @@ public final class JsMemberChainResolver {
             String[] fdMethods = {"append", "delete", "get", "getAll", "has", "set", "forEach", "entries", "keys", "values"};
             return JsBuiltinMemberCatalog.buildMemberList("FormData", fdMethods, word, CompletionItem.Type.FUNCTION);
         }
+        if ("@URLSEARCHPARAMS".equals(typeName) || "urlsearchparams".equalsIgnoreCase(typeName)) {
+            String[] uspMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("urlsearchparams");
+            if (uspMethods == null || uspMethods.length == 0) {
+                uspMethods = new String[]{"append", "delete", "entries", "forEach", "get", "getAll", "has", "keys", "set", "size", "sort", "toString", "values"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("URLSearchParams", uspMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@HEADERS".equals(typeName) || "headers".equalsIgnoreCase(typeName)) {
+            String[] hdrMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("headers");
+            if (hdrMethods == null || hdrMethods.length == 0) {
+                hdrMethods = new String[]{"append", "delete", "entries", "forEach", "get", "getSetCookie", "has", "keys", "set", "values"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("Headers", hdrMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@REQUEST".equals(typeName) || "request".equalsIgnoreCase(typeName)) {
+            String[] reqMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("request");
+            if (reqMethods == null || reqMethods.length == 0) {
+                reqMethods = new String[]{"url", "method", "headers", "body", "bodyUsed", "cache", "credentials", "mode", "signal", "clone", "json", "text", "blob", "arrayBuffer", "formData"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("Request", reqMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@BLOB".equals(typeName) || "blob".equalsIgnoreCase(typeName)) {
+            String[] blobMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("blob");
+            if (blobMethods == null || blobMethods.length == 0) {
+                blobMethods = new String[]{"size", "type", "text", "arrayBuffer", "slice", "stream"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("Blob", blobMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@ABORT_CONTROLLER".equals(typeName) || "abortcontroller".equalsIgnoreCase(typeName)) {
+            String[] acMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("abortcontroller");
+            if (acMethods == null || acMethods.length == 0) {
+                acMethods = new String[]{"signal", "abort"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("AbortController", acMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@TYPED_ARRAY".equals(typeName) || "typedarray".equalsIgnoreCase(typeName)) {
+            String[] taMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("typedarray");
+            if (taMethods == null || taMethods.length == 0) {
+                taMethods = new String[]{"buffer", "byteLength", "byteOffset", "length", "BYTES_PER_ELEMENT", "set", "subarray", "slice", "at", "forEach", "map", "filter", "reduce", "fill", "find", "includes", "indexOf", "join", "reverse", "sort"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("TypedArray", taMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@BIGINT".equals(typeName) || "bigint".equalsIgnoreCase(typeName)) {
+            String[] biMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("bigint");
+            if (biMethods == null || biMethods.length == 0) {
+                biMethods = new String[]{"toString", "valueOf", "toLocaleString"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("BigInt", biMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@SYMBOL".equals(typeName) || "symbol".equalsIgnoreCase(typeName)) {
+            String[] symMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("symbol");
+            if (symMethods == null || symMethods.length == 0) {
+                symMethods = new String[]{"description", "toString", "valueOf"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("Symbol", symMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@FUNCTION".equals(typeName) || "function".equalsIgnoreCase(typeName)) {
+            String[] fnMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("function");
+            if (fnMethods == null || fnMethods.length == 0) {
+                fnMethods = new String[]{"call", "apply", "bind", "name", "length", "toString"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("Function", fnMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@IMPORT_META".equals(typeName)) {
+            String[] imProps = {"url", "resolve", "dirname", "filename", "env"};
+            return JsBuiltinMemberCatalog.buildMemberList("import.meta", imProps, word, CompletionItem.Type.VALUE);
+        }
         if ("@MAP".equals(typeName) || "map".equalsIgnoreCase(typeName) || typeName.startsWith("@MAP_OF:")) {
             return JsBuiltinMemberCatalog.buildMemberList("Map", JsStandardLibrary.PROTOTYPE_METHODS.get("map"), word, CompletionItem.Type.FUNCTION);
         }
@@ -663,7 +743,6 @@ public final class JsMemberChainResolver {
             return JsBuiltinMemberCatalog.buildMemberList("Error", errProps, word, CompletionItem.Type.VALUE);
         }
         if ("@ARRAY".equals(typeName) || "array".equalsIgnoreCase(typeName)
-                || "@TYPED_ARRAY".equals(typeName)
                 || typeName.startsWith("@ARRAY_OF_") || typeName.startsWith("@TUPLE_OF_")) {
             return JsBuiltinMemberCatalog.buildMemberList("Array", JsStandardLibrary.PROTOTYPE_METHODS.get("array"), word, CompletionItem.Type.FUNCTION);
         }

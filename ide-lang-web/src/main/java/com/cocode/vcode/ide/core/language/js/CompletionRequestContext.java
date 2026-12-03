@@ -27,6 +27,7 @@ public final class CompletionRequestContext {
     private final List<CompletionItem> scopedHtmlSymbols;
     private final List<CompletionItem> scopedHtmlIds;
     private final List<CompletionItem> scopedHtmlClasses;
+    private final boolean embeddedRegion;
 
     private CompletionRequestContext(@Nullable String normalizedUri,
                                      int docVersion,
@@ -34,7 +35,8 @@ public final class CompletionRequestContext {
                                      boolean classicScriptMode,
                                      @Nullable List<CompletionItem> scopedHtmlSymbols,
                                      @Nullable List<CompletionItem> scopedHtmlIds,
-                                     @Nullable List<CompletionItem> scopedHtmlClasses) {
+                                     @Nullable List<CompletionItem> scopedHtmlClasses,
+                                     boolean embeddedRegion) {
         this.normalizedUri = normalizedUri;
         this.docVersion = docVersion;
         this.currentFile = currentFile;
@@ -48,6 +50,7 @@ public final class CompletionRequestContext {
         this.scopedHtmlClasses = scopedHtmlClasses != null
                 ? Collections.unmodifiableList(new ArrayList<>(scopedHtmlClasses))
                 : Collections.emptyList();
+        this.embeddedRegion = embeddedRegion;
     }
 
     @Nullable
@@ -83,6 +86,10 @@ public final class CompletionRequestContext {
         return scopedHtmlClasses;
     }
 
+    public boolean isEmbeddedRegion() {
+        return embeddedRegion;
+    }
+
     public static final class Builder {
         private String normalizedUri;
         private int docVersion = -1;
@@ -91,6 +98,7 @@ public final class CompletionRequestContext {
         private List<CompletionItem> scopedHtmlSymbols;
         private List<CompletionItem> scopedHtmlIds;
         private List<CompletionItem> scopedHtmlClasses;
+        private boolean embeddedRegion = false;
 
         public Builder() {
         }
@@ -103,6 +111,7 @@ public final class CompletionRequestContext {
             this.scopedHtmlSymbols = prototype.scopedHtmlSymbols;
             this.scopedHtmlIds = prototype.scopedHtmlIds;
             this.scopedHtmlClasses = prototype.scopedHtmlClasses;
+            this.embeddedRegion = prototype.embeddedRegion;
         }
 
         public Builder setNormalizedUri(@Nullable String normalizedUri) {
@@ -175,6 +184,11 @@ public final class CompletionRequestContext {
             return this;
         }
 
+        public Builder embeddedRegion(boolean embeddedRegion) {
+            this.embeddedRegion = embeddedRegion;
+            return this;
+        }
+
         @NonNull
         public CompletionRequestContext build() {
             return new CompletionRequestContext(
@@ -184,7 +198,8 @@ public final class CompletionRequestContext {
                     classicScriptMode,
                     scopedHtmlSymbols,
                     scopedHtmlIds,
-                    scopedHtmlClasses
+                    scopedHtmlClasses,
+                    embeddedRegion
             );
         }
     }

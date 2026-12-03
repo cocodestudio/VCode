@@ -28,7 +28,7 @@ public class JsBuiltinTypesTest extends BaseJsAstTest {
         assertFalse("BuiltinTypeTable should be populated from assets", JsAutoCompleteEngine.BuiltinTypeTable.isEmpty());
 
         // String method mappings
-        assertEquals("@ARRAY", JsAutoCompleteEngine.getBuiltinType("@STRING", "split"));
+        assertEquals("@ARRAY_OF_STRING", JsAutoCompleteEngine.getBuiltinType("@STRING", "split"));
         assertEquals("@ARRAY", JsAutoCompleteEngine.getBuiltinType("@STRING", "match"));
         assertEquals("@STRING", JsAutoCompleteEngine.getBuiltinType("@STRING", "toUpperCase"));
         assertEquals("@NUMBER", JsAutoCompleteEngine.getBuiltinType("@STRING", "indexOf"));
@@ -109,6 +109,6 @@ public class JsBuiltinTypesTest extends BaseJsAstTest {
         // Reset and verify restoration
         StaticAssetReader.setAssetOverride("types/builtin_types.json", null);
         JsAutoCompleteEngine.loadBuiltinTypeTable();
-        assertEquals("@ARRAY", JsAutoCompleteEngine.getBuiltinType("@STRING", "split"));
+        assertEquals("@ARRAY_OF_STRING", JsAutoCompleteEngine.getBuiltinType("@STRING", "split"));
     }
 }

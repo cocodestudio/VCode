@@ -213,7 +213,7 @@ public class DeadAssetPurgeAndCssStyleCompletionsTest {
     public void testBuiltinTypeTableLoadsFromUnifiedSpecification() {
         JsAutoCompleteEngine.loadBuiltinTypeTable();
         String returnType = JsAutoCompleteEngine.getBuiltinType("@STRING", "split");
-        assertEquals("@ARRAY", returnType);
+        assertEquals("@ARRAY_OF_STRING", returnType);
     }
 }
 
