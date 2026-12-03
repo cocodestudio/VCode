@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.views.compose
 import android.content.Context
 import android.graphics.Color
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.View
 import android.widget.PopupWindow
 import androidx.activity.ComponentActivity
@@ -94,6 +95,9 @@ class ComposeCustomPopupMenuTest {
 
         assertTrue(cv.measuredWidth > 0)
         assertTrue(cv.measuredHeight > 0)
+        // IntrinsicSize.Max must wrap content rather than expanding to maxWidthDp (400dp).
+        val maxContentPx = Math.round(280f * activity.resources.displayMetrics.density)
+        assertTrue("Expected compact width (< $maxContentPx px), got ${cv.measuredWidth}", cv.measuredWidth < maxContentPx)
         assertEquals(cv.measuredWidth, measuredW)
         assertEquals(cv.measuredHeight, measuredH)
     }
@@ -166,6 +170,38 @@ class ComposeCustomPopupMenuTest {
 
         menu.dismissImmediate()
         assertFalse(menu.isShowing())
+    }
+
+    @Test
+    fun escapeAndBackKeysOnHostContainerTriggerDismiss() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val anchor = View(activity)
+        activity.setContentView(anchor)
+
+        val menu = CustomPopupMenu(activity, anchor)
+            .addItem(R.drawable.ic_copy, "Copy", null)
+
+        // Test KEYCODE_ESCAPE
+        menu.show()
+        assertTrue(menu.isShowing())
+        val contentView = menu.getPopupWindow().contentView
+        assertTrue(contentView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)))
+        assertTrue(contentView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)))
+        assertFalse(menu.isShowing())
+
+        // Test KEYCODE_BACK
+        menu.show()
+        assertTrue(menu.isShowing())
+        assertTrue(contentView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        assertTrue(contentView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        assertFalse(menu.isShowing())
+
+        // Test direct PopupWindow.dismiss() (PopupDecorView path on phone Back / swipe-back)
+        menu.show()
+        assertTrue(menu.isShowing())
+        menu.getPopupWindow().dismiss()
+        assertFalse(menu.isShowing())
+        assertFalse(menu.getPopupWindow().isShowing)
     }
 
     @Test

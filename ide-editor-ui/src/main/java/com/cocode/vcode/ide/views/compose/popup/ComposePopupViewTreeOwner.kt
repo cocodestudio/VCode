@@ -1,10 +1,14 @@
 package com.cocode.vcode.ide.views.compose.popup
 
 import android.content.Context
+import android.os.Build
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.PopupWindow
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
@@ -79,14 +83,61 @@ class ComposePopupViewTreeOwner {
     fun createPopupHostContainer(
         context: Context,
         composeView: ComposeView,
-        matchParentWidth: Boolean = true
+        matchParentWidth: Boolean = true,
+        onDismissKey: (() -> Unit)? = null
     ): ViewGroup {
         val maxW = context.resources.displayMetrics.widthPixels
         val maxH = context.resources.displayMetrics.heightPixels
         return object : FrameLayout(context) {
+            private var backCallback: OnBackInvokedCallback? = null
+            private var trackingDismissKeyCode = 0
+
             override fun onAttachedToWindow() {
                 propagateOwnersToRoot(composeView, this)
                 super.onAttachedToWindow()
+                if (onDismissKey != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
+                        val dispatcher = findOnBackInvokedDispatcher()
+                        if (dispatcher != null) {
+                            val cb = OnBackInvokedCallback { onDismissKey.invoke() }
+                            backCallback = cb
+                            dispatcher.registerOnBackInvokedCallback(
+                                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                                cb
+                            )
+                        }
+                    }
+                    requestFocus()
+                }
+            }
+
+            override fun onDetachedFromWindow() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    backCallback?.let { cb ->
+                        findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb)
+                    }
+                    backCallback = null
+                }
+                super.onDetachedFromWindow()
+            }
+
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (onDismissKey != null &&
+                    (event.keyCode == KeyEvent.KEYCODE_ESCAPE || event.keyCode == KeyEvent.KEYCODE_BACK)
+                ) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        trackingDismissKeyCode = event.keyCode
+                        return true
+                    } else if (event.action == KeyEvent.ACTION_UP &&
+                        trackingDismissKeyCode == event.keyCode &&
+                        !event.isCanceled
+                    ) {
+                        trackingDismissKeyCode = 0
+                        onDismissKey.invoke()
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
             }
 
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -118,6 +169,10 @@ class ComposePopupViewTreeOwner {
         }.apply {
             clipChildren = false
             clipToPadding = false
+            if (onDismissKey != null) {
+                isFocusable = true
+                isFocusableInTouchMode = true
+            }
             val widthParam = if (matchParentWidth) {
                 ViewGroup.LayoutParams.MATCH_PARENT
             } else {

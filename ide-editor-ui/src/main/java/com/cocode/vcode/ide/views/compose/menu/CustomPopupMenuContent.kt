@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.views.compose.menu
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +74,9 @@ fun CustomPopupMenuContent(
         val widthModifier = if (state.exactWidthDp != null) {
             Modifier.width(state.exactWidthDp)
         } else {
-            Modifier.widthIn(min = state.minWidthDp, max = state.maxWidthDp)
+            Modifier
+                .widthIn(min = state.minWidthDp, max = state.maxWidthDp)
+                .width(IntrinsicSize.Max)
         }
 
         Column(

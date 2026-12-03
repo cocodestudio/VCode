@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -69,6 +70,7 @@ class CustomPopupMenu(
     private var menuState by mutableStateOf(CustomPopupMenuState())
     private var contentInitialized = false
     private var logicallyVisible = false
+    private var allowWindowDismiss = false
 
     private var lastAnchorRect = Rect()
     private var lastVisibleFrame = Rect()
@@ -93,14 +95,29 @@ class CustomPopupMenu(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        hostContainer = viewTreeOwner.createPopupHostContainer(context, composeView, matchParentWidth = false)
+        hostContainer = viewTreeOwner.createPopupHostContainer(
+            context = context,
+            composeView = composeView,
+            matchParentWidth = false,
+            onDismissKey = { dismiss() }
+        )
 
-        popupWindow = PopupWindow(
+        popupWindow = object : PopupWindow(
             hostContainer,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             true
-        ).apply {
+        ) {
+            override fun dismiss() {
+                if (allowWindowDismiss) {
+                    super.dismiss()
+                } else {
+                    // Intercept PopupDecorView's direct dismiss() (phone Back, swipe-back, outside tap)
+                    // so BouncyPopupSurface plays its 110ms exit animation before window removal.
+                    this@CustomPopupMenu.dismiss()
+                }
+            }
+        }.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             isOutsideTouchable = true
             isFocusable = true
@@ -109,6 +126,17 @@ class CustomPopupMenu(
             // Instant window dismissal avoids Android 15 HWUI/Vulkan transition races; Compose handles motion.
             animationStyle = 0
             inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
+            setTouchInterceptor { v, event ->
+                val isOutside = event.action == MotionEvent.ACTION_OUTSIDE ||
+                    (event.action == MotionEvent.ACTION_DOWN &&
+                        (event.x < 0f || event.x >= v.width || event.y < 0f || event.y >= v.height))
+                if (isOutside) {
+                    this@CustomPopupMenu.dismiss()
+                    true
+                } else {
+                    false
+                }
+            }
             setOnDismissListener {
                 mainHandler.removeCallbacks(forcedExitDismissRunnable)
                 logicallyVisible = false
@@ -384,6 +412,7 @@ class CustomPopupMenu(
     }
 
     fun dismiss() {
+        val wasLogicallyVisible = logicallyVisible
         logicallyVisible = false
         if (!popupWindow.isShowing) {
             menuState = menuState.copy(isVisible = false)
@@ -393,6 +422,9 @@ class CustomPopupMenu(
         if (!PopupAnimationPolicy.shouldAnimate(context)) {
             finalizePopupWindowDismiss()
             menuState = menuState.copy(isVisible = false)
+            return
+        }
+        if (!wasLogicallyVisible && !menuState.isVisible) {
             return
         }
         menuState = menuState.copy(isVisible = false)
@@ -618,7 +650,12 @@ class CustomPopupMenu(
         lastPlacedWidth = 0
         lastPlacedHeight = 0
         if (popupWindow.isShowing) {
-            popupWindow.dismiss()
+            allowWindowDismiss = true
+            try {
+                popupWindow.dismiss()
+            } finally {
+                allowWindowDismiss = false
+            }
         }
         viewTreeOwner.onDismiss()
     }
@@ -652,7 +689,7 @@ class CustomPopupMenu(
         if (parentView == null || parentView.windowToken == null) {
             parentView = targetAnchor.rootView ?: targetAnchor
         }
-        return if (parentView != null && parentView.windowToken != null) parentView else null
+        return if (parentView.windowToken != null) parentView else null
     }
 
     companion object {

@@ -159,7 +159,7 @@ class SelectionToolbar(private val context: Context) {
      * Hides the toolbar and any open overflow menu.
      */
     fun hide() {
-        dismissMoreMenu()
+        dismissMoreMenu(immediate = false)
         logicallyVisible = false
         if (!popupWindow.isShowing) {
             toolbarState = toolbarState.copy(isVisible = false)
@@ -180,24 +180,31 @@ class SelectionToolbar(private val context: Context) {
      * Synchronously dismisses the toolbar and overflow menu without exit animation.
      */
     fun hideImmediate() {
-        dismissMoreMenu()
+        dismissMoreMenu(immediate = true)
         mainHandler.removeCallbacks(forcedExitDismissRunnable)
         logicallyVisible = false
         toolbarState = SelectionToolbarState(isVisible = false)
         finalizePopupWindowDismiss()
     }
 
-    fun dismissMoreMenu() {
+    @JvmOverloads
+    fun dismissMoreMenu(immediate: Boolean = false) {
         moreMenu?.let {
-            it.dismissImmediate()
-            moreMenu = null
-        }
-        moreMenuPopup?.let {
-            if (it.isShowing) {
+            if (immediate) {
+                it.dismissImmediate()
+            } else {
                 it.dismiss()
             }
-            moreMenuPopup = null
+            moreMenu = null
         }
+        if (immediate) {
+            moreMenuPopup?.let {
+                if (it.isShowing) {
+                    it.dismiss()
+                }
+            }
+        }
+        moreMenuPopup = null
     }
 
     fun isMoreMenuShowing(): Boolean {
