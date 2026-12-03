@@ -45,6 +45,8 @@ public final class JsTypeResolver {
         Map<String, String> varTypeMap = analysis.getVarTypeMap();
 
         boolean isKnownParam = false;
+        int targetParamId = 0;
+        String destructureAnn = null;
         if (cachedScopeTree != null && cachedTree != null) {
             int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
             int[] sym = cachedScopeTree.lookupSymbol(paramName, scopeId, dotPos, cachedTree);
@@ -55,40 +57,57 @@ public final class JsTypeResolver {
                         return null;
                     }
                     isKnownParam = true;
-                    String ann = cachedTree.nodeTypeAnn[declNodeId];
-                    if (ann != null && !ann.isEmpty() && !"@DOM_EVENT".equals(ann)) return ann;
+                    targetParamId = declNodeId;
+                    int pNode = cachedTree.nodeParent[declNodeId];
+                    if (pNode > 0 && pNode < cachedTree.nodeCount && cachedTree.nodeType[pNode] == JsSyntaxTree.N_PARAM
+                            && ("{destructure}".equals(cachedTree.nodeName[pNode]) || "[destructure]".equals(cachedTree.nodeName[pNode]))) {
+                        targetParamId = pNode;
+                        destructureAnn = cachedTree.nodeTypeAnn[declNodeId];
+                        if (destructureAnn == null) destructureAnn = "@DESTRUCTURE_PROP:" + paramName;
+                    }
 
-                    int parentFunc = cachedTree.nodeParent[declNodeId];
-                    if (parentFunc > 0 && parentFunc < cachedTree.nodeCount) {
-                        int anc = cachedTree.nodeParent[parentFunc];
-                        while (anc > 0 && anc < cachedTree.nodeCount) {
-                            if (cachedTree.nodeType[anc] == JsSyntaxTree.N_CALL_EXPR) {
-                                String callName = cachedTree.nodeName[anc];
-                                if (callName != null) {
-                                    if (callName.endsWith("addEventListener") || callName.endsWith("addListener") || "on".equals(callName)) {
-                                        String evName = extractEventArgNearCall(text, cachedTree.nodeStart[anc]);
-                                        return mapEventNameToDomEventType(evName);
-                                    }
-                                    if (callName.endsWith(".then")) {
-                                        String targetCallee = callName.substring(0, callName.length() - 5).trim();
-                                        if ("fetch".equals(targetCallee) || targetCallee.endsWith(".fetch")) return "@RESPONSE";
-                                        String resolvedPromise = resolveCallReturnType(targetCallee, dotPos, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
-                                        if (resolvedPromise != null) return unwrapPromiseInternalType(resolvedPromise);
-                                    }
-                                    if (callName.contains(".")) {
-                                        int lastDot = callName.lastIndexOf('.');
-                                        String mName = callName.substring(lastDot + 1);
-                                        if ("map".equals(mName) || "forEach".equals(mName) || "filter".equals(mName) || "find".equals(mName)) {
-                                            String rec = callName.substring(0, lastDot);
-                                            int firstChild = cachedTree.nodeChild[parentFunc];
-                                            return (firstChild == declNodeId) ? "@ELEMENT_OF:" + rec : "@NUMBER";
+                    String ann = cachedTree.nodeTypeAnn[targetParamId];
+                    String resolvedBase = null;
+                    if (ann != null && ann.startsWith("@CB_PARAM:")) {
+                        resolvedBase = resolveCbParamTag(ann, dotPos, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
+                    } else if (ann != null && !ann.isEmpty() && !"@DOM_EVENT".equals(ann)) {
+                        resolvedBase = ann;
+                    }
+
+                    if (resolvedBase == null) {
+                        int parentFunc = cachedTree.nodeParent[targetParamId];
+                        int paramIndex = computeParamIndex(cachedTree, parentFunc, targetParamId);
+                        if (parentFunc > 0 && parentFunc < cachedTree.nodeCount) {
+                            int anc = cachedTree.nodeParent[parentFunc];
+                            while (anc > 0 && anc < cachedTree.nodeCount) {
+                                if (cachedTree.nodeType[anc] == JsSyntaxTree.N_CALL_EXPR) {
+                                    String callName = cachedTree.nodeName[anc];
+                                    if (callName != null) {
+                                        if (callName.endsWith("addEventListener") || callName.endsWith("addListener") || "on".equals(callName)) {
+                                            String evName = extractEventArgNearCall(text, cachedTree.nodeStart[anc]);
+                                            resolvedBase = mapEventNameToDomEventType(evName);
+                                        } else if (callName.endsWith(".catch")) {
+                                            resolvedBase = "@ERROR";
+                                        } else if (callName.endsWith(".then")) {
+                                            String targetCallee = callName.substring(0, callName.length() - 5).trim();
+                                            resolvedBase = resolveThenCallbackType(targetCallee, dotPos, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
+                                        } else if (callName.contains(".")) {
+                                            int lastDot = callName.lastIndexOf('.');
+                                            String mName = callName.substring(lastDot + 1).trim();
+                                            String rec = callName.substring(0, lastDot).trim();
+                                            resolvedBase = resolveCallbackParamByMethod(
+                                                    rec, mName, paramIndex, dotPos, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
                                         }
                                     }
+                                    break;
                                 }
-                                break;
+                                anc = cachedTree.nodeParent[anc];
                             }
-                            anc = cachedTree.nodeParent[anc];
                         }
+                    }
+
+                    if (resolvedBase != null) {
+                        return unwrapDestructuredCallbackType(resolvedBase, destructureAnn, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
                     }
                 }
             }
@@ -97,7 +116,7 @@ public final class JsTypeResolver {
         if (!isKnownParam && varTypeMap.containsKey(paramName)) return null;
 
         if (text != null && dotPos > 0) {
-            int searchLimit = Math.max(0, dotPos - 1000);
+            int searchLimit = Math.max(0, dotPos - 1500);
             String snippet = text.substring(searchLimit, dotPos);
 
             int evIdx = snippet.lastIndexOf("addEventListener");
@@ -140,80 +159,318 @@ public final class JsTypeResolver {
             String domAssignEvent = matchAssignedDomEventCallback(PAT_DOM_ON_ASSIGN, snippet, paramName);
             if (domAssignEvent != null) return domAssignEvent;
 
-            int thenIdx = snippet.lastIndexOf(".then");
-            if (thenIdx != -1 && isCursorInsideCallback(snippet, thenIdx)) {
-                String afterThen = snippet.substring(thenIdx);
-                int pOpen = afterThen.indexOf('(');
-                if (pOpen != -1) {
-                    int cbOpen = afterThen.indexOf('(', pOpen + 1);
-                    int cbClose = cbOpen != -1 ? afterThen.indexOf(')', cbOpen) : -1;
-                    boolean matches = false;
-                    if (cbOpen != -1 && cbClose != -1) {
-                        matches = afterThen.substring(cbOpen + 1, cbClose).trim().equals(paramName);
-                    } else if (afterThen.contains("=>")) {
-                        int arrowIdx = afterThen.indexOf("=>", pOpen + 1);
-                        if (arrowIdx != -1) {
-                            matches = afterThen.substring(pOpen + 1, arrowIdx).trim().equals(paramName);
-                        }
-                    }
-                    if (matches) {
-                        int fetchIdx = snippet.lastIndexOf("fetch");
-                        boolean isFetchCall = fetchIdx != -1 && fetchIdx < thenIdx
-                                && (fetchIdx == 0 || !JsChainResolver.isWordChar(snippet.charAt(fetchIdx - 1)))
-                                && snippet.substring(fetchIdx).startsWith("fetch(");
-                        if (isFetchCall) return "@RESPONSE";
-                        String beforeThen = snippet.substring(0, thenIdx).trim();
-                        if (beforeThen.endsWith(")")) {
-                            int openP = findMatchingOpenParen(beforeThen, beforeThen.length() - 1);
-                            if (openP > 0) {
-                                int cStart = openP - 1;
-                                while (cStart >= 0 && (JsChainResolver.isWordChar(beforeThen.charAt(cStart)) || beforeThen.charAt(cStart) == '.')) {
-                                    cStart--;
-                                }
-                                String callee = beforeThen.substring(cStart + 1, openP).trim();
-                                if (!callee.isEmpty()) {
-                                    String resolvedPromise = resolveCallReturnType(callee, dotPos, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
-                                    if (resolvedPromise != null) return unwrapPromiseInternalType(resolvedPromise);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            int mapIdx = Math.max(snippet.lastIndexOf(".map"), Math.max(snippet.lastIndexOf(".forEach"), snippet.lastIndexOf(".filter")));
-            if (mapIdx != -1 && isCursorInsideCallback(snippet, mapIdx)) {
-                String afterMap = snippet.substring(mapIdx);
-                int pOpen = afterMap.indexOf('(');
-                if (pOpen != -1) {
-                    int cbOpen = afterMap.indexOf('(', pOpen + 1);
-                    int cbClose = cbOpen != -1 ? afterMap.indexOf(')', cbOpen) : -1;
-                    if (cbOpen != -1 && cbClose != -1) {
-                        String[] parts = afterMap.substring(cbOpen + 1, cbClose).split(",");
-                        if (parts.length > 1 && parts[1].trim().equals(paramName)) return "@NUMBER";
-                        if (parts.length > 0 && parts[0].trim().equals(paramName)) {
-                            int recEnd = mapIdx;
-                            int recStart = recEnd - 1;
-                            while (recStart >= 0 && (Character.isLetterOrDigit(snippet.charAt(recStart)) || snippet.charAt(recStart) == '_' || snippet.charAt(recStart) == '$')) {
-                                recStart--;
-                            }
-                            if (recStart < recEnd - 1) return "@ELEMENT_OF:" + snippet.substring(recStart + 1, recEnd).trim();
-                        }
-                    } else if (afterMap.contains("=>")) {
-                        int arrowIdx = afterMap.indexOf("=>", pOpen + 1);
-                        if (arrowIdx != -1 && afterMap.substring(pOpen + 1, arrowIdx).trim().equals(paramName)) {
-                            int recEnd = mapIdx;
-                            int recStart = recEnd - 1;
-                            while (recStart >= 0 && (Character.isLetterOrDigit(snippet.charAt(recStart)) || snippet.charAt(recStart) == '_' || snippet.charAt(recStart) == '$')) {
-                                recStart--;
-                            }
-                            if (recStart < recEnd - 1) return "@ELEMENT_OF:" + snippet.substring(recStart + 1, recEnd).trim();
-                        }
-                    }
-                }
+            // Unified text fallback for unclosed callbacks (.forEach, .map, .filter, .find*, .some, .every, .flatMap, .reduce*, .sort, .then, .catch)
+            String fallbackResolved = inferCallbackParamFromSnippet(
+                    snippet, paramName, destructureAnn, dotPos, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
+            if (fallbackResolved != null) {
+                return fallbackResolved;
             }
         }
         return null;
+    }
+
+    private static int computeParamIndex(JsSyntaxTree tree, int parentFunc, int targetParamId) {
+        if (tree == null || parentFunc <= 0 || parentFunc >= tree.nodeCount) return 0;
+        int idx = 0;
+        int c = tree.nodeChild[parentFunc];
+        int guard = 0;
+        while (c > 0 && c < tree.nodeCount && ++guard <= tree.nodeCount) {
+            if (c == targetParamId) return idx;
+            if (tree.nodeType[c] == JsSyntaxTree.N_PARAM) idx++;
+            c = tree.nodeSibling[c];
+        }
+        return 0;
+    }
+
+    @Nullable
+    private static String resolveCbParamTag(
+            String tag,
+            int dotPos,
+            String text,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @NonNull Map<String, String> varTypeMap,
+            @Nullable File currentFile) {
+        // Format: @CB_PARAM:<paramIndex>:<methodName>:<receiverExpr>
+        int c1 = tag.indexOf(':', 10);
+        if (c1 < 0) return null;
+        int c2 = tag.indexOf(':', c1 + 1);
+        if (c2 < 0) return null;
+        int paramIdx;
+        try {
+            paramIdx = Integer.parseInt(tag.substring(10, c1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        String methodName = tag.substring(c1 + 1, c2);
+        String recExpr = tag.substring(c2 + 1);
+        return resolveCallbackParamByMethod(recExpr, methodName, paramIdx, dotPos, text, tree, scopeTree, varTypeMap, currentFile);
+    }
+
+    @Nullable
+    private static String resolveThenCallbackType(
+            String targetCallee,
+            int dotPos,
+            String text,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @NonNull Map<String, String> varTypeMap,
+            @Nullable File currentFile) {
+        if (targetCallee == null || targetCallee.isEmpty()) return null;
+        if ("fetch".equals(targetCallee) || targetCallee.endsWith(".fetch")
+                || targetCallee.matches(".*\\bfetch\\s*\\([^)]*\\)$")) {
+            return "@RESPONSE";
+        }
+        String resolvedPromise = resolveCallReturnType(targetCallee, dotPos, text, tree, scopeTree, varTypeMap, currentFile);
+        if (resolvedPromise != null) {
+            return unwrapPromiseInternalType(resolvedPromise);
+        }
+        return null;
+    }
+
+    @Nullable
+    public static String resolveCallbackParamByMethod(
+            String receiverExpr,
+            String methodName,
+            int paramIndex,
+            int dotPos,
+            String text,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @NonNull Map<String, String> varTypeMap,
+            @Nullable File currentFile) {
+        if (receiverExpr == null || receiverExpr.isEmpty() || methodName == null) return null;
+
+        if ("then".equals(methodName)) {
+            return paramIndex == 0 ? resolveThenCallbackType(receiverExpr, dotPos, text, tree, scopeTree, varTypeMap, currentFile) : null;
+        }
+        if ("catch".equals(methodName)) {
+            return paramIndex == 0 ? "@ERROR" : null;
+        }
+        if ("reduce".equals(methodName) || "reduceRight".equals(methodName)) {
+            if (paramIndex == 0 || paramIndex == 1) return "@ELEMENT_OF:" + receiverExpr;
+            if (paramIndex == 2) return "@NUMBER";
+            if (paramIndex == 3) return resolveExprContainerType(receiverExpr, text, dotPos, tree, scopeTree, varTypeMap);
+            return null;
+        }
+        if ("sort".equals(methodName) || "toSorted".equals(methodName)) {
+            return (paramIndex == 0 || paramIndex == 1) ? "@ELEMENT_OF:" + receiverExpr : null;
+        }
+        if (!isHofIterationMethod(methodName)) return null;
+
+        String containerType = resolveExprContainerType(receiverExpr, text, dotPos, tree, scopeTree, varTypeMap);
+        if (containerType != null) {
+            String normContainer = JsTypeGuardAndAstResolver.normalizeTypeScriptType(containerType);
+            if ("@MAP".equals(normContainer) || (normContainer != null && normContainer.startsWith("@MAP_OF:"))) {
+                if ("forEach".equals(methodName)) {
+                    if (normContainer.startsWith("@MAP_OF:")) {
+                        List<String> kv = JsTypeGuardAndAstResolver.splitTopLevelCommas(normContainer.substring(8));
+                        if (paramIndex == 0) return kv.size() >= 2 ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(kv.get(1)) : "@ANY";
+                        if (paramIndex == 1) return !kv.isEmpty() ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(kv.get(0)) : "@ANY";
+                        if (paramIndex == 2) return normContainer;
+                    }
+                    return paramIndex == 2 ? "@MAP" : "@ANY";
+                }
+            }
+            if ("@SET".equals(normContainer) || (normContainer != null && normContainer.startsWith("@SET_OF:"))) {
+                if ("forEach".equals(methodName)) {
+                    if (paramIndex == 0 || paramIndex == 1) return "@ELEMENT_OF:" + receiverExpr;
+                    if (paramIndex == 2) return normContainer;
+                }
+            }
+            if (paramIndex == 2) {
+                return normContainer != null ? normContainer : "@ARRAY";
+            }
+        }
+        if (paramIndex == 0) return "@ELEMENT_OF:" + receiverExpr;
+        if (paramIndex == 1) return "@NUMBER";
+        if (paramIndex == 2) return "@ARRAY";
+        return null;
+    }
+
+    private static boolean isHofIterationMethod(String m) {
+        return "forEach".equals(m) || "map".equals(m) || "filter".equals(m)
+                || "find".equals(m) || "findIndex".equals(m) || "findLast".equals(m)
+                || "findLastIndex".equals(m) || "some".equals(m) || "every".equals(m)
+                || "flatMap".equals(m);
+    }
+
+    @Nullable
+    private static String unwrapDestructuredCallbackType(
+            String baseType,
+            @Nullable String destructureAnn,
+            String text,
+            int dotPos,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        if (destructureAnn == null || destructureAnn.isEmpty()) return baseType;
+        String resolvedBase = baseType;
+        if (resolvedBase.startsWith("@ELEMENT_OF:") || resolvedBase.startsWith("@AWAIT_ELEMENT_OF:")
+                || resolvedBase.startsWith("@TUPLE_ELEM:") || resolvedBase.startsWith("@PROP_OF:")) {
+            resolvedBase = resolveElementType(text, resolvedBase, dotPos, tree, scopeTree, varTypeMap);
+        }
+        if (destructureAnn.startsWith("@DESTRUCTURE_PROP:")) {
+            String propPath = destructureAnn.substring(18).trim();
+            String cur = resolvedBase;
+            for (String seg : propPath.split("\\.")) {
+                String p = seg.trim();
+                if (p.isEmpty()) continue;
+                cur = resolvePropOfElementType(p, cur, baseType, text, dotPos, tree, scopeTree, varTypeMap);
+            }
+            return cur;
+        }
+        if (destructureAnn.startsWith("@DESTRUCTURE_INDEX:")) {
+            try {
+                int idx = Integer.parseInt(destructureAnn.substring(19).trim());
+                return extractTupleIndexType(resolvedBase, idx);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return baseType;
+    }
+
+    @Nullable
+    private static String inferCallbackParamFromSnippet(
+            String snippet,
+            String paramName,
+            @Nullable String destructureAnn,
+            int dotPos,
+            String text,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @NonNull Map<String, String> varTypeMap,
+            @Nullable File currentFile) {
+        String[] methods = {
+                ".forEach", ".map", ".filter", ".findIndex", ".findLastIndex", ".findLast", ".find",
+                ".some", ".every", ".flatMap", ".reduceRight", ".reduce", ".toSorted", ".sort",
+                ".then", ".catch"
+        };
+        int bestIdx = -1;
+        String bestMethod = null;
+        for (String m : methods) {
+            int idx = snippet.lastIndexOf(m);
+            if (idx > bestIdx && isCursorInsideCallback(snippet, idx)) {
+                int afterM = idx + m.length();
+                while (afterM < snippet.length() && Character.isWhitespace(snippet.charAt(afterM))) afterM++;
+                if (afterM < snippet.length() && snippet.charAt(afterM) == '(') {
+                    bestIdx = idx;
+                    bestMethod = m.substring(1);
+                }
+            }
+        }
+        if (bestIdx < 0 || bestMethod == null) return null;
+
+        String afterCall = snippet.substring(bestIdx + 1 + bestMethod.length());
+        int pOpen = afterCall.indexOf('(');
+        if (pOpen < 0) return null;
+
+        int paramIndex = findParamIndexInCallbackSnippet(afterCall.substring(pOpen + 1), paramName);
+        if (paramIndex < 0) return null;
+
+        String recExpr = extractReceiverExpressionBackward(snippet, bestIdx);
+        if (recExpr == null || recExpr.isEmpty()) return null;
+
+        String base = resolveCallbackParamByMethod(
+                recExpr, bestMethod, paramIndex, dotPos, text, tree, scopeTree, varTypeMap, currentFile);
+        if (base == null) return null;
+        return unwrapDestructuredCallbackType(base, destructureAnn, text, dotPos, tree, scopeTree, varTypeMap);
+    }
+
+    private static int findParamIndexInCallbackSnippet(String afterOpenParen, String paramName) {
+        String s = afterOpenParen.trim();
+        if (s.startsWith("async ")) s = s.substring(6).trim();
+        if (s.startsWith("function")) {
+            int fOpen = s.indexOf('(');
+            int fClose = fOpen >= 0 ? s.indexOf(')', fOpen + 1) : -1;
+            if (fOpen >= 0 && fClose > fOpen) {
+                return matchParamInParamList(s.substring(fOpen + 1, fClose), paramName);
+            }
+            return -1;
+        }
+        if (s.startsWith("(")) {
+            int close = findMatchingCloseParenInText(s, 0);
+            if (close > 0) {
+                return matchParamInParamList(s.substring(1, close), paramName);
+            }
+            return -1;
+        }
+        int arrow = s.indexOf("=>");
+        if (arrow > 0) {
+            String single = s.substring(0, arrow).trim();
+            return single.equals(paramName) ? 0 : -1;
+        }
+        return -1;
+    }
+
+    private static int matchParamInParamList(String paramList, String paramName) {
+        List<String> parts = JsTypeGuardAndAstResolver.splitTopLevelCommas(paramList);
+        for (int i = 0; i < parts.size(); i++) {
+            String p = parts.get(i).trim();
+            if (p.equals(paramName)) return i;
+            if ((p.startsWith("{") && p.endsWith("}")) || (p.startsWith("[") && p.endsWith("]"))) {
+                Matcher m = Pattern.compile("\\b" + Pattern.quote(paramName) + "\\b").matcher(p);
+                if (m.find()) return i;
+            }
+            int colon = p.indexOf(':');
+            if (colon > 0 && p.substring(0, colon).trim().equals(paramName)) return i;
+        }
+        return -1;
+    }
+
+    private static int findMatchingCloseParenInText(String s, int openIdx) {
+        int depth = 0;
+        for (int i = openIdx; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(') depth++;
+            else if (c == ')') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    @Nullable
+    private static String extractReceiverExpressionBackward(String snippet, int dotPos) {
+        int i = dotPos - 1;
+        while (i >= 0 && Character.isWhitespace(snippet.charAt(i))) i--;
+        if (i < 0) return null;
+        int end = i + 1;
+        while (i >= 0) {
+            char c = snippet.charAt(i);
+            if (c == ')' || c == ']') {
+                char open = (c == ')') ? '(' : '[';
+                int depth = 0;
+                while (i >= 0) {
+                    char pc = snippet.charAt(i);
+                    if (pc == c) depth++;
+                    else if (pc == open) {
+                        depth--;
+                        if (depth == 0) {
+                            i--;
+                            break;
+                        }
+                    }
+                    i--;
+                }
+                while (i >= 0 && Character.isWhitespace(snippet.charAt(i))) i--;
+                continue;
+            }
+            if (Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '.') {
+                i--;
+                continue;
+            }
+            break;
+        }
+        int start = i + 1;
+        if (start >= end) return null;
+        String expr = snippet.substring(start, end).trim();
+        if (start >= 4 && snippet.substring(0, start).trim().endsWith("new")) {
+            int newIdx = snippet.lastIndexOf("new", start);
+            if (newIdx >= 0) expr = snippet.substring(newIdx, end).trim();
+        }
+        return expr;
     }
 
     private static boolean isCursorInsideCallback(String snippet, int startIdx) {
@@ -337,21 +594,32 @@ public final class JsTypeResolver {
         if ("fetch".equals(callExpr)) return "@PROMISE<@RESPONSE>";
         if ("getComputedStyle".equals(callExpr) || "window.getComputedStyle".equals(callExpr)) return "@CSS_STYLE_DECL";
         if (JsStandardLibrary.PROMISE_FUNCTIONS.contains(callExpr)) return "@PROMISE";
-        if (cachedTree != null && cachedScopeTree != null && !callExpr.contains(".")) {
-            int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
-            int[] sym = cachedScopeTree.lookupSymbol(callExpr, scopeId, dotPos, cachedTree);
-            if (sym != null && sym[1] > 0 && sym[1] < cachedTree.nodeCount) {
-                int declId = sym[1];
-                String ann = cachedTree.nodeTypeAnn[declId];
-                if (ann != null && (ann.startsWith("@IMPORT:") || ann.startsWith("@REQUIRE:") || ann.startsWith("@REQUIRE_PROP:"))) {
-                    JsChainResolver.ResolvedSymbol imp = JsChainResolver.resolveImport(ann, currentFile);
-                    if (imp != null && imp.tree != null && imp.nodeId > 0) {
-                        return findReturnTypeForDeclNode(imp.tree, imp.source, imp.nodeId, currentFile);
-                    }
-                }
-                String declRet = findReturnTypeForDeclNode(cachedTree, text, declId, currentFile);
-                if (declRet != null) return declRet;
+        if (cachedTree != null && cachedScopeTree != null) {
+            String lookupName = callExpr;
+            int parenIdx = lookupName.indexOf('(');
+            if (parenIdx > 0 && lookupName.endsWith(")")) {
+                lookupName = lookupName.substring(0, parenIdx).trim();
             }
+            if (!lookupName.contains(".")) {
+                int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);
+                int[] sym = cachedScopeTree.lookupSymbol(lookupName, scopeId, dotPos, cachedTree);
+                if (sym != null && sym[1] > 0 && sym[1] < cachedTree.nodeCount) {
+                    int declId = sym[1];
+                    String ann = cachedTree.nodeTypeAnn[declId];
+                    if (ann != null && (ann.startsWith("@IMPORT:") || ann.startsWith("@REQUIRE:") || ann.startsWith("@REQUIRE_PROP:"))) {
+                        JsChainResolver.ResolvedSymbol imp = JsChainResolver.resolveImport(ann, currentFile);
+                        if (imp != null && imp.tree != null && imp.nodeId > 0) {
+                            return findReturnTypeForDeclNode(imp.tree, imp.source, imp.nodeId, currentFile);
+                        }
+                    }
+                    String declRet = findReturnTypeForDeclNode(cachedTree, text, declId, currentFile);
+                    if (declRet != null) return declRet;
+                }
+            }
+        }
+        if (callExpr.contains(".") || callExpr.contains("(")) {
+            String exprInferred = JsTypeInference.inferFromText(callExpr, cachedTree, cachedScopeTree, varTypeMap);
+            if (exprInferred != null && !"@ANY".equals(exprInferred)) return exprInferred;
         }
         return varTypeMap.get(callExpr);
     }

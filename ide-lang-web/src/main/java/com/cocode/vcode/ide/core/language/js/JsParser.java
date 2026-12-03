@@ -2848,6 +2848,32 @@ public class JsParser {
     }
 
     private static void convertObjectLiteralToParams(JsSyntaxTree tree, int nodeId) {
+        if (tree.nodeType[nodeId] == JsSyntaxTree.N_OBJECT_LITERAL) {
+            tree.nodeType[nodeId] = JsSyntaxTree.N_PARAM;
+            tree.nodeName[nodeId] = "{destructure}";
+            int child = tree.nodeChild[nodeId];
+            while (child > 0 && child < tree.nodeCount) {
+                if (tree.nodeType[child] == JsSyntaxTree.N_PROPERTY && tree.nodeName[child] != null) {
+                    String propName = tree.nodeName[child];
+                    int valChild = tree.nodeChild[child];
+                    if (valChild > 0 && valChild < tree.nodeCount && tree.nodeType[valChild] == JsSyntaxTree.N_IDENTIFIER) {
+                        tree.nodeType[valChild] = JsSyntaxTree.N_PARAM;
+                        tree.nodeParent[valChild] = nodeId;
+                        tree.nodeTypeAnn[valChild] = "@DESTRUCTURE_PROP:" + propName;
+                    } else {
+                        tree.nodeType[child] = JsSyntaxTree.N_PARAM;
+                        tree.nodeTypeAnn[child] = "@DESTRUCTURE_PROP:" + propName;
+                    }
+                } else if (tree.nodeType[child] == JsSyntaxTree.N_IDENTIFIER && tree.nodeName[child] != null) {
+                    tree.nodeType[child] = JsSyntaxTree.N_PARAM;
+                    tree.nodeTypeAnn[child] = "@DESTRUCTURE_PROP:" + tree.nodeName[child];
+                } else {
+                    convertObjectLiteralToParams(tree, child);
+                }
+                child = tree.nodeSibling[child];
+            }
+            return;
+        }
         if ((tree.nodeType[nodeId] == JsSyntaxTree.N_STATEMENT || tree.nodeType[nodeId] == JsSyntaxTree.N_IDENTIFIER) && tree.nodeName[nodeId] != null) {
             tree.nodeType[nodeId] = JsSyntaxTree.N_PARAM;
             return;
@@ -2873,7 +2899,8 @@ public class JsParser {
         return "forEach".equals(method) || "map".equals(method) || "filter".equals(method)
                 || "find".equals(method) || "findIndex".equals(method) || "findLast".equals(method)
                 || "findLastIndex".equals(method) || "some".equals(method) || "every".equals(method)
-                || "flatMap".equals(method);
+                || "flatMap".equals(method) || "reduce".equals(method) || "reduceRight".equals(method)
+                || "sort".equals(method) || "toSorted".equals(method);
     }
 
     private static int skipWsAndCommentsBack(TokenStream stream, int idx) {
@@ -2883,8 +2910,75 @@ public class JsParser {
         return idx;
     }
 
+    private static String extractFullReceiverBeforeDot(String source, TokenStream stream, int dotTok) {
+        int endTok = skipWsAndCommentsBack(stream, dotTok - 1);
+        if (endTok < 0) return null;
+        int endOffset = getOffset(stream, source, endTok);
+        int cur = endTok;
+        while (cur >= 0) {
+            byte t = stream.types[cur];
+            if (t == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[cur]);
+                if (c == ')' || c == ']') {
+                    char open = (c == ')') ? '(' : '[';
+                    int depth = 0;
+                    while (cur >= 0) {
+                        if (stream.types[cur] == TokenStream.TK_PUNCT) {
+                            char pc = source.charAt(stream.tokenStart[cur]);
+                            if (pc == c) depth++;
+                            else if (pc == open) {
+                                depth--;
+                                if (depth == 0) {
+                                    cur = skipWsAndCommentsBack(stream, cur - 1);
+                                    break;
+                                }
+                            }
+                        }
+                        cur--;
+                    }
+                    continue;
+                }
+                if (c == '.') {
+                    cur = skipWsAndCommentsBack(stream, cur - 1);
+                    continue;
+                }
+                break;
+            } else if (t == TokenStream.TK_IDENTIFIER || t == TokenStream.TK_KEYWORD) {
+                String w = getWord(source, stream, cur);
+                if ("return".equals(w) || "const".equals(w) || "let".equals(w) || "var".equals(w)
+                        || "await".equals(w) || "typeof".equals(w) || "void".equals(w)) {
+                    break;
+                }
+                int prev = skipWsAndCommentsBack(stream, cur - 1);
+                if (prev >= 0 && stream.types[prev] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[prev]) == '.') {
+                    cur = skipWsAndCommentsBack(stream, prev - 1);
+                    continue;
+                }
+                if (prev >= 0 && stream.types[prev] == TokenStream.TK_KEYWORD && "new".equals(getWord(source, stream, prev))) {
+                    cur = prev;
+                }
+                int startOffset = stream.tokenStart[cur];
+                return source.substring(startOffset, endOffset).trim();
+            } else {
+                break;
+            }
+        }
+        int startTok = cur + 1;
+        while (startTok <= endTok && (stream.types[startTok] == TokenStream.TK_WHITESPACE || stream.types[startTok] == TokenStream.TK_COMMENT)) {
+            startTok++;
+        }
+        if (startTok <= endTok) {
+            int startOffset = stream.tokenStart[startTok];
+            if (startOffset < endOffset) {
+                return source.substring(startOffset, endOffset).trim();
+            }
+        }
+        return null;
+    }
+
     private static void inferCallbackParameters(String source, TokenStream stream, JsSyntaxTree tree, int funcOrArrowNode, int firstParamStartOffset) {
-        String elemType = null;
+        String cbTagPrefix = null;
+        String fixedType = null;
 
         // Strategy 1: Check AST ancestor nodes for enclosing N_CALL_EXPR
         int callNode = 0;
@@ -2900,24 +2994,28 @@ public class JsParser {
             String fullName = tree.nodeName[callNode];
             int lastDot = fullName.lastIndexOf('.');
             if (lastDot > 0) {
-                String recName = fullName.substring(0, lastDot);
-                String methodName = fullName.substring(lastDot + 1);
+                String recName = fullName.substring(0, lastDot).trim();
+                String methodName = fullName.substring(lastDot + 1).trim();
                 if (isArrayIterationMethod(methodName)) {
-                    elemType = "@ELEMENT_OF:" + recName;
+                    cbTagPrefix = methodName + ":" + recName;
                 } else if ("addEventListener".equals(methodName) || "on".equals(methodName) || "addListener".equals(methodName)) {
-                    elemType = "@DOM_EVENT";
+                    fixedType = "@DOM_EVENT";
                 } else if ("then".equals(methodName)) {
-                    if (recName.contains("fetch") || "fetch".equals(recName)) {
-                        elemType = "@RESPONSE";
+                    if ("fetch".equals(recName) || recName.endsWith(".fetch") || recName.matches(".*\\bfetch\\s*\\([^)]*\\)$")) {
+                        fixedType = "@RESPONSE";
+                    } else {
+                        cbTagPrefix = "then:" + recName;
                     }
+                } else if ("catch".equals(methodName)) {
+                    fixedType = "@ERROR";
                 }
             } else if ("addEventListener".equals(fullName) || "on".equals(fullName)) {
-                elemType = "@DOM_EVENT";
+                fixedType = "@DOM_EVENT";
             }
         }
 
-        // Strategy 2: Backward token scan
-        if (elemType == null && stream != null && stream.length > 0) {
+        // Strategy 2: Backward token scan (handles unclosed calls while typing)
+        if (cbTagPrefix == null && fixedType == null && stream != null && stream.length > 0) {
             int startOffset = firstParamStartOffset > 0 ? firstParamStartOffset : tree.nodeStart[funcOrArrowNode];
             if (startOffset > 0) {
                 int tok = 0;
@@ -2955,51 +3053,24 @@ public class JsParser {
                 }
                 if (cur >= 0 && (stream.types[cur] == TokenStream.TK_IDENTIFIER || stream.types[cur] == TokenStream.TK_KEYWORD)) {
                     String methodName = getWord(source, stream, cur);
-                    if (isArrayIterationMethod(methodName)) {
-                        int dotTok = skipWsAndCommentsBack(stream, cur - 1);
-                        if (dotTok >= 0 && stream.types[dotTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[dotTok]) == '.') {
-                            int recTok = skipWsAndCommentsBack(stream, dotTok - 1);
-                            if (recTok >= 0 && stream.types[recTok] == TokenStream.TK_IDENTIFIER) {
-                                String recName = getWord(source, stream, recTok);
-                                elemType = "@ELEMENT_OF:" + recName;
-                            } else if (recTok >= 0 && stream.types[recTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[recTok]) == ']') {
-                                elemType = "@ANY";
-                            }
+                    int dotTok = skipWsAndCommentsBack(stream, cur - 1);
+                    boolean hasDot = dotTok >= 0 && stream.types[dotTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[dotTok]) == '.';
+                    if (isArrayIterationMethod(methodName) && hasDot) {
+                        String recExpr = extractFullReceiverBeforeDot(source, stream, dotTok);
+                        if (recExpr != null && !recExpr.isEmpty()) {
+                            cbTagPrefix = methodName + ":" + recExpr;
                         }
                     } else if ("addEventListener".equals(methodName) || "on".equals(methodName) || "addListener".equals(methodName)) {
-                        elemType = "@DOM_EVENT";
-                    } else if ("then".equals(methodName)) {
-                        int dotTok = skipWsAndCommentsBack(stream, cur - 1);
-                        if (dotTok >= 0 && stream.types[dotTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[dotTok]) == '.') {
-                            int prev = skipWsAndCommentsBack(stream, dotTok - 1);
-                            if (prev >= 0 && stream.types[prev] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[prev]) == ')') {
-                                int pDepth = 0;
-                                while (prev >= 0) {
-                                    if (stream.types[prev] == TokenStream.TK_PUNCT) {
-                                        char c = source.charAt(stream.tokenStart[prev]);
-                                        if (c == ')') pDepth++;
-                                        else if (c == '(') {
-                                            pDepth--;
-                                            if (pDepth <= 0) {
-                                                prev--;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    prev--;
-                                }
-                                prev = skipWsAndCommentsBack(stream, prev);
-                                if (prev >= 0 && (stream.types[prev] == TokenStream.TK_IDENTIFIER || stream.types[prev] == TokenStream.TK_KEYWORD)) {
-                                    String callee = getWord(source, stream, prev);
-                                    if ("fetch".equals(callee)) {
-                                        elemType = "@RESPONSE";
-                                    }
-                                }
-                            } else if (prev >= 0 && (stream.types[prev] == TokenStream.TK_IDENTIFIER || stream.types[prev] == TokenStream.TK_KEYWORD)) {
-                                String prevName = getWord(source, stream, prev);
-                                if ("fetch".equals(prevName)) {
-                                    elemType = "@RESPONSE";
-                                }
+                        fixedType = "@DOM_EVENT";
+                    } else if ("catch".equals(methodName) && hasDot) {
+                        fixedType = "@ERROR";
+                    } else if ("then".equals(methodName) && hasDot) {
+                        String recExpr = extractFullReceiverBeforeDot(source, stream, dotTok);
+                        if (recExpr != null && !recExpr.isEmpty()) {
+                            if ("fetch".equals(recExpr) || recExpr.endsWith(".fetch") || recExpr.matches(".*\\bfetch\\s*\\([^)]*\\)$")) {
+                                fixedType = "@RESPONSE";
+                            } else {
+                                cbTagPrefix = "then:" + recExpr;
                             }
                         }
                     }
@@ -3007,31 +3078,21 @@ public class JsParser {
             }
         }
 
-        if (elemType != null) {
-            int p1 = tree.nodeChild[funcOrArrowNode];
-            while (p1 > 0 && p1 < tree.nodeCount && tree.nodeType[p1] != JsSyntaxTree.N_PARAM) {
-                p1 = tree.nodeSibling[p1];
-            }
-            if (p1 > 0 && p1 < tree.nodeCount) {
-                if (tree.nodeTypeAnn[p1] == null) {
-                    tree.nodeTypeAnn[p1] = elemType;
-                }
-                int p2 = tree.nodeSibling[p1];
-                while (p2 > 0 && p2 < tree.nodeCount && tree.nodeType[p2] != JsSyntaxTree.N_PARAM) {
-                    p2 = tree.nodeSibling[p2];
-                }
-                if (p2 > 0 && p2 < tree.nodeCount) {
-                    if (tree.nodeTypeAnn[p2] == null) {
-                        tree.nodeTypeAnn[p2] = "@NUMBER";
+        if (cbTagPrefix != null || fixedType != null) {
+            int p = tree.nodeChild[funcOrArrowNode];
+            int pIdx = 0;
+            while (p > 0 && p < tree.nodeCount) {
+                if (tree.nodeType[p] == JsSyntaxTree.N_PARAM) {
+                    if (tree.nodeTypeAnn[p] == null) {
+                        if (fixedType != null) {
+                            if (pIdx == 0) tree.nodeTypeAnn[p] = fixedType;
+                        } else {
+                            tree.nodeTypeAnn[p] = "@CB_PARAM:" + pIdx + ":" + cbTagPrefix;
+                        }
                     }
-                    int p3 = tree.nodeSibling[p2];
-                    while (p3 > 0 && p3 < tree.nodeCount && tree.nodeType[p3] != JsSyntaxTree.N_PARAM) {
-                        p3 = tree.nodeSibling[p3];
-                    }
-                    if (p3 > 0 && p3 < tree.nodeCount && tree.nodeTypeAnn[p3] == null) {
-                        tree.nodeTypeAnn[p3] = "@ARRAY";
-                    }
+                    pIdx++;
                 }
+                p = tree.nodeSibling[p];
             }
         }
     }

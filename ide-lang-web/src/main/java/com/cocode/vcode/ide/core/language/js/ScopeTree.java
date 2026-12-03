@@ -135,7 +135,7 @@ public final class ScopeTree {
             }
 
             String name = tree.nodeName[nodeId];
-            if (name != null && !name.isEmpty() && !"{destructure}".equals(name)) {
+            if (name != null && !name.isEmpty() && !"{destructure}".equals(name) && !"[destructure]".equals(name)) {
                 if (isDeclaration(type, nodeId, tree)) {
                     int targetScope = isScopeCreator(type) ? parentScope : myScope;
 

@@ -156,8 +156,12 @@ public final class JsMemberChainResolver {
                         if (symType != null && !symType.isEmpty()) {
                             state.inferredType = symType;
                             state.activeNodeId = sym[1];
-                            if (symType.startsWith("@ELEMENT_OF:") || symType.startsWith("@AWAIT_ELEMENT_OF:")) {
-                                state.inferredType = JsTypeResolver.resolveElementType(text, symType, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+                            if (symType.startsWith("@CB_PARAM:")) {
+                                String cbResolved = JsTypeResolver.inferCallbackParamType(memberName, dotPos, text, analysis, currentFile);
+                                if (cbResolved != null) state.inferredType = cbResolved;
+                            }
+                            if (state.inferredType != null && (state.inferredType.startsWith("@ELEMENT_OF:") || state.inferredType.startsWith("@AWAIT_ELEMENT_OF:"))) {
+                                state.inferredType = JsTypeResolver.resolveElementType(text, state.inferredType, dotPos, cachedTree, cachedScopeTree, varTypeMap);
                             }
                         }
                     }
@@ -517,7 +521,8 @@ public final class JsMemberChainResolver {
                     state.inferredType = elementType;
                 } else if ("@ARRAY".equals(nextType) && elementType != null
                         && ("map".equals(memberName) || "filter".equals(memberName) || "slice".equals(memberName)
-                        || "concat".equals(memberName) || "toReversed".equals(memberName) || "toSorted".equals(memberName))) {
+                        || "concat".equals(memberName) || "reverse".equals(memberName) || "sort".equals(memberName)
+                        || "toReversed".equals(memberName) || "toSorted".equals(memberName))) {
                     state.inferredType = inf.startsWith("@ARRAY_OF_") ? inf : "@ARRAY";
                 } else {
                     state.inferredType = nextType;

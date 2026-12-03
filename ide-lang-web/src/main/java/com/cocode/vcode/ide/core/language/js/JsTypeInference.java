@@ -181,7 +181,11 @@ public final class JsTypeInference {
             return "@OBJECT";
         }
 
-        // 8. Chained method calls: e.g. `str.toUpperCase()`, `arr.slice()`, `num.toFixed()`
+        // 8. Chained HOF & method calls: e.g. `users.filter(...).map(u => u.name)`, `str.toUpperCase()`
+        String hofType = inferHigherOrderMethodReturn(source, stream, start, end, tree, scopeTree, varTypeMap);
+        if (hofType != null) {
+            return hofType;
+        }
         String chainType = JsBuiltinReturnInference.checkMethodCallReturn(source, stream, start, end);
         if (chainType != null) {
             return chainType;
@@ -211,6 +215,210 @@ public final class JsTypeInference {
         }
 
         return null;
+    }
+
+    private static String inferHigherOrderMethodReturn(
+            String source,
+            TokenStream stream,
+            int start,
+            int end,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree,
+            Map<String, String> varTypeMap) {
+        int lastTok = skipTrailingWs(stream, start, end);
+        if (lastTok <= start) return null;
+        int closeParen = stream.tokenStart[lastTok - 1];
+        if (closeParen < start || source.charAt(stream.tokenStart[closeParen]) != ')') return null;
+
+        int openParen = -1;
+        int pDepth = 0;
+        for (int k = closeParen; k >= start; k--) {
+            if (stream.types[k] == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[k]);
+                if (c == ')') pDepth++;
+                else if (c == '(') {
+                    pDepth--;
+                    if (pDepth == 0) {
+                        openParen = k;
+                        break;
+                    }
+                }
+            }
+        }
+        if (openParen <= start) return null;
+
+        int beforeOpen = skipTrailingWs(stream, start, openParen);
+        if (beforeOpen <= start) return null;
+        int methodTok = stream.tokenStart[beforeOpen - 1];
+        if (methodTok <= start || (stream.types[methodTok] != TokenStream.TK_IDENTIFIER && stream.types[methodTok] != TokenStream.TK_KEYWORD)) {
+            return null;
+        }
+        String methodName = getWord(source, stream, methodTok);
+        boolean isPreserving = "filter".equals(methodName) || "slice".equals(methodName)
+                || "concat".equals(methodName) || "reverse".equals(methodName)
+                || "sort".equals(methodName) || "toSorted".equals(methodName) || "toReversed".equals(methodName);
+        boolean isElementUnwrap = "find".equals(methodName) || "findLast".equals(methodName)
+                || "pop".equals(methodName) || "shift".equals(methodName) || "at".equals(methodName);
+        boolean isMap = "map".equals(methodName) || "flatMap".equals(methodName);
+        boolean isThen = "then".equals(methodName);
+        if (!isPreserving && !isElementUnwrap && !isMap && !isThen) return null;
+
+        int beforeMethod = skipTrailingWs(stream, start, methodTok);
+        if (beforeMethod <= start) return null;
+        int dotTok = stream.tokenStart[beforeMethod - 1];
+        if (dotTok <= start || stream.types[dotTok] != TokenStream.TK_PUNCT || source.charAt(stream.tokenStart[dotTok]) != '.') {
+            return null;
+        }
+
+        String recvType = inferFromTokens(source, stream, start, dotTok, tree, scopeTree, varTypeMap);
+        if (recvType == null || "@ANY".equals(recvType)) return null;
+
+        if (isPreserving) {
+            if (recvType.startsWith("@ARRAY_OF_") || recvType.startsWith("@TUPLE_OF_")
+                    || "@NODE_LIST".equals(recvType) || "@TYPED_ARRAY".equals(recvType) || "@ARRAY".equals(recvType)) {
+                return recvType;
+            }
+            return null;
+        }
+
+        String elemType = unwrapArrayElementTypeTag(recvType);
+        if (isElementUnwrap) {
+            return elemType;
+        }
+
+        String argText = source.substring(stream.tokenStart[openParen] + 1, stream.tokenStart[closeParen]).trim();
+        if (isThen) {
+            if ("@PROMISE<@RESPONSE>".equals(recvType)) {
+                if (argText.contains(".json(")) return "@PROMISE<@JSON_DATA>";
+                if (argText.contains(".text(")) return "@PROMISE_OF_TS:@STRING";
+            }
+            String unwrapped = unwrapPromiseTypeTag(recvType);
+            String cbRet = inferCallbackBodyReturnType(argText, unwrapped, tree, scopeTree, varTypeMap);
+            if (cbRet != null && !"@ANY".equals(cbRet)) {
+                return cbRet.startsWith("@PROMISE") ? cbRet : "@PROMISE_OF_TS:" + cbRet;
+            }
+            return "@PROMISE";
+        }
+
+        if (isMap) {
+            String cbRet = inferCallbackBodyReturnType(argText, elemType, tree, scopeTree, varTypeMap);
+            if (cbRet != null && !"@ANY".equals(cbRet)) {
+                if ("flatMap".equals(methodName) && cbRet.startsWith("@ARRAY_OF_")) return cbRet;
+                return wrapElementTypeAsArrayTag(cbRet);
+            }
+            return "@ARRAY";
+        }
+        return null;
+    }
+
+    private static String unwrapArrayElementTypeTag(String recvType) {
+        if (recvType == null) return "@ANY";
+        if ("@ARRAY_OF_STRING".equals(recvType)) return "@STRING";
+        if ("@ARRAY_OF_NUMBER".equals(recvType)) return "@NUMBER";
+        if ("@ARRAY_OF_BOOLEAN".equals(recvType)) return "@BOOLEAN";
+        if ("@TYPED_ARRAY".equals(recvType)) return "@NUMBER";
+        if ("@NODE_LIST".equals(recvType) || "@HTML_COLLECTION".equals(recvType)) return "@DOM_ELEMENT";
+        if (recvType.startsWith("@ARRAY_OF_INLINE_SHAPE:")) return "@INLINE_SHAPE:" + recvType.substring(23);
+        if (recvType.startsWith("@ARRAY_OF_TS:")) return recvType.substring(13).trim();
+        if (recvType.startsWith("@SET_OF:")) return recvType.substring(8).trim();
+        return "@ANY";
+    }
+
+    private static String unwrapPromiseTypeTag(String recvType) {
+        if (recvType == null) return "@ANY";
+        if ("@PROMISE<@RESPONSE>".equals(recvType)) return "@RESPONSE";
+        if (recvType.startsWith("@PROMISE<") && recvType.endsWith(">")) return recvType.substring(9, recvType.length() - 1);
+        if (recvType.startsWith("@PROMISE_OF_TS:")) return recvType.substring(15).trim();
+        if (recvType.startsWith("@PROMISE_INLINE_SHAPE:")) return "@INLINE_SHAPE:" + recvType.substring(22);
+        return "@ANY";
+    }
+
+    private static String wrapElementTypeAsArrayTag(String elemType) {
+        if ("@STRING".equals(elemType) || "string".equals(elemType)) return "@ARRAY_OF_STRING";
+        if ("@NUMBER".equals(elemType) || "number".equals(elemType)) return "@ARRAY_OF_NUMBER";
+        if ("@BOOLEAN".equals(elemType) || "boolean".equals(elemType)) return "@ARRAY_OF_BOOLEAN";
+        if (elemType.startsWith("@INLINE_SHAPE:")) return "@ARRAY_OF_INLINE_SHAPE:" + elemType.substring(14);
+        return "@ARRAY_OF_TS:" + elemType;
+    }
+
+    private static String inferCallbackBodyReturnType(
+            String cbText,
+            String paramType,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree,
+            Map<String, String> varTypeMap) {
+        if (cbText == null || cbText.isEmpty()) return null;
+        String paramName = null;
+        String body = null;
+        int arrowIdx = cbText.indexOf("=>");
+        if (arrowIdx > 0) {
+            String pPart = cbText.substring(0, arrowIdx).trim();
+            if (pPart.startsWith("(") && pPart.endsWith(")")) pPart = pPart.substring(1, pPart.length() - 1).trim();
+            int comma = pPart.indexOf(',');
+            if (comma > 0) pPart = pPart.substring(0, comma).trim();
+            int colon = pPart.indexOf(':');
+            if (colon > 0) pPart = pPart.substring(0, colon).trim();
+            if (!pPart.isEmpty() && Character.isJavaIdentifierStart(pPart.charAt(0))) {
+                paramName = pPart;
+                body = cbText.substring(arrowIdx + 2).trim();
+            }
+        } else if (cbText.startsWith("function")) {
+            int pOpen = cbText.indexOf('(');
+            int pClose = pOpen > 0 ? cbText.indexOf(')', pOpen) : -1;
+            int bOpen = pClose > 0 ? cbText.indexOf('{', pClose) : -1;
+            if (pOpen > 0 && pClose > pOpen && bOpen > pClose) {
+                String pPart = cbText.substring(pOpen + 1, pClose).trim();
+                int comma = pPart.indexOf(',');
+                if (comma > 0) pPart = pPart.substring(0, comma).trim();
+                if (!pPart.isEmpty() && Character.isJavaIdentifierStart(pPart.charAt(0))) {
+                    paramName = pPart;
+                    body = cbText.substring(bOpen).trim();
+                }
+            }
+        }
+        if (paramName == null || body == null || body.isEmpty()) return null;
+
+        String retExpr = body;
+        if (retExpr.startsWith("{")) {
+            int retIdx = retExpr.indexOf("return ");
+            if (retIdx < 0) return null;
+            int semi = retExpr.indexOf(';', retIdx + 7);
+            int rBrace = retExpr.lastIndexOf('}');
+            int endIdx = (semi > retIdx) ? semi : (rBrace > retIdx ? rBrace : retExpr.length());
+            retExpr = retExpr.substring(retIdx + 7, endIdx).trim();
+        } else if (retExpr.startsWith("(") && retExpr.endsWith(")")) {
+            retExpr = retExpr.substring(1, retExpr.length() - 1).trim();
+        }
+        if (retExpr.isEmpty()) return null;
+
+        if (retExpr.startsWith(paramName + ".") && paramType != null && !"@ANY".equals(paramType)) {
+            String prop = retExpr.substring(paramName.length() + 1).trim();
+            if (prop.indexOf('.') < 0 && prop.indexOf('(') < 0 && tree != null) {
+                if (paramType.startsWith("@INLINE_SHAPE:")) {
+                    for (int i = 1; i < tree.nodeCount; i++) {
+                        if (tree.nodeType[i] == JsSyntaxTree.N_PROPERTY && prop.equals(tree.nodeName[i])
+                                && tree.nodeTypeAnn[i] != null && !tree.nodeTypeAnn[i].isEmpty()) {
+                            return tree.nodeTypeAnn[i];
+                        }
+                    }
+                } else if (!paramType.startsWith("@")) {
+                    for (int i = 1; i < tree.nodeCount; i++) {
+                        if (paramType.equals(tree.nodeName[i]) && (tree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL || tree.nodeType[i] == JsSyntaxTree.N_INTERFACE)) {
+                            int c = tree.nodeChild[i];
+                            while (c > 0 && c < tree.nodeCount) {
+                                if (prop.equals(tree.nodeName[c]) && tree.nodeTypeAnn[c] != null) return tree.nodeTypeAnn[c];
+                                c = tree.nodeSibling[c];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        java.util.HashMap<String, String> aug = new java.util.HashMap<>();
+        if (varTypeMap != null) aug.putAll(varTypeMap);
+        if (paramType != null) aug.put(paramName, paramType);
+        return inferFromText(retExpr, tree, scopeTree, aug);
     }
 
     public static String inferFromText(String exprText, JsSyntaxTree tree, ScopeTree scopeTree, Map<String, String> varTypeMap) {

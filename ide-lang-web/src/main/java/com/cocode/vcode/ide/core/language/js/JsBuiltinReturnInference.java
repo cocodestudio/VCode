@@ -95,7 +95,27 @@ final class JsBuiltinReturnInference {
             int methodTok = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, dotOrParen), end);
             if (methodTok < end) {
                 String m = JsTypeInference.getWord(source, stream, methodTok);
-                if ("resolve".equals(m) || "reject".equals(m) || "all".equals(m)
+                if ("resolve".equals(m)) {
+                    int openP = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, methodTok), end);
+                    if (openP < end && source.charAt(stream.tokenStart[openP]) == '(') {
+                        int argStart = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, openP), end);
+                        int closeP = findMatchingCloseParen(source, stream, openP, end);
+                        if (closeP > argStart) {
+                            String inner = JsTypeInference.inferFromTokens(source, stream, argStart, closeP, null, null, null);
+                            if (inner != null && !inner.isEmpty() && !"@ANY".equals(inner)) {
+                                if ("@OBJECT".equals(inner)) {
+                                    String rawArg = source.substring(stream.tokenStart[argStart], stream.tokenStart[closeP]).trim();
+                                    if (rawArg.startsWith("{")) {
+                                        return "@PROMISE_INLINE_SHAPE:" + extractObjectKeysCsv(rawArg);
+                                    }
+                                }
+                                return "@PROMISE_OF_TS:" + inner;
+                            }
+                        }
+                    }
+                    return "@PROMISE";
+                }
+                if ("reject".equals(m) || "all".equals(m)
                         || "allSettled".equals(m) || "race".equals(m) || "any".equals(m)) {
                     return "@PROMISE";
                 }
@@ -113,8 +133,14 @@ final class JsBuiltinReturnInference {
                 }
             }
         }
-        if ("fetch".equals(id)) {
-            return "@PROMISE<@RESPONSE>";
+        if ("fetch".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '(') {
+            int closeP = findMatchingCloseParen(source, stream, dotOrParen, end);
+            if (closeP >= 0) {
+                int afterClose = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, closeP), end);
+                if (afterClose >= end) {
+                    return "@PROMISE<@RESPONSE>";
+                }
+            }
         }
         return null;
     }
@@ -269,5 +295,48 @@ final class JsBuiltinReturnInference {
             }
         }
         return null;
+    }
+
+    private static int findMatchingCloseParen(String source, TokenStream stream, int openParenTok, int end) {
+        int depth = 0;
+        for (int k = openParenTok; k < end; k++) {
+            if (stream.types[k] == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[k]);
+                if (c == '(') depth++;
+                else if (c == ')') {
+                    depth--;
+                    if (depth == 0) return k;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static String extractObjectKeysCsv(String objText) {
+        String body = objText.trim();
+        if (body.startsWith("{")) body = body.substring(1);
+        if (body.endsWith("}")) body = body.substring(0, body.length() - 1);
+        StringBuilder sb = new StringBuilder();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i <= body.length(); i++) {
+            char c = i < body.length() ? body.charAt(i) : ',';
+            if (c == '{' || c == '[' || c == '(') depth++;
+            else if ((c == '}' || c == ']' || c == ')') && depth > 0) depth--;
+            else if (c == ',' && depth == 0) {
+                String entry = body.substring(start, i).trim();
+                start = i + 1;
+                int colon = entry.indexOf(':');
+                String key = (colon > 0 ? entry.substring(0, colon) : entry).trim();
+                if ((key.startsWith("\"") && key.endsWith("\"")) || (key.startsWith("'") && key.endsWith("'"))) {
+                    key = key.substring(1, key.length() - 1);
+                }
+                if (!key.isEmpty() && Character.isJavaIdentifierStart(key.charAt(0))) {
+                    if (sb.length() > 0) sb.append(',');
+                    sb.append(key);
+                }
+            }
+        }
+        return sb.toString();
     }
 }

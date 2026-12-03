@@ -1201,6 +1201,30 @@ public final class CstContextResolver {
                     }
                 }
 
+                if ("for".equals(kw) && activeTree != null) {
+                    FunctionHeaderResult forRes = parsePartialForHeader(source, i, wordEnd, len,
+                            scopeStack.peek(), scopeTree, activeTree);
+                    if (forRes != null) {
+                        if (forRes.treeModified) treeModified = true;
+                        if (forRes.pushedScope != null) scopeStack.push(forRes.pushedScope);
+                        statementStart = true;
+                        i = forRes.nextIndex;
+                        continue;
+                    }
+                }
+
+                if ("catch".equals(kw) && activeTree != null) {
+                    FunctionHeaderResult catchRes = parsePartialCatchHeader(source, i, wordEnd, len,
+                            scopeStack.peek(), scopeTree, activeTree, varTypeMap);
+                    if (catchRes != null) {
+                        if (catchRes.treeModified) treeModified = true;
+                        if (catchRes.pushedScope != null) scopeStack.push(catchRes.pushedScope);
+                        statementStart = true;
+                        i = catchRes.nextIndex;
+                        continue;
+                    }
+                }
+
                 statementStart = false;
                 i = wordEnd;
                 continue;
@@ -1873,6 +1897,123 @@ public final class CstContextResolver {
             return i == 5 || !isJsWordPart(source.charAt(i - 6));
         }
         return false;
+    }
+
+    private static int findNodeNearByType(JsSyntaxTree tree, int nodeType, int offset) {
+        if (tree == null) return 0;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == nodeType && Math.abs(tree.nodeStart[i] - offset) <= 2) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    @Nullable
+    private static FunctionHeaderResult parsePartialForHeader(
+            String source,
+            int forStart,
+            int afterFor,
+            int len,
+            ScopeFrame parentFrame,
+            ScopeTree scopeTree,
+            JsSyntaxTree activeTree) {
+        int p = skipHorizontalWs(source, afterFor);
+        if (p < len && matchesWordAt(source, p, "await")) {
+            p = skipHorizontalWs(source, p + 5);
+        }
+        if (p >= len || source.charAt(p) != '(') return null;
+        int closeParen = findMatchingParenForward(source, p, len);
+        if (closeParen < 0) return null;
+        int afterParen = skipHorizontalWs(source, closeParen + 1);
+        if (afterParen >= len || source.charAt(afterParen) != '{') return null;
+
+        if (findNodeNearByType(activeTree, JsSyntaxTree.N_FOR_STMT, forStart) > 0) {
+            return null;
+        }
+        String header = source.substring(p + 1, closeParen).trim();
+        int ofIdx = -1;
+        boolean isForOf = false;
+        int inIdx = -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+(of|in)\\s+(.+)$", java.util.regex.Pattern.DOTALL)
+                .matcher(header);
+        if (!m.find()) return null;
+        String varName = m.group(1);
+        isForOf = "of".equals(m.group(2));
+        String rhs = m.group(3).trim();
+        if (rhs.isEmpty()) return null;
+
+        int forNodeId = activeTree.addNode(JsSyntaxTree.N_FOR_STMT, forStart, len, parentFrame.nodeId, null, null, 0);
+        int forScope = scopeTree.addScope(parentFrame.scopeId, forNodeId);
+        scopeTree.setNodeScope(forNodeId, forScope);
+
+        String ann = isForOf ? "@ELEMENT_OF:" + rhs : "@STRING";
+        int varId = activeTree.addNode(JsSyntaxTree.N_VAR_DECL, p + 1, closeParen, forNodeId, varName, ann, JsSyntaxTree.FLAG_CONST);
+        scopeTree.setNodeScope(varId, forScope);
+        scopeTree.addSymbol(varName, forScope, varId, JsSyntaxTree.N_VAR_DECL);
+
+        return new FunctionHeaderResult(new ScopeFrame(forScope, forNodeId, afterParen), afterParen + 1, true);
+    }
+
+    @Nullable
+    private static FunctionHeaderResult parsePartialCatchHeader(
+            String source,
+            int catchStart,
+            int afterCatch,
+            int len,
+            ScopeFrame parentFrame,
+            ScopeTree scopeTree,
+            JsSyntaxTree activeTree,
+            @Nullable Map<String, String> varTypeMap) {
+        int p = skipHorizontalWs(source, afterCatch);
+        if (p >= len || source.charAt(p) != '(') return null;
+        int closeParen = findMatchingParenForward(source, p, len);
+        if (closeParen < 0) return null;
+        int afterParen = skipHorizontalWs(source, closeParen + 1);
+        if (afterParen >= len || source.charAt(afterParen) != '{') return null;
+
+        if (findNodeNearByType(activeTree, JsSyntaxTree.N_CATCH_CLAUSE, catchStart) > 0) {
+            return null;
+        }
+        String paramRaw = source.substring(p + 1, closeParen).trim();
+        if (paramRaw.isEmpty() || !isJsWordStart(paramRaw.charAt(0))) return null;
+        int endId = 1;
+        while (endId < paramRaw.length() && isJsWordPart(paramRaw.charAt(endId))) endId++;
+        String paramName = paramRaw.substring(0, endId);
+
+        int catchNodeId = activeTree.addNode(JsSyntaxTree.N_CATCH_CLAUSE, catchStart, len, parentFrame.nodeId, null, null, 0);
+        int catchScope = scopeTree.addScope(parentFrame.scopeId, catchNodeId);
+        scopeTree.setNodeScope(catchNodeId, catchScope);
+
+        int paramId = activeTree.addNode(JsSyntaxTree.N_PARAM, p + 1, closeParen, catchNodeId, paramName, "@ERROR", 0);
+        scopeTree.setNodeScope(paramId, catchScope);
+        scopeTree.addSymbol(paramName, catchScope, paramId, JsSyntaxTree.N_PARAM);
+        if (varTypeMap != null) varTypeMap.putIfAbsent(paramName, "@ERROR");
+
+        return new FunctionHeaderResult(new ScopeFrame(catchScope, catchNodeId, afterParen), afterParen + 1, true);
+    }
+
+    private static int findMatchingParenForward(String source, int openParen, int len) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = openParen; i < len; i++) {
+            char c = source.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') { i++; continue; }
+                if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
     }
 
     private static int findBlockNodeNear(JsSyntaxTree tree, int braceOffset) {
