@@ -390,44 +390,25 @@ public class JsParser {
                                 break;
                             }
                         }
-                        int nextTok = skipWhitespaceAndComments(stream, inner);
-                        if (nextTok < headerEnd && (stream.types[nextTok] == TokenStream.TK_KEYWORD || stream.types[nextTok] == TokenStream.TK_IDENTIFIER)) {
-                            String loopOp = getWord(source, stream, nextTok);
-                            if ("in".equals(loopOp)) {
-                                if (loopVarNode > 0 && tree.nodeTypeAnn[loopVarNode] == null) {
-                                    tree.nodeTypeAnn[loopVarNode] = "@STRING";
-                                }
-                                inner = skipToken(stream, nextTok);
-                            } else if ("of".equals(loopOp)) {
-                                int iterTok = skipWhitespaceAndComments(stream, skipToken(stream, nextTok));
-                                while (iterTok < headerEnd && stream.types[iterTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[iterTok]) == '(') {
-                                    iterTok = skipWhitespaceAndComments(stream, skipToken(stream, iterTok));
-                                }
-                                if (iterTok < headerEnd && loopVarNode > 0 && tree.nodeTypeAnn[loopVarNode] == null) {
-                                    if (stream.types[iterTok] == TokenStream.TK_IDENTIFIER) {
-                                        String iterName = getWord(source, stream, iterTok);
-                                        tree.nodeTypeAnn[loopVarNode] = isAwait ? "@AWAIT_ELEMENT_OF:" + iterName : "@ELEMENT_OF:" + iterName;
-                                    } else if (stream.types[iterTok] == TokenStream.TK_STRING) {
-                                        tree.nodeTypeAnn[loopVarNode] = "@STRING";
-                                    } else if (stream.types[iterTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[iterTok]) == '[') {
-                                        int closeBracket = skipBlockFast(source, stream, iterTok, '[', ']');
-                                        String arrType = inferBaseType(source, stream, iterTok, closeBracket, tree, null);
-                                        if (arrType != null) {
-                                            if ("@ARRAY_OF_STRING".equals(arrType)) tree.nodeTypeAnn[loopVarNode] = "@STRING";
-                                            else if ("@ARRAY_OF_NUMBER".equals(arrType)) tree.nodeTypeAnn[loopVarNode] = "@NUMBER";
-                                            else if (arrType.startsWith("@ARRAY_OF_INLINE_SHAPE:")) tree.nodeTypeAnn[loopVarNode] = "@INLINE_SHAPE:" + arrType.substring(23);
-                                            else if (isAwait && arrType.startsWith("@ARRAY_OF_PROMISE_OF:")) tree.nodeTypeAnn[loopVarNode] = arrType.substring(21);
-                                        }
-                                    }
-                                }
-                                inner = skipToken(stream, nextTok);
-                            }
-                        }
-
+                        inner = applyForInOrOfAnnotation(source, stream, tree, forNode, loopVarNode, inner, headerEnd, isAwait);
                         continue;
 
                     }
 
+                } else if (t == TokenStream.TK_IDENTIFIER) {
+                    int afterId = skipWhitespaceAndComments(stream, skipToken(stream, inner));
+                    if (afterId < headerEnd && (stream.types[afterId] == TokenStream.TK_KEYWORD || stream.types[afterId] == TokenStream.TK_IDENTIFIER)) {
+                        String maybeOp = getWord(source, stream, afterId);
+                        if ("in".equals(maybeOp) || "of".equals(maybeOp)) {
+                            String varName = getWord(source, stream, inner);
+                            int varStart = stream.tokenStart[inner];
+                            int varEnd = getOffset(stream, source, skipToken(stream, inner));
+                            int loopVarNode = tree.addNode(JsSyntaxTree.N_VAR_DECL, varStart, varEnd, forNode, varName);
+                            tree.nodeExtra[loopVarNode] = JsSyntaxTree.FLAG_LET;
+                            inner = applyForInOrOfAnnotation(source, stream, tree, forNode, loopVarNode, afterId, headerEnd, isAwait);
+                            continue;
+                        }
+                    }
                 }
 
                 int nextInner = parseExpressionTokens(source, stream, tree, inner, forNode, STOP_PAREN);
@@ -465,6 +446,118 @@ public class JsParser {
 
         return i;
 
+    }
+
+    private static int applyForInOrOfAnnotation(
+            String source,
+            TokenStream stream,
+            JsSyntaxTree tree,
+            int forNode,
+            int loopVarNode,
+            int afterDeclTok,
+            int headerEnd,
+            boolean isAwait) {
+        int nextTok = skipWhitespaceAndComments(stream, afterDeclTok);
+        if (nextTok >= headerEnd || (stream.types[nextTok] != TokenStream.TK_KEYWORD && stream.types[nextTok] != TokenStream.TK_IDENTIFIER)) {
+            return afterDeclTok;
+        }
+        String loopOp = getWord(source, stream, nextTok);
+        if ("in".equals(loopOp)) {
+            if (loopVarNode > 0) {
+                if ("{destructure}".equals(tree.nodeName[loopVarNode])) {
+                    int child = tree.nodeChild[loopVarNode];
+                    while (child > 0 && child < tree.nodeCount) {
+                        if (tree.nodeType[child] == JsSyntaxTree.N_VAR_DECL && tree.nodeTypeAnn[child] == null) {
+                            tree.nodeTypeAnn[child] = "@STRING";
+                        }
+                        child = tree.nodeSibling[child];
+                    }
+                } else if (tree.nodeTypeAnn[loopVarNode] == null) {
+                    tree.nodeTypeAnn[loopVarNode] = "@STRING";
+                }
+            }
+            return skipToken(stream, nextTok);
+        }
+        if ("of".equals(loopOp)) {
+            int iterTok = skipWhitespaceAndComments(stream, skipToken(stream, nextTok));
+            int exprEndTok = headerEnd - 1;
+            if (exprEndTok < iterTok) exprEndTok = iterTok;
+            int rawStart = iterTok < headerEnd ? stream.tokenStart[iterTok] : -1;
+            int rawEnd = getOffset(stream, source, exprEndTok);
+            if (rawStart >= 0 && rawEnd > rawStart && rawEnd <= source.length() && loopVarNode > 0) {
+                String rightExpr = stripMatchingOuterParens(source.substring(rawStart, rawEnd).trim());
+                if (!rightExpr.isEmpty()) {
+                    String elemTag = (isAwait ? "@AWAIT_ELEMENT_OF:" : "@ELEMENT_OF:") + rightExpr;
+                    if ("{destructure}".equals(tree.nodeName[loopVarNode])) {
+                        int patStart = tree.nodeStart[loopVarNode];
+                        boolean isArrayPat = patStart >= 0 && patStart < source.length() && source.charAt(patStart) == '[';
+                        int child = tree.nodeChild[loopVarNode];
+                        while (child > 0 && child < tree.nodeCount) {
+                            if (tree.nodeType[child] == JsSyntaxTree.N_VAR_DECL) {
+                                String existingAnn = tree.nodeTypeAnn[child];
+                                if (isArrayPat) {
+                                    int idx = countTopLevelCommas(source, patStart + 1, tree.nodeStart[child]);
+                                    tree.nodeTypeAnn[child] = "@TUPLE_ELEM:" + idx + ":" + elemTag;
+                                } else if (existingAnn != null && existingAnn.startsWith("@DESTRUCTURE_PROP:")) {
+                                    String propName = existingAnn.substring(18);
+                                    tree.nodeTypeAnn[child] = "@PROP_OF:" + propName + ":" + elemTag;
+                                } else {
+                                    String propName = tree.nodeName[child];
+                                    if (propName != null && !propName.isEmpty()) {
+                                        tree.nodeTypeAnn[child] = "@PROP_OF:" + propName + ":" + elemTag;
+                                    }
+                                }
+                            }
+                            child = tree.nodeSibling[child];
+                        }
+                    } else if (tree.nodeTypeAnn[loopVarNode] == null) {
+                        tree.nodeTypeAnn[loopVarNode] = elemTag;
+                    }
+                }
+            }
+            return skipToken(stream, nextTok);
+        }
+        return afterDeclTok;
+    }
+
+    private static String stripMatchingOuterParens(String expr) {
+        if (expr == null) return "";
+        String s = expr.trim();
+        while (s.length() >= 2 && s.charAt(0) == '(' && s.charAt(s.length() - 1) == ')') {
+            int depth = 0;
+            boolean wrapsAll = true;
+            for (int k = 0; k < s.length(); k++) {
+                char c = s.charAt(k);
+                if (c == '(') depth++;
+                else if (c == ')') {
+                    depth--;
+                    if (depth == 0 && k < s.length() - 1) {
+                        wrapsAll = false;
+                        break;
+                    }
+                }
+            }
+            if (!wrapsAll || depth != 0) break;
+            s = s.substring(1, s.length() - 1).trim();
+        }
+        return s;
+    }
+
+    private static int countTopLevelCommas(String source, int start, int end) {
+        if (source == null || start < 0 || end > source.length() || start >= end) return 0;
+        int commas = 0;
+        int paren = 0, bracket = 0, brace = 0;
+        for (int k = start; k < end; k++) {
+            char c = source.charAt(k);
+            if (c == '(') paren++;
+            else if (c == ')' && paren > 0) paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']' && bracket > 0) bracket--;
+            else if (c == '{') brace++;
+            else if (c == '}' && brace > 0) brace--;
+            else if (c == ',' && paren == 0 && bracket == 0 && brace == 0) commas++;
+        }
+        return commas;
     }
 
     private static int parseCatch(String source, TokenStream stream, JsSyntaxTree tree, int startIdx, int parent) {

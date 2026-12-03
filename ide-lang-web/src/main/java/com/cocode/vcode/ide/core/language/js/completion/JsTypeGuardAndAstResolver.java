@@ -148,6 +148,21 @@ public final class JsTypeGuardAndAstResolver {
         if (t.startsWith("Promise<") && t.endsWith(">")) {
             return "@PROMISE_OF_TS:" + t.substring(8, t.length() - 1).trim();
         }
+        if (t.startsWith("Set<") && t.endsWith(">")) {
+            return "@SET_OF:" + t.substring(4, t.length() - 1).trim();
+        }
+        if (t.startsWith("Map<") && t.endsWith(">")) {
+            return "@MAP_OF:" + t.substring(4, t.length() - 1).trim();
+        }
+        if (t.startsWith("NodeListOf<") && t.endsWith(">")) {
+            return "@ARRAY_OF_TS:" + t.substring(11, t.length() - 1).trim();
+        }
+        if (t.startsWith("Iterable<") && t.endsWith(">")) {
+            return "@ITERABLE_OF:" + t.substring(9, t.length() - 1).trim();
+        }
+        if (t.startsWith("AsyncIterable<") && t.endsWith(">")) {
+            return "@ASYNC_ITERABLE_OF:" + t.substring(14, t.length() - 1).trim();
+        }
         if (t.startsWith("{") && t.endsWith("}")) return "@INLINE_TS_OBJECT:" + t;
 
         switch (t) {
@@ -162,6 +177,21 @@ public final class JsTypeGuardAndAstResolver {
             case "null": return "@NULL";
             case "undefined": return "@UNDEFINED";
             case "CSSStyleDeclaration": return "@CSS_STYLE_DECL";
+            case "NodeList":
+            case "HTMLCollection":
+                return "@NODE_LIST";
+            case "Int8Array":
+            case "Uint8Array":
+            case "Uint8ClampedArray":
+            case "Int16Array":
+            case "Uint16Array":
+            case "Int32Array":
+            case "Uint32Array":
+            case "Float32Array":
+            case "Float64Array":
+            case "BigInt64Array":
+            case "BigUint64Array":
+                return "@TYPED_ARRAY";
             default: break;
         }
         int genericAngle = t.indexOf('<');

@@ -86,7 +86,8 @@ final class JsBuiltinReturnInference {
                         || "isSealed".equals(m) || "isExtensible".equals(m)) {
                     return "@BOOLEAN";
                 }
-                if ("keys".equals(m) || "values".equals(m) || "entries".equals(m)) return "@ARRAY";
+                if ("keys".equals(m)) return "@ARRAY_OF_STRING";
+                if ("values".equals(m) || "entries".equals(m)) return "@ARRAY";
                 if ("assign".equals(m) || "create".equals(m)) return "@OBJECT";
             }
         }

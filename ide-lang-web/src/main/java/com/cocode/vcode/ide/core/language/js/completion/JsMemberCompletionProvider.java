@@ -173,6 +173,20 @@ public final class JsMemberCompletionProvider {
                 }
                 String[] shape = cachedTree.shapeTable.get(declNodeId);
                 if (shape == null) {
+                    String declAnn = cachedTree.nodeTypeAnn[declNodeId];
+                    if (declAnn != null && (declAnn.startsWith("@ELEMENT_OF:") || declAnn.startsWith("@AWAIT_ELEMENT_OF:")
+                            || declAnn.startsWith("@TUPLE_ELEM:") || declAnn.startsWith("@PROP_OF:"))) {
+                        String resolvedLoopType = JsTypeResolver.resolveElementType(
+                                text, declAnn, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+                        if (resolvedLoopType != null && !"@ANY".equals(resolvedLoopType)) {
+                            List<CompletionItem> loopMembers = JsMemberChainResolver.getTypeMembers(cachedTree, resolvedLoopType, word);
+                            if (loopMembers != null && !loopMembers.isEmpty()) {
+                                return CompletionRanker.filterAndRank(loopMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                            }
+                        }
+                    }
+                }
+                if (shape == null) {
                     int parentId = cachedTree.nodeParent[declNodeId];
                     if (parentId > 0 && "{destructure}".equals(cachedTree.nodeName[parentId])) {
                         JsTypeResolver.resolveDestructuredType(cachedTree, cachedScopeTree, declNodeId, dotPos, 0, currentFile);
@@ -423,7 +437,10 @@ public final class JsMemberCompletionProvider {
             }
         }
 
-        if (state.inferredType != null && (state.inferredType.startsWith("@ELEMENT_OF:") || state.inferredType.startsWith("@AWAIT_ELEMENT_OF:"))) {
+        if (state.inferredType != null && (state.inferredType.startsWith("@ELEMENT_OF:")
+                || state.inferredType.startsWith("@AWAIT_ELEMENT_OF:")
+                || state.inferredType.startsWith("@TUPLE_ELEM:")
+                || state.inferredType.startsWith("@PROP_OF:"))) {
             state.inferredType = JsTypeResolver.resolveElementType(text, state.inferredType, dotPos, cachedTree, cachedScopeTree, varTypeMap);
         }
 
@@ -474,7 +491,10 @@ public final class JsMemberCompletionProvider {
                             state.inferredType = cachedTree.nodeTypeAnn[declNodeId];
                         }
                     }
-                    if (state.inferredType != null && (state.inferredType.startsWith("@ELEMENT_OF:") || state.inferredType.startsWith("@AWAIT_ELEMENT_OF:"))) {
+                    if (state.inferredType != null && (state.inferredType.startsWith("@ELEMENT_OF:")
+                            || state.inferredType.startsWith("@AWAIT_ELEMENT_OF:")
+                            || state.inferredType.startsWith("@TUPLE_ELEM:")
+                            || state.inferredType.startsWith("@PROP_OF:"))) {
                         state.inferredType = JsTypeResolver.resolveElementType(text, state.inferredType, dotPos, cachedTree, cachedScopeTree, varTypeMap);
                     }
                     if (state.inferredType == null || state.inferredType.startsWith("@DESTRUCTURE_PROP:")) {

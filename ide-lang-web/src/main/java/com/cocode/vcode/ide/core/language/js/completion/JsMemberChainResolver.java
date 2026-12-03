@@ -503,6 +503,12 @@ public final class JsMemberChainResolver {
             } else if (inf.startsWith("@ARRAY_OF_PROMISE_OF:")) {
                 lookupType = "@ARRAY";
                 elementType = inf.substring(21);
+            } else if (inf.startsWith("@SET_OF:")) {
+                lookupType = "@SET";
+            } else if (inf.startsWith("@MAP_OF:")) {
+                lookupType = "@MAP";
+            } else if ("@TYPED_ARRAY".equals(inf)) {
+                lookupType = "@ARRAY";
             }
             String nextType = JsBuiltinMemberCatalog.getBuiltinType(lookupType, memberName);
             if (nextType != null) {
@@ -631,10 +637,10 @@ public final class JsMemberChainResolver {
             String[] fdMethods = {"append", "delete", "get", "getAll", "has", "set", "forEach", "entries", "keys", "values"};
             return JsBuiltinMemberCatalog.buildMemberList("FormData", fdMethods, word, CompletionItem.Type.FUNCTION);
         }
-        if ("@MAP".equals(typeName) || "map".equalsIgnoreCase(typeName)) {
+        if ("@MAP".equals(typeName) || "map".equalsIgnoreCase(typeName) || typeName.startsWith("@MAP_OF:")) {
             return JsBuiltinMemberCatalog.buildMemberList("Map", JsStandardLibrary.PROTOTYPE_METHODS.get("map"), word, CompletionItem.Type.FUNCTION);
         }
-        if ("@SET".equals(typeName) || "set".equalsIgnoreCase(typeName)) {
+        if ("@SET".equals(typeName) || "set".equalsIgnoreCase(typeName) || typeName.startsWith("@SET_OF:")) {
             return JsBuiltinMemberCatalog.buildMemberList("Set", JsStandardLibrary.PROTOTYPE_METHODS.get("set"), word, CompletionItem.Type.FUNCTION);
         }
         if ("@DATE".equals(typeName) || "date".equalsIgnoreCase(typeName)) {
@@ -652,6 +658,7 @@ public final class JsMemberChainResolver {
             return JsBuiltinMemberCatalog.buildMemberList("Error", errProps, word, CompletionItem.Type.VALUE);
         }
         if ("@ARRAY".equals(typeName) || "array".equalsIgnoreCase(typeName)
+                || "@TYPED_ARRAY".equals(typeName)
                 || typeName.startsWith("@ARRAY_OF_") || typeName.startsWith("@TUPLE_OF_")) {
             return JsBuiltinMemberCatalog.buildMemberList("Array", JsStandardLibrary.PROTOTYPE_METHODS.get("array"), word, CompletionItem.Type.FUNCTION);
         }

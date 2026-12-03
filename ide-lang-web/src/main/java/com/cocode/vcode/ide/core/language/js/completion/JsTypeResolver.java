@@ -575,37 +575,368 @@ public final class JsTypeResolver {
             @Nullable JsSyntaxTree cachedTree,
             @Nullable ScopeTree cachedScopeTree,
             @NonNull Map<String, String> varTypeMap) {
-        if (typeAnn == null) return null;
+        return resolveElementTypeInternal(text, typeAnn, dotPos, cachedTree, cachedScopeTree, varTypeMap, 0);
+    }
+
+    private static String resolveElementTypeInternal(
+            String text,
+            String typeAnn,
+            int dotPos,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap,
+            int depth) {
+        if (typeAnn == null || depth > 6) return typeAnn;
+
+        if (typeAnn.startsWith("@TUPLE_ELEM:")) {
+            int secondColon = typeAnn.indexOf(':', 12);
+            if (secondColon > 12) {
+                int elemIndex;
+                try {
+                    elemIndex = Integer.parseInt(typeAnn.substring(12, secondColon));
+                } catch (NumberFormatException e) {
+                    return "@ANY";
+                }
+                String innerTag = typeAnn.substring(secondColon + 1);
+                String innerResolved = resolveElementTypeInternal(
+                        text, innerTag, dotPos, cachedTree, cachedScopeTree, varTypeMap, depth + 1);
+                return extractTupleIndexType(innerResolved, elemIndex);
+            }
+            return "@ANY";
+        }
+
+        if (typeAnn.startsWith("@PROP_OF:")) {
+            int secondColon = typeAnn.indexOf(':', 9);
+            if (secondColon > 9) {
+                String propName = typeAnn.substring(9, secondColon).trim();
+                String innerTag = typeAnn.substring(secondColon + 1);
+                String elemType = resolveElementTypeInternal(
+                        text, innerTag, dotPos, cachedTree, cachedScopeTree, varTypeMap, depth + 1);
+                return resolvePropOfElementType(propName, elemType, innerTag, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+            }
+            return "@ANY";
+        }
+
         boolean isAwait = typeAnn.startsWith("@AWAIT_ELEMENT_OF:");
         if (!isAwait && !typeAnn.startsWith("@ELEMENT_OF:")) return typeAnn;
-        String iterName = isAwait ? typeAnn.substring(18) : typeAnn.substring(12);
-        String iterType = null;
-        int iterDeclId = 0;
-        if (cachedTree != null && cachedScopeTree != null) {
-            int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
-            int[] resolved = cachedScopeTree.lookupSymbol(iterName, currentScope, dotPos, cachedTree);
-            if (resolved != null) {
-                iterDeclId = resolved[1];
-                iterType = cachedTree.nodeTypeAnn[iterDeclId];
-                if (iterType == null && cachedTree.shapeTable != null && cachedTree.shapeTable.containsKey(iterDeclId)) {
-                    iterType = "@INLINE_SHAPE_NODE:" + iterDeclId;
+
+        String rawExpr = isAwait ? typeAnn.substring(18) : typeAnn.substring(12);
+        String expr = stripMatchingOuterParens(rawExpr);
+        if (expr.isEmpty()) return "@ANY";
+
+        // Fast-path direct string/template literals and querySelectorAll-family calls
+        if ((expr.startsWith("\"") && expr.endsWith("\""))
+                || (expr.startsWith("'") && expr.endsWith("'"))
+                || (expr.startsWith("`") && expr.endsWith("`"))) {
+            return "@STRING";
+        }
+        if (expr.startsWith("Object.keys(")) {
+            return "@STRING";
+        }
+        if (expr.startsWith("Object.entries(") && expr.endsWith(")")) {
+            String arg = expr.substring(15, expr.length() - 1).trim();
+            String valType = inferObjectValueType(arg, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+            return "@TUPLE_OF_TS:string," + valType;
+        }
+        if (expr.startsWith("Object.values(") && expr.endsWith(")")) {
+            String arg = expr.substring(14, expr.length() - 1).trim();
+            String valType = inferObjectValueType(arg, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+            return "any".equals(valType) ? "@ANY" : JsTypeGuardAndAstResolver.normalizeTypeScriptType(valType);
+        }
+        if (expr.startsWith("document.querySelectorAll(") || expr.startsWith("document.getElementsBy")) {
+            return "@DOM_ELEMENT";
+        }
+
+        // Method calls on iterables: <recv>.entries(), <recv>.keys(), <recv>.values()
+        if (expr.endsWith(".entries()") || expr.endsWith(".keys()") || expr.endsWith(".values()")) {
+            String recvExpr = null;
+            String method = null;
+            if (expr.endsWith(".entries()")) {
+                recvExpr = expr.substring(0, expr.length() - 10).trim();
+                method = "entries";
+            } else if (expr.endsWith(".keys()")) {
+                recvExpr = expr.substring(0, expr.length() - 7).trim();
+                method = "keys";
+            } else {
+                recvExpr = expr.substring(0, expr.length() - 9).trim();
+                method = "values";
+            }
+            String recvType = resolveExprContainerType(recvExpr, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+            if (recvType != null) {
+                String normRecv = JsTypeGuardAndAstResolver.normalizeTypeScriptType(recvType);
+                if ("entries".equals(method)) {
+                    if (normRecv != null && normRecv.startsWith("@MAP_OF:")) {
+                        return "@TUPLE_OF_TS:" + normRecv.substring(8);
+                    }
+                    String elem = unwrapContainerToElementType(normRecv, isAwait, 0, text, cachedTree, cachedScopeTree, varTypeMap);
+                    return "@TUPLE_OF_TS:number," + (elem != null ? elem : "@ANY");
+                } else if ("keys".equals(method)) {
+                    if (normRecv != null && normRecv.startsWith("@MAP_OF:")) {
+                        List<String> kv = JsTypeGuardAndAstResolver.splitTopLevelCommas(normRecv.substring(8));
+                        return !kv.isEmpty() ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(kv.get(0)) : "@ANY";
+                    }
+                    if (normRecv != null && normRecv.startsWith("@SET_OF:")) {
+                        return JsTypeGuardAndAstResolver.normalizeTypeScriptType(normRecv.substring(8));
+                    }
+                    return "@NUMBER";
+                } else {
+                    if (normRecv != null && normRecv.startsWith("@MAP_OF:")) {
+                        List<String> kv = JsTypeGuardAndAstResolver.splitTopLevelCommas(normRecv.substring(8));
+                        return kv.size() >= 2 ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(kv.get(1)) : "@ANY";
+                    }
+                    return unwrapContainerToElementType(normRecv, isAwait, 0, text, cachedTree, cachedScopeTree, varTypeMap);
                 }
             }
         }
-        if (iterType == null) iterType = varTypeMap.get(iterName);
+
+        // Direct array literal expression: e.g. ["a", "b"], [1, 2], [{ name: "Amit", age: 25 }]
+        if (expr.startsWith("[") && expr.endsWith("]")) {
+            String arrInferred = JsTypeInference.inferFromText(expr, cachedTree, cachedScopeTree, varTypeMap);
+            String unwrapped = unwrapContainerToElementType(arrInferred, isAwait, 0, text, cachedTree, cachedScopeTree, varTypeMap);
+            if (unwrapped != null && !"@ANY".equals(unwrapped)) {
+                return unwrapped;
+            }
+        }
+
+        int iterDeclId = 0;
+        String iterType = null;
+        if (isSimpleIdentifier(expr)) {
+            if (cachedTree != null && cachedScopeTree != null) {
+                int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
+                int[] resolved = cachedScopeTree.lookupSymbol(expr, currentScope, dotPos, cachedTree);
+                if (resolved != null) {
+                    iterDeclId = resolved[1];
+                    iterType = cachedTree.nodeTypeAnn[iterDeclId];
+                    if (iterType == null && cachedTree.shapeTable != null && cachedTree.shapeTable.containsKey(iterDeclId)) {
+                        iterType = "@INLINE_SHAPE_NODE:" + iterDeclId;
+                    }
+                }
+            }
+            if (iterType == null) iterType = varTypeMap.get(expr);
+        } else {
+            iterType = resolveExprContainerType(expr, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+        }
+
         if (iterType == null) return "@ANY";
-        iterType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(iterType);
+        return unwrapContainerToElementType(iterType, isAwait, iterDeclId, text, cachedTree, cachedScopeTree, varTypeMap);
+    }
+
+    private static String extractTupleIndexType(@Nullable String innerResolved, int elemIndex) {
+        if (innerResolved == null) return "@ANY";
+        if (innerResolved.startsWith("@TUPLE_OF_TS:")) {
+            List<String> elems = JsTypeGuardAndAstResolver.splitTopLevelCommas(innerResolved.substring(13));
+            if (elemIndex >= 0 && elemIndex < elems.size()) {
+                return JsTypeGuardAndAstResolver.normalizeTypeScriptType(elems.get(elemIndex));
+            }
+            return "@ANY";
+        }
+        if ("@ARRAY_OF_STRING".equals(innerResolved)) return "@STRING";
+        if ("@ARRAY_OF_NUMBER".equals(innerResolved)) return "@NUMBER";
+        if ("@ARRAY_OF_BOOLEAN".equals(innerResolved)) return "@BOOLEAN";
+        if (innerResolved.startsWith("@ARRAY_OF_INLINE_SHAPE:")) return "@INLINE_SHAPE:" + innerResolved.substring(23);
+        if (innerResolved.startsWith("@ARRAY_OF_TS:")) {
+            return JsTypeGuardAndAstResolver.normalizeTypeScriptType(innerResolved.substring(13).trim());
+        }
+        return "@ANY";
+    }
+
+    private static String resolvePropOfElementType(
+            String propName,
+            @Nullable String elemType,
+            String innerTag,
+            String text,
+            int dotPos,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        if (propName == null || propName.isEmpty()) return "@ANY";
+        if (elemType != null) {
+            if (elemType.startsWith("@INLINE_TS_OBJECT:")) {
+                Map<String, String> propMap = JsTypeGuardAndAstResolver.extractObjectTypePropertyMap(elemType.substring(18));
+                String pt = propMap.get(propName);
+                if (pt != null) return JsTypeGuardAndAstResolver.normalizeTypeScriptType(pt);
+            }
+            if (!elemType.startsWith("@") && cachedTree != null) {
+                String astMember = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(cachedTree, elemType, propName, null);
+                if (astMember != null) return JsTypeGuardAndAstResolver.normalizeTypeScriptType(astMember);
+            }
+        }
+        // Check object-literal array declaration (e.g. `const users = [{ name: "A", age: 25 }]`)
+        String rawIter = innerTag.startsWith("@AWAIT_ELEMENT_OF:") ? innerTag.substring(18)
+                : (innerTag.startsWith("@ELEMENT_OF:") ? innerTag.substring(12) : "");
+        String expr = stripMatchingOuterParens(rawIter);
+        if (expr.startsWith("[") && expr.contains("{")) {
+            String litProp = resolvePropertyFromObjectLiteralText(expr, propName, cachedTree, cachedScopeTree, varTypeMap);
+            if (litProp != null) return litProp;
+        }
+        if (isSimpleIdentifier(expr) && cachedTree != null && cachedScopeTree != null && text != null) {
+            int scope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
+            int[] resolved = cachedScopeTree.lookupSymbol(expr, scope, dotPos, cachedTree);
+            if (resolved != null) {
+                int declId = resolved[1];
+                int start = cachedTree.nodeStart[declId];
+                int end = Math.min(text.length(), Math.max(start, cachedTree.nodeEnd[declId]));
+                if (start >= 0 && start < end) {
+                    String declSlice = text.substring(start, end);
+                    if (declSlice.contains("{")) {
+                        String litProp = resolvePropertyFromObjectLiteralText(declSlice, propName, cachedTree, cachedScopeTree, varTypeMap);
+                        if (litProp != null) return litProp;
+                    }
+                }
+            }
+        }
+        return "@ANY";
+    }
+
+    @Nullable
+    private static String resolvePropertyFromObjectLiteralText(
+            String containerText,
+            String propName,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        int braceOpen = containerText.indexOf('{');
+        if (braceOpen < 0) return null;
+        int braceClose = JsSemanticModelBuilder.findClosingBrace(containerText, braceOpen);
+        if (braceClose <= braceOpen) return null;
+        String objBody = containerText.substring(braceOpen + 1, braceClose);
+        List<String> entries = JsTypeGuardAndAstResolver.splitTopLevelCommas(objBody);
+        for (String entry : entries) {
+            int colon = entry.indexOf(':');
+            if (colon <= 0) continue;
+            String key = entry.substring(0, colon).trim();
+            if ((key.startsWith("\"") && key.endsWith("\"")) || (key.startsWith("'") && key.endsWith("'"))) {
+                key = key.substring(1, key.length() - 1);
+            }
+            if (propName.equals(key)) {
+                String rhs = entry.substring(colon + 1).trim();
+                String inferred = JsTypeInference.inferFromText(rhs, cachedTree, cachedScopeTree, varTypeMap);
+                if (inferred != null && !"@ANY".equals(inferred)) return inferred;
+            }
+        }
+        return null;
+    }
+
+    private static String resolveExprContainerType(
+            String expr,
+            String text,
+            int dotPos,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        if (expr == null || expr.isEmpty()) return null;
+        if (isSimpleIdentifier(expr)) {
+            if (cachedTree != null && cachedScopeTree != null) {
+                int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
+                int[] resolved = cachedScopeTree.lookupSymbol(expr, currentScope, dotPos, cachedTree);
+                if (resolved != null) {
+                    String ann = cachedTree.nodeTypeAnn[resolved[1]];
+                    if (ann != null && !ann.isEmpty()) return ann;
+                }
+            }
+            return varTypeMap.get(expr);
+        }
+        String inferred = JsTypeInference.inferFromText(expr, cachedTree, cachedScopeTree, varTypeMap);
+        if (inferred != null && !"@ANY".equals(inferred)) return inferred;
+        if (expr.contains(".") && !expr.contains("(")) {
+            int dot = expr.lastIndexOf('.');
+            String recv = expr.substring(0, dot).trim();
+            String prop = expr.substring(dot + 1).trim();
+            String recvType = resolveExprContainerType(recv, text, dotPos, cachedTree, cachedScopeTree, varTypeMap);
+            if (recvType != null && !recvType.startsWith("@") && cachedTree != null) {
+                String memberType = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(cachedTree, recvType, prop, null);
+                if (memberType != null) return memberType;
+            }
+        }
+        return inferred;
+    }
+
+    private static String inferObjectValueType(
+            String argExpr,
+            String text,
+            int dotPos,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        if (argExpr == null || argExpr.isEmpty()) return "any";
+        if (argExpr.startsWith("{") && argExpr.endsWith("}")) {
+            return inferUniformValueTypeFromObjectBody(argExpr.substring(1, argExpr.length() - 1), cachedTree, cachedScopeTree, varTypeMap);
+        }
+        if (isSimpleIdentifier(argExpr) && cachedTree != null && cachedScopeTree != null && text != null) {
+            int scope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
+            int[] resolved = cachedScopeTree.lookupSymbol(argExpr, scope, dotPos, cachedTree);
+            if (resolved != null) {
+                int declId = resolved[1];
+                int start = cachedTree.nodeStart[declId];
+                int end = Math.min(text.length(), Math.max(start, cachedTree.nodeEnd[declId]));
+                if (start >= 0 && start < end) {
+                    String declSlice = text.substring(start, end);
+                    int braceOpen = declSlice.indexOf('{');
+                    if (braceOpen >= 0) {
+                        int braceClose = JsSemanticModelBuilder.findClosingBrace(declSlice, braceOpen);
+                        if (braceClose > braceOpen) {
+                            return inferUniformValueTypeFromObjectBody(
+                                    declSlice.substring(braceOpen + 1, braceClose), cachedTree, cachedScopeTree, varTypeMap);
+                        }
+                    }
+                }
+            }
+        }
+        return "any";
+    }
+
+    private static String inferUniformValueTypeFromObjectBody(
+            String objBody,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        List<String> entries = JsTypeGuardAndAstResolver.splitTopLevelCommas(objBody);
+        String common = null;
+        for (String entry : entries) {
+            int colon = entry.indexOf(':');
+            if (colon <= 0) continue;
+            String rhs = entry.substring(colon + 1).trim();
+            String t = JsTypeInference.inferFromText(rhs, cachedTree, cachedScopeTree, varTypeMap);
+            if (t == null || "@ANY".equals(t)) return "any";
+            if (common == null) common = t;
+            else if (!common.equals(t)) return "any";
+        }
+        return common != null ? common : "any";
+    }
+
+    private static String unwrapContainerToElementType(
+            @Nullable String rawIterType,
+            boolean isAwait,
+            int iterDeclId,
+            @Nullable String text,
+            @Nullable JsSyntaxTree cachedTree,
+            @Nullable ScopeTree cachedScopeTree,
+            @NonNull Map<String, String> varTypeMap) {
+        if (rawIterType == null) return "@ANY";
+        String iterType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(rawIterType);
+        if (iterType == null) return "@ANY";
 
         String elemType = "@ANY";
         if ("@ARRAY_OF_STRING".equals(iterType)) elemType = "@STRING";
         else if ("@ARRAY_OF_NUMBER".equals(iterType)) elemType = "@NUMBER";
         else if ("@ARRAY_OF_BOOLEAN".equals(iterType)) elemType = "@BOOLEAN";
-        else if (iterType.startsWith("@ARRAY_OF_INLINE_SHAPE:")) elemType = "@INLINE_SHAPE:" + iterType.substring(23);
+        else if ("@TYPED_ARRAY".equals(iterType)) elemType = "@NUMBER";
+        else if ("@NODE_LIST".equals(iterType) || "@HTML_COLLECTION".equals(iterType)
+                || "NodeList".equals(iterType) || "HTMLCollection".equals(iterType)) {
+            elemType = "@DOM_ELEMENT";
+        } else if (iterType.startsWith("@ARRAY_OF_INLINE_SHAPE:")) elemType = "@INLINE_SHAPE:" + iterType.substring(23);
         else if (iterType.startsWith("@ARRAY_OF_TS:")) elemType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(iterType.substring(13).trim());
         else if (iterType.startsWith("@ARRAY_OF_PROMISE_OF:")) elemType = isAwait ? iterType.substring(21).trim() : "@PROMISE";
         else if ("@ARRAY_OF_PROMISE".equals(iterType)) elemType = isAwait ? "@ANY" : "@PROMISE";
-        else if ("@STRING".equals(iterType) || "string".equals(iterType)) elemType = "@STRING";
-        else if (("@ARRAY".equals(iterType) || "array".equals(iterType)) && iterDeclId > 0 && cachedTree != null && text != null) {
+        else if (iterType.startsWith("@SET_OF:")) elemType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(iterType.substring(8).trim());
+        else if (iterType.startsWith("@MAP_OF:")) elemType = "@TUPLE_OF_TS:" + iterType.substring(8).trim();
+        else if (iterType.startsWith("@ARRAY_OF_TUPLE:")) elemType = "@TUPLE_OF_TS:" + iterType.substring(16).trim();
+        else if (iterType.startsWith("@ITERABLE_OF:")) elemType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(iterType.substring(13).trim());
+        else if (iterType.startsWith("@ASYNC_ITERABLE_OF:")) {
+            elemType = isAwait ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(iterType.substring(19).trim()) : "@PROMISE";
+        } else if ("@STRING".equals(iterType) || "string".equals(iterType)) {
+            elemType = "@STRING";
+        } else if (("@ARRAY".equals(iterType) || "array".equals(iterType)) && iterDeclId > 0 && cachedTree != null && text != null) {
             int start = cachedTree.nodeStart[iterDeclId];
             int end = cachedTree.nodeEnd[iterDeclId];
             if (start >= 0 && end <= text.length() && start < end) {
@@ -630,7 +961,46 @@ public final class JsTypeResolver {
                 }
             }
         }
-        return isAwait ? unwrapPromiseInternalType(elemType) : elemType;
+        if (isAwait) {
+            elemType = unwrapPromiseInternalType(elemType);
+            if (elemType != null && elemType.startsWith("@PROMISE_OF_TS:")) {
+                elemType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(elemType.substring(15).trim());
+            } else if (elemType != null && elemType.startsWith("@PROMISE_OF:")) {
+                elemType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(elemType.substring(12).trim());
+            }
+        }
+        return elemType;
+    }
+
+    private static String stripMatchingOuterParens(String expr) {
+        if (expr == null) return "";
+        String s = expr.trim();
+        while (s.length() >= 2 && s.charAt(0) == '(' && s.charAt(s.length() - 1) == ')') {
+            int depth = 0;
+            boolean wrapsAll = true;
+            for (int k = 0; k < s.length(); k++) {
+                char c = s.charAt(k);
+                if (c == '(') depth++;
+                else if (c == ')') {
+                    depth--;
+                    if (depth == 0 && k < s.length() - 1) {
+                        wrapsAll = false;
+                        break;
+                    }
+                }
+            }
+            if (!wrapsAll || depth != 0) break;
+            s = s.substring(1, s.length() - 1).trim();
+        }
+        return s;
+    }
+
+    private static boolean isSimpleIdentifier(String s) {
+        if (s == null || s.isEmpty() || !Character.isJavaIdentifierStart(s.charAt(0))) return false;
+        for (int i = 1; i < s.length(); i++) {
+            if (!Character.isJavaIdentifierPart(s.charAt(i))) return false;
+        }
+        return true;
     }
 
     @Nullable

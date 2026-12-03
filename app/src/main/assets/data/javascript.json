@@ -7594,13 +7594,19 @@
       "has": "@BOOLEAN",
       "size": "@NUMBER",
       "delete": "@BOOLEAN",
-      "clear": "@UNDEFINED"
+      "clear": "@UNDEFINED",
+      "keys": "@ARRAY",
+      "values": "@ARRAY",
+      "entries": "@ARRAY"
     },
     "@SET": {
       "has": "@BOOLEAN",
       "size": "@NUMBER",
       "delete": "@BOOLEAN",
-      "clear": "@UNDEFINED"
+      "clear": "@UNDEFINED",
+      "keys": "@ARRAY",
+      "values": "@ARRAY",
+      "entries": "@ARRAY"
     },
     "@REGEXP": {
       "test": "@BOOLEAN",

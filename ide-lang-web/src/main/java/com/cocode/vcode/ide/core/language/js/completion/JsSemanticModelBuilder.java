@@ -173,15 +173,18 @@ public final class JsSemanticModelBuilder {
 
                 if (type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_PARAM) {
                     int parentId = syntaxTree.nodeParent[id];
-                    if (parentId > 0 && parentId < syntaxTree.nodeCount && "{destructure}".equals(syntaxTree.nodeName[parentId])) {
+                    String existingAnn = syntaxTree.nodeTypeAnn[id];
+                    if (existingAnn != null && (existingAnn.startsWith("@ELEMENT_OF:")
+                            || existingAnn.startsWith("@AWAIT_ELEMENT_OF:")
+                            || existingAnn.startsWith("@TUPLE_ELEM:")
+                            || existingAnn.startsWith("@PROP_OF:"))) {
+                        varTypeMap.put(name, JsTypeResolver.resolveElementType(
+                                text, existingAnn, syntaxTree.nodeStart[id], syntaxTree, scopeTree, varTypeMap));
+                    } else if (parentId > 0 && parentId < syntaxTree.nodeCount && "{destructure}".equals(syntaxTree.nodeName[parentId])) {
                         String dType = JsTypeResolver.resolveDestructuredType(syntaxTree, scopeTree, id, syntaxTree.nodeStart[id], 0, currentFile);
                         if (dType != null) varTypeMap.put(name, dType);
-                    } else if (syntaxTree.nodeTypeAnn[id] != null) {
-                        String ann = syntaxTree.nodeTypeAnn[id];
-                        if (ann.startsWith("@ELEMENT_OF:") || ann.startsWith("@AWAIT_ELEMENT_OF:")) {
-                            ann = JsTypeResolver.resolveElementType(text, ann, syntaxTree.nodeStart[id], syntaxTree, scopeTree, varTypeMap);
-                        }
-                        varTypeMap.put(name, ann);
+                    } else if (existingAnn != null) {
+                        varTypeMap.put(name, existingAnn);
                     } else {
                         String jsDocType = JsTypeResolver.extractJsDocType(text, syntaxTree.nodeStart[id]);
                         if (jsDocType != null) {

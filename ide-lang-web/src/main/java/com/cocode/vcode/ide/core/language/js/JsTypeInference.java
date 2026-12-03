@@ -100,9 +100,21 @@ public final class JsTypeInference {
                 switch (cls) {
                     case "Date": return "@DATE";
                     case "RegExp": return "@REGEXP";
-                    case "Map": return "@MAP";
-                    case "Set": return "@SET";
+                    case "Map": return inferNewMapType(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
+                    case "Set": return inferNewSetType(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
                     case "Promise": return "@PROMISE";
+                    case "Int8Array":
+                    case "Uint8Array":
+                    case "Uint8ClampedArray":
+                    case "Int16Array":
+                    case "Uint16Array":
+                    case "Int32Array":
+                    case "Uint32Array":
+                    case "Float32Array":
+                    case "Float64Array":
+                    case "BigInt64Array":
+                    case "BigUint64Array":
+                        return "@TYPED_ARRAY";
                     case "URL": return "@URL";
                     case "URLSearchParams": return "@URLSEARCHPARAMS";
                     case "FormData": return "@FORMDATA";
@@ -365,6 +377,18 @@ public final class JsTypeInference {
                     case "Map": return "@MAP";
                     case "Set": return "@SET";
                     case "Promise": return "@PROMISE";
+                    case "Int8Array":
+                    case "Uint8Array":
+                    case "Uint8ClampedArray":
+                    case "Int16Array":
+                    case "Uint16Array":
+                    case "Int32Array":
+                    case "Uint32Array":
+                    case "Float32Array":
+                    case "Float64Array":
+                    case "BigInt64Array":
+                    case "BigUint64Array":
+                        return "@TYPED_ARRAY";
                     case "object": return "@OBJECT";
                     case "Error": return "@ERROR";
                     default:
@@ -669,6 +693,126 @@ public final class JsTypeInference {
             return "@STRING".equals(resolved);
         }
         return false;
+    }
+
+    private static String inferNewSetType(String source, TokenStream stream, int clsTok, int end,
+                                          JsSyntaxTree tree, ScopeTree scopeTree, Map<String, String> varTypeMap) {
+        int afterCls = skipWs(stream, skipToken(stream, clsTok), end);
+        if (afterCls < end && source.charAt(stream.tokenStart[afterCls]) == '<') {
+            int closeAngle = findMatchingAngle(source, stream, afterCls, end);
+            if (closeAngle > afterCls) {
+                int innerStart = stream.tokenStart[afterCls] + 1;
+                int innerEnd = stream.tokenStart[closeAngle];
+                if (innerEnd > innerStart) {
+                    return "@SET_OF:" + source.substring(innerStart, innerEnd).trim();
+                }
+            }
+        }
+        int openParen = afterCls;
+        if (openParen < end && source.charAt(stream.tokenStart[openParen]) == '<') {
+            int closeAngle = findMatchingAngle(source, stream, openParen, end);
+            if (closeAngle > openParen) openParen = skipWs(stream, skipToken(stream, closeAngle), end);
+        }
+        if (openParen < end && stream.types[openParen] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[openParen]) == '(') {
+            int argTok = skipWs(stream, skipToken(stream, openParen), end);
+            if (argTok < end && stream.types[argTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[argTok]) == '[') {
+                String arrType = inferArrayLiteralType(source, stream, argTok, end);
+                if ("@ARRAY_OF_STRING".equals(arrType)) return "@SET_OF:@STRING";
+                if ("@ARRAY_OF_NUMBER".equals(arrType)) return "@SET_OF:@NUMBER";
+                if ("@ARRAY_OF_BOOLEAN".equals(arrType)) return "@SET_OF:@BOOLEAN";
+                if (arrType != null && arrType.startsWith("@ARRAY_OF_INLINE_SHAPE:")) {
+                    return "@SET_OF:@INLINE_SHAPE:" + arrType.substring(23);
+                }
+            }
+        }
+        return "@SET";
+    }
+
+    private static String inferNewMapType(String source, TokenStream stream, int clsTok, int end,
+                                          JsSyntaxTree tree, ScopeTree scopeTree, Map<String, String> varTypeMap) {
+        int afterCls = skipWs(stream, skipToken(stream, clsTok), end);
+        if (afterCls < end && source.charAt(stream.tokenStart[afterCls]) == '<') {
+            int closeAngle = findMatchingAngle(source, stream, afterCls, end);
+            if (closeAngle > afterCls) {
+                int innerStart = stream.tokenStart[afterCls] + 1;
+                int innerEnd = stream.tokenStart[closeAngle];
+                if (innerEnd > innerStart) {
+                    return "@MAP_OF:" + source.substring(innerStart, innerEnd).trim();
+                }
+            }
+        }
+        if (afterCls < end && stream.types[afterCls] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[afterCls]) == '(') {
+            int outerArr = skipWs(stream, skipToken(stream, afterCls), end);
+            if (outerArr < end && stream.types[outerArr] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[outerArr]) == '[') {
+                int entryArr = skipWs(stream, skipToken(stream, outerArr), end);
+                if (entryArr < end && stream.types[entryArr] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[entryArr]) == '[') {
+                    int kTok = skipWs(stream, skipToken(stream, entryArr), end);
+                    int commaTok = findTopLevelComma(source, stream, kTok, end);
+                    if (commaTok > kTok) {
+                        int vTok = skipWs(stream, skipToken(stream, commaTok), end);
+                        int entryClose = findMatchingBracket(source, stream, entryArr, end);
+                        int vEnd = entryClose > vTok ? entryClose : end;
+                        String kType = inferFromTokens(source, stream, kTok, commaTok, tree, scopeTree, varTypeMap);
+                        String vType = inferFromTokens(source, stream, vTok, vEnd, tree, scopeTree, varTypeMap);
+                        if (kType != null || vType != null) {
+                            return "@MAP_OF:" + (kType != null ? kType : "@ANY") + "," + (vType != null ? vType : "@ANY");
+                        }
+                    }
+                }
+            }
+        }
+        return "@MAP";
+    }
+
+    private static int findMatchingAngle(String source, TokenStream stream, int openTok, int end) {
+        int depth = 0;
+        int curr = openTok;
+        while (curr < end) {
+            char c = source.charAt(stream.tokenStart[curr]);
+            if (c == '<') depth++;
+            else if (c == '>') {
+                depth--;
+                if (depth == 0) return curr;
+            }
+            curr = skipToken(stream, curr);
+        }
+        return -1;
+    }
+
+    private static int findMatchingBracket(String source, TokenStream stream, int openTok, int end) {
+        int depth = 0;
+        int curr = openTok;
+        while (curr < end) {
+            if (stream.types[curr] == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[curr]);
+                if (c == '[') depth++;
+                else if (c == ']') {
+                    depth--;
+                    if (depth == 0) return curr;
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        return -1;
+    }
+
+    private static int findTopLevelComma(String source, TokenStream stream, int start, int end) {
+        int curr = start;
+        int depth = 0;
+        while (curr < end) {
+            if (stream.types[curr] == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[curr]);
+                if (c == '(' || c == '[' || c == '{') depth++;
+                else if (c == ')' || c == ']' || c == '}') {
+                    if (depth == 0) return -1;
+                    depth--;
+                } else if (c == ',' && depth == 0) {
+                    return curr;
+                }
+            }
+            curr = skipToken(stream, curr);
+        }
+        return -1;
     }
 
     private static String inferArrayLiteralType(String source, TokenStream stream, int start, int end) {
