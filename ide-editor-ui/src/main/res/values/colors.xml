@@ -5,20 +5,20 @@
     <color name="vcode_bg_card">#F7F8FC</color>
     <color name="vcode_bg_elevated">#ECEEF6</color>
 
-    <color name="vcode_accent_primary">#2B6EE8</color>
+    <color name="vcode_accent_primary">#296CE5</color>
     <color name="vcode_accent_secondary">#6340E0</color>
-    <color name="vcode_accent_success">#1FB870</color>
-    <color name="vcode_accent_warning">#D4850A</color>
+    <color name="vcode_accent_success">#00834C</color>
+    <color name="vcode_accent_warning">#A26400</color>
     <color name="vcode_warning_tint">#FDF3E3</color>
-    <color name="vcode_accent_error">#D93B38</color>
-    <color name="vcode_accent_json">#B58B00</color>
+    <color name="vcode_accent_error">#D43534</color>
+    <color name="vcode_accent_json">#8F6D00</color>
     <color name="vcode_bracket_match_bg">#26007AFF</color>
 
     <!-- Rainbow Brackets -->
-    <color name="vcode_rainbow_1">#FFD700</color> <!-- Gold -->
-    <color name="vcode_rainbow_2">#DA70D6</color> <!-- Orchid -->
-    <color name="vcode_rainbow_3">#87CEFA</color> <!-- Light Sky Blue -->
-    <color name="vcode_rainbow_4">#FF8C00</color> <!-- Dark Orange -->
+    <color name="vcode_rainbow_1">#996700</color> <!-- Deep Gold -->
+    <color name="vcode_rainbow_2">#AF47AC</color> <!-- Orchid -->
+    <color name="vcode_rainbow_3">#1C7A99</color> <!-- Cerulean -->
+    <color name="vcode_rainbow_4">#1E7E3E</color> <!-- Forest Green -->
     
     <!-- Code Editor Specific Colors -->
     <color name="vcode_on_primary">#FFFFFF</color>
@@ -71,13 +71,13 @@
     <color name="vcode_git_deleted_color">#D93B38</color>
     <color name="vcode_git_conflicted_color">#D4850A</color>
 
-    <color name="vcode_lang_html">#E44D26</color>
+    <color name="vcode_lang_html">#D23B0F</color>
     <color name="vcode_lang_css">#264DE4</color>
     <color name="vcode_lang_js">#F7DF1E</color>
-    <color name="vcode_lang_ts">#3178C6</color>
+    <color name="vcode_lang_ts">#2C73C1</color>
     <color name="vcode_lang_on_js">#323330</color>
-    <color name="vcode_lang_json">#B58B00</color>
-    <color name="vcode_lang_md">#0083D1</color>
+    <color name="vcode_lang_json">#8F6D00</color>
+    <color name="vcode_lang_md">#0076BE</color>
     <color name="vcode_file_img">#4CAF50</color>
     <color name="vcode_file_gif">#FF9800</color>
     <color name="vcode_file_svg">#FFB13B</color>

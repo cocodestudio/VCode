@@ -46,7 +46,7 @@ public final class SyntaxColorPalette {
     public static final String COLOR_MD_STRIKETHROUGH = "vcode_color_md_strikethrough";
 
     public static final SyntaxColorPalette DEFAULT = new Builder()
-            .put(COLOR_COMMENT, 0xFF565F89)
+            .put(COLOR_COMMENT, 0xFF767FAC)
             .put(COLOR_JS_STRING, 0xFF9ECE6A)
             .put(COLOR_JS_KEYWORD, 0xFFBB9AF7)
             .put(COLOR_JS_NUMBER, 0xFFFF9E64)
@@ -75,8 +75,8 @@ public final class SyntaxColorPalette {
             .put(COLOR_MD_CODE, 0xFF9ECE6A)
             .put(COLOR_MD_LINK, 0xFF7DCFFF)
             .put(COLOR_MD_LIST, 0xFFFF9E64)
-            .put(COLOR_MD_QUOTE, 0xFF565F89)
-            .put(COLOR_MD_STRIKETHROUGH, 0xFF565F89)
+            .put(COLOR_MD_QUOTE, 0xFF767FAC)
+            .put(COLOR_MD_STRIKETHROUGH, 0xFF767FAC)
             .build();
 
     private final Map<String, Integer> colors;

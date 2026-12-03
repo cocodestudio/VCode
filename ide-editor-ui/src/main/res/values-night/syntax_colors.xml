@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vcode_color_html_tag">#F7768E</color>
+    <color name="vcode_color_html_attribute">#E0AF68</color>
+    <color name="vcode_color_html_value">#9ECE6A</color>
+    <color name="vcode_color_html_bracket">#7DCFFF</color>
+    <color name="vcode_color_css_selector">#F7768E</color>
+    <color name="vcode_color_css_property">#7AA2F7</color>
+    <color name="vcode_color_css_value">#BB9AF7</color>
+    <color name="vcode_color_css_at_rule">#FF9E64</color>
+    <color name="vcode_color_js_keyword">#BB9AF7</color>
+    <color name="vcode_color_js_string">#9ECE6A</color>
+    <color name="vcode_color_js_number">#FF9E64</color>
+    <color name="vcode_color_js_function">#7DCFFF</color>
+    <color name="vcode_color_js_comment">#767FAC</color>
+    <color name="vcode_color_js_boolean">#F7768E</color>
+    <color name="vcode_color_js_operator">#89DCEB</color>
+    <color name="vcode_color_json_key">#7DCFFF</color>
+    <color name="vcode_color_json_string">#9ECE6A</color>
+    <color name="vcode_color_json_number">#FF9E64</color>
+    <color name="vcode_color_json_boolean">#F7768E</color>
+    <color name="vcode_color_json_null">#BB9AF7</color>
+    <color name="vcode_color_json_bracket">#89DCEB</color>
+    <color name="vcode_color_json_colon">#7B82A0</color>
+    <color name="vcode_color_json_comma">#7B82A0</color>
+    <color name="vcode_color_comment">#767FAC</color>
+
+    <!-- Markdown Syntax Colors -->
+    <color name="vcode_color_md_header">#7AA2F7</color>
+    <color name="vcode_color_md_bold">#F7768E</color>
+    <color name="vcode_color_md_italic">#BB9AF7</color>
+    <color name="vcode_color_md_strikethrough">#767FAC</color>
+    <color name="vcode_color_md_code">#9ECE6A</color>
+    <color name="vcode_color_md_quote">#7DCFFF</color>
+    <color name="vcode_color_md_list">#FF9E64</color>
+    <color name="vcode_color_md_link">#89DCEB</color>
+</resources>

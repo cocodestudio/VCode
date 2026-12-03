@@ -136,7 +136,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
      */
     public TreeSitterSyntaxHighlighter(@NonNull String languageId,
                                       @Nullable SyntaxHighlighter fallbackHighlighter) {
-        super(0xFF565F89, 0xFF9ECE6A, 0xFFBB9AF7, 0xFFFF9E64, 0xFF89DCEB);
+        super(0xFF767FAC, 0xFF9ECE6A, 0xFFBB9AF7, 0xFFFF9E64, 0xFF89DCEB);
         this.languageId = Objects.requireNonNull(languageId, "languageId must not be null");
         this.fallbackHighlighter = fallbackHighlighter;
 
@@ -174,7 +174,7 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorKeywordOverride = 0xFFF7768E;
             this.colorStringOverride = 0xFF9ECE6A;
             this.colorNumberOverride = 0xFFFF9E64;
-            this.colorOperatorOverride = 0xFF000CBF;
+            this.colorOperatorOverride = 0xFF89DCEB;
             this.colorBooleanOverride = 0xFFF7768E;
         } else if ("markdown".equalsIgnoreCase(languageId) || "md".equalsIgnoreCase(languageId)) {
             this.colorFunction = 0xFFF7768E;
