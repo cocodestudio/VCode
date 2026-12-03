@@ -186,6 +186,30 @@ class CustomPopupMenu(
 
     fun addItem(
         @DrawableRes iconRes: Int,
+        @ColorRes iconTintRes: Int,
+        @ColorRes textColorRes: Int,
+        title: CharSequence?,
+        action: Runnable?
+    ): CustomPopupMenu {
+        val iconTint = if (iconTintRes != 0) ContextCompat.getColor(context, iconTintRes) else null
+        val textColor = if (textColorRes != 0) ContextCompat.getColor(context, textColorRes) else null
+        entries.add(
+            PopupMenuEntry.ActionItem(
+                id = nextEntryId++,
+                iconRes = iconRes,
+                iconTintColor = iconTint,
+                textColor = textColor,
+                rotationDegrees = 0f,
+                title = title?.toString().orEmpty(),
+                onClick = action?.let { runnable -> { runnable.run() } }
+            )
+        )
+        syncEntriesState()
+        return this
+    }
+
+    fun addItem(
+        @DrawableRes iconRes: Int,
         iconTintColor: Int?,
         rotationDegrees: Float,
         title: CharSequence?,

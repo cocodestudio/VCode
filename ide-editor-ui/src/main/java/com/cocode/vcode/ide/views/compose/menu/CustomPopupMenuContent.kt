@@ -87,7 +87,7 @@ fun CustomPopupMenuContent(
                     is PopupMenuEntry.ActionItem -> {
                         ActionMenuRow(
                             item = entry,
-                            textColor = textColor,
+                            textColor = entry.textColor?.let { Color(it) } ?: textColor,
                             defaultIconTint = colors.popupTextSecondary,
                             onClick = { onActionClick(entry) }
                         )

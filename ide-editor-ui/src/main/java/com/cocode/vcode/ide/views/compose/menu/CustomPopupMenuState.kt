@@ -16,6 +16,7 @@ sealed interface PopupMenuEntry {
         val id: Int,
         @param:DrawableRes val iconRes: Int = 0,
         val iconTintColor: Int? = null,
+        val textColor: Int? = null,
         val rotationDegrees: Float = 0f,
         val title: String,
         val onClick: (() -> Unit)? = null
