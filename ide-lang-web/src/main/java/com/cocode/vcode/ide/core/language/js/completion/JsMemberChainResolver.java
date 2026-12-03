@@ -88,7 +88,8 @@ public final class JsMemberChainResolver {
                     } else {
                         state.inferredType = "@PROMISE";
                     }
-                } else if (state.inferredType == null || !state.inferredType.startsWith("@PROMISE_OF_TS:")) {
+                } else if (state.inferredType == null || !state.inferredType.startsWith("@PROMISE_OF_TS:")
+                        || !JsBuiltinMemberCatalog.isArrowIdentity(args)) {
                     state.inferredType = "@PROMISE";
                 }
                 continue;
@@ -661,7 +662,8 @@ public final class JsMemberChainResolver {
             int rLen = word != null ? word.length() : 0;
             for (Map.Entry<String, String> entry : propMap.entrySet()) {
                 CompletionItem.Type type = "@FUNCTION".equals(entry.getValue()) ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
-                CompletionItem ci = new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), type, 0);
+                String displayDetail = formatMemberDisplayDetail(entry.getValue());
+                CompletionItem ci = new CompletionItem(entry.getKey(), entry.getKey(), displayDetail, type, 0);
                 ci.setProximityBoost(140);
                 ci.setReplaceLength(rLen);
                 items.add(ci);
@@ -817,7 +819,8 @@ public final class JsMemberChainResolver {
                 int rLen = word != null ? word.length() : 0;
                 for (Map.Entry<String, String> entry : genProps.entrySet()) {
                     CompletionItem.Type type = "@FUNCTION".equals(entry.getValue()) ? CompletionItem.Type.FUNCTION : CompletionItem.Type.VALUE;
-                    CompletionItem ci = new CompletionItem(entry.getKey(), entry.getKey(), entry.getValue(), type, 0);
+                    String displayDetail = formatMemberDisplayDetail(entry.getValue());
+                    CompletionItem ci = new CompletionItem(entry.getKey(), entry.getKey(), displayDetail, type, 0);
                     ci.setProximityBoost(140);
                     ci.setReplaceLength(rLen);
                     items.add(ci);
@@ -859,6 +862,15 @@ public final class JsMemberChainResolver {
         return Collections.emptyList();
     }
 
+    private static String formatMemberDisplayDetail(@Nullable String rawType) {
+        if (rawType == null || rawType.isEmpty()) return "";
+        if (!rawType.startsWith("@")) return rawType;
+        if ("@FUNCTION".equals(rawType)) return "method";
+        if (rawType.startsWith("@INLINE_")) return "object";
+        String display = JsTypeInference.toDisplayType(rawType);
+        return display != null ? display : "";
+    }
+
     private static List<CompletionItem> collectDynamicPropItems(
             @Nullable String baseToken,
             @Nullable String word,
@@ -873,8 +885,9 @@ public final class JsMemberChainResolver {
             if (entry.getKey().startsWith(prefix)) {
                 String propName = entry.getKey().substring(prefix.length());
                 if (!propName.isEmpty() && !propName.contains(".")) {
+                    String displayDetail = formatMemberDisplayDetail(entry.getValue());
                     CompletionItem ci = CompletionPresentationNormalizer.applyKind(
-                            new CompletionItem(propName, propName, entry.getValue(), CompletionItem.Type.VALUE, 0),
+                            new CompletionItem(propName, propName, displayDetail, CompletionItem.Type.VALUE, 0),
                             "js.property");
                     ci.setProximityBoost(145);
                     ci.setReplaceLength(rLen);

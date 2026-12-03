@@ -150,25 +150,28 @@ public final class JsTypeInference {
             return builtinType;
         }
 
-        // 7. Literals
-        if (firstType == TokenStream.TK_STRING) {
-            return "@STRING";
-        }
-        if (firstType == TokenStream.TK_TEMPLATE || source.charAt(stream.tokenStart[start]) == '`') {
-            return "@STRING";
-        }
-        if (firstType == TokenStream.TK_NUMBER) {
-            return "@NUMBER";
-        }
-        if (firstType == TokenStream.TK_REGEX) {
-            return "@REGEXP";
-        }
-        if (firstType == TokenStream.TK_KEYWORD) {
-            String kw = getWord(source, stream, start);
-            if ("true".equals(kw) || "false".equals(kw)) return "@BOOLEAN";
-            if ("null".equals(kw)) return "@NULL";
-            if ("undefined".equals(kw)) return "@UNDEFINED";
-            if ("async".equals(kw)) return "@PROMISE";
+        // 7. Literals (only when standalone; chained calls like `"a,b".split(",")` fall through to step 8)
+        int afterLiteral = skipWs(stream, skipToken(stream, start), end);
+        if (afterLiteral >= end) {
+            if (firstType == TokenStream.TK_STRING) {
+                return "@STRING";
+            }
+            if (firstType == TokenStream.TK_TEMPLATE || source.charAt(stream.tokenStart[start]) == '`') {
+                return "@STRING";
+            }
+            if (firstType == TokenStream.TK_NUMBER) {
+                return "@NUMBER";
+            }
+            if (firstType == TokenStream.TK_REGEX) {
+                return "@REGEXP";
+            }
+            if (firstType == TokenStream.TK_KEYWORD) {
+                String kw = getWord(source, stream, start);
+                if ("true".equals(kw) || "false".equals(kw)) return "@BOOLEAN";
+                if ("null".equals(kw)) return "@NULL";
+                if ("undefined".equals(kw)) return "@UNDEFINED";
+                if ("async".equals(kw)) return "@PROMISE";
+            }
         }
 
         // Regex literal starting with '/'

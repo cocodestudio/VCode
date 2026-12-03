@@ -363,7 +363,23 @@ public final class JsClassMemberResolver {
         while (child > 0 && child < tree.nodeCount && ++childCount <= tree.nodeCount) {
             int type = tree.nodeType[child];
             String name = tree.nodeName[child];
-            if (name != null && !name.isEmpty() && !seen.contains(name) && !JsBuiltinMemberCatalog.isIgnoredClassMember(name)) {
+            if (!isStatic && type == JsSyntaxTree.N_METHOD && "constructor".equals(name)) {
+                int pChild = tree.nodeChild[child];
+                int pGuard = 0;
+                while (pChild > 0 && pChild < tree.nodeCount && ++pGuard <= tree.nodeCount) {
+                    if (tree.nodeType[pChild] == JsSyntaxTree.N_PARAM
+                            && (tree.nodeExtra[pChild] & JsSyntaxTree.FLAG_PARAM_PROP) != 0) {
+                        String pName = tree.nodeName[pChild];
+                        if (pName != null && !pName.isEmpty() && seen.add(pName)) {
+                            CompletionItem ci = new CompletionItem(pName, pName, "", CompletionItem.Type.VALUE, 0);
+                            CompletionPresentationNormalizer.applyOrigin(ci, null, targetClassName);
+                            ci.setProximityBoost(140);
+                            items.add(ci);
+                        }
+                    }
+                    pChild = tree.nodeSibling[pChild];
+                }
+            } else if (name != null && !name.isEmpty() && !seen.contains(name) && !JsBuiltinMemberCatalog.isIgnoredClassMember(name)) {
                 boolean memberIsPrivate = name.startsWith("#");
                 boolean memberIsStatic = (tree.nodeExtra[child] & JsSyntaxTree.FLAG_STATIC) != 0;
                 if ((!memberIsPrivate || allowPrivate) && (memberIsStatic == isStatic)) {

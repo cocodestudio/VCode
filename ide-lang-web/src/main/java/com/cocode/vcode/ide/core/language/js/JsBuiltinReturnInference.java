@@ -252,6 +252,7 @@ final class JsBuiltinReturnInference {
                         return "@BOOLEAN";
 
                     case "split":
+                        return "@ARRAY_OF_STRING";
                     case "match":
                     case "filter":
                     case "map":
@@ -290,6 +291,8 @@ final class JsBuiltinReturnInference {
                     case "style": return "@CSS_STYLE_DECL";
                     case "dataset": return "@DOM_DATASET";
                     case "json": return "@JSON_DATA";
+                    case "blob": return "@PROMISE_OF_TS:@BLOB";
+                    case "text": return "@PROMISE_OF_TS:@STRING";
                     default: return null;
                 }
             }

@@ -269,6 +269,12 @@ public final class JsTypeResolver {
         if (!isHofIterationMethod(methodName)) return null;
 
         String containerType = resolveExprContainerType(receiverExpr, text, dotPos, tree, scopeTree, varTypeMap);
+        if (varTypeMap != null && ("@SET".equals(containerType) || "@MAP".equals(containerType) || "@ARRAY".equals(containerType))) {
+            String refined = varTypeMap.get(receiverExpr);
+            if (refined != null && (refined.startsWith("@SET_OF:") || refined.startsWith("@MAP_OF:") || refined.startsWith("@ARRAY_OF_"))) {
+                containerType = refined;
+            }
+        }
         if (containerType != null) {
             String normContainer = JsTypeGuardAndAstResolver.normalizeTypeScriptType(containerType);
             if ("@MAP".equals(normContainer) || (normContainer != null && normContainer.startsWith("@MAP_OF:"))) {
@@ -284,7 +290,12 @@ public final class JsTypeResolver {
             }
             if ("@SET".equals(normContainer) || (normContainer != null && normContainer.startsWith("@SET_OF:"))) {
                 if ("forEach".equals(methodName)) {
-                    if (paramIndex == 0 || paramIndex == 1) return "@ELEMENT_OF:" + receiverExpr;
+                    if (paramIndex == 0 || paramIndex == 1) {
+                        if (normContainer.startsWith("@SET_OF:")) {
+                            return JsTypeGuardAndAstResolver.normalizeTypeScriptType(normContainer.substring(8).trim());
+                        }
+                        return "@ELEMENT_OF:" + receiverExpr;
+                    }
                     if (paramIndex == 2) return normContainer;
                 }
             }
@@ -1487,9 +1498,11 @@ public final class JsTypeResolver {
         if (snippet.isEmpty()) return;
 
         String inferred = JsTypeInference.inferFromText(snippet, cachedTree, cachedScopeTree, varTypeMap);
-        if ((inferred == null || "@ANY".equals(inferred)) && snippet.startsWith("await ")) {
+        if ((inferred == null || "@ANY".equals(inferred) || "@PROMISE".equals(inferred)) && snippet.startsWith("await ")) {
             String awaited = snippet.substring(6).trim();
-            if (awaited.endsWith(")")) {
+            if (awaited.startsWith("fetch(")) {
+                inferred = "@RESPONSE";
+            } else if (awaited.endsWith(")")) {
                 int openP = findMatchingOpenParen(awaited, awaited.length() - 1);
                 if (openP > 0) {
                     int cStart = openP - 1;
@@ -1526,6 +1539,7 @@ public final class JsTypeResolver {
 
     private static void storeInferredVarType(@NonNull ConcurrentHashMap<String, String> varTypeMap, String varName, String inferred) {
         if (inferred.startsWith("@ARRAY_OF_") || inferred.startsWith("@TUPLE_OF_")
+                || inferred.startsWith("@SET_OF:") || inferred.startsWith("@MAP_OF:")
                 || inferred.startsWith("@UNION_TYPES:") || inferred.startsWith("@PROMISE")
                 || inferred.startsWith("@REQUIRE:") || inferred.startsWith("@REQUIRE_PROP:")
                 || inferred.startsWith("@IMPORT:") || inferred.startsWith("@INLINE_")

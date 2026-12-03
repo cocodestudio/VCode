@@ -15,6 +15,10 @@ class AdvancedTypeInferenceTest : BaseJsAstTest() {
     private fun labelsFor(code: String, marker: String): Set<String> {
         val pos = code.lastIndexOf(marker) + marker.length
         val items: List<CompletionItem> = getCompletions(code, pos)
+        assertFalse(
+            "Completion detail must not leak raw @TYPE tags: ${items.map { it.detail }}",
+            items.any { it.detail?.startsWith("@") == true }
+        )
         return items.mapNotNull { it.label }.toSet()
     }
 

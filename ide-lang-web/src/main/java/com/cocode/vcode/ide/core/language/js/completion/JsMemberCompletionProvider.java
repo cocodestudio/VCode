@@ -416,7 +416,15 @@ public final class JsMemberCompletionProvider {
                 } else if (cachedTree.nodeTypeAnn[declNodeId] != null && !cachedTree.nodeTypeAnn[declNodeId].isEmpty()
                         && !"object".equalsIgnoreCase(cachedTree.nodeTypeAnn[declNodeId])
                         && !"@OBJECT".equals(cachedTree.nodeTypeAnn[declNodeId])) {
-                    state.inferredType = cachedTree.nodeTypeAnn[declNodeId];
+                    String ann = cachedTree.nodeTypeAnn[declNodeId];
+                    String mapT = varTypeMap.get(baseToken);
+                    if (("@SET".equals(ann) && mapT != null && mapT.startsWith("@SET_OF:"))
+                            || ("@MAP".equals(ann) && mapT != null && mapT.startsWith("@MAP_OF:"))
+                            || ("@ARRAY".equals(ann) && mapT != null && mapT.startsWith("@ARRAY_OF_"))) {
+                        state.inferredType = mapT;
+                    } else {
+                        state.inferredType = ann;
+                    }
                 }
             }
         }

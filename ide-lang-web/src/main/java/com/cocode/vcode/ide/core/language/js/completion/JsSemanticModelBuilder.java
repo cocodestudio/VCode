@@ -185,9 +185,13 @@ public final class JsSemanticModelBuilder {
                         String dType = JsTypeResolver.resolveDestructuredType(syntaxTree, scopeTree, id, syntaxTree.nodeStart[id], 0, currentFile);
                         if (dType != null) varTypeMap.put(name, dType);
                     } else if (existingAnn != null && !existingAnn.isEmpty()
-                            && !"object".equalsIgnoreCase(existingAnn) && !"@OBJECT".equals(existingAnn)) {
+                            && !"object".equalsIgnoreCase(existingAnn) && !"@OBJECT".equals(existingAnn)
+                            && !"@SET".equals(existingAnn) && !"@MAP".equals(existingAnn) && !"@ARRAY".equals(existingAnn)) {
                         varTypeMap.put(name, existingAnn);
                     } else {
+                        if (existingAnn != null && ("@SET".equals(existingAnn) || "@MAP".equals(existingAnn) || "@ARRAY".equals(existingAnn))) {
+                            varTypeMap.put(name, existingAnn);
+                        }
                         String jsDocType = type == JsSyntaxTree.N_PARAM
                                 ? JsTypeResolver.extractJsDocParamType(text, syntaxTree, id, name)
                                 : JsTypeResolver.extractJsDocType(text, syntaxTree.nodeStart[id]);
