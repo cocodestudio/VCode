@@ -224,7 +224,7 @@ public final class JsMemberChainResolver {
                 return "@NODE_LIST";
             }
         }
-        if ("@WINDOW".equals(inferredType) || "window".equals(baseToken)) {
+        if ("@WINDOW".equals(inferredType) || (inferredType == null && "window".equals(baseToken))) {
             if ("getComputedStyle".equals(memberName)) return "@CSS_STYLE_DECL";
             if ("document".equals(memberName)) return "@DOCUMENT";
         }
@@ -409,7 +409,9 @@ public final class JsMemberChainResolver {
         if (expNode > 0) {
             state.activeNodeId = expNode;
             state.isNamespace = false;
-            if (isMethod) {
+            if (state.activeTree.nodeType[expNode] == JsSyntaxTree.N_CLASS_DECL) {
+                state.inferredType = memberName;
+            } else if (isMethod) {
                 int retObj = JsChainResolver.findReturnObjectLiteralNode(state.activeTree, expNode);
                 if (retObj > 0) {
                     state.activeNodeId = retObj;
@@ -574,13 +576,13 @@ public final class JsMemberChainResolver {
                 } else {
                     state.inferredType = nextType;
                 }
-            } else if (isMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(memberName)) {
+            } else if ("@ANY".equals(inf) && isMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(memberName)) {
                 String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(memberName);
                 state.inferredType = chainType != null ? "@" + chainType.toUpperCase() : "@ANY";
             } else {
                 state.inferredType = "@ANY";
             }
-        } else if (isMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(memberName)) {
+        } else if (inf == null && isMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(memberName)) {
             String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(memberName);
             state.inferredType = chainType != null ? "@" + chainType.toUpperCase() : "@ANY";
         } else {
@@ -589,6 +591,10 @@ public final class JsMemberChainResolver {
     }
 
     public static List<CompletionItem> getTypeMembers(JsSyntaxTree tree, String typeName, String word) {
+        return getTypeMembers(tree, typeName, word, null);
+    }
+
+    public static List<CompletionItem> getTypeMembers(JsSyntaxTree tree, String typeName, String word, @Nullable String bufferText) {
         if (typeName == null || typeName.isEmpty()) return Collections.emptyList();
 
         if (typeName.startsWith("@INTERSECTION_TYPES:")) {
@@ -813,7 +819,7 @@ public final class JsMemberChainResolver {
             int angle = typeName.indexOf('<');
             String baseGeneric = typeName.substring(0, angle).trim();
             String argsRaw = typeName.substring(angle + 1, typeName.length() - 1).trim();
-            Map<String, String> genProps = JsTypeGuardAndAstResolver.resolveGenericTypePropertyMap(tree, baseGeneric, argsRaw, null);
+            Map<String, String> genProps = JsTypeGuardAndAstResolver.resolveGenericTypePropertyMap(tree, baseGeneric, argsRaw, null, bufferText);
             if (genProps != null && !genProps.isEmpty()) {
                 List<CompletionItem> items = new ArrayList<>();
                 int rLen = word != null ? word.length() : 0;
@@ -943,7 +949,8 @@ public final class JsMemberChainResolver {
         String inferredType = state.inferredType;
         if (inferredType != null) {
             List<CompletionItem> dynItems = collectDynamicPropItems(baseToken, word, analysis.getVarTypeMap());
-            List<CompletionItem> typeItems = getTypeMembers(state.activeTree, inferredType, word);
+            String activeText = state.activeTree == analysis.getSyntaxTree() ? text : state.activeSource;
+            List<CompletionItem> typeItems = getTypeMembers(state.activeTree, inferredType, word, activeText);
             if (!typeItems.isEmpty() || !dynItems.isEmpty()) {
                 List<CompletionItem> merged = mergeUniqueMemberLists(typeItems, dynItems);
                 if (inferredType.startsWith("@UNION_TYPES:") && (word == null || word.isEmpty())) {

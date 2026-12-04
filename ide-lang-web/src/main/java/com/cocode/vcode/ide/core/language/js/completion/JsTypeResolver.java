@@ -626,9 +626,13 @@ public final class JsTypeResolver {
             @NonNull Map<String, String> varTypeMap,
             @Nullable File currentFile) {
         if (callExpr == null || callExpr.isEmpty()) return null;
-        if ("fetch".equals(callExpr)) return "@PROMISE<@RESPONSE>";
-        if ("getComputedStyle".equals(callExpr) || "window.getComputedStyle".equals(callExpr)) return "@CSS_STYLE_DECL";
-        if (JsStandardLibrary.PROMISE_FUNCTIONS.contains(callExpr)) return "@PROMISE";
+        boolean callShadowed = cachedTree != null && cachedScopeTree != null
+                && cachedScopeTree.lookupSymbol(callExpr, cachedScopeTree.findScopeAt(dotPos, cachedTree), dotPos, cachedTree) != null;
+        if (!callShadowed) {
+            if ("fetch".equals(callExpr)) return "@PROMISE<@RESPONSE>";
+            if ("getComputedStyle".equals(callExpr) || "window.getComputedStyle".equals(callExpr)) return "@CSS_STYLE_DECL";
+            if (JsStandardLibrary.PROMISE_FUNCTIONS.contains(callExpr)) return "@PROMISE";
+        }
         if (cachedTree != null && cachedScopeTree != null) {
             String lookupName = callExpr;
             int parenIdx = lookupName.indexOf('(');
@@ -1545,6 +1549,17 @@ public final class JsTypeResolver {
                         String resolvedCall = resolveCallReturnType(callee, afterDeclEnd, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
                         if (resolvedCall != null) inferred = unwrapPromiseInternalType(resolvedCall);
                     }
+                }
+            }
+        } else if ((inferred == null || "@ANY".equals(inferred)) && snippet.endsWith(")")) {
+            int openP = findMatchingOpenParen(snippet, snippet.length() - 1);
+            if (openP > 0) {
+                int cStart = openP - 1;
+                while (cStart >= 0 && (JsChainResolver.isWordChar(snippet.charAt(cStart)) || snippet.charAt(cStart) == '.')) cStart--;
+                String callee = snippet.substring(cStart + 1, openP).trim();
+                if (!callee.isEmpty()) {
+                    String resolvedCall = resolveCallReturnType(callee, afterDeclEnd, text, cachedTree, cachedScopeTree, varTypeMap, currentFile);
+                    if (resolvedCall != null) inferred = resolvedCall;
                 }
             }
         }

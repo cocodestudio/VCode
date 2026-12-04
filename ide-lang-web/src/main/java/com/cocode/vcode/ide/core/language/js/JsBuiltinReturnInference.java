@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.core.language.js;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
+import java.util.Map;
+
 /**
  * Infers internal type tags for JS global built-in function calls and chained standard-library
  * method invocations directly from tokenized spans.
@@ -14,10 +16,25 @@ final class JsBuiltinReturnInference {
 
     @Nullable
     static String checkBuiltinCalls(String source, TokenStream stream, int start, int end) {
+        return checkBuiltinCalls(source, stream, start, end, null, null, null);
+    }
+
+    @Nullable
+    static String checkBuiltinCalls(
+            String source,
+            TokenStream stream,
+            int start,
+            int end,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @Nullable Map<String, String> varTypeMap) {
         byte t = stream.types[start];
         if (t != TokenStream.TK_IDENTIFIER && t != TokenStream.TK_KEYWORD) return null;
 
         String id = JsTypeInference.getWord(source, stream, start);
+        if (isShadowedInScope(id, tree, scopeTree, varTypeMap)) {
+            return null;
+        }
         int dotOrParen = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, start), end);
 
         if ("Math".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
@@ -147,6 +164,18 @@ final class JsBuiltinReturnInference {
 
     @Nullable
     static String checkMethodCallReturn(String source, TokenStream stream, int start, int end) {
+        return checkMethodCallReturn(source, stream, start, end, null, null, null);
+    }
+
+    @Nullable
+    static String checkMethodCallReturn(
+            String source,
+            TokenStream stream,
+            int start,
+            int end,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @Nullable Map<String, String> varTypeMap) {
         int lastCloseParen = end - 1;
         while (lastCloseParen >= start
                 && (stream.types[lastCloseParen] == TokenStream.TK_WHITESPACE
@@ -184,7 +213,17 @@ final class JsBuiltinReturnInference {
                 dotTok--;
             }
             if (dotTok >= start && stream.types[dotTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[dotTok]) == '.') {
-                switch (JsTypeInference.getWord(source, stream, methodTok)) {
+                String methodName = JsTypeInference.getWord(source, stream, methodTok);
+                String recvType = JsTypeInference.inferFromTokens(source, stream, start, dotTok, tree, scopeTree, varTypeMap);
+                if (!isBuiltinMethodCompatibleWithReceiver(methodName, recvType)) {
+                    return null;
+                }
+                if (("slice".equals(methodName) || "concat".equals(methodName))
+                        && recvType != null
+                        && (recvType.startsWith("@ARRAY") || recvType.startsWith("@TUPLE") || "@TYPED_ARRAY".equals(recvType))) {
+                    return recvType;
+                }
+                switch (methodName) {
                     case "toLowerCase":
                     case "toUpperCase":
                     case "trim":
@@ -341,5 +380,179 @@ final class JsBuiltinReturnInference {
             }
         }
         return sb.toString();
+    }
+
+    private static boolean isShadowedInScope(
+            String id,
+            @Nullable JsSyntaxTree tree,
+            @Nullable ScopeTree scopeTree,
+            @Nullable Map<String, String> varTypeMap) {
+        if (id == null || id.isEmpty()) return false;
+        if (varTypeMap != null && varTypeMap.containsKey(id)) {
+            return true;
+        }
+        if (scopeTree != null && tree != null) {
+            int[] sym = scopeTree.lookupSymbol(id, 0);
+            if (sym != null && sym[1] > 0 && sym[1] < tree.nodeCount) {
+                return true;
+            }
+        }
+        if (tree != null) {
+            for (int i = 1; i < tree.nodeCount; i++) {
+                int nt = tree.nodeType[i];
+                if ((nt == JsSyntaxTree.N_FUNC_DECL || nt == JsSyntaxTree.N_VAR_DECL
+                        || nt == JsSyntaxTree.N_CLASS_DECL || nt == JsSyntaxTree.N_PARAM
+                        || nt == JsSyntaxTree.N_IMPORT)
+                        && id.equals(tree.nodeName[i])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean isBuiltinMethodCompatibleWithReceiver(String methodName, @Nullable String recvType) {
+        if (recvType == null || recvType.isEmpty() || "@ANY".equals(recvType) || "@UNKNOWN".equals(recvType)) {
+            return true;
+        }
+        boolean isString = "@STRING".equals(recvType) || "string".equalsIgnoreCase(recvType);
+        boolean isNumber = "@NUMBER".equals(recvType) || "number".equalsIgnoreCase(recvType);
+        boolean isArray = "@ARRAY".equals(recvType) || "array".equalsIgnoreCase(recvType)
+                || recvType.startsWith("@ARRAY_OF_") || recvType.startsWith("@TUPLE")
+                || "@TYPED_ARRAY".equals(recvType) || "@NODE_LIST".equals(recvType);
+        boolean isDate = "@DATE".equals(recvType) || "date".equalsIgnoreCase(recvType);
+        boolean isRegex = "@REGEXP".equals(recvType) || "regexp".equalsIgnoreCase(recvType);
+        boolean isPromise = "@PROMISE".equals(recvType) || recvType.startsWith("@PROMISE");
+        boolean isResponseLike = "@RESPONSE".equals(recvType) || "@REQUEST".equals(recvType)
+                || "@BLOB".equals(recvType) || "@PROMISE<@RESPONSE>".equals(recvType);
+        boolean isCollection = "@SET".equals(recvType) || recvType.startsWith("@SET_OF:")
+                || "@MAP".equals(recvType) || recvType.startsWith("@MAP_OF:")
+                || "@FORMDATA".equals(recvType) || "@HEADERS".equals(recvType)
+                || "@URLSEARCHPARAMS".equals(recvType) || "@DOM_TOKEN_LIST".equals(recvType);
+        boolean isDom = "@DOM_ELEMENT".equals(recvType) || recvType.startsWith("@DOM_ELEMENT:")
+                || "@DOCUMENT".equals(recvType) || "@NODE_LIST".equals(recvType)
+                || "@DOM_TOKEN_LIST".equals(recvType);
+
+        switch (methodName) {
+            case "toLowerCase":
+            case "toUpperCase":
+            case "trim":
+            case "trimStart":
+            case "trimEnd":
+            case "substring":
+            case "substr":
+            case "charAt":
+            case "repeat":
+            case "replace":
+            case "replaceAll":
+            case "padStart":
+            case "padEnd":
+            case "split":
+            case "match":
+            case "search":
+            case "charCodeAt":
+            case "codePointAt":
+            case "startsWith":
+            case "endsWith":
+                return isString;
+
+            case "slice":
+            case "concat":
+            case "includes":
+            case "indexOf":
+            case "lastIndexOf":
+                return isString || isArray;
+
+            case "toFixed":
+            case "toPrecision":
+            case "toExponential":
+                return isNumber;
+
+            case "getTime":
+            case "getFullYear":
+            case "getMonth":
+            case "getDate":
+            case "getDay":
+            case "getHours":
+            case "getMinutes":
+            case "getSeconds":
+            case "getMilliseconds":
+            case "toISOString":
+            case "toLocaleDateString":
+            case "toLocaleTimeString":
+                return isDate;
+
+            case "join":
+            case "findIndex":
+            case "findLastIndex":
+            case "push":
+            case "unshift":
+            case "some":
+            case "every":
+            case "filter":
+            case "map":
+            case "flat":
+            case "flatMap":
+            case "reverse":
+            case "sort":
+            case "splice":
+                return isArray;
+
+            case "test":
+            case "exec":
+                return isRegex;
+
+            case "has":
+            case "delete":
+            case "size":
+                return isCollection;
+
+            case "then":
+            case "catch":
+            case "finally":
+                return isPromise;
+
+            case "json":
+            case "text":
+            case "blob":
+                return isResponseLike;
+
+            case "getElementById":
+            case "querySelector":
+            case "createElement":
+            case "closest":
+            case "parentElement":
+            case "firstElementChild":
+            case "lastElementChild":
+            case "nextElementSibling":
+            case "previousElementSibling":
+            case "querySelectorAll":
+            case "getElementsByClassName":
+            case "getElementsByTagName":
+            case "children":
+            case "childNodes":
+            case "classList":
+            case "style":
+            case "dataset":
+            case "hasAttribute":
+            case "hasAttributes":
+            case "contains":
+            case "matches":
+            case "supports":
+                return isDom;
+
+            case "length":
+                return isString || isArray || isCollection;
+
+            case "toString":
+            case "toLocaleString":
+            case "hasOwnProperty":
+            case "isPrototypeOf":
+            case "propertyIsEnumerable":
+                return true;
+
+            default:
+                return false;
+        }
     }
 }

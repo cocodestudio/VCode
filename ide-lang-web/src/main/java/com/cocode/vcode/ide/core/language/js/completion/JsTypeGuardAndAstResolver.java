@@ -230,14 +230,14 @@ public final class JsTypeGuardAndAstResolver {
         int genericAngle = t.indexOf('<');
         if (genericAngle > 0 && t.endsWith(">")) {
             String rawBase = t.substring(0, genericAngle).trim();
-            if (rawBase.endsWith("Event") || "Event".equals(rawBase)) {
+            if (isStandardDomEventType(rawBase)) {
                 return "@DOM_EVENT:" + rawBase;
             }
         }
-        if (t.endsWith("Element") || "Element".equals(t) || "Node".equals(t) || "Document".equals(t)) {
+        if (isStandardDomElementType(t)) {
             return "@DOM_ELEMENT:" + t;
         }
-        if (t.endsWith("Event") || "Event".equals(t)) {
+        if (isStandardDomEventType(t)) {
             return "@DOM_EVENT:" + t;
         }
         if ("Response".equals(t) || "Request".equals(t) || "Headers".equals(t) || "FormData".equals(t)
@@ -248,6 +248,46 @@ public final class JsTypeGuardAndAstResolver {
         }
         if ("AbortController".equals(t)) return "@ABORT_CONTROLLER";
         return t;
+    }
+
+    private static boolean isStandardDomElementType(String t) {
+        if (t == null || t.isEmpty()) return false;
+        return "Element".equals(t) || "HTMLElement".equals(t) || "SVGElement".equals(t)
+                || "MathMLElement".equals(t) || "Node".equals(t) || "Document".equals(t)
+                || (t.startsWith("HTML") && t.endsWith("Element"))
+                || (t.startsWith("SVG") && t.endsWith("Element"));
+    }
+
+    private static boolean isStandardDomEventType(String t) {
+        if (t == null || t.isEmpty()) return false;
+        switch (t) {
+            case "Event":
+            case "UIEvent":
+            case "MouseEvent":
+            case "KeyboardEvent":
+            case "InputEvent":
+            case "FocusEvent":
+            case "PointerEvent":
+            case "TouchEvent":
+            case "WheelEvent":
+            case "DragEvent":
+            case "ClipboardEvent":
+            case "SubmitEvent":
+            case "MessageEvent":
+            case "StorageEvent":
+            case "CustomEvent":
+            case "ErrorEvent":
+            case "ProgressEvent":
+            case "AnimationEvent":
+            case "TransitionEvent":
+            case "HashChangeEvent":
+            case "PopStateEvent":
+            case "PageTransitionEvent":
+            case "BeforeUnloadEvent":
+                return true;
+            default:
+                return false;
+        }
     }
 
     public static List<String> splitTopLevelCommas(String text) {
@@ -521,11 +561,17 @@ public final class JsTypeGuardAndAstResolver {
                         if (childObj > 0) return "@INLINE_SHAPE_NODE:" + childObj;
                         if (searchTree.shapeTable.containsKey(childId)) return "@INLINE_SHAPE_NODE:" + childId;
                         String directAnn = searchTree.nodeTypeAnn[childId];
-                        if (directAnn != null && !directAnn.isEmpty()) return directAnn;
+                        if (directAnn != null && !directAnn.isEmpty()) {
+                            String trimmedAnn = directAnn.startsWith(":") ? directAnn.substring(1).trim() : directAnn.trim();
+                            if ("this".equals(trimmedAnn)) return typeName;
+                            return directAnn;
+                        }
                         int cType = searchTree.nodeType[childId];
                         if (cType == JsSyntaxTree.N_METHOD || cType == JsSyntaxTree.N_FUNC_DECL) {
                             String inferredRet = inferClassMethodReturnType(searchTree, foundOwnerId, typeName, childId, resolvedFile);
                             if (inferredRet != null) return inferredRet;
+                            String bodyRet = inferFunctionReturnTypeFromBody(searchTree, currentBufferText, childId, resolvedFile);
+                            if (bodyRet != null) return bodyRet;
                         }
                     }
                     childId = searchTree.nodeSibling[childId];

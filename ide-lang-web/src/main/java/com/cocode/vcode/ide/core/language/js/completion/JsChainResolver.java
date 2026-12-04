@@ -409,6 +409,7 @@ public final class JsChainResolver {
             }
 
             boolean isMethodCall = false;
+            String genericSuffix = "";
             int parenStart = -1;
             int parenEnd = -1;
             if (text.charAt(i) == ')') {
@@ -432,6 +433,29 @@ public final class JsChainResolver {
                 }
                 parenStart = i + 1;
                 int beforeParen = skipWhitespaceAndCommentsBack(text, i);
+                if (beforeParen >= 0 && text.charAt(beforeParen) == '>') {
+                    int aDepth = 0;
+                    int aPos = beforeParen;
+                    while (aPos >= 0) {
+                        char ac = text.charAt(aPos);
+                        if (ac == '>') aDepth++;
+                        else if (ac == '<') {
+                            aDepth--;
+                            if (aDepth == 0) break;
+                        } else if (ac == ';' || ac == '{' || ac == '}' || ac == '(' || ac == ')') {
+                            aPos = -1;
+                            break;
+                        }
+                        aPos--;
+                    }
+                    if (aPos > 0) {
+                        int beforeAngle = skipWhitespaceAndCommentsBack(text, aPos - 1);
+                        if (beforeAngle >= 0 && isWordChar(text.charAt(beforeAngle))) {
+                            genericSuffix = text.substring(aPos, beforeParen + 1).trim();
+                            beforeParen = beforeAngle;
+                        }
+                    }
+                }
 
                 boolean parenIsGrouping = true;
                 if (beforeParen >= 0 && isWordChar(text.charAt(beforeParen))) {
@@ -464,7 +488,7 @@ public final class JsChainResolver {
                         }
                     } else {
                         List<String> innerChain = extractChainBeforeDot(inner + ".", inner.length(), analysis);
-                        if (!innerChain.isEmpty() && isSimpleChain(inner)) {
+                        if (!innerChain.isEmpty() && (isSimpleChain(inner) || inner.startsWith("new ") || innerChain.size() > 1)) {
                             chain.addAll(0, innerChain);
                         } else {
                             String evaluatedType = JsTypeInference.inferFromText(inner, cachedTree, cachedScopeTree, varTypeMap);
@@ -507,7 +531,11 @@ public final class JsChainResolver {
             }
 
             if (isNew) {
-                chain.add(0, mapConstructorTypeToken(identifier));
+                String mappedCtor = mapConstructorTypeToken(identifier);
+                if (!genericSuffix.isEmpty() && !mappedCtor.startsWith("@")) {
+                    mappedCtor = mappedCtor + genericSuffix;
+                }
+                chain.add(0, mappedCtor);
                 break;
             } else if (isMethodCall && "then".equals(identifier)) {
                 String args = text.substring(parenStart + 1, parenEnd).trim();

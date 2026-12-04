@@ -852,7 +852,11 @@ object JsDocBuilder {
 
         // Count dot-member accesses; only wrap chains with >= 2 dot accesses if line exceeds printWidth
         val dotCount = links.count { it is MemberExpr && !it.computed }
-        val rootDoc = buildExpr(curr, source, options)
+        val rootDoc = if (curr is CallExpr && curr.isNew) {
+            buildChainLink(curr, source, options, breakBeforeDot = false)
+        } else {
+            buildExpr(curr, source, options)
+        }
 
         if (dotCount < 2) {
             val parts = ArrayList<Doc>()

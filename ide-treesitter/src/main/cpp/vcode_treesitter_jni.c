@@ -2148,6 +2148,15 @@ static jstring scan_js_receiver_backward(JNIEnv *env, const uint8_t *buf, uint32
                 cur = open_p;
                 break;
             }
+            if (buf[before_open_ws - 1] == '>') {
+                uint32_t open_a = skip_balanced_backward(buf, before_open_ws - 1, '<', '>');
+                if (open_a < before_open_ws - 1) {
+                    uint32_t before_angle = skip_ws_backward(buf, open_a);
+                    if (before_angle > 0 && is_js_ident_byte(buf[before_angle - 1])) {
+                        before_open_ws = before_angle;
+                    }
+                }
+            }
             uint8_t before_p = buf[before_open_ws - 1];
             if ((!is_js_ident_byte(before_p) || is_js_prefix_keyword_before_delimiter(buf, before_open_ws))
                     && before_p != ')' && before_p != ']') {
@@ -3461,6 +3470,22 @@ static jstring infer_js_value_type_hint(JNIEnv *env, const uint8_t *source, uint
                     shapeBuf[pos] = '\0';
                     return (*env)->NewStringUTF(env, shapeBuf);
                 }
+            } else if (et && strcmp(et, "new_expression") == 0) {
+                TSNode elemCtor = ts_node_child_by_field_name(firstElem, "constructor", 11);
+                if (!ts_node_is_null(elemCtor)) {
+                    uint32_t csb = ts_node_start_byte(elemCtor);
+                    uint32_t ceb = ts_node_end_byte(elemCtor);
+                    if (csb < ceb && ceb <= source_len) {
+                        uint32_t clen = ceb - csb;
+                        char arrBuf[256];
+                        if (clen > 0 && clen + 16 < sizeof(arrBuf)) {
+                            memcpy(arrBuf, "@ARRAY_OF_TS:", 13);
+                            memcpy(arrBuf + 13, source + csb, clen);
+                            arrBuf[13 + clen] = '\0';
+                            return (*env)->NewStringUTF(env, arrBuf);
+                        }
+                    }
+                }
             }
         }
     }
@@ -3506,6 +3531,31 @@ static jstring infer_js_value_type_hint(JNIEnv *env, const uint8_t *source, uint
                     (len == 13 && memcmp(source + sb, "BigInt64Array", 13) == 0) ||
                     (len == 14 && memcmp(source + sb, "BigUint64Array", 14) == 0)) {
                     return (*env)->NewStringUTF(env, "@TYPED_ARRAY");
+                }
+                TSNode type_args = ts_node_child_by_field_name(val_node, "type_arguments", 14);
+                if (ts_node_is_null(type_args)) {
+                    uint32_t ncc = ts_node_named_child_count(val_node);
+                    for (uint32_t ti = 0; ti < ncc; ti++) {
+                        TSNode ch = ts_node_named_child(val_node, ti);
+                        const char *cht = ts_node_type(ch);
+                        if (cht && strcmp(cht, "type_arguments") == 0) {
+                            type_args = ch;
+                            break;
+                        }
+                    }
+                }
+                if (!ts_node_is_null(type_args)) {
+                    uint32_t tsb = ts_node_start_byte(type_args);
+                    uint32_t teb = ts_node_end_byte(type_args);
+                    if (tsb >= eb && teb > tsb && teb <= source_len) {
+                        uint32_t full_len = teb - sb;
+                        if (full_len < 512) {
+                            char gbuf[512];
+                            memcpy(gbuf, source + sb, full_len);
+                            gbuf[full_len] = '\0';
+                            return (*env)->NewStringUTF(env, gbuf);
+                        }
+                    }
                 }
                 return extract_node_string(env, source, source_len, ctor);
             }

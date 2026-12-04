@@ -94,48 +94,86 @@ public final class JsTypeInference {
             if (opChar == '+' || opChar == '-' || opChar == '~') return "@NUMBER";
         }
 
-        // 5. 'new' constructor calls: e.g. `new Date()`, `new RegExp()`, `new Promise(...)`
+        // 5. 'new' constructor calls: e.g. `new Date()`, `new Box<User>(u)`, `new mod.Api('url')`
+        // Only short-circuit when the entire expression is the `new` call itself (no trailing `.method()` or `[idx]`).
         if (firstType == TokenStream.TK_KEYWORD && "new".equals(getWord(source, stream, start))) {
             int nextTok = skipWs(stream, skipToken(stream, start), end);
             if (nextTok < end && (stream.types[nextTok] == TokenStream.TK_IDENTIFIER || stream.types[nextTok] == TokenStream.TK_KEYWORD)) {
-                String cls = getWord(source, stream, nextTok);
-                switch (cls) {
-                    case "Date": return "@DATE";
-                    case "RegExp": return "@REGEXP";
-                    case "Map": return inferNewMapType(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
-                    case "Set": return inferNewSetType(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
-                    case "Promise": return "@PROMISE";
-                    case "Int8Array":
-                    case "Uint8Array":
-                    case "Uint8ClampedArray":
-                    case "Int16Array":
-                    case "Uint16Array":
-                    case "Int32Array":
-                    case "Uint32Array":
-                    case "Float32Array":
-                    case "Float64Array":
-                    case "BigInt64Array":
-                    case "BigUint64Array":
-                        return "@TYPED_ARRAY";
-                    case "URL": return "@URL";
-                    case "URLSearchParams": return "@URLSEARCHPARAMS";
-                    case "FormData": return "@FORMDATA";
-                    case "Headers": return "@HEADERS";
-                    case "Request": return "@REQUEST";
-                    case "Response": return "@RESPONSE";
-                    case "Blob": return "@BLOB";
-                    case "AbortController": return "@ABORT_CONTROLLER";
-                    case "Error":
-                    case "TypeError":
-                    case "RangeError":
-                    case "SyntaxError":
-                    case "ReferenceError":
-                        return "@ERROR";
-                    case "Number": return "@NUMBER";
-                    case "String": return "@STRING";
-                    case "Boolean": return "@BOOLEAN";
-                    case "Array": return "@ARRAY";
-                    default: return cls;
+                int clsStartOffset = stream.tokenStart[nextTok];
+                int scan = skipWs(stream, skipToken(stream, nextTok), end);
+                while (scan < end && stream.types[scan] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[scan]) == '.') {
+                    int seg = skipWs(stream, skipToken(stream, scan), end);
+                    if (seg < end && (stream.types[seg] == TokenStream.TK_IDENTIFIER || stream.types[seg] == TokenStream.TK_KEYWORD)) {
+                        scan = skipWs(stream, skipToken(stream, seg), end);
+                    } else {
+                        break;
+                    }
+                }
+                int clsEndTok = scan;
+                String cls = source.substring(clsStartOffset, stream.tokenStart[clsEndTok < stream.length ? clsEndTok : end - 1]).trim();
+                if (clsEndTok >= end) {
+                    cls = source.substring(clsStartOffset, skipToken(stream, end - 1)).trim();
+                } else {
+                    int prev = skipTrailingWs(stream, start, clsEndTok);
+                    cls = prev > nextTok ? source.substring(clsStartOffset, skipToken(stream, prev - 1)).trim() : getWord(source, stream, nextTok);
+                }
+                String genericSuffix = "";
+                if (scan < end && stream.types[scan] == TokenStream.TK_OPERATOR && "<".equals(getWord(source, stream, scan))) {
+                    int afterGeneric = skipBalancedGenericTypeArgs(source, stream, scan, end);
+                    if (afterGeneric > scan) {
+                        int gPrev = skipTrailingWs(stream, scan, afterGeneric);
+                        if (gPrev > scan) {
+                            genericSuffix = source.substring(stream.tokenStart[scan], skipToken(stream, gPrev - 1)).trim();
+                        }
+                        scan = afterGeneric;
+                    }
+                }
+                int afterCtor = scan;
+                if (afterCtor < end && stream.types[afterCtor] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[afterCtor]) == '(') {
+                    int closeP = findMatchingParen(source, stream, afterCtor, end);
+                    if (closeP != -1) {
+                        afterCtor = skipWs(stream, skipToken(stream, closeP), end);
+                    }
+                }
+                if (afterCtor >= end) {
+                    switch (cls) {
+                        case "Date": return "@DATE";
+                        case "RegExp": return "@REGEXP";
+                        case "Map": return inferNewMapType(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
+                        case "Set": return inferNewSetType(source, stream, nextTok, end, tree, scopeTree, varTypeMap);
+                        case "Promise": return "@PROMISE";
+                        case "Int8Array":
+                        case "Uint8Array":
+                        case "Uint8ClampedArray":
+                        case "Int16Array":
+                        case "Uint16Array":
+                        case "Int32Array":
+                        case "Uint32Array":
+                        case "Float32Array":
+                        case "Float64Array":
+                        case "BigInt64Array":
+                        case "BigUint64Array":
+                            return "@TYPED_ARRAY";
+                        case "URL": return "@URL";
+                        case "URLSearchParams": return "@URLSEARCHPARAMS";
+                        case "FormData": return "@FORMDATA";
+                        case "Headers": return "@HEADERS";
+                        case "Request": return "@REQUEST";
+                        case "Response": return "@RESPONSE";
+                        case "Blob": return "@BLOB";
+                        case "AbortController": return "@ABORT_CONTROLLER";
+                        case "Error":
+                        case "TypeError":
+                        case "RangeError":
+                        case "SyntaxError":
+                        case "ReferenceError":
+                            return "@ERROR";
+                        case "Number": return "@NUMBER";
+                        case "String": return "@STRING";
+                        case "Boolean": return "@BOOLEAN";
+                        case "Array": return "@ARRAY";
+                        default: return genericSuffix.isEmpty() ? cls : cls + genericSuffix;
+                    }
                 }
             }
         }
@@ -145,7 +183,7 @@ public final class JsTypeInference {
         if (assignShape != null) {
             return assignShape;
         }
-        String builtinType = JsBuiltinReturnInference.checkBuiltinCalls(source, stream, start, end);
+        String builtinType = JsBuiltinReturnInference.checkBuiltinCalls(source, stream, start, end, tree, scopeTree, varTypeMap);
         if (builtinType != null) {
             return builtinType;
         }
@@ -197,9 +235,13 @@ public final class JsTypeInference {
         if (hofType != null) {
             return hofType;
         }
-        String chainType = JsBuiltinReturnInference.checkMethodCallReturn(source, stream, start, end);
+        String chainType = JsBuiltinReturnInference.checkMethodCallReturn(source, stream, start, end, tree, scopeTree, varTypeMap);
         if (chainType != null) {
             return chainType;
+        }
+        String astMemberType = inferChainedAstMemberReturn(source, stream, start, end, tree, scopeTree, varTypeMap);
+        if (astMemberType != null) {
+            return astMemberType;
         }
 
         // 9. CommonJS require: `require('...')`
@@ -320,6 +362,98 @@ public final class JsTypeInference {
             return "@ARRAY";
         }
         return null;
+    }
+
+    private static int skipBalancedGenericTypeArgs(String source, TokenStream stream, int angleTok, int end) {
+        if (angleTok < 0 || angleTok >= end || !"<".equals(getWord(source, stream, angleTok))) {
+            return -1;
+        }
+        int depth = 0;
+        int scan = angleTok;
+        while (scan < end) {
+            byte t = stream.types[scan];
+            if (t == TokenStream.TK_PUNCT) {
+                char c = source.charAt(stream.tokenStart[scan]);
+                if (c == ';' || c == '{' || c == '}' || c == '(' || c == ')') {
+                    return -1;
+                }
+            } else if (t == TokenStream.TK_OPERATOR) {
+                int sOff = stream.tokenStart[scan];
+                int eOff = (scan + 1 < stream.length) ? stream.tokenStart[scan + 1] : source.length();
+                for (int k = sOff; k < eOff && k < source.length(); k++) {
+                    char c = source.charAt(k);
+                    if (c == '<') depth++;
+                    else if (c == '>') depth--;
+                }
+                if (depth <= 0) {
+                    int after = skipWs(stream, skipToken(stream, scan), end);
+                    if (after >= end) return after;
+                    char nextC = source.charAt(stream.tokenStart[after]);
+                    if (nextC == '(' || nextC == '.') {
+                        return after;
+                    }
+                    return -1;
+                }
+            }
+            scan = skipToken(stream, scan);
+        }
+        return -1;
+    }
+
+    private static String inferChainedAstMemberReturn(
+            String source,
+            TokenStream stream,
+            int start,
+            int end,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree,
+            Map<String, String> varTypeMap) {
+        if (tree == null) return null;
+        int lastTok = skipTrailingWs(stream, start, end);
+        if (lastTok <= start) return null;
+        int tailTok = stream.tokenStart[lastTok - 1];
+        if (tailTok < start) return null;
+
+        int memberTok = tailTok;
+        if (stream.types[tailTok] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[tailTok]) == ')') {
+            int openParen = -1;
+            int pDepth = 0;
+            for (int k = tailTok; k >= start; k--) {
+                if (stream.types[k] == TokenStream.TK_PUNCT) {
+                    char c = source.charAt(stream.tokenStart[k]);
+                    if (c == ')') pDepth++;
+                    else if (c == '(') {
+                        pDepth--;
+                        if (pDepth == 0) {
+                            openParen = k;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (openParen <= start) return null;
+            int beforeOpen = skipTrailingWs(stream, start, openParen);
+            if (beforeOpen <= start) return null;
+            memberTok = stream.tokenStart[beforeOpen - 1];
+        }
+
+        if (memberTok <= start || (stream.types[memberTok] != TokenStream.TK_IDENTIFIER && stream.types[memberTok] != TokenStream.TK_KEYWORD)) {
+            return null;
+        }
+        int beforeMember = skipTrailingWs(stream, start, memberTok);
+        if (beforeMember <= start) return null;
+        int dotTok = stream.tokenStart[beforeMember - 1];
+        if (dotTok <= start || stream.types[dotTok] != TokenStream.TK_PUNCT || source.charAt(stream.tokenStart[dotTok]) != '.') {
+            return null;
+        }
+
+        String memberName = getWord(source, stream, memberTok);
+        String recvType = inferFromTokens(source, stream, start, dotTok, tree, scopeTree, varTypeMap);
+        if (recvType == null || recvType.isEmpty() || recvType.startsWith("@") || "@ANY".equals(recvType)) {
+            return null;
+        }
+        String resolved = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(tree, recvType, memberName, null);
+        return resolved != null ? JsTypeGuardAndAstResolver.normalizeTypeScriptType(resolved) : null;
     }
 
     private static String unwrapArrayElementTypeTag(String recvType) {
@@ -861,6 +995,12 @@ public final class JsTypeInference {
                     } else if ("<".equals(op)) {
                         int nextTok = skipToken(stream, curr);
                         if (nextTok >= end || stream.types[nextTok] != TokenStream.TK_OPERATOR || source.charAt(stream.tokenStart[nextTok]) != '<') {
+                            int afterGeneric = hasPrecedingOperand ? skipBalancedGenericTypeArgs(source, stream, curr, end) : -1;
+                            if (afterGeneric > curr) {
+                                curr = afterGeneric;
+                                hasPrecedingOperand = true;
+                                continue;
+                            }
                             hasRelational = true;
                         } else {
                             hasArithmetic = true; // '<<' bitwise shift
@@ -1096,6 +1236,15 @@ public final class JsTypeInference {
             String firstWord = getWord(source, stream, next);
             if ("true".equals(firstWord) || "false".equals(firstWord)) {
                 return "@ARRAY_OF_BOOLEAN";
+            }
+            if ("new".equals(firstWord)) {
+                int clsTok = skipWs(stream, skipToken(stream, next), end);
+                if (clsTok < end && (stream.types[clsTok] == TokenStream.TK_IDENTIFIER || stream.types[clsTok] == TokenStream.TK_KEYWORD)) {
+                    String clsName = getWord(source, stream, clsTok);
+                    if (!clsName.isEmpty()) {
+                        return "@ARRAY_OF_TS:" + clsName;
+                    }
+                }
             }
             if ("Promise".equals(firstWord)) {
                 int dotTok = skipWs(stream, skipToken(stream, next), end);

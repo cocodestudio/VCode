@@ -443,7 +443,7 @@ public class JsSemanticLinter {
             return null;
 
         String className = null;
-        if (receiver.startsWith("new ") || receiver.startsWith("(new ")) {
+        if ((receiver.startsWith("new ") || receiver.startsWith("(new ")) && !receiver.contains(".")) {
             String sub = receiver.startsWith("new ") ? receiver.substring(4).trim() : receiver.substring(5).trim();
             int paren = sub.indexOf('(');
             if (paren > 0) sub = sub.substring(0, paren).trim();
@@ -452,6 +452,14 @@ public class JsSemanticLinter {
             int dot = sub.lastIndexOf('.');
             if (dot >= 0) sub = sub.substring(dot + 1).trim();
             className = sub.isEmpty() ? null : sub;
+        } else if (receiver.contains("(") || receiver.contains(".")) {
+            String inferred = JsTypeInference.inferFromText(receiver, tree, scopeTree, null);
+            if (inferred != null && !inferred.isEmpty() && !inferred.startsWith("@")) {
+                int generic = inferred.indexOf('<');
+                String cleaned = (generic > 0) ? inferred.substring(0, generic).trim() : inferred.trim();
+                int dot = cleaned.lastIndexOf('.');
+                className = (dot >= 0) ? cleaned.substring(dot + 1).trim() : cleaned;
+            }
         } else {
             int scopeId = scopeTree != null ? scopeTree.findScopeAt(callOffset, tree) : 0;
             int[] recResolved = scopeTree != null ? scopeTree.lookupSymbol(receiver, scopeId, callOffset, tree) : null;
@@ -571,6 +579,28 @@ public class JsSemanticLinter {
         }
 
         return null;
+    }
+
+    private static boolean isUserClassReceiver(
+            String receiver,
+            int offset,
+            String source,
+            JsSyntaxTree tree,
+            ScopeTree scopeTree) {
+        if (receiver == null || receiver.isEmpty()) return false;
+        if (receiver.startsWith("new ") || receiver.startsWith("(new ")) return true;
+        if (scopeTree != null && tree != null) {
+            int scopeId = scopeTree.findScopeAt(offset, tree);
+            int[] resolved = scopeTree.lookupSymbol(receiver, scopeId, offset, tree);
+            if (resolved != null && resolved[1] > 0 && resolved[1] < tree.nodeCount) {
+                String ann = tree.nodeTypeAnn[resolved[1]];
+                if (ann != null && !ann.isEmpty() && !ann.startsWith("@")) {
+                    return true;
+                }
+            }
+        }
+        String inferred = JsTypeInference.inferFromText(receiver, tree, scopeTree, null);
+        return inferred != null && !inferred.isEmpty() && !inferred.startsWith("@");
     }
 
     private static boolean isRestParam(JsSyntaxTree t, int pNode, String src) {
@@ -758,6 +788,10 @@ public class JsSemanticLinter {
                             child = rm.tree.nodeSibling[child];
                         }
                     } else {
+                        String recv = identifier.substring(0, dotIdx).trim();
+                        if (isUserClassReceiver(recv, tree.nodeStart[i], text, tree, scopeTree)) {
+                            continue;
+                        }
                         // Other member expression (e.g. Math.max, console.log)
                         JsStandardLibrary.SignatureInfo builtin = JsStandardLibrary.getBuiltinSignature(identifier, null);
                         if (builtin != null && builtin.parameters != null) {

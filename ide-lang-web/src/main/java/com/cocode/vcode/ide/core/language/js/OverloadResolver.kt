@@ -109,18 +109,35 @@ object OverloadResolver {
         index: WorkspaceIndex?
     ): ResolvedOverloadSet? {
         if (identifier.isNullOrBlank() || tree == null || source == null) return null
-        val cleanId = identifier.removePrefix("new ").trim().trimStart('.')
-        if (cleanId.isEmpty()) return null
+        val trimmedId = identifier.trim().trimStart('.')
+        if (trimmedId.isEmpty()) return null
 
-        val dotIdx = cleanId.lastIndexOf('.')
-        val baseName = if (dotIdx >= 0) cleanId.substring(dotIdx + 1) else cleanId
+        val dotIdx = findTopLevelLastDot(trimmedId)
+        val baseName = if (dotIdx >= 0) trimmedId.substring(dotIdx + 1) else stripGenericSuffix(trimmedId.removePrefix("new ").trim())
         val resolvedUri = currentUri ?: currentFile?.absolutePath.orEmpty()
         val sTree = scopeTree ?: ScopeTree.build(tree)
         val scopeId = sTree.findScopeAt(callOffset.coerceIn(0, source.length), tree)
 
-        // 1. Member calls (this.m, super.m, mod.m, obj.m, ClassName.m)
+        // 1. Member calls (this.m, super.m, mod.m, obj.m, ClassName.m, new Api(...).m, getApi().m)
         if (dotIdx >= 0) {
-            val receiver = cleanId.substring(0, dotIdx)
+            val receiver = trimmedId.substring(0, dotIdx).trim()
+            if (receiver.startsWith("new ") || receiver.startsWith("(new ") || receiver.endsWith(")")) {
+                val inferredReceiverType = resolveReceiverExpressionType(
+                    receiver, callOffset, currentFile, resolvedUri, source, tree, sTree, index
+                )
+                if (!inferredReceiverType.isNullOrBlank() && !inferredReceiverType.startsWith("@")) {
+                    resolveClassByName(
+                        inferredReceiverType, callOffset, currentFile, resolvedUri, source, tree, sTree, index
+                    )?.let { (cTree, cSource, cUri, cNode, cScope, cCross) ->
+                        if (cTree.nodeType[cNode] == JsSyntaxTree.N_INTERFACE) {
+                            return resolveInterfaceMethodOverloads(cTree, cSource, cUri, cNode, baseName, cCross)
+                        }
+                        return resolveClassMethodOverloads(
+                            cTree, cSource, cUri, cNode, baseName, cScope, currentFile, index, cCross
+                        )
+                    }
+                }
+            }
             if (receiver == "this") {
                 val encClass = findEnclosingClass(tree, callOffset)
                 if (encClass > 0) {
@@ -301,6 +318,120 @@ object OverloadResolver {
         }
 
         return null
+    }
+
+    private fun findTopLevelLastDot(expr: String): Int {
+        var pDepth = 0
+        var bDepth = 0
+        var aDepth = 0
+        var quote: Char = 0.toChar()
+        var i = expr.length - 1
+        while (i >= 0) {
+            val c = expr[i]
+            if (quote != 0.toChar()) {
+                if (c == quote && (i == 0 || expr[i - 1] != '\\')) quote = 0.toChar()
+                i--
+                continue
+            }
+            when (c) {
+                '\'', '"', '`' -> quote = c
+                ')' -> pDepth++
+                '(' -> if (pDepth > 0) pDepth--
+                ']' -> bDepth++
+                '[' -> if (bDepth > 0) bDepth--
+                '>' -> aDepth++
+                '<' -> if (aDepth > 0) aDepth--
+                '.' -> if (pDepth == 0 && bDepth == 0 && aDepth == 0) return i
+            }
+            i--
+        }
+        return -1
+    }
+
+    private fun stripGenericSuffix(name: String): String {
+        val idx = name.indexOf('<')
+        return if (idx > 0 && name.endsWith(">")) name.substring(0, idx).trim() else name
+    }
+
+    private fun resolveReceiverExpressionType(
+        receiver: String,
+        callOffset: Int,
+        currentFile: File?,
+        currentUri: String,
+        source: String,
+        tree: JsSyntaxTree,
+        scopeTree: ScopeTree,
+        index: WorkspaceIndex?
+    ): String? {
+        var expr = receiver.trim()
+        while (expr.startsWith("(") && expr.endsWith(")")) {
+            expr = expr.substring(1, expr.length - 1).trim()
+        }
+        if (expr.endsWith(")")) {
+            val openP = findMatchingOpenParen(expr)
+            if (openP > 0) {
+                val calleePart = expr.substring(0, openP).trim()
+                val argsRaw = expr.substring(openP + 1, expr.length - 1).trim()
+                val argCount = if (argsRaw.isEmpty()) 0 else splitTopLevelArgs(argsRaw).size
+                if (calleePart.startsWith("new ") && findTopLevelLastDot(calleePart) < 0) {
+                    val cls = stripGenericSuffix(calleePart.removePrefix("new ").trim())
+                    return cls.ifEmpty { null }
+                }
+                val ovSet = resolveCallOverloads(
+                    calleePart, callOffset, currentFile, currentUri, source, tree, scopeTree, index
+                )
+                val ovRet = resolveReturnTypeForCall(ovSet, argCount, emptyList())
+                if (!ovRet.isNullOrBlank()) {
+                    return ovRet
+                }
+            }
+        }
+        val inferred = JsTypeInference.inferFromText(expr, tree, scopeTree, null)
+        return normalizeType(inferred)
+    }
+
+    private fun findMatchingOpenParen(expr: String): Int {
+        var depth = 0
+        var quote = 0.toChar()
+        for (i in expr.length - 1 downTo 0) {
+            val c = expr[i]
+            if (quote != 0.toChar()) {
+                if (c == quote && (i == 0 || expr[i - 1] != '\\')) quote = 0.toChar()
+                continue
+            }
+            if (c == '\'' || c == '"' || c == '`') quote = c
+            else if (c == ')') depth++
+            else if (c == '(') {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+        return -1
+    }
+
+    private fun splitTopLevelArgs(argsRaw: String): List<String> {
+        val out = ArrayList<String>()
+        var depth = 0
+        var start = 0
+        var quote = 0.toChar()
+        for (i in argsRaw.indices) {
+            val c = argsRaw[i]
+            if (quote != 0.toChar()) {
+                if (c == quote && (i == 0 || argsRaw[i - 1] != '\\')) quote = 0.toChar()
+                continue
+            }
+            when (c) {
+                '\'', '"', '`' -> quote = c
+                '(', '[', '{', '<' -> depth++
+                ')', ']', '}', '>' -> if (depth > 0) depth--
+                ',' -> if (depth == 0) {
+                    out.add(argsRaw.substring(start, i).trim())
+                    start = i + 1
+                }
+            }
+        }
+        if (start < argsRaw.length) out.add(argsRaw.substring(start).trim())
+        return out
     }
 
     @JvmStatic

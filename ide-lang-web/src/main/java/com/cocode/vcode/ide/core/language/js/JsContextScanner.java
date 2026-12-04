@@ -484,13 +484,20 @@ public final class JsContextScanner {
                             && text.charAt(prev - 2) == 'a' && text.charAt(prev - 3) == 'w'
                             && text.charAt(prev - 4) == 'a'
                             && (prev == 4 || !Character.isJavaIdentifierPart(text.charAt(prev - 5)));
+                    boolean precededByNew = prev >= 2
+                            && text.charAt(prev) == 'w' && text.charAt(prev - 1) == 'e'
+                            && text.charAt(prev - 2) == 'n'
+                            && (prev == 2 || !Character.isJavaIdentifierPart(text.charAt(prev - 3)));
 
-                    // Permitted when adjacent to a dot or leading 'await' keyword; terminates at statement boundaries
+                    // Permitted when adjacent to a dot or leading 'await'/'new' keyword; terminates at statement boundaries
                     if (precededByDot || followedByDot) {
                         i = prev + 1;
                     } else if (precededByAwait) {
                         i = prev - 4;
                         break;
+                    } else if (precededByNew) {
+                        i = prev - 2;
+                        continue;
                     } else {
                         i++;
                         break;

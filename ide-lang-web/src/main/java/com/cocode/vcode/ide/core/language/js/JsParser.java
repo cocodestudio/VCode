@@ -3447,12 +3447,49 @@ public class JsParser {
                 }
 
                 if (nextAfterChain < stream.length && stream.types[nextAfterChain] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[nextAfterChain]) == '(') {
+                    String fullCallName = name;
+                    int callStartOffset = stream.tokenStart[startId];
+                    int prevNonWs = startId - 1;
+                    while (prevNonWs >= 0 && (stream.types[prevNonWs] == TokenStream.TK_WHITESPACE || stream.types[prevNonWs] == TokenStream.TK_COMMENT)) {
+                        prevNonWs--;
+                    }
+                    boolean hasNewPrefix = prevNonWs >= 0 && stream.types[prevNonWs] == TokenStream.TK_KEYWORD
+                            && "new".equals(getWord(source, stream, prevNonWs));
+                    if (hasNewPrefix) {
+                        fullCallName = "new " + name;
+                    }
 
-                    int callNode = tree.addNode(JsSyntaxTree.N_CALL_EXPR, stream.tokenStart[startId], 0, parent, name);
-
+                    int callNode = tree.addNode(JsSyntaxTree.N_CALL_EXPR, callStartOffset, 0, parent, name);
                     curr = parseArguments(source, stream, tree, nextAfterChain, callNode);
-
                     tree.nodeEnd[callNode] = getOffset(stream, source, curr);
+
+                    // Preserve chained receiver calls like `new Api('url').fetch()`, `getApi().fetch()`, `api.getClient().fetch()`
+                    while (curr < stream.length) {
+                        int dotTok = skipWhitespaceAndComments(stream, curr);
+                        if (dotTok >= stream.length || stream.types[dotTok] != TokenStream.TK_PUNCT
+                                || source.charAt(stream.tokenStart[dotTok]) != '.') {
+                            break;
+                        }
+                        int mTok = skipWhitespaceAndComments(stream, skipToken(stream, dotTok));
+                        if (mTok >= stream.length || (stream.types[mTok] != TokenStream.TK_IDENTIFIER && stream.types[mTok] != TokenStream.TK_KEYWORD)) {
+                            break;
+                        }
+                        String chainedMember = getWord(source, stream, mTok);
+                        int afterMember = skipWhitespaceAndComments(stream, skipToken(stream, mTok));
+                        if (afterMember < stream.length && stream.types[afterMember] == TokenStream.TK_PUNCT
+                                && source.charAt(stream.tokenStart[afterMember]) == '(') {
+                            String recvText = source.substring(hasNewPrefix ? stream.tokenStart[prevNonWs] : callStartOffset,
+                                    getOffset(stream, source, curr)).trim();
+                            String chainedCallName = recvText + "." + chainedMember;
+                            int chainedStart = hasNewPrefix ? stream.tokenStart[prevNonWs] : callStartOffset;
+                            int chainedNode = tree.addNode(JsSyntaxTree.N_CALL_EXPR, chainedStart, 0, parent, chainedCallName);
+                            curr = parseArguments(source, stream, tree, afterMember, chainedNode);
+                            tree.nodeEnd[chainedNode] = getOffset(stream, source, curr);
+                            fullCallName = chainedCallName;
+                        } else {
+                            curr = skipToken(stream, mTok);
+                        }
+                    }
 
                     i = curr;
 

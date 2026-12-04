@@ -161,8 +161,9 @@ public final class JsMemberCompletionProvider {
                     String className = cachedTree.nodeName[declNodeId];
                     if (className == null || className.isEmpty()) className = objectToken;
                     boolean insideClass = JsClassMemberResolver.isCursorInsideClass(cachedTree, dotPos, declNodeId);
+                    boolean isInstance = isNewConstructorReceiverBeforeDot(text, dotPos, objectToken);
                     return CompletionRanker.filterAndRank(
-                            JsClassMemberResolver.buildClassMemberItems(cachedTree, declNodeId, className, true, insideClass),
+                            JsClassMemberResolver.buildClassMemberItems(cachedTree, declNodeId, className, !isInstance, insideClass),
                             word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
                 } else if (cachedTree.nodeType[declNodeId] == JsSyntaxTree.N_ENUM) {
                     List<CompletionItem> enumMembers = JsClassMemberResolver.getEnumMembers(cachedTree, declNodeId, word);
@@ -282,7 +283,7 @@ public final class JsMemberCompletionProvider {
             }
         }
 
-        if (objectIsMethod) {
+        if (objectIsMethod && !shadowedInScope) {
             String globalCallType = mapGlobalCallReturnType(objectToken);
             if (globalCallType != null) {
                 List<CompletionItem> callMembers = JsMemberChainResolver.getTypeMembers(cachedTree, globalCallType, word);
@@ -364,7 +365,10 @@ public final class JsMemberCompletionProvider {
             return state;
         }
 
-        String literalOrBuiltinBase = mapLiteralOrBuiltinBaseToken(baseToken);
+        boolean baseShadowedInScope = varTypeMap.containsKey(baseToken)
+                || (cachedTree != null && cachedScopeTree != null
+                && cachedScopeTree.lookupSymbol(baseToken, cachedScopeTree.findScopeAt(dotPos, cachedTree), dotPos, cachedTree) != null);
+        String literalOrBuiltinBase = baseShadowedInScope ? null : mapLiteralOrBuiltinBaseToken(baseToken);
         if (literalOrBuiltinBase != null) {
             if (literalOrBuiltinBase.startsWith("@INLINE_SHAPE_NODE:") && cachedTree != null) {
                 try {
@@ -395,6 +399,21 @@ public final class JsMemberCompletionProvider {
         if (cachedTree != null && cachedScopeTree != null) {
             int currentScope = cachedScopeTree.findScopeAt(dotPos, cachedTree);
             int[] resolved = cachedScopeTree.lookupSymbol(baseToken, currentScope, dotPos, cachedTree);
+            if (resolved == null && baseToken != null && baseToken.indexOf('<') > 0 && baseToken.endsWith(">")) {
+                String rawBase = baseToken.substring(0, baseToken.indexOf('<')).trim();
+                int[] genResolved = cachedScopeTree.lookupSymbol(rawBase, currentScope, dotPos, cachedTree);
+                if (genResolved != null) {
+                    int gDecl = genResolved[1];
+                    if (cachedTree.nodeType[gDecl] == JsSyntaxTree.N_CLASS_DECL) {
+                        state.activeNodeId = gDecl;
+                        state.inferredType = baseToken;
+                    } else if (cachedTree.nodeTypeAnn[gDecl] != null
+                            && cachedTree.nodeTypeAnn[gDecl].startsWith("@IMPORT:")) {
+                        state.baseImportAnn = cachedTree.nodeTypeAnn[gDecl];
+                        state.inferredType = baseToken;
+                    }
+                }
+            }
             if (resolved != null) {
                 int declNodeId = resolved[1];
                 state.activeNodeId = declNodeId;
@@ -485,13 +504,16 @@ public final class JsMemberCompletionProvider {
         }
 
         if (state.inferredType == null) {
-            if (baseIsMethod && JsStandardLibrary.PROMISE_FUNCTIONS.contains(baseToken)) {
+            boolean baseShadowed = varTypeMap.containsKey(baseToken)
+                    || (cachedTree != null && cachedScopeTree != null
+                    && cachedScopeTree.lookupSymbol(baseToken, cachedScopeTree.findScopeAt(dotPos, cachedTree), dotPos, cachedTree) != null);
+            if (!baseShadowed && baseIsMethod && JsStandardLibrary.PROMISE_FUNCTIONS.contains(baseToken)) {
                 state.inferredType = "@PROMISE";
-            } else if (baseIsMethod && "getComputedStyle".equals(baseToken)) {
+            } else if (!baseShadowed && baseIsMethod && "getComputedStyle".equals(baseToken)) {
                 state.inferredType = "@CSS_STYLE_DECL";
-            } else if (baseIsMethod && mapGlobalCallReturnType(baseToken) != null) {
+            } else if (!baseShadowed && baseIsMethod && mapGlobalCallReturnType(baseToken) != null) {
                 state.inferredType = mapGlobalCallReturnType(baseToken);
-            } else if (baseIsMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(baseToken)) {
+            } else if (!baseShadowed && baseIsMethod && JsStandardLibrary.CHAIN_RETURN_TYPES.containsKey(baseToken)) {
                 String baseChainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(baseToken);
                 if (baseChainType != null) state.inferredType = "@" + baseChainType.toUpperCase();
             } else if (!baseIsMethod) {
@@ -915,5 +937,49 @@ public final class JsMemberCompletionProvider {
         if (!hasHyphen || start == end) return null;
         String token = text.substring(start + 1, end + 1);
         return (token.startsWith("-") || token.endsWith("-")) ? null : token;
+    }
+
+    private static boolean isNewConstructorReceiverBeforeDot(String text, int dotPos, String className) {
+        if (text == null || dotPos <= 0 || className == null || className.isEmpty()) return false;
+        int start = Math.max(0, dotPos - 256);
+        String prefix = text.substring(start, dotPos).trim();
+        if (prefix.endsWith(")")) {
+            int depth = 0;
+            int open = -1;
+            for (int i = prefix.length() - 1; i >= 0; i--) {
+                char c = prefix.charAt(i);
+                if (c == ')') depth++;
+                else if (c == '(') {
+                    depth--;
+                    if (depth == 0) {
+                        open = i;
+                        break;
+                    }
+                }
+            }
+            if (open > 0) {
+                String beforeParen = prefix.substring(0, open).trim();
+                if (beforeParen.endsWith(">")) {
+                    int aDepth = 0;
+                    for (int i = beforeParen.length() - 1; i >= 0; i--) {
+                        char c = beforeParen.charAt(i);
+                        if (c == '>') aDepth++;
+                        else if (c == '<') {
+                            aDepth--;
+                            if (aDepth == 0) {
+                                beforeParen = beforeParen.substring(0, i).trim();
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (beforeParen.endsWith(className)) {
+                    String beforeCls = beforeParen.substring(0, beforeParen.length() - className.length()).trim();
+                    return beforeCls.endsWith("new")
+                            && (beforeCls.length() == 3 || !Character.isJavaIdentifierPart(beforeCls.charAt(beforeCls.length() - 4)));
+                }
+            }
+        }
+        return false;
     }
 }
