@@ -181,12 +181,6 @@ public final class DiagnosticLaneCoordinator {
             }
             return;
         }
-        if (isContentBlank(content)) {
-            DiagnosticEngine.clearLaneCache(currentFile.getAbsolutePath());
-            editor.applyDiagnostics(Collections.emptyList());
-            if (editorCallback != null) editorCallback.reportProblems(currentFile, Collections.emptyList());
-            return;
-        }
 
         context.flushPendingChangesSync();
         final int capturedVersion = context.getDocVersion().get();
@@ -206,11 +200,20 @@ public final class DiagnosticLaneCoordinator {
         IdeScheduler.getInstance().runOnCompute(() -> {
             if (!context.isAttached() || token.isCancelled()) return;
             TextSnapshot doc = context.buildSnapshotFromContent(contentSnap, capturedVersion, currentUri, resolvedType);
-            if (doc == null) {
+            if (doc == null || isTextBlank(doc.getText())) {
+                if (doc != null) {
+                    DiagnosticEngine.clearLaneCache(currentUri);
+                }
                 IdeScheduler.getInstance().runOnUi(() -> {
+                    EditorHost curEditor = context.getEditor();
                     File latest = context.getCurrentFile();
-                    if (editorCallback != null && latest != null && currentUri.equals(latest.getAbsolutePath())) {
-                        editorCallback.reportProblems(latest, Collections.emptyList());
+                    if (curEditor != null && latest != null && currentUri.equals(latest.getAbsolutePath())) {
+                        if (doc != null) {
+                            curEditor.applyDiagnostics(Collections.emptyList());
+                        }
+                        if (editorCallback != null) {
+                            editorCallback.reportProblems(latest, Collections.emptyList());
+                        }
                     }
                 });
                 return;
@@ -271,13 +274,10 @@ public final class DiagnosticLaneCoordinator {
         }
     }
 
-    private static boolean isContentBlank(@NonNull Content content) {
-        int lineCount = content.lineCount();
-        for (int line = 0; line < lineCount; line++) {
-            int len = content.lineLength(line);
-            for (int col = 0; col < len; col++) {
-                if (!Character.isWhitespace(content.charAt(line, col))) return false;
-            }
+    private static boolean isTextBlank(@Nullable String text) {
+        if (text == null || text.isEmpty()) return true;
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) return false;
         }
         return true;
     }

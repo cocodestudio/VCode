@@ -90,7 +90,22 @@ public final class Diagnostic {
             }
         }
         String problemCode = code.isEmpty() ? null : code;
-        Problem problem = new Problem(file, line, column, length, message, toProblemSeverity(severity), problemCode, data);
+        String problemSource = source.isEmpty() ? null : source;
+        boolean isUnnecessary = tags.contains(DiagnosticTag.UNNECESSARY);
+        boolean isDeprecated = tags.contains(DiagnosticTag.DEPRECATED);
+        Problem problem = new Problem(
+                file,
+                line,
+                column,
+                length,
+                message,
+                toProblemSeverity(severity),
+                problemCode,
+                problemSource,
+                data,
+                isUnnecessary,
+                isDeprecated
+        );
         if (!customQuickFixes.isEmpty()) {
             problem.setCustomQuickFixes(new ArrayList<>(customQuickFixes));
         }
@@ -118,13 +133,19 @@ public final class Diagnostic {
         } else {
             end = new LspPosition(zeroLine, zeroCol + span);
         }
+        List<DiagnosticTag> tags = null;
+        if (problem.isUnnecessary() || problem.isDeprecated()) {
+            tags = new ArrayList<>(2);
+            if (problem.isUnnecessary()) tags.add(DiagnosticTag.UNNECESSARY);
+            if (problem.isDeprecated()) tags.add(DiagnosticTag.DEPRECATED);
+        }
         return new Diagnostic(
                 new LspRange(start, end),
                 fromProblemSeverity(problem.getSeverity()),
                 problem.getCode(),
-                null,
+                problem.getSource(),
                 problem.getMessage(),
-                null,
+                tags,
                 problem.getData(),
                 problem.getCustomQuickFixes()
         );

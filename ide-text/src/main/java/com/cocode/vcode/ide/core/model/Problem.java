@@ -13,6 +13,9 @@ public class Problem {
     private final String message;
     private final Severity severity;
     private final String code;
+    private String source;
+    private boolean unnecessary;
+    private boolean deprecated;
     private Object data;
     private Object cachedPath;
     private java.util.List<com.cocode.vcode.ide.core.quickfix.QuickFix> customQuickFixes;
@@ -20,6 +23,15 @@ public class Problem {
     public Problem(File file, int line, int column, int length, String message, Severity severity, String code, Object data) {
         this(file, line, column, length, message, severity, code);
         this.data = data;
+    }
+
+    public Problem(File file, int line, int column, int length, String message, Severity severity,
+                   String code, String source, Object data, boolean unnecessary, boolean deprecated) {
+        this(file, line, column, length, message, severity, code);
+        this.source = source;
+        this.data = data;
+        this.unnecessary = unnecessary;
+        this.deprecated = deprecated;
     }
 
     public Problem(File file, int line, int column, int length, String message, Severity severity, String code) {
@@ -88,6 +100,30 @@ public class Problem {
 
     public String getCode() {
         return code;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
+    }
+
+    public boolean isUnnecessary() {
+        return unnecessary;
+    }
+
+    public void setUnnecessary(boolean unnecessary) {
+        this.unnecessary = unnecessary;
+    }
+
+    public boolean isDeprecated() {
+        return deprecated;
+    }
+
+    public void setDeprecated(boolean deprecated) {
+        this.deprecated = deprecated;
     }
 
     public Object getData() {

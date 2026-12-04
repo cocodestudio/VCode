@@ -20,12 +20,38 @@ public final class WorkspaceEdit {
      */
     public final Map<String, List<TextEdit>> changes;
 
+    /**
+     * Ordered resource operations (create/delete files or folders) to execute alongside text edits.
+     */
+    public final List<ResourceOperation> resourceOperations;
+
     public WorkspaceEdit() {
         this.changes = new HashMap<>();
+        this.resourceOperations = new ArrayList<>();
     }
 
     public WorkspaceEdit(Map<String, List<TextEdit>> changes) {
+        this(changes, null);
+    }
+
+    public WorkspaceEdit(Map<String, List<TextEdit>> changes, List<ResourceOperation> resourceOperations) {
         this.changes = changes != null ? new HashMap<>(changes) : new HashMap<>();
+        this.resourceOperations = resourceOperations != null ? new ArrayList<>(resourceOperations) : new ArrayList<>();
+    }
+
+    public void addResourceOperation(ResourceOperation operation) {
+        if (operation != null) {
+            resourceOperations.add(operation);
+        }
+    }
+
+    public WorkspaceEdit withResourceOperation(ResourceOperation operation) {
+        addResourceOperation(operation);
+        return this;
+    }
+
+    public List<ResourceOperation> getResourceOperations() {
+        return Collections.unmodifiableList(resourceOperations);
     }
 
     public void addEdit(String uri, TextEdit edit) {
@@ -45,6 +71,7 @@ public final class WorkspaceEdit {
     }
 
     public boolean isEmpty() {
+        if (!resourceOperations.isEmpty()) return false;
         if (changes.isEmpty()) return true;
         for (List<TextEdit> list : changes.values()) {
             if (list != null && !list.isEmpty()) {
@@ -57,7 +84,7 @@ public final class WorkspaceEdit {
     @NonNull
     @Override
     public String toString() {
-        return "WorkspaceEdit{changes=" + changes + '}';
+        return "WorkspaceEdit{changes=" + changes + ", resourceOperations=" + resourceOperations + '}';
     }
 
     @Override
@@ -65,11 +92,12 @@ public final class WorkspaceEdit {
         if (this == o) return true;
         if (!(o instanceof WorkspaceEdit)) return false;
         WorkspaceEdit that = (WorkspaceEdit) o;
-        return Objects.equals(changes, that.changes);
+        return Objects.equals(changes, that.changes)
+                && Objects.equals(resourceOperations, that.resourceOperations);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(changes);
+        return Objects.hash(changes, resourceOperations);
     }
 }
