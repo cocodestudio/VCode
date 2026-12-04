@@ -143,6 +143,8 @@ public final class IdeAppGraph {
         SyntaxTreePort.Global.set(this.syntaxTreeManager);
         this.languageServiceFacade = new LanguageServiceFacade(
                 documentStore, legacyScheduler, languageHub, stringProvider, syntaxTreeManager);
+        this.workspaceIndexService.addCrossFileInvalidationListener(
+                this.languageServiceFacade::invalidateDependentOpenDocuments);
         this.settingsRepository = androidContext != null
                 ? new SettingsRepository(androidContext)
                 : new SettingsRepository(storagePaths, scheduler);

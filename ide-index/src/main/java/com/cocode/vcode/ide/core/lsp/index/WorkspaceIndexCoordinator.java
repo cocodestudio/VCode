@@ -44,10 +44,12 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     private final LiveOverlayIndex live = new LiveOverlayIndex();
     private final SegmentedDiskIndex disk = new SegmentedDiskIndex();
     private final DependencyTypeIndex dependencies = new DependencyTypeIndex();
+    private final CrossFileUsageGraph crossFileGraph = new CrossFileUsageGraph();
     private final ReentrantReadWriteLock indexLock = new ReentrantReadWriteLock();
     private final WorkspaceIndexQueryHelper queries = new WorkspaceIndexQueryHelper(this, live, disk, dependencies, indexLock);
 
     private final List<IndexingProgressListener> progressListeners = new CopyOnWriteArrayList<>();
+    private final List<CrossFileInvalidationListener> crossFileInvalidationListeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean isBuilding = new AtomicBoolean(false);
     private final AtomicBoolean isIncrementalScanRunning = new AtomicBoolean(false);
     private final AtomicBoolean needsIncrementalRescan = new AtomicBoolean(false);
@@ -298,6 +300,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             liveBufferDebouncer.cancelAll();
             live.clearAll();
             dependencies.clearAll();
+            crossFileGraph.clear();
             DefaultVirtualFileSystem.getInstance().clearCache();
             disk.close();
             LspEditorBridge.resetProjectSession();
@@ -404,15 +407,18 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         ExtractedFileSymbols extracted = live.extractWithSharedCst(docUri, relPath, doc);
 
         if (indexLock.getReadHoldCount() > 0) return;
+        Set<String> affectedUris = Collections.emptySet();
         indexLock.writeLock().lock();
         try {
             TextSnapshot currentDoc = live.documents.get(docUri);
             if (currentDoc == null && canon != null) currentDoc = live.documents.get(canon);
             if (currentDoc != null && !currentDoc.getText().equals(docText)) return;
             live.applyExtractedUnderWriteLock(doc, file, projectRoot, disk.getStore(), extracted);
+            affectedUris = updateCrossFileGraphForExtracted(docUri, extracted);
         } finally {
             indexLock.writeLock().unlock();
         }
+        notifyCrossFileInvalidation(affectedUris);
     }
 
     @Override
@@ -448,6 +454,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     @Override
     public void indexFile(@Nullable File file) {
         if (file == null || indexLock.getReadHoldCount() > 0) return;
+        Set<String> affectedUris = Collections.emptySet();
         boolean acquired = !indexLock.isWriteLockedByCurrentThread();
         if (acquired) indexLock.writeLock().lock();
         try {
@@ -463,6 +470,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             if (existing != null && existing.getVersion() > 0) {
                 ExtractedFileSymbols extracted = live.extractWithSharedCst(uri, rel, existing);
                 live.applyExtractedUnderWriteLock(existing, file, projectRoot, disk.getStore(), extracted);
+                affectedUris = updateCrossFileGraphForExtracted(uri, extracted);
                 return;
             }
 
@@ -472,6 +480,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             ExtractedFileSymbols extracted = LanguageHub.getInstance().extractIndexSymbols(
                     VfsUri.fromFile(file), rel, doc, null);
             live.applyExtractedUnderWriteLock(doc, file, projectRoot, disk.getStore(), extracted);
+            affectedUris = updateCrossFileGraphForExtracted(uri, extracted);
 
             if (!DocumentStore.getInstance().isDocumentOpen(uri)) {
                 live.documents.remove(uri);
@@ -480,6 +489,9 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         } catch (Exception ignored) {
         } finally {
             if (acquired) indexLock.writeLock().unlock();
+        }
+        if (acquired) {
+            notifyCrossFileInvalidation(affectedUris);
         }
     }
 
@@ -492,6 +504,36 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         }
         live.applyOverlayMapsWithoutLock(snap, file, uri,
                 LiveOverlayIndex.canonicalizeFilePath(file), LiveOverlayIndex.canonicalize(uri), extracted);
+        Set<String> affected = updateCrossFileGraphForExtracted(uri, extracted);
+        notifyCrossFileInvalidation(affected);
+    }
+
+    @NonNull
+    private Set<String> updateCrossFileGraphForExtracted(@NonNull String uri, @NonNull ExtractedFileSymbols extracted) {
+        FileExports exports = extracted.getCrossFileExports();
+        FileImports imports = extracted.getCrossFileImports();
+        if (exports == null && imports == null) {
+            return Collections.emptySet();
+        }
+        return crossFileGraph.updateFile(uri, exports, imports, (fromUri, rawSpecifier) ->
+                CrossFileUsageGraph.resolveRelativeModule(fromUri, rawSpecifier, candidate -> {
+                    if (live.documents.containsKey(candidate)) return true;
+                    String canon = LiveOverlayIndex.canonicalize(candidate);
+                    if (canon != null && live.documents.containsKey(canon)) return true;
+                    return new File(candidate).exists();
+                }));
+    }
+
+    private void notifyCrossFileInvalidation(@Nullable Set<String> affectedUris) {
+        if (affectedUris == null || affectedUris.isEmpty() || crossFileInvalidationListeners.isEmpty()) {
+            return;
+        }
+        for (CrossFileInvalidationListener listener : crossFileInvalidationListeners) {
+            try {
+                listener.onDependentUrisInvalidated(affectedUris);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -515,6 +557,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             return;
         }
         if (indexLock.getReadHoldCount() > 0) return;
+        Set<String> affected = Collections.emptySet();
         indexLock.writeLock().lock();
         try {
             String absPath = file.getAbsolutePath();
@@ -529,6 +572,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             }
             live.removeFileKeys(uri, cleanUri, absPath, canonPath, canonUri);
             dependencies.purgePathKeys(absPath, canonPath, uri, canonUri);
+            affected = crossFileGraph.removeFile(absPath);
             disk.invalidateFile(projectRoot, file);
             try {
                 LanguageServiceFacade.getInstance().didClose(absPath);
@@ -537,6 +581,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         } finally {
             indexLock.writeLock().unlock();
         }
+        notifyCrossFileInvalidation(affected);
     }
 
     @Override
@@ -724,6 +769,32 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     @NonNull @Override public List<String> getAllUris() { return queries.getAllUris(); }
     @Override public boolean isClassicScriptFile(@Nullable File jsFile) { return queries.isClassicScriptFile(jsFile); }
     @Override public boolean isExplicitModuleScriptFile(@Nullable File jsFile) { return queries.isExplicitModuleScriptFile(jsFile); }
+
+    @Override
+    public boolean isExportedSymbolConsumedExternally(@Nullable String originUri,
+                                                      @Nullable String symbolName,
+                                                      boolean isDefault) {
+        return crossFileGraph.isExportedSymbolConsumedExternally(originUri, symbolName, isDefault);
+    }
+
+    @Override
+    public void addCrossFileInvalidationListener(@Nullable CrossFileInvalidationListener listener) {
+        if (listener != null && !crossFileInvalidationListeners.contains(listener)) {
+            crossFileInvalidationListeners.add(listener);
+        }
+    }
+
+    @Override
+    public void removeCrossFileInvalidationListener(@Nullable CrossFileInvalidationListener listener) {
+        if (listener != null) {
+            crossFileInvalidationListeners.remove(listener);
+        }
+    }
+
+    @NonNull
+    public CrossFileUsageGraph getCrossFileUsageGraph() {
+        return crossFileGraph;
+    }
 
     @NonNull @Override public List<CompletionItem> getCssClassItems() { return live.cssClassItems; }
     @NonNull @Override public List<CompletionItem> getCssIdItems() { return live.cssIdItems; }

@@ -104,6 +104,10 @@ public class WorkspaceIndexService implements WorkspaceIndex {
     @NonNull @Override public List<IndexSymbolEntry> queryExact(@Nullable String exactKey) { return coordinator.queryExact(exactKey); }
     @Override public boolean isClassicScriptFile(@Nullable File jsFile) { return coordinator.isClassicScriptFile(jsFile); }
     @Override public boolean isExplicitModuleScriptFile(@Nullable File jsFile) { return coordinator.isExplicitModuleScriptFile(jsFile); }
+    @Override public boolean isExportedSymbolConsumedExternally(@Nullable String originUri, @Nullable String symbolName, boolean isDefault) { return coordinator.isExportedSymbolConsumedExternally(originUri, symbolName, isDefault); }
+    @Override public void addCrossFileInvalidationListener(@Nullable CrossFileInvalidationListener listener) { coordinator.addCrossFileInvalidationListener(listener); }
+    @Override public void removeCrossFileInvalidationListener(@Nullable CrossFileInvalidationListener listener) { coordinator.removeCrossFileInvalidationListener(listener); }
+    @NonNull public CrossFileUsageGraph getCrossFileUsageGraph() { return coordinator.getCrossFileUsageGraph(); }
 
     @Override public void addProgressListener(@Nullable IndexingProgressListener listener) { coordinator.addProgressListener(listener); }
     @Override public void removeProgressListener(@Nullable IndexingProgressListener listener) { coordinator.removeProgressListener(listener); }

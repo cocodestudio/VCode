@@ -2,6 +2,8 @@ package com.cocode.vcode.ide.core.language.api;
 
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.ExportTableSnapshot;
+import com.cocode.vcode.ide.core.lsp.index.FileExports;
+import com.cocode.vcode.ide.core.lsp.index.FileImports;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.IndexedParseState;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -41,6 +43,10 @@ public final class ExtractedFileSymbols {
     private final Set<String> cssClasses;
     private final Set<String> cssIds;
     private final Map<String, String> cssVariables;
+    @Nullable
+    private final FileExports crossFileExports;
+    @Nullable
+    private final FileImports crossFileImports;
 
     private ExtractedFileSymbols(Builder builder) {
         this.entries = freezeList(builder.entries);
@@ -56,6 +62,8 @@ public final class ExtractedFileSymbols {
         this.cssClasses = freezeSet(builder.cssClasses);
         this.cssIds = freezeSet(builder.cssIds);
         this.cssVariables = freezeMap(builder.cssVariables);
+        this.crossFileExports = builder.crossFileExports;
+        this.crossFileImports = builder.crossFileImports;
     }
 
     @NonNull
@@ -142,6 +150,16 @@ public final class ExtractedFileSymbols {
         return cssVariables;
     }
 
+    @Nullable
+    public FileExports getCrossFileExports() {
+        return crossFileExports;
+    }
+
+    @Nullable
+    public FileImports getCrossFileImports() {
+        return crossFileImports;
+    }
+
     private static <T> List<T> freezeList(List<T> src) {
         if (src == null || src.isEmpty()) return Collections.emptyList();
         return Collections.unmodifiableList(new ArrayList<>(src));
@@ -182,6 +200,10 @@ public final class ExtractedFileSymbols {
         private Set<String> cssClasses = Collections.emptySet();
         private Set<String> cssIds = Collections.emptySet();
         private Map<String, String> cssVariables = Collections.emptyMap();
+        @Nullable
+        private FileExports crossFileExports;
+        @Nullable
+        private FileImports crossFileImports;
 
         public Builder entries(@NonNull List<IndexSymbolEntry> entries) {
             this.entries = entries;
@@ -245,6 +267,16 @@ public final class ExtractedFileSymbols {
 
         public Builder cssVariables(@NonNull Map<String, String> cssVariables) {
             this.cssVariables = cssVariables;
+            return this;
+        }
+
+        public Builder crossFileExports(@Nullable FileExports crossFileExports) {
+            this.crossFileExports = crossFileExports;
+            return this;
+        }
+
+        public Builder crossFileImports(@Nullable FileImports crossFileImports) {
+            this.crossFileImports = crossFileImports;
             return this;
         }
 

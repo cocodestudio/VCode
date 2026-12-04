@@ -27,7 +27,7 @@ class DiagnosticsCoordinator(
 ) {
 
     interface InvalidationListener {
-        fun onProblemsUpdated(uri: String, problems: List<Problem>)
+        fun onProblemsUpdated(uri: String, problems: @JvmSuppressWildcards List<Problem>)
     }
 
     private val activeDiagnostics = ConcurrentHashMap<String, List<Diagnostic>>()

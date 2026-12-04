@@ -120,6 +120,7 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
         ScopeTree scopeTree = (cst != null && !cst.isClosed() && cst.snapshot().getText().length() == text.length())
                 ? JsCstSupport.scope(cst) : null;
         ParseResult parseResult = new ParseResult(sourceFile, text, lexTokens, tree, scopeTree, ParseResult.MODE_FULL);
+        JsCrossFileGraphExtractor.Result crossFileGraph = JsCrossFileGraphExtractor.extract(docUri, text, tree);
 
         return new ExtractedFileSymbols.Builder()
                 .entries(entries)
@@ -130,6 +131,8 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
                 .jsGlobals(globals)
                 .jsSymbols(jsSymbols)
                 .classMembers(classMembers)
+                .crossFileExports(crossFileGraph.getExports())
+                .crossFileImports(crossFileGraph.getImports())
                 .build();
     }
 

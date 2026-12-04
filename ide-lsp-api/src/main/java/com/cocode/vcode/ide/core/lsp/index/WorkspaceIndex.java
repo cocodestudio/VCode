@@ -323,6 +323,18 @@ public interface WorkspaceIndex {
     @NonNull
     List<CompletionItem> getJsFileExports(@Nullable String uri);
 
+    default boolean isExportedSymbolConsumedExternally(@Nullable String originUri,
+                                                       @Nullable String symbolName,
+                                                       boolean isDefault) {
+        return false;
+    }
+
+    default void addCrossFileInvalidationListener(@Nullable CrossFileInvalidationListener listener) {
+    }
+
+    default void removeCrossFileInvalidationListener(@Nullable CrossFileInvalidationListener listener) {
+    }
+
     class ExportRef {
         public final String name;
         public final String sourceUri;

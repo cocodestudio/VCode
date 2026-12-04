@@ -26,6 +26,7 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Lightweight facade routing editor language intelligence requests to focused coordinators
@@ -181,6 +182,14 @@ public final class LanguageServiceFacade {
 
     public void setActiveDiagnostics(@NonNull String uri, @Nullable List<Diagnostic> diagnostics) {
         diagnosticsCoordinator.setActiveDiagnostics(uri, diagnostics);
+    }
+
+    public void setDiagnosticInvalidationListener(@Nullable DiagnosticsCoordinator.InvalidationListener listener) {
+        diagnosticsCoordinator.setInvalidationListener(listener);
+    }
+
+    public void invalidateDependentOpenDocuments(@Nullable Set<String> affectedUris) {
+        diagnosticsCoordinator.invalidateDependentOpenDocuments(affectedUris);
     }
 
     @NonNull

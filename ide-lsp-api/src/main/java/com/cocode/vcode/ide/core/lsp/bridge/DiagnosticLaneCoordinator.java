@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.bridge;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticLane;
 import com.cocode.vcode.ide.core.editor.text.Content;
@@ -50,6 +51,20 @@ public final class DiagnosticLaneCoordinator {
 
     public void setEditorCallback(@Nullable EditorBridgeCallback callback) {
         this.editorCallback = callback;
+        LanguageServiceFacade.getInstance().setDiagnosticInvalidationListener((uri, problems) -> {
+            IdeScheduler.getInstance().runOnUi(() -> {
+                EditorHost curEditor = context.getEditor();
+                File latestFile = context.getCurrentFile();
+                if (!context.isAttached() || curEditor == null || !diagnosticsEnabled || latestFile == null) return;
+                String latestCanon = DiagnosticCollector.normalizeUriKey(latestFile.getAbsolutePath());
+                if (uri.equals(latestFile.getAbsolutePath()) || uri.equals(latestCanon)) {
+                    curEditor.applyDiagnostics(problems);
+                    if (editorCallback != null) {
+                        editorCallback.reportProblems(latestFile, problems);
+                    }
+                }
+            });
+        });
     }
 
     public boolean isDiagnosticsEnabled() {
