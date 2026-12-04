@@ -16,6 +16,8 @@ import com.cocode.vcode.ide.core.language.json.JsonTokenStream;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
@@ -273,109 +275,9 @@ public final class JsonLspServer implements LspServer {
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        String uri = doc.getUri();
-        String text = doc.getText();
-        List<CodeAction> actions = new ArrayList<>();
-        if (params.context != null && params.context.diagnostics != null) {
-            for (Diagnostic diag : params.context.diagnostics) {
-                if (token != null && token.isCancelled()) break;
-                String msg = diag.message != null ? diag.message : "";
-
-                // 1. Missing required schema properties in package.json
-                if (msg.contains("Missing required property") || msg.contains("missing required property")) {
-                    String propName = extractQuotedName(msg);
-                    int braceIdx = text.indexOf('{');
-                    if (braceIdx >= 0) {
-                        String insertText;
-                        if ("name".equals(propName)) {
-                            insertText = "\n  \"name\": \"my-package\",";
-                        } else if ("version".equals(propName)) {
-                            insertText = "\n  \"version\": \"1.0.0\",";
-                        } else {
-                            insertText = "\n  \"" + propName + "\": \"\",";
-                        }
-                        LspPosition insPos = doc.toPosition(braceIdx + 1);
-                        TextEdit edit = new TextEdit(new LspRange(insPos, insPos), insertText);
-                        WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                        actions.add(new CodeAction("Add missing required property '" + propName + "'",
-                                CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                    }
-                }
-
-                // 2. Remove illegal trailing comma
-                if (msg.toLowerCase().contains("trailing comma")) {
-                    int startOffset = doc.toOffset(diag.range.start);
-                    int endOffset = doc.toOffset(diag.range.end);
-                    if (startOffset >= 0 && startOffset < text.length()) {
-                        int commaIdx = -1;
-                        for (int k = startOffset; k <= Math.min(text.length() - 1, endOffset); k++) {
-                            if (text.charAt(k) == ',') {
-                                commaIdx = k;
-                                break;
-                            }
-                        }
-                        if (commaIdx == -1) {
-                            for (int k = Math.max(0, startOffset - 2); k <= Math.min(text.length() - 1, startOffset + 2); k++) {
-                                if (text.charAt(k) == ',') {
-                                    commaIdx = k;
-                                    break;
-                                }
-                            }
-                        }
-                        if (commaIdx >= 0) {
-                            int delEnd = commaIdx + 1;
-                            while (delEnd < text.length() && (text.charAt(delEnd) == ' ' || text.charAt(delEnd) == '\t')) {
-                                delEnd++;
-                            }
-                            TextEdit edit = new TextEdit(doc.toRange(commaIdx, delEnd), "");
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                            actions.add(new CodeAction("Remove trailing comma",
-                                    CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                        }
-                    }
-                }
-
-                // 3. Convert single quotes or unquoted keys to valid double quotes
-                if (msg.contains("double quotes") || msg.contains("Strings must use double quotes")) {
-                    int startOffset = doc.toOffset(diag.range.start);
-                    int endOffset = doc.toOffset(diag.range.end);
-                    if (startOffset >= 0 && endOffset > startOffset && endOffset <= text.length()) {
-                        String target = text.substring(startOffset, endOffset);
-                        if (target.startsWith("'") && target.endsWith("'") && target.length() >= 2) {
-                            String inner = target.substring(1, target.length() - 1);
-                            String converted = "\"" + inner.replace("\"", "\\\"") + "\"";
-                            TextEdit edit = new TextEdit(diag.range, converted);
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                            actions.add(new CodeAction("Convert single quotes to valid double quotes",
-                                    CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                        } else if (!target.startsWith("\"")) {
-                            String converted = "\"" + target + "\"";
-                            TextEdit edit = new TextEdit(diag.range, converted);
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                            actions.add(new CodeAction("Enclose key in double quotes",
-                                    CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                        }
-                    }
-                }
-
-                // 4. Remove duplicate key
-                if (msg.contains("Duplicate object key")) {
-                    int startOffset = doc.toOffset(diag.range.start);
-                    int lineStart = text.lastIndexOf('\n', startOffset);
-                    lineStart = (lineStart == -1) ? 0 : lineStart + 1;
-                    int lineEnd = text.indexOf('\n', startOffset);
-                    lineEnd = (lineEnd == -1) ? text.length() : lineEnd + 1;
-
-                    TextEdit edit = new TextEdit(doc.toRange(lineStart, lineEnd), "");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                    String keyName = extractQuotedName(msg);
-                    actions.add(new CodeAction("Remove duplicate key" + (!keyName.isEmpty() ? " '" + keyName + "'" : ""),
-                            CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                }
-            }
-        }
-        return actions;
+        List<Diagnostic> diags = (params.context != null && params.context.diagnostics != null)
+                ? params.context.diagnostics : Collections.emptyList();
+        return QuickFixEngine.provideQuickFixes(doc, params.range, diags, IdeStringProvider.fallback(), token);
     }
 
     private static String extractQuotedName(String msg) {

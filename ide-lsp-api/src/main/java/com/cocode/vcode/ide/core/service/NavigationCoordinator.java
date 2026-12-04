@@ -24,6 +24,7 @@ import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.lsp.resolution.BundlerResolutionProfile;
 import com.cocode.vcode.ide.core.lsp.servers.HtmlEmbeddedProjector;
 import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
@@ -380,21 +381,26 @@ public final class NavigationCoordinator {
         }
         List<Diagnostic> enrichedDiagnostics =
                 diagnosticsCoordinator.enrichDiagnosticsWithActiveData(uri, diagnostics);
-        List<CodeAction> actions = new ArrayList<>();
-        actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, enrichedDiagnostics));
+        List<CodeAction> actions = new ArrayList<>(
+                QuickFixEngine.provideQuickFixes(snapshot, range, enrichedDiagnostics, stringProvider, null));
 
-        LanguagePlugin.CodeActionProvider provider =
-                languageHub.getCodeActionProvider(snapshot.getLanguageId());
-        if (provider != null) {
-            try {
-                List<CodeAction> providerActions = provider.provideCodeActions(snapshot, range, enrichedDiagnostics, null);
-                if (providerActions != null && !providerActions.isEmpty()) {
-                    actions.addAll(providerActions);
+        if (actions.isEmpty()) {
+            LanguagePlugin.CodeActionProvider provider =
+                    languageHub.getCodeActionProvider(snapshot.getLanguageId());
+            if (provider != null) {
+                try {
+                    List<CodeAction> providerActions = provider.provideCodeActions(snapshot, range, enrichedDiagnostics, null);
+                    if (providerActions != null && !providerActions.isEmpty()) {
+                        actions.addAll(providerActions);
+                    }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
             }
         }
-        return actions;
+        if (actions.isEmpty()) {
+            actions.addAll(generateCodeKeyedQuickFixes(uri, snapshot, enrichedDiagnostics));
+        }
+        return QuickFixEngine.deduplicateActions(actions);
     }
 
     public void requestCodeAction(@NonNull String uri,
@@ -417,98 +423,183 @@ public final class NavigationCoordinator {
         if (diagnostics == null || diagnostics.isEmpty()) {
             return Collections.emptyList();
         }
-        List<CodeAction> actions = new ArrayList<>();
+        String langId = snapshot.getLanguageId() != null ? snapshot.getLanguageId() : "";
+        if (!QuickFixEngine.getProvidersForLanguage(langId).isEmpty()) {
+            return QuickFixEngine.provideQuickFixes(snapshot, null, diagnostics, stringProvider, null);
+        }
+        return QuickFixEngine.deduplicateActions(generateStandaloneDataQuickFixes(uri, snapshot, diagnostics));
+    }
+
+    /**
+     * Fallback for pure-API unit tests (e.g. {@code :ide-treesitter}) where {@code :ide-lang-web}
+     * quick-fix providers are not registered on the classpath.
+     */
+    @NonNull
+    private List<CodeAction> generateStandaloneDataQuickFixes(@NonNull String uri,
+                                                               @NonNull TextSnapshot snapshot,
+                                                               @NonNull List<Diagnostic> diagnostics) {
+        List<CodeAction> out = new ArrayList<>();
         for (Diagnostic diag : diagnostics) {
-            if (diag == null) {
+            if (diag == null || diag.code == null || !(diag.data instanceof Map)) {
                 continue;
             }
-            String code = diag.code != null ? diag.code : "";
-            Object data = diag.data;
-
-            if (("JS_UNDEFINED_VARIABLE".equals(code) || "ProblemCode.JS_UNDEFINED_VARIABLE".equals(code))
-                    && data instanceof Map) {
-                Map<?, ?> map = (Map<?, ?>) data;
-                String missingSymbol = (String) map.get("missingSymbol");
-                String suggestedModule = (String) map.get("suggestedModule");
-                if (missingSymbol != null && suggestedModule != null) {
-                    String title = stringProvider.format(
-                            IdeStringProvider.KEY_QUICK_FIX_ADD_IMPORT,
-                            "Add import { %1$s } from '%2$s'",
-                            missingSymbol,
-                            suggestedModule);
-                    TextEdit edit = new TextEdit(
-                            new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)),
-                            "import { " + missingSymbol + " } from '" + suggestedModule + "';\n");
-                    actions.add(new CodeAction(title, CodeActionKind.QUICKFIX,
-                            Collections.singletonList(diag), true,
-                            new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit))),
-                            null, null));
+            Map<?, ?> data = (Map<?, ?>) diag.data;
+            switch (diag.code) {
+                case "JS_UNDEFINED_VARIABLE":
+                case "JS_UNDECLARED_VAR": {
+                    Object symObj = data.get("missingSymbol");
+                    if (!(symObj instanceof String)) {
+                        symObj = data.get("symbol");
+                    }
+                    Object modObj = data.get("suggestedModule");
+                    String sym = symObj instanceof String ? (String) symObj : null;
+                    String mod = modObj instanceof String ? (String) modObj : null;
+                    if (sym != null && !sym.isEmpty() && mod != null && !mod.isEmpty()) {
+                        String title = stringProvider.format(
+                                IdeStringProvider.KEY_QUICK_FIX_ADD_IMPORT,
+                                "Add import { %1$s } from '%2$s'",
+                                sym, mod);
+                        TextEdit edit = new TextEdit(
+                                new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)),
+                                "import { " + sym + " } from '" + mod + "';\n");
+                        out.add(new CodeAction(
+                                title,
+                                CodeActionKind.QUICKFIX,
+                                Collections.singletonList(diag),
+                                true,
+                                new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit))),
+                                null,
+                                null));
+                    }
+                    break;
                 }
-            } else if (("CSS_UNKNOWN_PROPERTY".equals(code) || "ProblemCode.CSS_UNKNOWN_PROPERTY".equals(code))
-                    && data instanceof Map) {
-                String suggestedProperty = (String) ((Map<?, ?>) data).get("suggestedProperty");
-                if (suggestedProperty != null && diag.range != null) {
-                    String title = stringProvider.format(
-                            IdeStringProvider.KEY_QUICK_FIX_CHANGE_PROPERTY,
-                            "Change to '%1$s'",
-                            suggestedProperty);
-                    actions.add(new CodeAction(title, CodeActionKind.QUICKFIX,
-                            Collections.singletonList(diag), true,
-                            new WorkspaceEdit(Collections.singletonMap(uri,
-                                    Collections.singletonList(new TextEdit(diag.range, suggestedProperty)))),
-                            null, null));
+                case "CSS_UNKNOWN_PROPERTY": {
+                    Object propObj = data.get("suggestedProperty");
+                    String prop = propObj instanceof String ? (String) propObj : null;
+                    if (prop != null && !prop.isEmpty() && diag.range != null) {
+                        String title = stringProvider.format(
+                                IdeStringProvider.KEY_QUICK_FIX_CHANGE_PROPERTY,
+                                "Change to '%1$s'",
+                                prop);
+                        TextEdit edit = new TextEdit(diag.range, prop);
+                        out.add(new CodeAction(
+                                title,
+                                CodeActionKind.QUICKFIX,
+                                Collections.singletonList(diag),
+                                true,
+                                new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit))),
+                                null,
+                                null));
+                    }
+                    break;
                 }
-            } else if (("JS_DUPLICATE_KEY".equals(code) || "JSON_DUPLICATE_KEY".equals(code)) && diag.range != null) {
-                String key = (data instanceof Map) ? (String) ((Map<?, ?>) data).get("key") : "";
-                String title = (key != null && !key.isEmpty())
-                        ? stringProvider.format(IdeStringProvider.KEY_QUICK_FIX_REMOVE_DUPLICATE_KEY,
-                                "Remove duplicate key '%1$s'", key)
-                        : "Remove duplicate key";
-                actions.add(new CodeAction(title, CodeActionKind.QUICKFIX,
-                        Collections.singletonList(diag), true,
-                        new WorkspaceEdit(Collections.singletonMap(uri,
-                                Collections.singletonList(new TextEdit(diag.range, "")))),
-                        null, null));
-            } else if (("HTML_UNCLOSED_TAG".equals(code) || "ProblemCode.HTML_UNCLOSED_TAG".equals(code))
-                    && data instanceof Map) {
-                String tag = (String) ((Map<?, ?>) data).get("tag");
-                if (tag != null && !tag.isEmpty()) {
-                    String title = stringProvider.format(
-                            IdeStringProvider.KEY_QUICK_FIX_INSERT_CLOSING_TAG,
-                            "Insert closing tag </%1$s>",
-                            tag);
-                    int lastLine = Math.max(0, snapshot.getLineCount() - 1);
-                    int lastCol = snapshot.getLine(lastLine).length();
-                    LspRange endRange = new LspRange(new LspPosition(lastLine, lastCol), new LspPosition(lastLine, lastCol));
-                    actions.add(new CodeAction(title, CodeActionKind.QUICKFIX,
-                            Collections.singletonList(diag), true,
-                            new WorkspaceEdit(Collections.singletonMap(uri,
-                                    Collections.singletonList(new TextEdit(endRange, "</" + tag + ">\n")))),
-                            null, null));
+                case "HTML_UNCLOSED_TAG": {
+                    Object tagObj = data.get("tag");
+                    if (!(tagObj instanceof String)) {
+                        tagObj = data.get("tagName");
+                    }
+                    Object posObj = data.get("insertPosition");
+                    String tag = tagObj instanceof String ? (String) tagObj : null;
+                    if (tag != null && !tag.isEmpty()) {
+                        LspPosition pos;
+                        if (posObj instanceof LspPosition) {
+                            pos = (LspPosition) posObj;
+                        } else {
+                            String text = snapshot.getText();
+                            int lineCount = 0;
+                            int lastLineLen = 0;
+                            for (int i = 0; i < text.length(); i++) {
+                                if (text.charAt(i) == '\n') {
+                                    lineCount++;
+                                    lastLineLen = 0;
+                                } else {
+                                    lastLineLen++;
+                                }
+                            }
+                            pos = new LspPosition(lineCount, lastLineLen);
+                        }
+                        String title = stringProvider.format(
+                                IdeStringProvider.KEY_QUICK_FIX_INSERT_CLOSING_TAG,
+                                "Insert closing tag </%1$s>",
+                                tag);
+                        TextEdit edit = new TextEdit(new LspRange(pos, pos), "</" + tag + ">\n");
+                        out.add(new CodeAction(
+                                title,
+                                CodeActionKind.QUICKFIX,
+                                Collections.singletonList(diag),
+                                true,
+                                new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit))),
+                                null,
+                                null));
+                    }
+                    break;
                 }
-            } else if (("MD_BROKEN_LINK".equals(code) || "ProblemCode.MD_BROKEN_LINK".equals(code))
-                    && data instanceof Map) {
-                String targetPath = (String) ((Map<?, ?>) data).get("targetPath");
-                if (targetPath != null && !targetPath.isEmpty()) {
-                    String title = "Create missing file '" + targetPath + "'";
-                    String targetUri = resolveRelativeTargetUri(uri, targetPath);
-                    String fileName = new File(targetPath).getName();
-                    TextEdit edit = new TextEdit(new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)),
-                            "# " + fileName + "\n\n");
-                    actions.add(new CodeAction(title, CodeActionKind.QUICKFIX,
-                            Collections.singletonList(diag), true,
-                            new WorkspaceEdit(Collections.singletonMap(targetUri, Collections.singletonList(edit))),
-                            null, null));
+                case "MD_BROKEN_LINK": {
+                    Object rawObj = data.get("targetPath");
+                    if (!(rawObj instanceof String)) {
+                        rawObj = data.get("rawPath");
+                    }
+                    Object targetObj = data.get("targetUri");
+                    if (!(targetObj instanceof String)) {
+                        targetObj = data.get("resolvedTargetUri");
+                    }
+                    String raw = rawObj instanceof String ? (String) rawObj : null;
+                    String targetUri = targetObj instanceof String ? (String) targetObj : null;
+                    if (raw != null && !raw.isEmpty() && (targetUri == null || targetUri.isEmpty())) {
+                        int slash = uri.lastIndexOf('/');
+                        String baseDir = slash >= 0 ? uri.substring(0, slash + 1) : "";
+                        String cleanRaw = raw.startsWith("./") ? raw.substring(2) : raw;
+                        targetUri = baseDir + cleanRaw;
+                    }
+                    if (raw != null && !raw.isEmpty() && targetUri != null && !targetUri.isEmpty()) {
+                        String title = stringProvider.format(
+                                "quick_fix_create_missing_file",
+                                "Create missing file '%1$s'",
+                                raw);
+                        String fileName = new File(raw).getName();
+                        String stub = "# " + fileName + "\n\n";
+                        TextEdit edit = new TextEdit(
+                                new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)),
+                                stub);
+                        out.add(new CodeAction(
+                                title,
+                                CodeActionKind.QUICKFIX,
+                                Collections.singletonList(diag),
+                                true,
+                                new WorkspaceEdit(Collections.singletonMap(targetUri, Collections.singletonList(edit))),
+                                null,
+                                null));
+                    }
+                    break;
                 }
-            } else if ("JS_UNREACHABLE_CODE".equals(code) && diag.range != null) {
-                actions.add(new CodeAction("Remove unreachable code", CodeActionKind.QUICKFIX,
-                        Collections.singletonList(diag), true,
-                        new WorkspaceEdit(Collections.singletonMap(uri,
-                                Collections.singletonList(new TextEdit(diag.range, "")))),
-                        null, null));
+                case "JS_DUPLICATE_KEY":
+                case "JSON_DUPLICATE_KEY": {
+                    Object keyObj = data.get("key");
+                    Object rangeObj = data.get("lineRange");
+                    String key = keyObj instanceof String ? (String) keyObj : null;
+                    LspRange delRange = rangeObj instanceof LspRange ? (LspRange) rangeObj : diag.range;
+                    if (key != null && !key.isEmpty() && delRange != null) {
+                        String title = stringProvider.format(
+                                IdeStringProvider.KEY_QUICK_FIX_REMOVE_DUPLICATE_KEY,
+                                "Remove duplicate key '%1$s'",
+                                key);
+                        TextEdit edit = new TextEdit(delRange, "");
+                        out.add(new CodeAction(
+                                title,
+                                CodeActionKind.QUICKFIX,
+                                Collections.singletonList(diag),
+                                true,
+                                new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit))),
+                                null,
+                                null));
+                    }
+                    break;
+                }
+                default:
+                    break;
             }
         }
-        return actions;
+        return out;
     }
 
     public void requestDocumentSymbols(@NonNull String uri,

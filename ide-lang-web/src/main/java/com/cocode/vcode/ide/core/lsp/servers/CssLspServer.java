@@ -22,6 +22,8 @@ import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -319,12 +321,9 @@ public final class CssLspServer implements LspServer {
         if (params == null || params.textDocument == null) return Collections.emptyList();
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
-
-        List<CodeAction> actions = new ArrayList<>();
-        addMarginAutoShorthandActions(doc, params, actions);
-        addMediaQueryUnitConversionActions(doc, params, actions);
-        addEmptyRuleDeleteActions(doc, params, actions);
-        return actions;
+        List<Diagnostic> diags = (params.context != null && params.context.diagnostics != null)
+                ? params.context.diagnostics : Collections.emptyList();
+        return QuickFixEngine.provideQuickFixes(doc, params.range, diags, IdeStringProvider.fallback(), token);
     }
 
     private void addMarginAutoShorthandActions(TextSnapshot doc, CodeActionParams params, List<CodeAction> actions) {

@@ -661,6 +661,9 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     public void reloadExternalContent(String text) { reloadExternalContent(text, false); }
     @Override public void reloadExternalContent(String text, boolean deleted) { syncCursorToState(); documentMutations.reloadExternalContent(text, deleted); }
     public void applyWorkspaceEdit(WorkspaceEdit edit) { syncCursorToState(); documentMutations.applyWorkspaceEdit(edit); }
+    public void setWorkspaceResourceExecutor(@Nullable com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor executor) {
+        documentMutations.setWorkspaceResourceExecutor(executor);
+    }
     @Override public void applyTextEdits(List<TextEdit> edits) { syncCursorToState(); documentMutations.applyTextEdits(edits); }
     public static String applyEditsToString(String text, List<TextEdit> edits) { return EditorDocumentMutations.applyEditsToString(text, edits); }
     public int toOffset(LspPosition pos) { return documentMutations.toOffset(pos); }

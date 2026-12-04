@@ -20,6 +20,8 @@ import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.EmbeddedSubTree;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
@@ -285,39 +287,9 @@ public final class HtmlLspServer implements LspServer {
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null || doc.getText().isEmpty()) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        List<CodeAction> actions = new ArrayList<>();
-
-        // 1. Delegate code action queries inside embedded regions
-        String text = doc.getText();
-        int cursorOffset = doc.toOffset(params.range.start);
-        List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
-        HtmlEmbeddedProjector.EmbeddedRegion reg = HtmlEmbeddedProjector.getRegionAt(regions, cursorOffset);
-        if (reg != null) {
-            if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS && cssServer != null) {
-                TextSnapshot vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
-                if (vCss != null) {
-                    List<CodeAction> cssActions = cssServer.codeAction(params, token);
-                    if (cssActions != null) actions.addAll(cssActions);
-                }
-            } else if (reg.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && jsServer != null) {
-                TextSnapshot vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
-                if (vJs != null) {
-                    List<CodeAction> jsActions = jsServer.codeAction(params, token);
-                    if (jsActions != null) actions.addAll(jsActions);
-                }
-            }
-        }
-
-        // 2. Native HTML quick fixes derived from diagnostics
-        if (params.context != null && params.context.diagnostics != null) {
-            for (Diagnostic diag : params.context.diagnostics) {
-                if (token != null && token.isCancelled()) break;
-                addNativeHtmlFixes(doc, diag, actions);
-            }
-        }
-
-        return actions;
+        List<Diagnostic> diags = (params.context != null && params.context.diagnostics != null)
+                ? params.context.diagnostics : Collections.emptyList();
+        return QuickFixEngine.provideQuickFixes(doc, params.range, diags, IdeStringProvider.fallback(), token);
     }
 
     private void addNativeHtmlFixes(TextSnapshot doc, Diagnostic diag, List<CodeAction> actions) {

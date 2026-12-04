@@ -20,6 +20,8 @@ import com.cocode.vcode.ide.core.lsp.SymbolExtractor;
 import com.cocode.vcode.ide.core.lsp.index.IndexingProgressListener;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
+import com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.data.model.AppSettings;
@@ -199,7 +201,8 @@ final class WorkspaceDialogRouter {
                 callbacks.jumpToPosition(problem.getFile(), problem.getLine(), problem.getColumn());
                 CodeEditText editor = callbacks.getActiveCodeEditor();
                 if (editor == null) return;
-                List<CodeAction> fixes = LspEditorBridge.getCodeActionsForProblem(problem, editor);
+                List<CodeAction> fixes = QuickFixEngine.deduplicateActions(
+                        LspEditorBridge.getCodeActionsForProblem(problem, editor));
                 if (fixes.size() == 1) {
                     applyQuickFixAction(fixes.get(0), problem, editor);
                 } else if (fixes.size() > 1) {
@@ -230,6 +233,11 @@ final class WorkspaceDialogRouter {
     }
 
     private void applyQuickFixAction(CodeAction action, Problem problem, CodeEditText editor) {
+        editor.setWorkspaceResourceExecutor(operations ->
+                WorkspaceResourceExecutor.executeSafely(
+                        operations,
+                        viewModel.getProjectRoot(),
+                        viewModel::refreshFileTree));
         if (action.edit != null) editor.applyWorkspaceEdit(action.edit);
         editor.removeProblem(problem);
         viewModel.removeProblem(problem);

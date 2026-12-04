@@ -17,6 +17,12 @@ import com.cocode.vcode.ide.core.diagnostic.analyzers.HtmlDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.diagnostic.analyzers.JsTsDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.diagnostic.analyzers.JsonDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.diagnostic.analyzers.MarkdownDiagnosticAnalyzer;
+import com.cocode.vcode.ide.core.quickfix.CssQuickFixProvider;
+import com.cocode.vcode.ide.core.quickfix.HtmlQuickFixProvider;
+import com.cocode.vcode.ide.core.quickfix.JsTsQuickFixProvider;
+import com.cocode.vcode.ide.core.quickfix.JsonQuickFixProvider;
+import com.cocode.vcode.ide.core.quickfix.MarkdownQuickFixProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
@@ -97,7 +103,19 @@ public final class WebLanguagePack implements LanguagePackRegistrar {
 
         registerDiagnosticProviders();
         registerDiagnosticAnalyzers();
+        registerQuickFixProviders();
         registerDiagnosticRules();
+    }
+
+    private static void registerQuickFixProviders() {
+        CssQuickFixProvider css = new CssQuickFixProvider();
+        JsTsQuickFixProvider jsTs = new JsTsQuickFixProvider();
+        JsonQuickFixProvider json = new JsonQuickFixProvider();
+        QuickFixEngine.registerProvider(jsTs);
+        QuickFixEngine.registerProvider(css);
+        QuickFixEngine.registerProvider(json);
+        QuickFixEngine.registerProvider(new MarkdownQuickFixProvider());
+        QuickFixEngine.registerProvider(new HtmlQuickFixProvider(css, jsTs, json));
     }
 
     private static void registerDiagnosticAnalyzers() {

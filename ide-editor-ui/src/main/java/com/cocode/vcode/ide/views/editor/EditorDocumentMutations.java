@@ -11,6 +11,7 @@ import com.cocode.vcode.ide.core.lsp.EditorHost;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.ResourceOperation;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.WorkspaceEdit;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -88,6 +89,9 @@ public final class EditorDocumentMutations {
     @Nullable
     private OnExternalReloadListener externalReloadListener;
     private volatile long textLoadToken = 0;
+
+    @Nullable
+    private WorkspaceResourceExecutor workspaceResourceExecutor;
 
     public EditorDocumentMutations(@NonNull EditorState state,
                                    @NonNull VisualLayoutEngine layout,
@@ -493,8 +497,30 @@ public final class EditorDocumentMutations {
         if (lspBridge != null) lspBridge.onExternalContentReloaded();
     }
 
+    public void setWorkspaceResourceExecutor(@Nullable WorkspaceResourceExecutor executor) {
+        this.workspaceResourceExecutor = executor;
+    }
+
     public void applyWorkspaceEdit(@Nullable WorkspaceEdit edit) {
-        if (edit == null || edit.changes == null || edit.changes.isEmpty()) return;
+        if (edit == null || edit.isEmpty()) return;
+        List<ResourceOperation> resourceOps = edit.getResourceOperations();
+        Set<String> handledCreatePaths = new HashSet<>();
+        if (resourceOps != null && !resourceOps.isEmpty()) {
+            for (ResourceOperation op : resourceOps) {
+                if (op instanceof ResourceOperation.CreateFile) {
+                    File f = PlatformFileOps.uriToFile(((ResourceOperation.CreateFile) op).getUri());
+                    if (f != null) {
+                        handledCreatePaths.add(f.getAbsolutePath());
+                    }
+                }
+            }
+            if (workspaceResourceExecutor != null) {
+                workspaceResourceExecutor.execute(resourceOps);
+            } else {
+                WorkspaceResourceExecutor.executeSafely(resourceOps, null, null);
+            }
+        }
+        if (edit.changes == null || edit.changes.isEmpty()) return;
         File cur = host.getCurrentFile();
         Set<String> appliedCanonicalFiles = new HashSet<>();
         List<TextEdit> currentEditorEdits = new ArrayList<>();
@@ -506,6 +532,7 @@ public final class EditorDocumentMutations {
 
             File targetFile = PlatformFileOps.uriToFile(uri);
             if (targetFile != null) {
+                if (handledCreatePaths.contains(targetFile.getAbsolutePath())) continue;
                 String canonicalKey;
                 try {
                     canonicalKey = targetFile.getCanonicalPath();

@@ -23,6 +23,8 @@ import com.cocode.vcode.ide.core.language.ts.TsFormatter;
 import com.cocode.vcode.ide.core.language.ts.TsLinter;
 import com.cocode.vcode.ide.core.language.ts.TsParser;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
@@ -426,43 +428,9 @@ public final class TsLspServer implements LspServer {
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        List<CodeAction> actions = new ArrayList<>();
-        JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
-
-        if (params.context != null && params.context.diagnostics != null) {
-            for (Diagnostic diag : params.context.diagnostics) {
-                if (token != null && token.isCancelled()) break;
-                String code = diag.code != null ? diag.code : "";
-                String msg = diag.message != null ? diag.message : "";
-
-                if (ProblemCode.TS_INTERFACE_NOT_IMPLEMENTED.name().equals(code) || msg.contains("incorrectly implements interface")) {
-                    CodeAction ca = createImplementInterfaceAction(doc, tree, diag);
-                    if (ca != null) actions.add(ca);
-                }
-
-                if (ProblemCode.TS_MISSING_PROPERTIES.name().equals(code) || msg.contains("missing required property")) {
-                    CodeAction ca = createAddMissingPropertiesAction(doc, diag);
-                    if (ca != null) actions.add(ca);
-                }
-
-                if (ProblemCode.TS_EXPLICIT_ANY.name().equals(code) && msg.contains("'as any'")) {
-                    TextEdit edit = new TextEdit(diag.range, "as unknown");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(doc.getUri(), Collections.singletonList(edit)));
-                    actions.add(new CodeAction(
-                            "Replace 'as any' with 'as unknown'",
-                            CodeActionKind.QUICKFIX,
-                            Collections.singletonList(diag),
-                            true,
-                            wsEdit,
-                            null,
-                            null
-                    ));
-                }
-            }
-        }
-
-        return actions;
+        List<Diagnostic> diags = (params.context != null && params.context.diagnostics != null)
+                ? params.context.diagnostics : Collections.emptyList();
+        return QuickFixEngine.provideQuickFixes(doc, params.range, diags, IdeStringProvider.fallback(), token);
     }
 
     private CodeAction createImplementInterfaceAction(TextSnapshot doc, JsSyntaxTree tree, Diagnostic diag) {

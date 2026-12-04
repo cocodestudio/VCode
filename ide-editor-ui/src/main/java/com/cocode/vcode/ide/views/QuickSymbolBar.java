@@ -19,6 +19,7 @@ import com.cocode.vcode.ide.editor.ui.R;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.model.CodeAction;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
@@ -30,6 +31,7 @@ import com.cocode.vcode.ide.core.events.Disposable;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 /**
@@ -284,22 +286,34 @@ public class QuickSymbolBar extends LinearLayout {
         popup.setCardBackgroundColor(ContextCompat.getColor(getContext(), R.color.vcode_bg_surface));
         popup.setTextColor(ContextCompat.getColor(getContext(), R.color.vcode_text_primary));
         int totalFixes = 0;
+        List<CodeAction> rawFixes = new ArrayList<>();
+        IdentityHashMap<CodeAction, Problem> problemByAction = new IdentityHashMap<>();
 
         for (Problem p : problems) {
             List<CodeAction> candidateFixes = LspEditorBridge.getCodeActionsForProblem(p, editor);
             if (candidateFixes != null) {
                 for (CodeAction fix : candidateFixes) {
-                    totalFixes++;
-                    final Problem finalProb = p;
-                    popup.addItem(R.drawable.ic_lightbulb, R.color.vcode_accent_warning, fix.title, () -> {
-                        if (fix.edit != null) {
-                            editor.applyWorkspaceEdit(fix.edit);
-                        }
-                        editor.removeProblem(finalProb);
-                        checkQuickFixAvailable();
-                    });
+                    if (fix != null) {
+                        rawFixes.add(fix);
+                        problemByAction.put(fix, p);
+                    }
                 }
             }
+        }
+
+        List<CodeAction> deduplicatedFixes = QuickFixEngine.deduplicateActions(rawFixes);
+        for (CodeAction fix : deduplicatedFixes) {
+            totalFixes++;
+            final Problem finalProb = problemByAction.get(fix);
+            popup.addItem(R.drawable.ic_lightbulb, R.color.vcode_accent_warning, fix.title, () -> {
+                if (fix.edit != null) {
+                    editor.applyWorkspaceEdit(fix.edit);
+                }
+                if (finalProb != null) {
+                    editor.removeProblem(finalProb);
+                }
+                checkQuickFixAvailable();
+            });
         }
 
         if (totalFixes == 0) {

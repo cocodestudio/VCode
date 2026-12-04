@@ -17,6 +17,8 @@ import com.cocode.vcode.ide.core.language.md.MdSyntaxTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
@@ -307,77 +309,9 @@ public final class MarkdownLspServer implements LspServer {
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        String uri = doc.getUri();
-        String text = doc.getText();
-        List<CodeAction> actions = new ArrayList<>();
-        if (params.context != null && params.context.diagnostics != null) {
-            Set<String> headingSlugs = new HashSet<>();
-            MdLineStream stream = MdLexer.lex(text);
-            MdSyntaxTree tree = MdParser.parseBlocks(stream, text);
-            List<MdParser.HeadingSlug> slugs = MdParser.extractHeadingSlugs(tree, text);
-            for (MdParser.HeadingSlug hs : slugs) {
-                headingSlugs.add(hs.slug);
-            }
-
-            for (Diagnostic diag : params.context.diagnostics) {
-                if (token != null && token.isCancelled()) break;
-                String msg = diag.message != null ? diag.message : "";
-
-                // 1. Create missing relative file
-                if (msg.contains("Broken link: target file '") || msg.contains("Broken image link: target file '")) {
-                    String missingPath = extractQuotedPath(msg);
-                    if (!missingPath.isEmpty()) {
-                        File docFile = uriToFile(uri);
-                        File parent = docFile != null ? docFile.getParentFile() : null;
-                        if (parent != null) {
-                            File targetFile = new File(parent, missingPath);
-                            String targetUri = targetFile.toURI().toString();
-                            TextEdit initEdit = new TextEdit(new LspRange(0, 0, 0, 0),
-                                    "# " + targetFile.getName() + "\n\n");
-                            WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(targetUri, Collections.singletonList(initEdit)));
-                            actions.add(new CodeAction("Create missing file '" + missingPath + "'",
-                                    CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                        }
-                    }
-                }
-
-                // 2. Fix broken anchor slug
-                if (msg.contains("Broken anchor: '")) {
-                    String brokenSlug = extractQuotedPath(msg);
-                    if (brokenSlug.startsWith("#")) brokenSlug = brokenSlug.substring(1);
-                    String bestSlug = findBestMatchingSlug(brokenSlug, headingSlugs);
-                    if (bestSlug != null) {
-                        int startOffset = doc.toOffset(diag.range.start);
-                        int endOffset = doc.toOffset(diag.range.end);
-                        if (startOffset >= 0 && endOffset > startOffset && endOffset <= text.length()) {
-                            String linkSlice = text.substring(startOffset, endOffset);
-                            int hashIdx = linkSlice.indexOf('#');
-                            if (hashIdx >= 0) {
-                                int anchorStart = startOffset + hashIdx;
-                                int parenEnd = linkSlice.indexOf(')', hashIdx);
-                                int anchorEnd = (parenEnd >= 0) ? startOffset + parenEnd : endOffset;
-
-                                TextEdit edit = new TextEdit(doc.toRange(anchorStart, anchorEnd), "#" + bestSlug);
-                                WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                                actions.add(new CodeAction("Fix anchor to '#" + bestSlug + "'",
-                                        CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                            }
-                        }
-                    }
-                }
-
-                // 3. Close unclosed code block
-                if (msg.contains("Unclosed code block")) {
-                    LspPosition eof = doc.toPosition(text.length());
-                    TextEdit edit = new TextEdit(new LspRange(eof, eof), "\n```\n");
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                    actions.add(new CodeAction("Close code block",
-                            CodeActionKind.QUICKFIX, Collections.singletonList(diag), true, wsEdit, null, null));
-                }
-            }
-        }
-        return actions;
+        List<Diagnostic> diags = (params.context != null && params.context.diagnostics != null)
+                ? params.context.diagnostics : Collections.emptyList();
+        return QuickFixEngine.provideQuickFixes(doc, params.range, diags, IdeStringProvider.fallback(), token);
     }
 
     private static String extractQuotedPath(String msg) {

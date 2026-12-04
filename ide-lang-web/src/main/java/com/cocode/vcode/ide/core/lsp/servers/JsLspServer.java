@@ -29,6 +29,8 @@ import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterCursor;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
+import com.cocode.vcode.ide.core.platform.IdeStringProvider;
+import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.core.lsp.LspServer;
 import com.cocode.vcode.ide.core.lsp.ModuleResolver;
 import com.cocode.vcode.ide.core.lsp.ServerCapabilities;
@@ -285,78 +287,9 @@ public final class JsLspServer implements LspServer {
         TextSnapshot doc = getDocument(params.textDocument.uri);
         if (doc == null) return Collections.emptyList();
         if (token != null && token.isCancelled()) return Collections.emptyList();
-
-        String text = doc.getText();
-        String uri = doc.getUri();
-        List<CodeAction> actions = new ArrayList<>();
-
-        // 1. Diagnostics-driven quick fixes
-        if (params.context != null && params.context.diagnostics != null) {
-            for (Diagnostic diag : params.context.diagnostics) {
-                if (token != null && token.isCancelled()) break;
-                String msg = diag.message != null ? diag.message : "";
-
-                if (msg.contains("is declared but never used") || "JS_UNUSED_VARIABLE".equals(diag.code)) {
-                    TextEdit edit = computeUnusedVariableRemovalEdit(doc, diag.range);
-                    WorkspaceEdit wsEdit = new WorkspaceEdit(Collections.singletonMap(uri, Collections.singletonList(edit)));
-                    actions.add(new CodeAction(
-                            "Remove unused variable",
-                            CodeActionKind.QUICKFIX,
-                            Collections.singletonList(diag),
-                            false,
-                            wsEdit,
-                            null,
-                            null
-                    ));
-                }
-            }
-        }
-
-        // 2. Refactoring intentions (convert function declaration to arrow function)
-        if (params.range != null) {
-            int cursorOffset = doc.toOffset(params.range.start);
-            if (cursorOffset >= 0 && cursorOffset < text.length()) {
-                JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
-                if (tree != null) {
-                    for (int k = 1; k < tree.nodeCount; k++) {
-                        if (tree.nodeType[k] == JsSyntaxTree.N_FUNC_DECL
-                                && cursorOffset >= tree.nodeStart[k] && cursorOffset <= tree.nodeEnd[k]) {
-                            String fnName = tree.nodeName[k];
-                            if (fnName != null && !fnName.isEmpty()) {
-                                int bodyStart = -1;
-                                for (int ch = tree.nodeChild[k]; ch > 0; ch = tree.nodeSibling[ch]) {
-                                    if (tree.nodeType[ch] == JsSyntaxTree.N_BLOCK) {
-                                        bodyStart = tree.nodeStart[ch];
-                                        break;
-                                    }
-                                }
-                                if (bodyStart > tree.nodeStart[k]) {
-                                    int parenOpen = text.indexOf('(', tree.nodeStart[k]);
-                                    if (parenOpen > 0 && parenOpen < bodyStart) {
-                                        String paramsText = text.substring(parenOpen, bodyStart).trim();
-                                        String bodyText = text.substring(bodyStart, tree.nodeEnd[k]);
-                                        String replacement = "const " + fnName + " = " + paramsText + " => " + bodyText;
-
-                                        LspRange fnRange = doc.toRange(tree.nodeStart[k], tree.nodeEnd[k]);
-                                        TextEdit edit = new TextEdit(fnRange, replacement);
-                                        WorkspaceEdit wsEdit = new WorkspaceEdit(
-                                                Collections.singletonMap(uri, Collections.singletonList(edit)));
-                                        actions.add(new CodeAction(
-                                                "Convert function '" + fnName + "' to arrow function",
-                                                CodeActionKind.REFACTOR_REWRITE,
-                                                wsEdit
-                                        ));
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        return actions;
+        List<Diagnostic> diags = (params.context != null && params.context.diagnostics != null)
+                ? params.context.diagnostics : Collections.emptyList();
+        return QuickFixEngine.provideQuickFixes(doc, params.range, diags, IdeStringProvider.fallback(), token);
     }
 
     private TextEdit computeUnusedVariableRemovalEdit(TextSnapshot doc, LspRange range) {
