@@ -180,6 +180,36 @@ class JsonQuickFixProvider : LanguageQuickFixProvider {
                     )
                 )
             }
+
+            // 5. Remove disallowed comments in JSON
+            if ((code == "JSON_COMMENTS_DISALLOWED" || msg.contains("Comments are not allowed", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0 until endOff && endOff <= text.length) {
+                    val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+                    val lineEnd = text.indexOf('\n', endOff).let { if (it < 0) text.length else it + 1 }
+                    val beforeOnLine = text.substring(lineStart, startOff).trim()
+                    val afterOnLine = text.substring(endOff, if (lineEnd > lineStart && text[lineEnd - 1] == '\n') lineEnd - 1 else lineEnd).trim()
+                    val editRange = if (beforeOnLine.isEmpty() && afterOnLine.isEmpty()) {
+                        snapshot.toRange(lineStart, lineEnd)
+                    } else {
+                        diag.range
+                    }
+                    actions.add(
+                        CodeAction(
+                            "Remove comment",
+                            CodeActionKind.QUICKFIX,
+                            listOf(diag),
+                            true,
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(editRange, "")))),
+                            null,
+                            null
+                        )
+                    )
+                }
+            }
         }
         return actions
     }

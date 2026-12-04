@@ -221,6 +221,39 @@ class ComposeDocumentationPopupTest {
     }
 
     @Test
+    fun hoverModeCyclesMultipleOverloadsAndRendersCounterPill() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val popup = DocumentationPopup(context)
+        val anchor = View(context)
+
+        val cards = listOf(
+            com.cocode.vcode.ide.core.lsp.model.MarkupContent.markdown("```ts\nparse(x: string): number\n```\n\nString overload"),
+            com.cocode.vcode.ide.core.lsp.model.MarkupContent.markdown("```ts\nparse(x: string, radix: number): number\n```\n\nRadix overload"),
+            com.cocode.vcode.ide.core.lsp.model.MarkupContent.markdown("```ts\nparse(x: number): string\n```\n\nNumber overload")
+        )
+        val hover = Hover(cards[0], null, cards)
+        popup.showHover(hover, anchor, 20, 120)
+
+        assertTrue(popup.isHoverMode())
+        assertEquals(3, popup.getHoverOverloadCount())
+        assertEquals(0, popup.getActiveHoverOverloadIndex())
+        assertTrue(popup.getHeaderText().toString().contains("parse(x: string)"))
+
+        popup.cycleHoverOverload(1)
+        assertEquals(1, popup.getActiveHoverOverloadIndex())
+        assertTrue(popup.getHeaderText().toString().contains("radix: number"))
+
+        popup.cycleHoverOverload(1)
+        assertEquals(2, popup.getActiveHoverloadIndexCompat())
+        assertTrue(popup.getHeaderText().toString().contains("parse(x: number)"))
+
+        popup.cycleHoverOverload(1)
+        assertEquals(0, popup.getActiveHoverOverloadIndex())
+    }
+
+    private fun DocumentationPopup.getActiveHoverloadIndexCompat(): Int = getActiveHoverOverloadIndex()
+
+    @Test
     fun dismissIsLogicallyImmediateReShowWorksAndExitAnimCompletes() {
         val context: Context = RuntimeEnvironment.getApplication()
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)

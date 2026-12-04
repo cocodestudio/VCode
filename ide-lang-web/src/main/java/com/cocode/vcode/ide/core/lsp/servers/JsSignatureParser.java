@@ -10,6 +10,7 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSemanticLinter;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.OverloadResolver;
 import com.cocode.vcode.ide.core.language.js.ParseResult;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
@@ -129,6 +130,29 @@ public class JsSignatureParser {
                 ? scopeTree.findScopeAt(tree.nodeStart[callNode], tree)
                 : scopeTree.findScopeAt(activeOpenParen, tree);
         int[] resolved = scopeTree.lookupSymbol(baseIdentifier, scopeId);
+
+        File currentDocFile = (doc != null && doc.getUri() != null && !doc.getUri().isEmpty())
+                ? new File(doc.getUri()) : null;
+        OverloadResolver.ResolvedOverloadSet overloadSet = OverloadResolver.resolveCallOverloads(
+                funcName,
+                activeOpenParen,
+                currentDocFile,
+                doc != null ? doc.getUri() : "",
+                text,
+                tree,
+                scopeTree,
+                WorkspaceIndex.getInstance()
+        );
+        if (overloadSet != null && overloadSet.getOverloads().size() > 1) {
+            String fallbackDoc = overloadSet.isCrossFile() ? "Cross-file overload" : "Overload";
+            int bestSigIdx = OverloadResolver.selectBestActiveSignatureIndex(overloadSet.getOverloads(), argIndex);
+            return new SignatureHelp(
+                    overloadSet.toSignatureInfos(fallbackDoc),
+                    bestSigIdx,
+                    argIndex,
+                    activeOpenParen
+            );
+        }
 
         String signature = null;
         String sourceLabel = "Local function";
@@ -1079,6 +1103,14 @@ public class JsSignatureParser {
                 continue;
             }
 
+            if (c == '>' && i > 0 && text.charAt(i - 1) != '=' && text.charAt(i - 1) != '>') {
+                int ltIdx = findMatchingGenericOpenBackward(text, i);
+                if (ltIdx >= 0) {
+                    i = ltIdx - 1;
+                    continue;
+                }
+            }
+
             if (c == ')') {
                 parenDepth++;
             } else if (c == '(') {
@@ -1117,6 +1149,40 @@ public class JsSignatureParser {
             i--;
         }
         return null;
+    }
+
+    private static int findMatchingGenericOpenBackward(String text, int gtOffset) {
+        int depth = 1;
+        int parenDepth = 0;
+        int idx = gtOffset - 1;
+        while (idx >= 0) {
+            char ch = text.charAt(idx);
+            if (ch == ')') parenDepth++;
+            else if (ch == '(') {
+                if (parenDepth > 0) parenDepth--;
+                else return -1;
+            } else if (ch == ';' || ch == '{' || ch == '}' || ch == '=') {
+                return -1;
+            } else if (parenDepth == 0) {
+                if (ch == '>') depth++;
+                else if (ch == '<') {
+                    depth--;
+                    if (depth == 0) {
+                        int prev = idx - 1;
+                        while (prev >= 0 && Character.isWhitespace(text.charAt(prev))) prev--;
+                        if (prev >= 0) {
+                            char pc = text.charAt(prev);
+                            if (Character.isLetterOrDigit(pc) || pc == '_' || pc == '$') {
+                                return idx;
+                            }
+                        }
+                        return -1;
+                    }
+                }
+            }
+            idx--;
+        }
+        return -1;
     }
 
     public static int computeArgIndex(String text, int openParenOffset, int cursorOffset) {
@@ -1172,6 +1238,14 @@ public class JsSignatureParser {
                 }
                 i--;
                 continue;
+            }
+
+            if (c == '>' && i > 0 && text.charAt(i - 1) != '=' && text.charAt(i - 1) != '>') {
+                int ltIdx = findMatchingGenericOpenBackward(text, i);
+                if (ltIdx >= 0) {
+                    i = ltIdx - 1;
+                    continue;
+                }
             }
 
             if (c == ')') {

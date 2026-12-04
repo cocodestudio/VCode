@@ -5,7 +5,9 @@ import com.cocode.vcode.ide.core.language.js.JsDocumentAnalysis;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
+import com.cocode.vcode.ide.core.language.js.OverloadResolver;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -630,8 +632,39 @@ public final class JsTypeResolver {
         if (cachedTree != null && cachedScopeTree != null) {
             String lookupName = callExpr;
             int parenIdx = lookupName.indexOf('(');
-            if (parenIdx > 0 && lookupName.endsWith(")")) {
-                lookupName = lookupName.substring(0, parenIdx).trim();
+            if (parenIdx > 0 && callExpr.endsWith(")")) {
+                lookupName = callExpr.substring(0, parenIdx).trim();
+                String argsRaw = callExpr.substring(parenIdx + 1, callExpr.length() - 1).trim();
+                List<String> argTypes = new java.util.ArrayList<>();
+                if (!argsRaw.isEmpty()) {
+                    for (String argPart : argsRaw.split(",")) {
+                        String a = argPart.trim();
+                        if ((a.startsWith("\"") && a.endsWith("\""))
+                                || (a.startsWith("'") && a.endsWith("'"))
+                                || (a.startsWith("`") && a.endsWith("`"))) {
+                            argTypes.add("string");
+                        } else if (a.matches("-?\\d+(?:\\.\\d+)?")) {
+                            argTypes.add("number");
+                        } else if ("true".equals(a) || "false".equals(a)) {
+                            argTypes.add("boolean");
+                        } else {
+                            argTypes.add(varTypeMap.get(a));
+                        }
+                    }
+                }
+                OverloadResolver.ResolvedOverloadSet overloadSet = OverloadResolver.resolveCallOverloads(
+                        lookupName,
+                        dotPos,
+                        currentFile,
+                        currentFile != null ? currentFile.getAbsolutePath() : "",
+                        text,
+                        cachedTree,
+                        cachedScopeTree,
+                        WorkspaceIndex.getInstance());
+                if (overloadSet != null && overloadSet.getOverloads().size() > 1) {
+                    String resolvedOvRet = OverloadResolver.resolveReturnTypeForCall(overloadSet, argTypes.size(), argTypes);
+                    if (resolvedOvRet != null) return resolvedOvRet;
+                }
             }
             if (!lookupName.contains(".")) {
                 int scopeId = cachedScopeTree.findScopeAt(dotPos, cachedTree);

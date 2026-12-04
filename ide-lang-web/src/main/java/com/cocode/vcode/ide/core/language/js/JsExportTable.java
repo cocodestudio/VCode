@@ -4,7 +4,9 @@ import com.cocode.vcode.ide.core.language.api.SymbolSyntaxUtils;
 import com.cocode.vcode.ide.core.lsp.index.ExportTableSnapshot;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -166,6 +168,79 @@ public final class JsExportTable extends ExportTableSnapshot {
         if (topDecl > 0) return topDecl;
 
         return 0;
+    }
+
+    /**
+     * Returns all AST node IDs matching the given export name (supporting overloaded TS declarations).
+     */
+    public static List<Integer> findAllExportNodes(JsSyntaxTree tree, String exportName) {
+        List<Integer> results = new ArrayList<>();
+        if (tree == null) return results;
+
+        if ("default".equals(exportName) || exportName == null) {
+            for (int i = 1; i < tree.nodeCount; i++) {
+                if (tree.nodeType[i] == JsSyntaxTree.N_EXPORT && "default".equals(tree.nodeName[i])) {
+                    int child = tree.nodeChild[i];
+                    if (child > 0 && child < tree.nodeCount) {
+                        if (tree.nodeType[child] == JsSyntaxTree.N_IDENTIFIER) {
+                            results.addAll(findAllTopLevelDecls(tree, tree.nodeName[child]));
+                        } else {
+                            results.add(child);
+                        }
+                    }
+                }
+            }
+            if (results.isEmpty()) {
+                int cjs = findCommonJsExportNode(tree);
+                if (cjs > 0) results.add(cjs);
+            }
+            return results;
+        }
+
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_EXPORT) {
+                int child = tree.nodeChild[i];
+                int childLoop = 0;
+                while (child > 0 && child < tree.nodeCount && ++childLoop <= tree.nodeCount) {
+                    String cName = tree.nodeName[child];
+                    if (exportName.equals(cName)) {
+                        if (tree.nodeType[child] == JsSyntaxTree.N_IDENTIFIER) {
+                            String originalSymbol = tree.nodeTypeAnn[child] != null ? tree.nodeTypeAnn[child] : cName;
+                            results.addAll(findAllTopLevelDecls(tree, originalSymbol));
+                        } else if (!results.contains(child)) {
+                            results.add(child);
+                        }
+                    }
+                    child = tree.nodeSibling[child];
+                }
+            }
+        }
+
+        for (int declId : findAllTopLevelDecls(tree, exportName)) {
+            if (!results.contains(declId)) {
+                results.add(declId);
+            }
+        }
+        return results;
+    }
+
+    /**
+     * Returns all top-level declaration nodes with the matching name (preserving declaration order).
+     */
+    public static List<Integer> findAllTopLevelDecls(JsSyntaxTree tree, String name) {
+        List<Integer> results = new ArrayList<>();
+        if (tree == null || name == null) return results;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            int type = tree.nodeType[i];
+            if (type == JsSyntaxTree.N_VAR_DECL || type == JsSyntaxTree.N_FUNC_DECL
+                    || type == JsSyntaxTree.N_CLASS_DECL || type == JsSyntaxTree.N_INTERFACE
+                    || type == JsSyntaxTree.N_ENUM || type == JsSyntaxTree.N_TYPE_ALIAS) {
+                if (name.equals(tree.nodeName[i])) {
+                    results.add(i);
+                }
+            }
+        }
+        return results;
     }
 
     /**

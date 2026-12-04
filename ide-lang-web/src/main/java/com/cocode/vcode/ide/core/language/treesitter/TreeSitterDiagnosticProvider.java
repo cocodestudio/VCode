@@ -4,6 +4,7 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.SyntaxMessageFormatter;
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
@@ -42,10 +43,20 @@ public final class TreeSitterDiagnosticProvider {
     @NonNull
     public static List<Diagnostic> getDiagnostics(@Nullable CstLease lease,
                                                   @Nullable String sourceText) {
+        return getDiagnostics(lease, sourceText, null);
+    }
+
+    /**
+     * Extracts LSP {@link Diagnostic} items from a reference-counted {@link CstLease} with language context.
+     */
+    @NonNull
+    public static List<Diagnostic> getDiagnostics(@Nullable CstLease lease,
+                                                  @Nullable String sourceText,
+                                                  @Nullable String langId) {
         if (lease == null || lease.isClosed()) {
             return Collections.emptyList();
         }
-        return getDiagnostics(lease.nativeTreePtr(), sourceText);
+        return getDiagnostics(lease.nativeTreePtr(), sourceText, langId);
     }
 
     /**
@@ -54,10 +65,20 @@ public final class TreeSitterDiagnosticProvider {
     @NonNull
     public static List<Diagnostic> getDiagnostics(@Nullable ParseResult parseResult,
                                                  @Nullable String sourceText) {
+        return getDiagnostics(parseResult, sourceText, null);
+    }
+
+    /**
+     * Extracts LSP {@link Diagnostic} items from a {@link ParseResult} with language context.
+     */
+    @NonNull
+    public static List<Diagnostic> getDiagnostics(@Nullable ParseResult parseResult,
+                                                 @Nullable String sourceText,
+                                                 @Nullable String langId) {
         if (parseResult == null || parseResult.isClosed()) {
             return Collections.emptyList();
         }
-        return getDiagnostics(parseResult.getNativeTreeHandle(), sourceText);
+        return getDiagnostics(parseResult.getNativeTreeHandle(), sourceText, langId);
     }
 
     /**
@@ -66,6 +87,16 @@ public final class TreeSitterDiagnosticProvider {
     @NonNull
     public static List<Diagnostic> getDiagnostics(long nativeTreeHandle,
                                                  @Nullable String sourceText) {
+        return getDiagnostics(nativeTreeHandle, sourceText, null);
+    }
+
+    /**
+     * Extracts LSP {@link Diagnostic} items from a native tree pointer with language context.
+     */
+    @NonNull
+    public static List<Diagnostic> getDiagnostics(long nativeTreeHandle,
+                                                 @Nullable String sourceText,
+                                                 @Nullable String langId) {
         if (nativeTreeHandle == 0L || !TreeSitterNativePort.Global.get().isAvailable()) {
             return Collections.emptyList();
         }
@@ -97,12 +128,8 @@ public final class TreeSitterDiagnosticProvider {
                 endCol = startCol + 1;
             }
 
-            String message;
-            if (isMissing) {
-                message = "Syntax error: missing element";
-            } else {
-                message = formatErrorMessage(sourceText, startRow, startCol, endRow, endCol);
-            }
+            String message = SyntaxMessageFormatter.format(
+                    langId, sourceText, startRow, startCol, endRow, endCol, isMissing);
 
             LspPosition start = new LspPosition(startRow, startCol);
             LspPosition end = new LspPosition(endRow, endCol);
@@ -183,12 +210,8 @@ public final class TreeSitterDiagnosticProvider {
             int col = Math.max(1, startCol + 1);
             int len = (startRow == endRow) ? Math.max(1, endCol - startCol) : 1;
 
-            String message;
-            if (isMissing) {
-                message = "Syntax error: missing element";
-            } else {
-                message = formatErrorMessage(sourceText, startRow, startCol, endRow, endCol);
-            }
+            String message = SyntaxMessageFormatter.format(
+                    inferLangFromFile(file), sourceText, startRow, startCol, endRow, endCol, isMissing);
 
             problems.add(new Problem(
                     file,
@@ -215,23 +238,23 @@ public final class TreeSitterDiagnosticProvider {
         }
         try (CstLease lease = LanguageServiceFacade.getInstance()
                 .acquireCstLease(snapshot.getUri(), snapshot, token)) {
-            return getDiagnostics(lease, snapshot.getText());
+            return getDiagnostics(lease, snapshot.getText(), snapshot.getLanguageId());
         } catch (Throwable ignored) {
             return Collections.emptyList();
         }
     }
 
-    private static String formatErrorMessage(@Nullable String sourceText,
-                                             int startRow, int startCol,
-                                             int endRow, int endCol) {
-        if (sourceText == null || startRow != endRow || endCol <= startCol) {
-            return "Syntax error";
-        }
-        String snippet = extractSnippet(sourceText, startRow, startCol, endCol);
-        if (snippet != null && !snippet.trim().isEmpty()) {
-            return "Syntax error near '" + snippet.trim() + "'";
-        }
-        return "Syntax error";
+    @Nullable
+    private static String inferLangFromFile(@Nullable File file) {
+        if (file == null) return null;
+        String name = file.getName().toLowerCase();
+        if (name.endsWith(".ts") || name.endsWith(".tsx")) return "typescript";
+        if (name.endsWith(".js") || name.endsWith(".jsx") || name.endsWith(".mjs") || name.endsWith(".cjs")) return "javascript";
+        if (name.endsWith(".html") || name.endsWith(".htm")) return "html";
+        if (name.endsWith(".css") || name.endsWith(".scss")) return "css";
+        if (name.endsWith(".json")) return "json";
+        if (name.endsWith(".md") || name.endsWith(".markdown")) return "markdown";
+        return null;
     }
 
     @Nullable

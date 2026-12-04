@@ -75,7 +75,7 @@ public class JsLinterBugsTest extends BaseJsAstTest {
         java.util.List<com.cocode.vcode.ide.core.model.Problem> problems = JsLinter.analyze(mockFile, js, mockIndex);
         for (com.cocode.vcode.ide.core.model.Problem p : problems) {
             org.junit.Assert.assertFalse("Standalone console identifier should not trigger console warning: " + p.getMessage(),
-                    p.getMessage().contains("Unexpected console statement"));
+                    p.getMessage().contains("console") && p.getMessage().contains("statement"));
         }
     }
 

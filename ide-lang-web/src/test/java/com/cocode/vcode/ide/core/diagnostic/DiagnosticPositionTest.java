@@ -303,7 +303,7 @@ public class DiagnosticPositionTest {
     public void testJsConsoleStatementPosition() {
         String code = "console.log('debug output');";
         List<Problem> problems = JsLinter.analyze(mockFile, code);
-        assertSquigglyMatches(code, problems, "Unexpected console statement", "console.log");
+        assertSquigglyMatches(code, problems, "Unexpected 'console.log()' statement", "console.log");
     }
 
     @Test

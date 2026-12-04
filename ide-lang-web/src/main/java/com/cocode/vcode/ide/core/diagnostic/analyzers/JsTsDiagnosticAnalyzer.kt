@@ -114,13 +114,29 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                     }
                 }
 
+                val formattedMsg = if (base.message.equals("Syntax error", ignoreCase = true) ||
+                    base.message.equals("Syntax error: missing element", ignoreCase = true)
+                ) {
+                    SyntaxMessageFormatter.format(
+                        if (isTs) "typescript" else "javascript",
+                        text,
+                        base.range.start.line,
+                        base.range.start.character,
+                        base.range.end.line,
+                        base.range.end.character,
+                        false
+                    )
+                } else {
+                    base.message
+                }
+
                 out.add(
                     Diagnostic(
                         base.range,
                         severity,
                         base.code,
                         sourceName,
-                        base.message,
+                        formattedMsg,
                         tags,
                         data,
                         base.customQuickFixes
@@ -363,6 +379,7 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
             if (token != null && token.isCancelled) return
             if (tree.nodeType[i] == JsSyntaxTree.N_BLOCK) {
                 var terminated = false
+                var terminatingKeyword = "terminating statement"
                 var child = tree.nodeChild[i]
                 var guard = 0
                 while (child in 1 until tree.nodeCount && ++guard <= tree.nodeCount) {
@@ -377,7 +394,7 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                                     DiagnosticSeverity.WARNING,
                                     "JS_UNREACHABLE_CODE",
                                     sourceName,
-                                    "Unreachable code detected",
+                                    "Unreachable code after '$terminatingKeyword'",
                                     listOf(DiagnosticTag.UNNECESSARY),
                                     mapOf("unreachable" to true)
                                 )
@@ -386,6 +403,16 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                         }
                     } else if (isTerminatingStatement(text, tree, child)) {
                         terminated = true
+                        val s = tree.nodeStart[child].coerceIn(0, text.length)
+                        val e = tree.nodeEnd[child].coerceIn(s, text.length)
+                        val stmt = text.substring(s, e).trimStart()
+                        terminatingKeyword = when {
+                            stmt.startsWith("return") -> "return"
+                            stmt.startsWith("throw") -> "throw"
+                            stmt.startsWith("break") -> "break"
+                            stmt.startsWith("continue") -> "continue"
+                            else -> "terminating statement"
+                        }
                     }
                     child = tree.nodeSibling[child]
                 }

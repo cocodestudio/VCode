@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.diagnostic;
 
+import com.cocode.vcode.ide.core.diagnostic.analyzers.SyntaxMessageFormatter;
+
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -62,7 +64,9 @@ public class SyntaxErrorRule implements DiagnosticRule {
                     int start = Math.max(0, Math.min(tree.nodeStart[i], text.length()));
                     int end = Math.max(start + 1, Math.min(tree.nodeEnd[i], text.length()));
                     String msg = tree.nodeName[i];
-                    if (msg == null || msg.isEmpty()) msg = "JavaScript syntax error";
+                    if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                        msg = SyntaxMessageFormatter.formatFromOffsets("javascript", text, start, end);
+                    }
                     out.report(new Diagnostic(toRange(text, start, end), DiagnosticSeverity.ERROR, "SYNTAX_ERROR", "javascript", msg));
                 }
             }
@@ -80,7 +84,9 @@ public class SyntaxErrorRule implements DiagnosticRule {
                     int start = Math.max(0, Math.min(htmlTree.nodeStart[i], text.length()));
                     int end = Math.max(start + 1, Math.min(htmlTree.nodeEnd[i], text.length()));
                     String msg = htmlTree.nodeName[i];
-                    if (msg == null || msg.isEmpty()) msg = "HTML syntax error";
+                    if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                        msg = SyntaxMessageFormatter.formatFromOffsets("html", text, start, end);
+                    }
                     out.report(new Diagnostic(toRange(text, start, end), DiagnosticSeverity.ERROR, "SYNTAX_ERROR", "html", msg));
                 }
             }
@@ -95,7 +101,9 @@ public class SyntaxErrorRule implements DiagnosticRule {
                     int start = Math.max(0, Math.min(cssTree.nodeStart[i], text.length()));
                     int end = Math.max(start + 1, Math.min(cssTree.nodeEnd[i], text.length()));
                     String msg = cssTree.nodeName[i];
-                    if (msg == null || msg.isEmpty()) msg = "CSS syntax error";
+                    if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                        msg = SyntaxMessageFormatter.formatFromOffsets("css", text, start, end);
+                    }
                     out.report(new Diagnostic(toRange(text, start, end), DiagnosticSeverity.ERROR, "SYNTAX_ERROR", "css", msg));
                 }
             }
@@ -110,7 +118,9 @@ public class SyntaxErrorRule implements DiagnosticRule {
                     int start = Math.max(0, Math.min(jsonTree.nodeStart[i], text.length()));
                     int end = Math.max(start + 1, Math.min(jsonTree.nodeEnd[i], text.length()));
                     String msg = jsonTree.nodeName[i];
-                    if (msg == null || msg.isEmpty()) msg = "JSON syntax error";
+                    if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                        msg = SyntaxMessageFormatter.formatFromOffsets("json", text, start, end);
+                    }
                     out.report(new Diagnostic(toRange(text, start, end), DiagnosticSeverity.ERROR, "JSON_SYNTAX_ERROR", "json", msg));
                 }
             }
@@ -125,7 +135,9 @@ public class SyntaxErrorRule implements DiagnosticRule {
                     int start = Math.max(0, Math.min(mdTree.nodeStart[i], text.length()));
                     int end = Math.max(start + 1, Math.min(mdTree.nodeEnd[i], text.length()));
                     String msg = mdTree.nodeName[i];
-                    if (msg == null || msg.isEmpty()) msg = "Markdown syntax error";
+                    if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                        msg = SyntaxMessageFormatter.formatFromOffsets("markdown", text, start, end);
+                    }
                     out.report(new Diagnostic(toRange(text, start, end), DiagnosticSeverity.ERROR, "SYNTAX_ERROR", "markdown", msg));
                 }
             }

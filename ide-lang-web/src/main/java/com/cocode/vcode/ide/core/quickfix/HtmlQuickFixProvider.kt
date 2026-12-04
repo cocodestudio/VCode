@@ -342,6 +342,195 @@ class HtmlQuickFixProvider(
                 )
             }
         }
+
+        // 7. Missing lang attribute on <html>
+        if (code == "HTML_MISSING_LANG" || (msg.contains("lang") && msg.contains("<html"))) {
+            val htmlStart = indexOfIgnoreCase(text, "<html")
+            if (htmlStart >= 0) {
+                val gt = text.indexOf('>', htmlStart)
+                if (gt > htmlStart && !text.substring(htmlStart, gt).contains("lang=", ignoreCase = true)) {
+                    val pos = doc.toPosition(gt)
+                    actions.add(
+                        CodeAction(
+                            "Add lang=\"en\" to <html>",
+                            CodeActionKind.QUICKFIX,
+                            listOf(diag),
+                            true,
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(pos, pos), " lang=\"en\"")))),
+                            null,
+                            null
+                        )
+                    )
+                }
+            }
+        }
+
+        // 8. Missing viewport <meta>
+        if (code == "HTML_MISSING_VIEWPORT" || msg.contains("viewport")) {
+            val headIdx = indexOfIgnoreCase(text, "<head>")
+            val (insertOffset, insertText) = if (headIdx >= 0) {
+                (headIdx + 6) to "\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+            } else {
+                val htmlIdx = indexOfIgnoreCase(text, "<html>")
+                if (htmlIdx >= 0) {
+                    (htmlIdx + 6) to "\n<head>\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>"
+                } else {
+                    0 to "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
+                }
+            }
+            val pos = doc.toPosition(insertOffset)
+            actions.add(
+                CodeAction(
+                    "Add viewport <meta> tag",
+                    CodeActionKind.QUICKFIX,
+                    listOf(diag),
+                    true,
+                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(pos, pos), insertText)))),
+                    null,
+                    null
+                )
+            )
+        }
+
+        // 9. Missing or empty <title>
+        if (code == "HTML_MISSING_TITLE" || code == "HTML_EMPTY_TITLE" ||
+            msg.contains("<title>")
+        ) {
+            val emptyTitleMatch = Regex("(?is)<title>(\\s*)</title>").find(text)
+            if (emptyTitleMatch != null) {
+                val innerRange = doc.toRange(emptyTitleMatch.groups[1]!!.range.first, emptyTitleMatch.groups[1]!!.range.last + 1)
+                actions.add(
+                    CodeAction(
+                        "Add page title",
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(innerRange, "Document")))),
+                        null,
+                        null
+                    )
+                )
+            } else {
+                val headIdx = indexOfIgnoreCase(text, "<head>")
+                val (insertOffset, insertText) = if (headIdx >= 0) {
+                    (headIdx + 6) to "\n    <title>Document</title>"
+                } else {
+                    0 to "<title>Document</title>\n"
+                }
+                val pos = doc.toPosition(insertOffset)
+                actions.add(
+                    CodeAction(
+                        "Add <title>Document</title>",
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(pos, pos), insertText)))),
+                        null,
+                        null
+                    )
+                )
+            }
+        }
+
+        // 10. Void element closing tag or stray closing tag -> Delete tag
+        if ((code == "HTML_VOID_ELEMENT_CLOSING" || code == "HTML_STRAY_CLOSING_TAG" ||
+                msg.contains("Void element") || msg.contains("Stray closing tag")) &&
+            diag.range != null
+        ) {
+            val s = doc.toOffset(diag.range.start)
+            val e = doc.toOffset(diag.range.end)
+            if (s in 0 until e && e <= text.length && text.substring(s, e).trimStart().startsWith("</")) {
+                val title = if (code == "HTML_VOID_ELEMENT_CLOSING" || msg.contains("Void element")) {
+                    "Remove closing tag for void element"
+                } else {
+                    "Remove stray closing tag"
+                }
+                actions.add(
+                    CodeAction(
+                        title,
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "")))),
+                        null,
+                        null
+                    )
+                )
+            }
+        }
+
+        // 11. Duplicate attribute or redundant type attribute -> Delete attribute
+        if ((code == "HTML_DUPLICATE_ATTR" || code == "HTML_REDUNDANT_TYPE_ATTR" ||
+                msg.contains("Duplicate attribute") || msg.contains("Redundant 'type'")) &&
+            diag.range != null
+        ) {
+            val s = doc.toOffset(diag.range.start)
+            val e = doc.toOffset(diag.range.end)
+            if (s in 0 until e && e <= text.length) {
+                val delStart = if (s > 0 && text[s - 1] == ' ') s - 1 else s
+                val title = if (code == "HTML_REDUNDANT_TYPE_ATTR" || msg.contains("Redundant 'type'")) {
+                    "Remove redundant 'type' attribute"
+                } else {
+                    "Remove duplicate attribute"
+                }
+                actions.add(
+                    CodeAction(
+                        title,
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(doc.toRange(delStart, e), "")))),
+                        null,
+                        null
+                    )
+                )
+            }
+        }
+
+        // 12. <script src=...> missing defer
+        if ((code == "HTML_SCRIPT_MISSING_DEFER" || msg.contains("defer")) && diag.range != null) {
+            val offset = doc.toOffset(diag.range.start)
+            var tagStart = text.lastIndexOf("<script", maxOf(0, offset))
+            if (tagStart == -1) tagStart = offset
+            val gt = text.indexOf('>', tagStart)
+            if (gt > tagStart && !text.substring(tagStart, gt).contains("defer", ignoreCase = true)) {
+                val pos = doc.toPosition(gt)
+                actions.add(
+                    CodeAction(
+                        "Add 'defer' attribute to <script>",
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(pos, pos), " defer")))),
+                        null,
+                        null
+                    )
+                )
+            }
+        }
+
+        // 13. <img> missing loading="lazy"
+        if ((code == "HTML_LAZY_LOADING" || msg.contains("loading=\"lazy\"")) && diag.range != null) {
+            val offset = doc.toOffset(diag.range.start)
+            var tagStart = text.lastIndexOf("<img", maxOf(0, offset))
+            if (tagStart == -1) tagStart = offset
+            val gt = text.indexOf('>', tagStart)
+            if (gt > tagStart && !text.substring(tagStart, gt).contains("loading=", ignoreCase = true)) {
+                val insertOffset = if (gt > 0 && text[gt - 1] == '/') gt - 1 else gt
+                val pos = doc.toPosition(insertOffset)
+                actions.add(
+                    CodeAction(
+                        "Add loading=\"lazy\" to <img>",
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(pos, pos), " loading=\"lazy\"")))),
+                        null,
+                        null
+                    )
+                )
+            }
+        }
     }
 
     private fun extractTagNameFromMsg(msg: String?): String {

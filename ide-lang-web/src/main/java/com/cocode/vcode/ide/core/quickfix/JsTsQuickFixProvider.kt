@@ -204,7 +204,7 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                     )
                 }
 
-                // 7. Loose equality -> Replace == with === or != with !==
+                    // 7. Loose equality -> Replace == with === or != with !==
                 code == "JS_LOOSE_EQUALITY" && diag.range != null -> {
                     val startOff = snapshot.toOffset(diag.range.start)
                     val endOff = snapshot.toOffset(diag.range.end)
@@ -224,21 +224,139 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                         )
                     }
                 }
+
+                // 8. Reassignment to const -> change declaration keyword 'const' to 'let'
+                code == "JS_CONST_REASSIGNMENT" && diag.range != null -> {
+                    val startOff = snapshot.toOffset(diag.range.start)
+                    val endOff = snapshot.toOffset(diag.range.end)
+                    val varName = if (startOff in 0 until endOff && endOff <= text.length) {
+                        text.substring(startOff, endOff).trim()
+                    } else {
+                        ""
+                    }
+                    if (varName.isNotEmpty() && varName.all { it.isLetterOrDigit() || it == '_' || it == '$' }) {
+                        val declPattern = Pattern.compile("\\bconst\\b(?=\\s+" + Pattern.quote(varName) + "\\b)")
+                        val m = declPattern.matcher(text.substring(0, startOff.coerceIn(0, text.length)))
+                        var lastMatchStart = -1
+                        var lastMatchEnd = -1
+                        while (m.find()) {
+                            lastMatchStart = m.start()
+                            lastMatchEnd = m.end()
+                        }
+                        if (lastMatchStart >= 0) {
+                            actions.add(
+                                CodeAction(
+                                    "Change 'const' to 'let' for '$varName'",
+                                    CodeActionKind.QUICKFIX,
+                                    listOf(diag),
+                                    true,
+                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(lastMatchStart, lastMatchEnd), "let")))),
+                                    null,
+                                    null
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 9. Console statement -> remove statement/line
+                code == "JS_CONSOLE_STATEMENT" && diag.range != null -> {
+                    val startOff = snapshot.toOffset(diag.range.start)
+                    val endOff = snapshot.toOffset(diag.range.end)
+                    if (startOff in 0..endOff && endOff <= text.length) {
+                        var lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0))
+                        lineStart = if (startOff == 0 || lineStart < 0) 0 else lineStart + 1
+                        var lineEnd = text.indexOf('\n', endOff)
+                        val lineEndWithNl = if (lineEnd < 0) text.length else lineEnd + 1
+                        val lineText = text.substring(lineStart, if (lineEnd < 0) text.length else lineEnd).trim()
+                        val editRange = if (lineText.startsWith("console.") && lineText.endsWith(";")) {
+                            snapshot.toRange(lineStart, lineEndWithNl)
+                        } else if (lineText.startsWith("console.") && lineText.endsWith(")")) {
+                            snapshot.toRange(lineStart, lineEndWithNl)
+                        } else {
+                            diag.range
+                        }
+                        actions.add(
+                            CodeAction(
+                                "Remove console statement",
+                                CodeActionKind.QUICKFIX,
+                                listOf(diag),
+                                true,
+                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(editRange, "")))),
+                                null,
+                                null
+                            )
+                        )
+                    }
+                }
             }
 
             // TypeScript-specific quick fixes
-            if (ProblemCode.TS_EXPLICIT_ANY.name == code && msg.contains("'as any'") && diag.range != null) {
-                actions.add(
-                    CodeAction(
-                        "Replace 'as any' with 'as unknown'",
-                        CodeActionKind.QUICKFIX,
-                        listOf(diag),
-                        true,
-                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "as unknown")))),
-                        null,
-                        null
+            if (ProblemCode.TS_EXPLICIT_ANY.name == code && diag.range != null) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (msg.contains("'as any'")) {
+                    actions.add(
+                        CodeAction(
+                            "Replace 'as any' with 'as unknown'",
+                            CodeActionKind.QUICKFIX,
+                            listOf(diag),
+                            true,
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "as unknown")))),
+                            null,
+                            null
+                        )
                     )
-                )
+                } else if (startOff in 0 until endOff && endOff <= text.length) {
+                    val slice = text.substring(startOff, endOff).trim()
+                    if (slice == "any") {
+                        actions.add(
+                            CodeAction(
+                                "Replace 'any' with 'unknown'",
+                                CodeActionKind.QUICKFIX,
+                                listOf(diag),
+                                true,
+                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "unknown")))),
+                                null,
+                                null
+                            )
+                        )
+                    } else if (slice.startsWith(":") && slice.endsWith("any")) {
+                        actions.add(
+                            CodeAction(
+                                "Replace ': any' with ': unknown'",
+                                CodeActionKind.QUICKFIX,
+                                listOf(diag),
+                                true,
+                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, ": unknown")))),
+                                null,
+                                null
+                            )
+                        )
+                    }
+                }
+            }
+            if ((ProblemCode.TS_NON_NULL_ASSERTION.name == code || code == "TS_NON_NULL_ASSERTION") &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0 until endOff && endOff <= text.length) {
+                    val bangOff = if (text[endOff - 1] == '!') endOff - 1 else -1
+                    if (bangOff >= 0) {
+                        actions.add(
+                            CodeAction(
+                                "Remove non-null assertion '!'",
+                                CodeActionKind.QUICKFIX,
+                                listOf(diag),
+                                true,
+                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(bangOff, bangOff + 1), "")))),
+                                null,
+                                null
+                            )
+                        )
+                    }
+                }
             }
             if (ProblemCode.TS_INTERFACE_NOT_IMPLEMENTED.name == code ||
                 msg.contains("incorrectly implements interface")

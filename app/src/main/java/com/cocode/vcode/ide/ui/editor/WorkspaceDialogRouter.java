@@ -281,23 +281,31 @@ final class WorkspaceDialogRouter {
         }
     }
 
+    private CustomPopupMenu activeQuickFixPopup;
+
+    public boolean isQuickFixPopupVisible() {
+        return activeQuickFixPopup != null && activeQuickFixPopup.isShowing();
+    }
+
     private void showOrApplyQuickFixes(Problem problem, View anchorView, CodeEditText editor) {
         List<CodeAction> fixes = QuickFixEngine.deduplicateActions(
                 LspEditorBridge.getCodeActionsForProblem(problem, editor));
-        if (fixes.size() == 1) {
-            applyQuickFixAction(fixes.get(0), problem, editor);
-        } else if (fixes.size() > 1) {
-            View anchor = anchorView != null ? anchorView : binding.quickSymbolBar;
-            CustomPopupMenu popup = new CustomPopupMenu(anchor.getContext(), anchor);
-            popup.setTokenView(editor);
-            popup.setCardBackgroundColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface));
-            popup.setTextColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
-            for (CodeAction fix : fixes) {
-                popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_lightbulb, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning, fix.title,
-                        () -> applyQuickFixAction(fix, problem, editor));
-            }
-            popup.show();
+        if (fixes.isEmpty()) return;
+
+        if (activeQuickFixPopup != null && activeQuickFixPopup.isShowing()) {
+            activeQuickFixPopup.dismiss();
         }
+        View anchor = anchorView != null ? anchorView : binding.quickSymbolBar;
+        CustomPopupMenu popup = new CustomPopupMenu(anchor.getContext(), anchor);
+        popup.setTokenView(editor);
+        popup.setCardBackgroundColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface));
+        popup.setTextColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
+        for (CodeAction fix : fixes) {
+            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_lightbulb, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning, fix.title,
+                    () -> applyQuickFixAction(fix, problem, editor));
+        }
+        activeQuickFixPopup = popup;
+        popup.show();
     }
 
     private void applyQuickFixAction(CodeAction action, Problem problem, CodeEditText editor) {

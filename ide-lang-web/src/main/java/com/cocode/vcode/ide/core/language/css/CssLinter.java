@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.language.css;
 
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.SyntaxMessageFormatter;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -238,7 +239,10 @@ public class CssLinter {
             if (type == CssSyntaxTree.N_ERROR) {
                 int line = LinterUtils.getLine(text, start);
                 int col = LinterUtils.getColumn(text, start);
-                String msg = tree.nodeName[i] != null ? tree.nodeName[i] : "Syntax error in CSS";
+                String msg = tree.nodeName[i];
+                if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                    msg = SyntaxMessageFormatter.formatFromOffsets("css", text, start, end);
+                }
                 problems.add(new Problem(file, line, col, length, msg, Problem.Severity.ERROR, ProblemCode.SYNTAX_ERROR));
                 continue;
             }

@@ -29,6 +29,7 @@ import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor;
 
 import java.io.File;
 import java.util.List;
@@ -223,6 +224,7 @@ final class EditorViewerCoordinator {
     void updateActiveViewer(EditorFile activeFile, boolean isPreview) {
         IFileViewer targetViewer = viewerManager.getOrCreateViewer(activity, activeFile, isPreview);
         if (activeViewer == targetViewer) {
+            wireWorkspaceResourceExecutor();
             updateQuickSymbolBarVisibility();
             applyReadOnlyState();
             updateDiagnosticBarVisibility();
@@ -241,6 +243,7 @@ final class EditorViewerCoordinator {
         }
         activeViewer.bindFile(activeFile, viewModel);
         activeViewer.onResume();
+        wireWorkspaceResourceExecutor();
         updateQuickSymbolBarVisibility();
         applyReadOnlyState();
 
@@ -255,6 +258,17 @@ final class EditorViewerCoordinator {
         if (binding.findReplaceBar.getVisibility() == View.VISIBLE) binding.findReplaceBar.slideUp();
         dialogRouter.updateIndexingCardMargin();
         updateDiagnosticBarVisibility();
+    }
+
+    private void wireWorkspaceResourceExecutor() {
+        CodeEditText codeEditText = getActiveCodeEditor();
+        if (codeEditText != null) {
+            codeEditText.setWorkspaceResourceExecutor(operations ->
+                    WorkspaceResourceExecutor.executeSafely(
+                            operations,
+                            viewModel.getProjectRoot(),
+                            viewModel::refreshFileTree));
+        }
     }
 
     void toggleReadOnly() {

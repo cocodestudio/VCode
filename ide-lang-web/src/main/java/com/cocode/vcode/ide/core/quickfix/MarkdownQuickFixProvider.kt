@@ -137,6 +137,145 @@ class MarkdownQuickFixProvider : LanguageQuickFixProvider {
                     )
                 )
             }
+
+            // 4. Trailing whitespace -> Delete
+            if ((code == "MD_TRAILING_WHITESPACE" || msg.contains("Trailing whitespace", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                actions.add(
+                    CodeAction(
+                        "Remove trailing whitespace",
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "")))),
+                        null,
+                        null
+                    )
+                )
+            }
+
+            // 5. Hard tab -> Replace with 4 spaces
+            if ((code == "MD_HARD_TAB" || msg.contains("Hard tab", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                actions.add(
+                    CodeAction(
+                        "Replace tab with 4 spaces",
+                        CodeActionKind.QUICKFIX,
+                        listOf(diag),
+                        true,
+                        WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "    ")))),
+                        null,
+                        null
+                    )
+                )
+            }
+
+            // 6. Empty blockquote -> Delete line
+            if ((code == "MD_EMPTY_BLOCKQUOTE" || msg.contains("Empty blockquote", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                if (startOff in 0..text.length) {
+                    val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+                    val lineEnd = text.indexOf('\n', startOff).let { if (it < 0) text.length else it + 1 }
+                    actions.add(
+                        CodeAction(
+                            "Remove empty blockquote line",
+                            CodeActionKind.QUICKFIX,
+                            listOf(diag),
+                            true,
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(lineStart, lineEnd), "")))),
+                            null,
+                            null
+                        )
+                    )
+                }
+            }
+
+            // 7. Heading increment skipped -> Adjust heading hashes
+            if ((code == "MD_HEADING_INCREMENT" || msg.contains("Heading level", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0 until endOff && endOff <= text.length) {
+                    val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+                    val hashStart = text.indexOf('#', lineStart)
+                    if (hashStart >= 0) {
+                        var hashEnd = hashStart
+                        while (hashEnd < text.length && text[hashEnd] == '#') hashEnd++
+                        val currentLevel = hashEnd - hashStart
+                        val expectedLevel = ((diag.data as? Map<*, *>)?.get("expectedLevel") as? Number)?.toInt()
+                            ?: maxOf(1, currentLevel - 1)
+                        if (expectedLevel in 1 until currentLevel) {
+                            actions.add(
+                                CodeAction(
+                                    "Adjust heading level to 'h$expectedLevel'",
+                                    CodeActionKind.QUICKFIX,
+                                    listOf(diag),
+                                    true,
+                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(hashStart, hashEnd), "#".repeat(expectedLevel))))),
+                                    null,
+                                    null
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 8. Image missing alt text -> Insert placeholder alt
+            if ((code == "MD_MISSING_IMAGE_ALT" || msg.contains("Image missing alt text", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0 until endOff && endOff <= text.length) {
+                    val slice = text.substring(startOff, endOff)
+                    val emptyAlt = slice.indexOf("![](")
+                    if (emptyAlt >= 0) {
+                        val insOff = startOff + emptyAlt + 2
+                        val pos = snapshot.toPosition(insOff)
+                        actions.add(
+                            CodeAction(
+                                "Add placeholder image alt text",
+                                CodeActionKind.QUICKFIX,
+                                listOf(diag),
+                                true,
+                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(pos, pos), "image")))),
+                                null,
+                                null
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 9. Raw URL -> Wrap in <url>
+            if ((code == "MD_RAW_URL" || msg.contains("Raw URL", ignoreCase = true)) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0 until endOff && endOff <= text.length) {
+                    val rawUrl = text.substring(startOff, endOff)
+                    if (!rawUrl.startsWith("<") && !rawUrl.endsWith(">")) {
+                        actions.add(
+                            CodeAction(
+                                "Wrap URL in angle brackets",
+                                CodeActionKind.QUICKFIX,
+                                listOf(diag),
+                                true,
+                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "<$rawUrl>")))),
+                                null,
+                                null
+                            )
+                        )
+                    }
+                }
+            }
         }
         return actions
     }

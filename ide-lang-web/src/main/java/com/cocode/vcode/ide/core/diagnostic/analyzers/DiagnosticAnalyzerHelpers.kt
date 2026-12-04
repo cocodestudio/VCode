@@ -43,7 +43,13 @@ internal object DiagnosticAnalyzerHelpers {
                 LanguageServiceFacade.getInstance()
                     .acquireCstLease(snapshot.uri, snapshot, token).use { lease ->
                         if (lease != null && !lease.isClosed) {
-                            diags.addAll(TreeSitterDiagnosticProvider.getDiagnostics(lease, text))
+                            diags.addAll(
+                                TreeSitterDiagnosticProvider.getDiagnostics(
+                                    lease,
+                                    text,
+                                    snapshot.languageId
+                                )
+                            )
                         }
                     }
             } catch (_: Throwable) {

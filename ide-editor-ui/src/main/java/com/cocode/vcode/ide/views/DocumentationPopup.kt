@@ -73,6 +73,8 @@ open class DocumentationPopup {
     private var activeSignatureHelp: SignatureHelp? = null
     private var activeSignatureIndex = 0
     private var activeParameterIndex = -1
+    private var activeHoverOverloads: List<com.cocode.vcode.ide.core.lsp.model.MarkupContent> = emptyList()
+    private var activeHoverOverloadIndex = 0
     private var lastHeaderText = ""
     private var lastHeaderSpanned: SpannableStringBuilder = SpannableStringBuilder()
     private var paramDocName = ""
@@ -285,6 +287,29 @@ open class DocumentationPopup {
         return if (isSignatureMode()) activeSignatureHelp?.signatures?.size ?: 0 else 0
     }
 
+    open fun getHoverOverloadCount(): Int {
+        return if (isHoverMode()) activeHoverOverloads.size else 0
+    }
+
+    open fun getActiveHoverOverloadIndex(): Int = if (isHoverMode()) activeHoverOverloadIndex else -1
+
+    open fun cycleHoverOverload(delta: Int) {
+        if (!isHoverMode() || activeHoverOverloads.size <= 1) return
+        val count = activeHoverOverloads.size
+        val nextIdx = ((activeHoverOverloadIndex + delta) % count + count) % count
+        activeHoverOverloadIndex = nextIdx
+        val rawMarkdown = activeHoverOverloads[nextIdx].value?.trim().orEmpty()
+        val (headerText, docMarkdown) = DocMarkdownParser.extractHoverHeaderAndBody(rawMarkdown)
+        lastHeaderText = headerText.orEmpty()
+        lastHeaderSpanned = if (!headerText.isNullOrEmpty()) {
+            highlightDeclarationCode(headerText)
+        } else {
+            SpannableStringBuilder()
+        }
+        bodyMarkdown = docMarkdown
+        updatePosition()
+    }
+
     open fun cycleSignatureOverload(delta: Int) {
         val help = activeSignatureHelp ?: return
         if (!isSignatureMode() || help.signatures.size <= 1) return
@@ -344,7 +369,8 @@ open class DocumentationPopup {
     }
 
     private fun bindHoverState(info: Hover?): Boolean {
-        val rawMarkdown = info?.markdownContent?.trim()
+        val overloads = info?.overloadContents ?: emptyList()
+        val rawMarkdown = overloads.firstOrNull()?.value?.trim() ?: info?.markdownContent?.trim()
         if (rawMarkdown.isNullOrEmpty()) {
             dismiss()
             return false
@@ -356,6 +382,8 @@ open class DocumentationPopup {
         activeSignatureHelp = null
         activeSignatureIndex = 0
         activeParameterIndex = -1
+        activeHoverOverloads = overloads
+        activeHoverOverloadIndex = 0
         paramDocName = ""
         paramDocText = ""
 
@@ -381,7 +409,13 @@ open class DocumentationPopup {
                     DocumentationPopupContent(
                         state = popupState,
                         animationsEnabled = animate,
-                        onCycleOverload = { delta -> cycleSignatureOverload(delta) },
+                        onCycleOverload = { delta ->
+                            if (currentMode == PopupMode.HOVER) {
+                                cycleHoverOverload(delta)
+                            } else {
+                                cycleSignatureOverload(delta)
+                            }
+                        },
                         onContentSizeChanged = { widthPx, heightPx ->
                             handleComposeSizeChanged(widthPx, heightPx)
                         },
@@ -522,6 +556,8 @@ open class DocumentationPopup {
             signatures = sigList,
             activeSignatureIndex = activeSignatureIndex,
             activeParameterIndex = activeParameterIndex.coerceAtLeast(0),
+            hoverOverloads = activeHoverOverloads,
+            activeHoverOverloadIndex = activeHoverOverloadIndex,
             headerText = lastHeaderText,
             paramDocName = paramDocName,
             paramDocText = paramDocText,

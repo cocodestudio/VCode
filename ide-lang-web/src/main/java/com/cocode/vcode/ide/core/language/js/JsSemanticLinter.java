@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.language.js;
 
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.SyntaxMessageFormatter;
 import com.cocode.vcode.ide.core.diagnostic.UndeclaredVariableRule;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
@@ -67,7 +68,9 @@ public class JsSemanticLinter {
                 int line = LinterUtils.getLine(text, start);
                 int col = LinterUtils.getColumn(text, start);
                 String msg = tree.nodeName[i];
-                if (msg == null || msg.isEmpty()) msg = "JavaScript syntax error";
+                if (msg == null || msg.isEmpty() || "Syntax error".equalsIgnoreCase(msg.trim())) {
+                    msg = SyntaxMessageFormatter.formatFromOffsets("javascript", text, start, end);
+                }
                 problems.add(new Problem(file, line, col, len, msg, Problem.Severity.ERROR, ProblemCode.SYNTAX_ERROR));
             }
         }
@@ -593,11 +596,125 @@ public class JsSemanticLinter {
         return name != null && name.contains("=");
     }
 
+    private static boolean hasErrorInsideRange(JsSyntaxTree tree, int start, int end) {
+        for (int k = 1; k < tree.nodeCount; k++) {
+            if (tree.nodeType[k] == JsSyntaxTree.N_ERROR) {
+                int es = tree.nodeStart[k];
+                if (es >= start && es <= end) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSpreadArgNode(JsSyntaxTree tree, int argNode, String text) {
+        if ((tree.nodeExtra[argNode] & JsSyntaxTree.FLAG_REST) != 0) return true;
+        if (text != null) {
+            int s = Math.max(0, tree.nodeStart[argNode]);
+            while (s < text.length() && Character.isWhitespace(text.charAt(s))) s++;
+            if (s + 2 < text.length() && text.charAt(s) == '.' && text.charAt(s + 1) == '.' && text.charAt(s + 2) == '.') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void checkArity(File file, String text, TokenStream mask, WorkspaceIndex index, ScopeTree scopeTree, JsSyntaxTree tree, List<Problem> problems) {
+        String currentUri = file != null ? file.getAbsolutePath() : "";
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == JsSyntaxTree.N_CALL_EXPR) {
                 String identifier = tree.nodeName[i];
                 if (identifier == null) continue;
+
+                int callStart = tree.nodeStart[i];
+                int callEnd = tree.nodeEnd[i];
+                if (text != null && callEnd > callStart && callEnd <= text.length()) {
+                    int lastCharIdx = callEnd - 1;
+                    while (lastCharIdx > callStart && Character.isWhitespace(text.charAt(lastCharIdx))) {
+                        lastCharIdx--;
+                    }
+                    if (text.charAt(lastCharIdx) != ')') continue;
+                }
+                if (hasErrorInsideRange(tree, callStart, callEnd)) continue;
+
+                int actualArgs = 0;
+                boolean hasSpreadArg = false;
+                int argChild = tree.nodeChild[i];
+                int argCountLoop = 0;
+                while (argChild > 0 && argChild < tree.nodeCount && ++argCountLoop <= tree.nodeCount) {
+                    if (tree.nodeType[argChild] == JsSyntaxTree.N_PARAM) {
+                        actualArgs++;
+                        if (isSpreadArgNode(tree, argChild, text)) {
+                            hasSpreadArg = true;
+                        }
+                    }
+                    argChild = tree.nodeSibling[argChild];
+                }
+
+                OverloadResolver.ResolvedOverloadSet overloadSet = OverloadResolver.resolveCallOverloads(
+                        identifier, callStart, file, currentUri, text, tree, scopeTree, index);
+                if (overloadSet != null && !overloadSet.getOverloads().isEmpty()) {
+                    List<OverloadResolver.OverloadDecl> overloads = overloadSet.getOverloads();
+                    boolean anyAccepted = false;
+                    int minAcrossAll = Integer.MAX_VALUE;
+                    for (OverloadResolver.OverloadDecl ov : overloads) {
+                        if (ov.getMinArgs() < minAcrossAll) minAcrossAll = ov.getMinArgs();
+                        if (ov.acceptsArgCount(actualArgs, hasSpreadArg)) {
+                            anyAccepted = true;
+                            break;
+                        }
+                    }
+                    if (anyAccepted) continue;
+
+                    int line = LinterUtils.getLine(text, callStart);
+                    int col = LinterUtils.getColumn(text, callStart);
+                    if (overloads.size() == 1) {
+                        OverloadResolver.OverloadDecl ov = overloads.get(0);
+                        int ovMin = ov.getMinArgs();
+                        int ovMax = ov.getMaxArgs();
+                        boolean ovVar = ov.isVariadic();
+                        if (!hasSpreadArg && actualArgs < ovMin) {
+                            String expectedStr = (ovMin == ovMax && !ovVar) ? String.valueOf(ovMax) : "at least " + ovMin;
+                            List<String> runtimeNames = new ArrayList<>();
+                            for (OverloadResolver.ParamSpec ps : ov.getParams()) {
+                                if (!ps.isThisParam() && !ps.isRest()) runtimeNames.add(ps.getName());
+                            }
+                            String namesPart = "";
+                            if (!runtimeNames.isEmpty() && actualArgs < runtimeNames.size()) {
+                                StringBuilder sb = new StringBuilder(" (missing: ");
+                                for (int pIdx = actualArgs; pIdx < runtimeNames.size(); pIdx++) {
+                                    if (pIdx > actualArgs) sb.append(", ");
+                                    sb.append(runtimeNames.get(pIdx));
+                                }
+                                sb.append(")");
+                                namesPart = sb.toString();
+                            }
+                            problems.add(new Problem(file, line, col, identifier.length(),
+                                    "Too few arguments: '" + identifier + "' expects " + expectedStr + " argument(s), but got " + actualArgs + namesPart,
+                                    Problem.Severity.WARNING,
+                                    ProblemCode.JS_TOO_FEW_ARGUMENTS));
+                        } else if (!ovVar && actualArgs > ovMax) {
+                            problems.add(new Problem(file, line, col, identifier.length(),
+                                    "Too many arguments: '" + identifier + "' expects " + ovMax + " argument(s), but got " + actualArgs,
+                                    Problem.Severity.WARNING,
+                                    ProblemCode.JS_TOO_MANY_ARGUMENTS));
+                        }
+                    } else {
+                        java.util.Set<String> validCounts = new java.util.LinkedHashSet<>();
+                        for (OverloadResolver.OverloadDecl ov : overloads) {
+                            if (ov.isVariadic()) validCounts.add(ov.getMinArgs() + "+");
+                            else if (ov.getMinArgs() == ov.getMaxArgs()) validCounts.add(String.valueOf(ov.getMinArgs()));
+                            else validCounts.add(ov.getMinArgs() + "-" + ov.getMaxArgs());
+                        }
+                        ProblemCode pCode = (!hasSpreadArg && actualArgs < minAcrossAll)
+                                ? ProblemCode.JS_TOO_FEW_ARGUMENTS
+                                : ProblemCode.JS_TOO_MANY_ARGUMENTS;
+                        problems.add(new Problem(file, line, col, identifier.length(),
+                                "No overload of '" + identifier + "' expects " + actualArgs + " argument(s) (valid: " + String.join(" or ", validCounts) + ")",
+                                Problem.Severity.WARNING,
+                                pCode));
+                    }
+                    continue;
+                }
 
                 String baseIdentifier = identifier;
                 int dotIdx = identifier.lastIndexOf('.');
@@ -898,17 +1015,7 @@ public class JsSemanticLinter {
                     }
                 }
 
-                int actualArgs = 0;
-                int child = tree.nodeChild[i];
-                int argLoop = 0;
-                while (child > 0 && child < tree.nodeCount && ++argLoop <= tree.nodeCount) {
-                    if (tree.nodeType[child] == JsSyntaxTree.N_PARAM) {
-                        actualArgs++;
-                    }
-                    child = tree.nodeSibling[child];
-                }
-
-                if (actualArgs < minParams) {
+                if (!hasSpreadArg && actualArgs < minParams) {
                     int line = LinterUtils.getLine(text, tree.nodeStart[i]);
                     int col = LinterUtils.getColumn(text, tree.nodeStart[i]);
                     String expectedStr = (minParams == totalParams) ? String.valueOf(totalParams) : "at least " + minParams;
@@ -1382,7 +1489,7 @@ public class JsSemanticLinter {
                     int line = LinterUtils.getLine(text, tree.nodeStart[i]);
                     int col = LinterUtils.getColumn(text, tree.nodeStart[i]);
                     problems.add(new Problem(file, line, col, tree.nodeName[i].length(),
-                            "Unexpected console statement",
+                            "Unexpected '" + tree.nodeName[i] + "()' statement",
                             Problem.Severity.INFO,
                             ProblemCode.JS_CONSOLE_STATEMENT));
                 }
@@ -1418,7 +1525,7 @@ public class JsSemanticLinter {
                     if ("0".equals(numStr)) {
                         int line = LinterUtils.getLine(text, opStart);
                         int col = LinterUtils.getColumn(text, opStart);
-                        problems.add(new Problem(file, line, col, 1, "Division by zero", Problem.Severity.WARNING, ProblemCode.JS_DIVISION_BY_ZERO));
+                        problems.add(new Problem(file, line, col, 1, "Division by zero produces Infinity or NaN", Problem.Severity.WARNING, ProblemCode.JS_DIVISION_BY_ZERO));
                     }
                 }
             }

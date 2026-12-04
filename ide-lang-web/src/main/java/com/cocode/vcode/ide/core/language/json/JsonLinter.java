@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.language.json;
 
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.SyntaxMessageFormatter;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.model.Problem;
 
@@ -93,7 +94,9 @@ public class JsonLinter {
                 int col = LinterUtils.getColumn(text, start);
 
                 String msg = tree.nodeName[i];
-                if (msg == null || msg.isEmpty()) msg = "Syntax error";
+                if (msg == null || msg.isEmpty() || msg.startsWith("Syntax error")) {
+                    msg = SyntaxMessageFormatter.formatFromOffsets("json", text, start, end);
+                }
 
                 ProblemCode code = ProblemCode.JSON_SYNTAX_ERROR;
                 if (msg.contains("Multiple root values")) {

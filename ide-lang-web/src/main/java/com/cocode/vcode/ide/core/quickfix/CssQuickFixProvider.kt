@@ -62,6 +62,102 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
                         )
                     )
                 }
+            } else if ((code == "CSS_IMPORTANT_USAGE" || (diag.message ?: "").contains("!important")) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+                val lineEnd = text.indexOf('\n', startOff).let { if (it < 0) text.length else it }
+                val impIdx = text.indexOf("!important", maxOf(lineStart, startOff - 10))
+                val impRange = if (impIdx in lineStart until lineEnd) {
+                    val delStart = if (impIdx > lineStart && text[impIdx - 1] == ' ') impIdx - 1 else impIdx
+                    snapshot.toRange(delStart, impIdx + "!important".length)
+                } else if (startOff in 0 until endOff && endOff <= text.length && text.substring(startOff, endOff).contains("!important")) {
+                    diag.range
+                } else {
+                    null
+                }
+                if (impRange != null) {
+                    actions.add(
+                        CodeAction(
+                            "Remove '!important'",
+                            CodeActionKind.QUICKFIX,
+                            listOf(diag),
+                            true,
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(impRange, "")))),
+                            null,
+                            null
+                        )
+                    )
+                }
+            } else if ((code == "CSS_DUPLICATE_PROPERTY" || code == "CSS_VAR_UNUSED" ||
+                    (diag.message ?: "").contains("Duplicate property") ||
+                    (diag.message ?: "").contains("Unused CSS custom property")) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0..endOff && endOff <= text.length) {
+                    val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+                    val lineEnd = text.indexOf('\n', endOff).let { if (it < 0) text.length else it + 1 }
+                    val title = if (code == "CSS_VAR_UNUSED" || (diag.message ?: "").contains("Unused CSS custom property")) {
+                        "Remove unused CSS variable"
+                    } else {
+                        "Remove duplicate property"
+                    }
+                    actions.add(
+                        CodeAction(
+                            title,
+                            CodeActionKind.QUICKFIX,
+                            listOf(diag),
+                            true,
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(lineStart, lineEnd), "")))),
+                            null,
+                            null
+                        )
+                    )
+                }
+            } else if ((code == "CSS_MEDIA_PX_UNIT" || ((diag.message ?: "").contains("@media") && (diag.message ?: "").contains("px"))) &&
+                diag.range != null
+            ) {
+                val startOff = snapshot.toOffset(diag.range.start)
+                val endOff = snapshot.toOffset(diag.range.end)
+                if (startOff in 0 until endOff && endOff <= text.length) {
+                    val slice = text.substring(startOff, endOff)
+                    val m = PAT_PX_UNIT.matcher(slice)
+                    if (m.find()) {
+                        val pxVal = m.group(1)?.toDoubleOrNull()
+                        if (pxVal != null) {
+                            val remVal = pxVal / 16.0
+                            val remStr = formatMediaVal(remVal) + "rem"
+                            val emStr = formatMediaVal(remVal) + "em"
+                            val pxRange = snapshot.toRange(startOff + m.start(), startOff + m.end())
+                            actions.add(
+                                CodeAction(
+                                    "Convert breakpoint to '$remStr'",
+                                    CodeActionKind.QUICKFIX,
+                                    listOf(diag),
+                                    true,
+                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(pxRange, remStr)))),
+                                    null,
+                                    null
+                                )
+                            )
+                            actions.add(
+                                CodeAction(
+                                    "Convert breakpoint to '$emStr'",
+                                    CodeActionKind.QUICKFIX,
+                                    listOf(diag),
+                                    true,
+                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(pxRange, emStr)))),
+                                    null,
+                                    null
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -165,19 +165,30 @@ fun DocumentationPopupContent(
                         val headerAnnotated = remember(state.headerText, colors) {
                             DeclarationSyntaxHighlighter.highlightDeclaration(state.headerText, colors)
                         }
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(colors.popupCodeCardBackground)
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = headerAnnotated,
+                                modifier = Modifier.weight(1f, fill = false),
                                 color = colors.popupTextPrimary,
                                 fontFamily = typography.codeFontFamily,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp
                             )
+
+                            if (state.hoverOverloads.size > 1) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OverloadCyclePill(
+                                    activeIndex = state.activeHoverOverloadIndex,
+                                    totalCount = state.hoverOverloads.size,
+                                    onCycleOverload = onCycleOverload
+                                )
+                            }
                         }
                     }
 

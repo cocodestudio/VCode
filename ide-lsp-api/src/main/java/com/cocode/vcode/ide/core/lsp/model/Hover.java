@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.core.lsp.model;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -12,10 +14,19 @@ public final class Hover {
 
     public final MarkupContent contents;
     public final LspRange range;
+    @NonNull
+    public final List<MarkupContent> overloadContents;
 
     public Hover(MarkupContent contents, LspRange range) {
+        this(contents, range, Collections.emptyList());
+    }
+
+    public Hover(MarkupContent contents, LspRange range, @Nullable List<MarkupContent> overloadContents) {
         this.contents = contents;
         this.range = range;
+        this.overloadContents = overloadContents != null
+                ? Collections.unmodifiableList(new java.util.ArrayList<>(overloadContents))
+                : Collections.emptyList();
     }
 
     public Hover(MarkupContent contents) {
@@ -45,6 +56,15 @@ public final class Hover {
     @NonNull
     public String getMarkdownContent() {
         return contents != null && contents.value != null ? contents.value : "";
+    }
+
+    @NonNull
+    public List<MarkupContent> getOverloadContents() {
+        return overloadContents;
+    }
+
+    public boolean hasMultipleOverloads() {
+        return overloadContents.size() > 1;
     }
 
     @NonNull

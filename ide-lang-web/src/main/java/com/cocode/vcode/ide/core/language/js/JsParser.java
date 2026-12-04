@@ -3400,6 +3400,52 @@ public class JsParser {
 
                 int nextAfterChain = skipWhitespaceAndComments(stream, curr);
 
+                // Allow optional call `fn?.(args)` and generic call `fn<T>(args)`
+                if (nextAfterChain < stream.length && stream.types[nextAfterChain] == TokenStream.TK_PUNCT
+                        && source.charAt(stream.tokenStart[nextAfterChain]) == '?'
+                        && stream.tokenStart[nextAfterChain] + 1 < source.length()
+                        && source.charAt(stream.tokenStart[nextAfterChain] + 1) == '.') {
+                    int afterOpt = skipWhitespaceAndComments(stream, skipToken(stream, nextAfterChain));
+                    if (afterOpt < stream.length && stream.types[afterOpt] == TokenStream.TK_PUNCT
+                            && source.charAt(stream.tokenStart[afterOpt]) == '(') {
+                        nextAfterChain = afterOpt;
+                    }
+                } else if (nextAfterChain < stream.length && stream.types[nextAfterChain] == TokenStream.TK_OPERATOR
+                        && source.charAt(stream.tokenStart[nextAfterChain]) == '<') {
+                    int gIdx = nextAfterChain;
+                    int gDepth = 0;
+                    boolean validGeneric = false;
+                    while (gIdx < stream.length) {
+                        byte gt = stream.types[gIdx];
+                        if (gt == TokenStream.TK_PUNCT) {
+                            char gc = source.charAt(stream.tokenStart[gIdx]);
+                            if (gc == ';' || gc == '{' || gc == '}') break;
+                        }
+                        if (gt == TokenStream.TK_OPERATOR) {
+                            int gStart = stream.tokenStart[gIdx];
+                            int gEnd = (gIdx + 1 < stream.length) ? stream.tokenStart[gIdx + 1] : source.length();
+                            for (int k = gStart; k < gEnd && k < source.length(); k++) {
+                                char gc = source.charAt(k);
+                                if (gc == '<') gDepth++;
+                                else if (gc == '>') gDepth--;
+                            }
+                            if (gDepth <= 0) {
+                                int afterGt = skipWhitespaceAndComments(stream, skipToken(stream, gIdx));
+                                if (afterGt < stream.length && stream.types[afterGt] == TokenStream.TK_PUNCT
+                                        && source.charAt(stream.tokenStart[afterGt]) == '(') {
+                                    nextAfterChain = afterGt;
+                                    validGeneric = true;
+                                }
+                                break;
+                            }
+                        }
+                        gIdx = skipToken(stream, gIdx);
+                    }
+                    if (!validGeneric) {
+                        nextAfterChain = skipWhitespaceAndComments(stream, curr);
+                    }
+                }
+
                 if (nextAfterChain < stream.length && stream.types[nextAfterChain] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[nextAfterChain]) == '(') {
 
                     int callNode = tree.addNode(JsSyntaxTree.N_CALL_EXPR, stream.tokenStart[startId], 0, parent, name);
@@ -3583,7 +3629,15 @@ public class JsParser {
             }
 
 
-            int paramNode = tree.addNode(JsSyntaxTree.N_PARAM, stream.tokenStart[i], 0, callNode, null);
+            int argStartOff = stream.tokenStart[i];
+            boolean isSpreadArg = argStartOff + 2 < source.length()
+                    && source.charAt(argStartOff) == '.'
+                    && source.charAt(argStartOff + 1) == '.'
+                    && source.charAt(argStartOff + 2) == '.';
+            int paramNode = tree.addNode(JsSyntaxTree.N_PARAM, argStartOff, 0, callNode, null);
+            if (isSpreadArg) {
+                tree.nodeExtra[paramNode] |= JsSyntaxTree.FLAG_REST;
+            }
 
             i = parseExpressionTokens(source, stream, tree, i, paramNode, STOP_PARAM);
 

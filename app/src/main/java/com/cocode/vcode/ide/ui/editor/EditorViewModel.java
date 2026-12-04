@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel;
 
 import com.cocode.vcode.ide.core.console.ConsoleLogEntry;
 import com.cocode.vcode.ide.core.console.LiveConsoleManager;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -32,6 +33,7 @@ import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -192,11 +194,78 @@ public class EditorViewModel extends ViewModel {
         fileActions.initProject(root, this);
     }
 
+    public static String normalizePathKey(@Nullable String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) return "";
+        String normalized = DiagnosticCollector.normalizeUriKey(rawPath);
+        String candidate = (normalized != null && !normalized.isEmpty()) ? normalized : rawPath;
+        String resolved;
+        try {
+            resolved = new File(candidate).getCanonicalPath();
+        } catch (Throwable ignored) {
+            resolved = new File(candidate).getAbsolutePath();
+        }
+        String unix = resolved.replace('\\', '/');
+        if (unix.length() >= 2 && Character.isLetter(unix.charAt(0)) && unix.charAt(1) == ':') {
+            unix = unix.substring(2);
+        }
+        if (unix.equals("/sdcard")) {
+            return "/storage/emulated/0";
+        }
+        if (unix.startsWith("/sdcard/")) {
+            return "/storage/emulated/0/" + unix.substring("/sdcard/".length());
+        }
+        return unix;
+    }
+
+    public static String normalizeFileKey(@Nullable File file) {
+        if (file == null) return "";
+        try {
+            return normalizePathKey(file.getCanonicalPath());
+        } catch (Throwable ignored) {
+            return normalizePathKey(file.getAbsolutePath());
+        }
+    }
+
+    public List<Problem> getProblemsForFile(@Nullable File file) {
+        if (file == null) return Collections.emptyList();
+        List<Problem> list = fileProblemsMap.get(normalizeFileKey(file));
+        return list != null ? new ArrayList<>(list) : Collections.emptyList();
+    }
+
     public void reportProblems(File file, List<Problem> problems) {
         if (file == null) return;
-        String path = file.getAbsolutePath();
-        if (problems == null || problems.isEmpty()) fileProblemsMap.remove(path);
-        else fileProblemsMap.put(path, problems);
+        String path = normalizeFileKey(file);
+        if (problems == null || problems.isEmpty()) {
+            fileProblemsMap.remove(path);
+        } else {
+            List<Problem> normalizedList = new ArrayList<>(problems.size());
+            for (Problem p : problems) {
+                if (p == null) continue;
+                if (p.getFile() == null) {
+                    Problem copy = new Problem(
+                            file,
+                            p.getLine(),
+                            p.getColumn(),
+                            p.getLength(),
+                            p.getMessage(),
+                            p.getSeverity(),
+                            p.getCode(),
+                            p.getSource(),
+                            p.getData(),
+                            p.isUnnecessary(),
+                            p.isDeprecated()
+                    );
+                    if (p.getCustomQuickFixes() != null) {
+                        copy.setCustomQuickFixes(p.getCustomQuickFixes());
+                    }
+                    normalizedList.add(copy);
+                } else {
+                    normalizedList.add(p);
+                }
+            }
+            if (normalizedList.isEmpty()) fileProblemsMap.remove(path);
+            else fileProblemsMap.put(path, normalizedList);
+        }
 
         List<Problem> allProblems = new ArrayList<>();
         for (List<Problem> list : fileProblemsMap.values()) allProblems.addAll(list);
@@ -205,7 +274,7 @@ public class EditorViewModel extends ViewModel {
         List<EditorFile> files = openFilesLiveData.getValue();
         Integer activeIdx = activeTabIndexLiveData.getValue();
         if (files != null && activeIdx != null && activeIdx >= 0 && activeIdx < files.size()) {
-            if (files.get(activeIdx).getFile().getAbsolutePath().equals(path)) {
+            if (normalizeFileKey(files.get(activeIdx).getFile()).equals(path)) {
                 recalculateActiveDiagnostics(path);
             }
         }
@@ -213,8 +282,8 @@ public class EditorViewModel extends ViewModel {
 
     public void removeProblem(Problem problem) {
         if (problem == null) return;
-        String path = problem.getFile() != null ? problem.getFile().getAbsolutePath() : null;
-        if (path != null) {
+        String path = problem.getFile() != null ? normalizeFileKey(problem.getFile()) : null;
+        if (path != null && !path.isEmpty()) {
             if (removeProblemFromPath(path, problem)) publishUpdatedProblems(path);
         } else {
             for (String key : new ArrayList<>(fileProblemsMap.keySet())) {
@@ -260,7 +329,8 @@ public class EditorViewModel extends ViewModel {
 
     private void recalculateActiveDiagnostics(String path) {
         ExecutorProvider.getInstance().getMainHandler().removeCallbacks(diagnosticWatchdogRunnable);
-        List<Problem> problems = fileProblemsMap.get(path);
+        String key = normalizePathKey(path);
+        List<Problem> problems = fileProblemsMap.get(key);
         int[] counts = new int[]{0, 0, 0};
         if (problems != null) {
             for (Problem p : problems) {
@@ -277,7 +347,7 @@ public class EditorViewModel extends ViewModel {
         List<EditorFile> openFiles = openFilesLiveData.getValue();
         Integer activeIdx = activeTabIndexLiveData.getValue();
         if (openFiles != null && activeIdx != null && activeIdx >= 0 && activeIdx < openFiles.size()) {
-            if (openFiles.get(activeIdx).getFile().getAbsolutePath().equals(file.getAbsolutePath())) {
+            if (normalizeFileKey(openFiles.get(activeIdx).getFile()).equals(normalizeFileKey(file))) {
                 activeFileDiagnostics.postValue(null);
                 ExecutorProvider.getInstance().getMainHandler().removeCallbacks(diagnosticWatchdogRunnable);
                 ExecutorProvider.getInstance().getMainHandler().postDelayed(diagnosticWatchdogRunnable, 4000L);

@@ -16,6 +16,7 @@ import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
+import com.cocode.vcode.ide.core.language.js.OverloadResolver;
 import com.cocode.vcode.ide.core.language.js.JsFormatter;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsLinter;
@@ -1135,6 +1136,13 @@ public final class JsLspServer implements LspServer {
                                 if (cross != null) return cross;
                             }
                         } else {
+                            WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
+                            File curFile = (uri != null && !uri.isEmpty()) ? new File(uri) : null;
+                            OverloadResolver.ResolvedOverloadSet localOverloads = OverloadResolver.resolveCallOverloads(
+                                    word, offset, curFile, uri != null ? uri : "", text, tree, null, pIndex);
+                            if (localOverloads != null && localOverloads.getOverloads().size() > 1) {
+                                return buildMultiOverloadHover(doc, s, e, localOverloads, langId);
+                            }
                             Hover local = buildHoverInfoFromNode(doc, s, e, localPr, i, word);
                             if (local != null) return local;
                         }
@@ -1232,6 +1240,11 @@ public final class JsLspServer implements LspServer {
                         }
                         ParseResult targetPr = getTargetParseResult(pIndex, loc.uri);
                         if (targetPr != null && targetPr.tree != null) {
+                            OverloadResolver.ResolvedOverloadSet crossSet = OverloadResolver.resolveCallOverloads(
+                                    word, 0, new File(loc.uri), loc.uri, targetPr.source, targetPr.tree, targetPr.scopeTree, pIndex);
+                            if (crossSet != null && crossSet.getOverloads().size() > 1) {
+                                return buildMultiOverloadHover(doc, s, e, crossSet, langId);
+                            }
                             int targetNode = findSymbolNodeInTarget(targetPr.tree, word);
                             if (targetNode > 0) {
                                 Hover hInfo = buildHoverInfoFromNode(doc, s, e, targetPr, targetNode, word);
@@ -1268,6 +1281,33 @@ public final class JsLspServer implements LspServer {
         return null;
     }
 
+    private Hover buildMultiOverloadHover(
+            TextSnapshot doc,
+            int s,
+            int e,
+            OverloadResolver.ResolvedOverloadSet overloadSet,
+            String langId) {
+        List<MarkupContent> cards = new ArrayList<>();
+        String fileSuffix = "";
+        if (overloadSet.isCrossFile() && !overloadSet.getTargetUri().isEmpty()) {
+            fileSuffix = "\n\n*Defined in `" + new File(overloadSet.getTargetUri()).getName() + "`*";
+        }
+        for (OverloadResolver.OverloadDecl ov : overloadSet.getOverloads()) {
+            StringBuilder md = new StringBuilder();
+            md.append("```").append(langId).append('\n')
+                    .append(ov.getSignatureLabel())
+                    .append("\n```");
+            if (ov.getDocInfo() != null && ov.getDocInfo().description != null && !ov.getDocInfo().description.isEmpty()) {
+                md.append("\n\n").append(ov.getDocInfo().description);
+            }
+            if (!fileSuffix.isEmpty()) {
+                md.append(fileSuffix);
+            }
+            cards.add(MarkupContent.markdown(md.toString()));
+        }
+        return new Hover(cards.get(0), doc.toRange(s, e), cards);
+    }
+
     private Hover resolveCrossFileHover(
             TextSnapshot doc, int s, int e, String modPath, String expName, String displayName) {
         if (doc == null || modPath == null || modPath.isEmpty()) return null;
@@ -1275,10 +1315,17 @@ public final class JsLspServer implements LspServer {
             String md = "```javascript\nnamespace " + displayName + "\n```\n\nModule `" + modPath + "`";
             return new Hover(MarkupContent.markdown(md), doc.toRange(s, e));
         }
+        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
+        String langId = !doc.getLanguageId().isEmpty() ? doc.getLanguageId() : "javascript";
+        OverloadResolver.ResolvedOverloadSet crossOverloads = OverloadResolver.resolveModuleExportOverloads(
+                expName, doc.getUri(), modPath, null, pIndex, new java.util.HashSet<>(), 0);
+        if (crossOverloads != null && crossOverloads.getOverloads().size() > 1) {
+            return buildMultiOverloadHover(doc, s, e, crossOverloads, langId);
+        }
+
         LspLocation targetLoc = ModuleResolver.resolveModulePath(doc.getUri(), modPath);
         if (targetLoc == null || targetLoc.uri == null) return null;
 
-        WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
         ParseResult targetPr = getTargetParseResult(pIndex, targetLoc.uri);
         if (targetPr != null && targetPr.tree != null && targetPr.source != null) {
             int targetNode = findSymbolNodeInTarget(targetPr.tree, expName);

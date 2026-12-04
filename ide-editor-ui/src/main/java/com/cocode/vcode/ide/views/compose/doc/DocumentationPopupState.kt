@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.views.compose.doc
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cocode.vcode.ide.core.lsp.model.MarkupContent
 import com.cocode.vcode.ide.core.lsp.model.SignatureInformation
 import com.cocode.vcode.ide.views.DocumentationPopup
 
@@ -15,6 +16,8 @@ data class DocumentationPopupState(
     val signatures: List<SignatureInformation> = emptyList(),
     val activeSignatureIndex: Int = 0,
     val activeParameterIndex: Int = 0,
+    val hoverOverloads: List<MarkupContent> = emptyList(),
+    val activeHoverOverloadIndex: Int = 0,
     val headerText: String = "",
     val paramDocName: String = "",
     val paramDocText: String = "",

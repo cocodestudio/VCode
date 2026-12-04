@@ -56,6 +56,7 @@ public class UnreachableCodeRule implements DiagnosticRule {
 
             if (tree.nodeType[i] == JsSyntaxTree.N_BLOCK) {
                 boolean terminated = false;
+                String terminatingKeyword = "terminating statement";
                 int child = tree.nodeChild[i];
                 int guard = 0;
                 while (child > 0 && child < tree.nodeCount && ++guard <= tree.nodeCount) {
@@ -79,12 +80,20 @@ public class UnreachableCodeRule implements DiagnosticRule {
                                 DiagnosticSeverity.WARNING,
                                 "JS_UNREACHABLE_CODE",
                                 "javascript",
-                                "Unreachable code",
+                                "Unreachable code after '" + terminatingKeyword + "'",
                                 null,
                                 data
                         ));
                     } else if (isTerminatingStatement(text, tree, child)) {
                         terminated = true;
+                        int s = Math.max(0, Math.min(tree.nodeStart[child], text.length()));
+                        int e = Math.max(s, Math.min(tree.nodeEnd[child], text.length()));
+                        String stmt = text.substring(s, e).trim();
+                        if (stmt.startsWith("return")) terminatingKeyword = "return";
+                        else if (stmt.startsWith("throw")) terminatingKeyword = "throw";
+                        else if (stmt.startsWith("break")) terminatingKeyword = "break";
+                        else if (stmt.startsWith("continue")) terminatingKeyword = "continue";
+                        else terminatingKeyword = "terminating statement";
                     }
 
                     child = tree.nodeSibling[child];

@@ -813,7 +813,7 @@ public final class TsLspServer implements LspServer {
                         }
                     } else if (t == JsSyntaxTree.N_VAR_DECL || t == JsSyntaxTree.N_PARAM) {
                         String ann = tree.nodeTypeAnn[i];
-                        if (ann != null && !ann.isEmpty() && name != null) {
+                        if (ann != null && !ann.isEmpty() && !ann.startsWith("@") && name != null) {
                             String displayType = JsTypeInference.toDisplayType(ann);
                             return new Hover(
                                     MarkupContent.markdown("```typescript\n(variable) " + name + ": " + displayType + "\n```"),
