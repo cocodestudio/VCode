@@ -271,10 +271,10 @@ final class WorkspaceDialogRouter {
         }
 
         Problem target = nextErrorAfter != null ? nextErrorAfter
-                : nextWarningAfter != null ? nextWarningAfter
-                : nextAnyAfter != null ? nextAnyAfter
                 : firstErrorWrap != null ? firstErrorWrap
+                : nextWarningAfter != null ? nextWarningAfter
                 : firstWarningWrap != null ? firstWarningWrap
+                : nextAnyAfter != null ? nextAnyAfter
                 : firstAnyWrap;
         if (target != null) {
             callbacks.jumpToPosition(target.getFile(), target.getLine(), target.getColumn());

@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.language.js
 
+import com.cocode.vcode.ide.core.diagnostic.util.TokenStream
 import com.cocode.vcode.ide.core.lsp.index.FileExports
 import com.cocode.vcode.ide.core.lsp.index.FileImports
 import com.cocode.vcode.ide.core.lsp.index.ImportEdge
@@ -313,8 +314,19 @@ object JsCrossFileGraphExtractor {
         // 7. Classic <script> globals (only when file has no ES module syntax or CommonJS exports)
         val isModule = namedExports.isNotEmpty() || hasDefaultExport || reExports.isNotEmpty() ||
             importEdges.isNotEmpty() || commonJsExports.isNotEmpty()
-        val classicGlobals = if (!isModule && tree != null) {
-            collectTopLevelDeclarations(tree)
+        val classicTokens = if (!isModule) JsLexer.tokenize(text) else null
+        val effectiveTree = if (!isModule) {
+            tree ?: JsParser.parseFull(text, classicTokens)
+        } else {
+            null
+        }
+        val classicGlobals = if (!isModule && effectiveTree != null) {
+            collectTopLevelDeclarations(effectiveTree)
+        } else {
+            emptySet()
+        }
+        val classicGlobalReferences = if (!isModule && classicTokens != null) {
+            collectIdentifierTokens(text, classicTokens)
         } else {
             emptySet()
         }
@@ -327,10 +339,33 @@ object JsCrossFileGraphExtractor {
                 defaultExportLocalName = defaultExportLocalName,
                 reExports = reExports,
                 commonJsExports = commonJsExports,
-                classicGlobals = classicGlobals
+                classicGlobals = classicGlobals,
+                classicGlobalReferences = classicGlobalReferences
             ),
             imports = FileImports(uri = uri, edges = importEdges)
         )
+    }
+
+    private fun collectIdentifierTokens(text: String, tokens: TokenStream): Set<String> {
+        val refs = HashSet<String>()
+        val len = minOf(text.length, tokens.length)
+        var i = 0
+        while (i < len) {
+            if (tokens.types[i] == TokenStream.TK_IDENTIFIER) {
+                val start = tokens.tokenStart[i].coerceIn(0, len)
+                var end = i + 1
+                while (end < len && tokens.types[end] == TokenStream.TK_IDENTIFIER && tokens.tokenStart[end] == start) {
+                    end++
+                }
+                if (end > start) {
+                    refs.add(text.substring(start, end))
+                }
+                i = end
+            } else {
+                i++
+            }
+        }
+        return refs
     }
 
     private fun collectTopLevelDeclarations(tree: JsSyntaxTree): Set<String> {

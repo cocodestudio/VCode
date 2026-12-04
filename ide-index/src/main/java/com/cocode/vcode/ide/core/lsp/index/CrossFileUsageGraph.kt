@@ -101,10 +101,10 @@ class CrossFileUsageGraph {
         synchronized(lock) {
             val originExports = exportsByUri[canonOrigin]
             if (originExports != null && originExports.classicGlobals.contains(sym)) {
-                val hasSiblingClassic = exportsByUri.any { (otherUri, otherExp) ->
-                    otherUri != canonOrigin && otherExp.classicGlobals.isNotEmpty()
+                val hasSiblingRef = exportsByUri.any { (otherUri, otherExp) ->
+                    otherUri != canonOrigin && otherExp.classicGlobalReferences.contains(sym)
                 }
-                if (hasSiblingClassic) return true
+                if (hasSiblingRef) return true
             }
 
             return isConsumedRecursiveLocked(
@@ -113,6 +113,16 @@ class CrossFileUsageGraph {
                 isDefault = isDefault,
                 visited = HashSet()
             )
+        }
+    }
+
+    fun isClassicGlobalReferencedExternally(originUri: String?, symbolName: String?): Boolean {
+        val canonOrigin = canonicalize(originUri) ?: return false
+        val sym = symbolName?.takeIf { it.isNotBlank() } ?: return false
+        synchronized(lock) {
+            return exportsByUri.any { (otherUri, otherExp) ->
+                otherUri != canonOrigin && otherExp.classicGlobalReferences.contains(sym)
+            }
         }
     }
 

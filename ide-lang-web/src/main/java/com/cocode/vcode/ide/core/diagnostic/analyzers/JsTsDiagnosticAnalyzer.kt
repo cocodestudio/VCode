@@ -12,10 +12,12 @@ import com.cocode.vcode.ide.core.language.ts.TsLinter
 import com.cocode.vcode.ide.core.lsp.CancellationToken
 import com.cocode.vcode.ide.core.lsp.index.CrossFileUsageGraph
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticSeverity
 import com.cocode.vcode.ide.core.lsp.model.DiagnosticTag
 import com.cocode.vcode.ide.core.service.TextSnapshot
+import java.io.File
 import java.util.regex.Pattern
 
 /**
@@ -86,7 +88,10 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                             graphInfo.exports.defaultExportLocalName == varName
                         val isDefault = graphInfo.exports.defaultExportLocalName == varName
                         if (isExported && index != null &&
-                            index.isExportedSymbolConsumedExternally(hostUri, varName, isDefault)
+                            (index.isExportedSymbolConsumedExternally(hostUri, varName, isDefault) ||
+                                (graphInfo.exports.classicGlobals.contains(varName) &&
+                                    index is WorkspaceIndexService &&
+                                    index.crossFileUsageGraph.isClassicGlobalReferencedExternally(hostUri, varName)))
                         ) {
                             continue
                         }
@@ -97,6 +102,16 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                     tags = listOf(DiagnosticTag.UNNECESSARY)
                 } else if (p.code == ProblemCode.JS_CONSOLE_STATEMENT.name) {
                     severity = DiagnosticSeverity.INFORMATION
+                } else if ((p.code == ProblemCode.JS_UNDEFINED_VARIABLE.name || p.code == "JS_UNDEFINED_VARIABLE") &&
+                    data == null && index != null
+                ) {
+                    val sym = extractSingleQuotedSymbol(p.message)
+                    if (sym != null) {
+                        val suggested = resolveSuggestedModule(file, sym, index)
+                        if (suggested != null) {
+                            data = mapOf("missingSymbol" to sym, "suggestedModule" to suggested)
+                        }
+                    }
                 }
 
                 out.add(
@@ -279,12 +294,11 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                 graphInfo.exports.defaultExportLocalName == name
             val isDefault = graphInfo.exports.defaultExportLocalName == name
             if (isExported && index != null &&
-                index.isExportedSymbolConsumedExternally(hostUri, name, isDefault)
+                (index.isExportedSymbolConsumedExternally(hostUri, name, isDefault) ||
+                    (graphInfo.exports.classicGlobals.contains(name) &&
+                        index is WorkspaceIndexService &&
+                        index.crossFileUsageGraph.isClassicGlobalReferencedExternally(hostUri, name)))
             ) {
-                continue
-            }
-            if (isExported && snapshot.isEmbeddedVirtual && graphInfo.exports.classicGlobals.contains(name)) {
-                // Classic <script> globals inside HTML may be referenced by sibling <script> blocks
                 continue
             }
 
@@ -347,7 +361,35 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
         val tree = JsParser.parseFull(text, tokens) ?: return
         for (i in 1 until tree.nodeCount) {
             if (token != null && token.isCancelled) return
-            if (tree.nodeType[i] == JsSyntaxTree.N_OBJECT_LITERAL) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_BLOCK) {
+                var terminated = false
+                var child = tree.nodeChild[i]
+                var guard = 0
+                while (child in 1 until tree.nodeCount && ++guard <= tree.nodeCount) {
+                    val childType = tree.nodeType[child]
+                    if (terminated) {
+                        if (childType != JsSyntaxTree.N_FUNC_DECL) {
+                            val s = tree.nodeStart[child].coerceIn(0, text.length)
+                            val e = tree.nodeEnd[child].coerceIn(s, text.length)
+                            out.add(
+                                Diagnostic(
+                                    DiagnosticAnalyzerHelpers.toRange(text, s, e),
+                                    DiagnosticSeverity.WARNING,
+                                    "JS_UNREACHABLE_CODE",
+                                    sourceName,
+                                    "Unreachable code detected",
+                                    listOf(DiagnosticTag.UNNECESSARY),
+                                    mapOf("unreachable" to true)
+                                )
+                            )
+                            break
+                        }
+                    } else if (isTerminatingStatement(text, tree, child)) {
+                        terminated = true
+                    }
+                    child = tree.nodeSibling[child]
+                }
+            } else if (tree.nodeType[i] == JsSyntaxTree.N_OBJECT_LITERAL) {
                 val seenKeys = HashSet<String>()
                 var child = tree.nodeChild[i]
                 var guard = 0
@@ -371,6 +413,48 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                     child = tree.nodeSibling[child]
                 }
             }
+        }
+    }
+
+    private fun isTerminatingStatement(text: String, tree: JsSyntaxTree, nodeId: Int): Boolean {
+        var start = tree.nodeStart[nodeId].coerceIn(0, text.length)
+        val end = if (tree.nodeEnd[nodeId] > start) tree.nodeEnd[nodeId].coerceAtMost(text.length) else text.length
+        while (start < end && text[start].isWhitespace()) start++
+        val kw = listOf("return", "throw", "break", "continue").firstOrNull { text.startsWith(it, start) } ?: return false
+        val after = start + kw.length
+        return after >= text.length || (!text[after].isLetterOrDigit() && text[after] != '_' && text[after] != '$')
+    }
+
+    private fun extractSingleQuotedSymbol(message: String?): String? {
+        if (message.isNullOrEmpty()) return null
+        val q1 = message.indexOf('\'')
+        if (q1 < 0) return null
+        val q2 = message.indexOf('\'', q1 + 1)
+        if (q2 <= q1 + 1) return null
+        return message.substring(q1 + 1, q2).takeIf { isIdent(it) }
+    }
+
+    private fun resolveSuggestedModule(
+        currentFile: File,
+        symbol: String,
+        index: WorkspaceIndex
+    ): String? {
+        return try {
+            val defs = index.findDefinitions(symbol) ?: return null
+            if (defs.isEmpty()) return null
+            val fromPath = currentFile.absolutePath
+            val fromDir = currentFile.parentFile ?: return null
+            for (loc in defs) {
+                val targetUri = loc?.uri ?: continue
+                val cleanTarget = if (targetUri.startsWith("file://")) targetUri.substring(7) else targetUri
+                val targetFile = File(cleanTarget)
+                if (targetFile.absolutePath == fromPath) continue
+                val rel = fromDir.toPath().relativize(targetFile.toPath()).toString().replace('\\', '/')
+                return if (rel.startsWith(".")) rel else "./$rel"
+            }
+            null
+        } catch (_: Throwable) {
+            null
         }
     }
 

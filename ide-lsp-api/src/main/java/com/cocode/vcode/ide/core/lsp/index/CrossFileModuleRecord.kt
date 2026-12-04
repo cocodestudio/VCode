@@ -20,7 +20,8 @@ data class FileExports @JvmOverloads constructor(
     val defaultExportLocalName: String? = null,
     val reExports: List<ReExportEdge> = emptyList(),
     val commonJsExports: Set<String> = emptySet(),
-    val classicGlobals: Set<String> = emptySet()
+    val classicGlobals: Set<String> = emptySet(),
+    val classicGlobalReferences: Set<String> = emptySet()
 )
 
 /**
