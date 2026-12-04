@@ -33,6 +33,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /**
  * Keyboard accessory toolbar for inserting programming symbols
@@ -49,6 +50,7 @@ public class QuickSymbolBar extends LinearLayout {
     private WeakReference<CodeEditText> activeEditorRef;
     private final Runnable cursorChangeListener = this::checkQuickFixAvailable;
     private final Runnable diagnosticsChangeListener = this::checkQuickFixAvailable;
+    private IntConsumer quickFixCountListener;
 
     public QuickSymbolBar(@NonNull Context context) {
         this(context, null);
@@ -238,6 +240,10 @@ public class QuickSymbolBar extends LinearLayout {
         }
     }
 
+    public void setOnQuickFixCountListener(@Nullable IntConsumer listener) {
+        this.quickFixCountListener = listener;
+    }
+
     /**
      * Re-checks whether quick fixes are available at the editor's cursor position.
      */
@@ -245,18 +251,23 @@ public class QuickSymbolBar extends LinearLayout {
         CodeEditText editor = activeEditorRef != null ? activeEditorRef.get() : null;
         if (editor == null) {
             setQuickFixVisible(false);
+            if (quickFixCountListener != null) {
+                quickFixCountListener.accept(0);
+            }
             return;
         }
 
         List<Problem> problems = editor.getProblemsAtCursor();
-        boolean hasFix = false;
+        int fixCount = 0;
         for (Problem p : problems) {
             if (LspEditorBridge.hasCodeActionsForProblem(p, editor)) {
-                hasFix = true;
-                break;
+                fixCount++;
             }
         }
-        setQuickFixVisible(hasFix);
+        setQuickFixVisible(fixCount > 0);
+        if (quickFixCountListener != null) {
+            quickFixCountListener.accept(fixCount);
+        }
     }
 
     private void setQuickFixVisible(boolean visible) {

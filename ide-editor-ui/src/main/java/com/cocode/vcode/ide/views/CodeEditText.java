@@ -547,6 +547,7 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     }
     public void removeProblem(Problem problem) { configCoordinator.removeProblem(problem); }
     public List<Problem> getProblemsAtCursor() { return configCoordinator.getProblemsAtCursor(); }
+    public List<Problem> getProblems() { return new ArrayList<>(state.getDecorations().currentProblems); }
     public void setSearchDecorations(List<SearchResult> results, int activeIndex) {
         state.getDecorations().searchDecorations = results != null ? results : new ArrayList<>();
         state.getDecorations().searchActiveIndex = activeIndex;

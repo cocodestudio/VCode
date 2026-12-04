@@ -264,6 +264,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             if (activeIndex != null && activeIndex >= 0) viewModel.saveActiveFile();
         });
         binding.diagnosticBar.setOnClickListener(v -> dialogRouter.showProblemsSheet());
+        binding.diagnosticBar.setOnQuickFixClickListener(dialogRouter::triggerQuickFixAtCursor);
+        binding.diagnosticBar.setOnJumpToNextProblemListener(dialogRouter::jumpToNextProblem);
+        binding.quickSymbolBar.setOnQuickFixCountListener(binding.diagnosticBar::updateCursorQuickFixes);
         binding.btnOverflow.setOnClickListener(v -> dialogRouter.showOverflowMenu());
         binding.tabBar.setOnTabClickListener(viewerCoordinator::switchToTab);
         binding.tabBar.setOnTabCloseListener(index -> {

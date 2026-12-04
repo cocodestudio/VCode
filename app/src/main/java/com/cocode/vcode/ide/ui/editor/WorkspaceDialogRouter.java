@@ -201,22 +201,7 @@ final class WorkspaceDialogRouter {
                 callbacks.jumpToPosition(problem.getFile(), problem.getLine(), problem.getColumn());
                 CodeEditText editor = callbacks.getActiveCodeEditor();
                 if (editor == null) return;
-                List<CodeAction> fixes = QuickFixEngine.deduplicateActions(
-                        LspEditorBridge.getCodeActionsForProblem(problem, editor));
-                if (fixes.size() == 1) {
-                    applyQuickFixAction(fixes.get(0), problem, editor);
-                } else if (fixes.size() > 1) {
-                    View anchor = anchorView != null ? anchorView : binding.quickSymbolBar;
-                    CustomPopupMenu popup = new CustomPopupMenu(anchor.getContext(), anchor);
-                    popup.setTokenView(editor);
-                    popup.setCardBackgroundColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface));
-                    popup.setTextColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
-                    for (CodeAction fix : fixes) {
-                        popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_lightbulb, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning, fix.title,
-                                () -> applyQuickFixAction(fix, problem, editor));
-                    }
-                    popup.show();
-                }
+                showOrApplyQuickFixes(problem, anchorView, editor);
             }
 
             @Override
@@ -230,6 +215,89 @@ final class WorkspaceDialogRouter {
             sheet.setFilterFile(openFiles.get(activeIndex).getFile());
         }
         sheet.show(activity.getSupportFragmentManager(), "ProblemsSheet");
+    }
+
+    void triggerQuickFixAtCursor() {
+        CodeEditText editor = callbacks.getActiveCodeEditor();
+        if (editor == null) return;
+        for (Problem problem : editor.getProblemsAtCursor()) {
+            if (LspEditorBridge.hasCodeActionsForProblem(problem, editor)) {
+                showOrApplyQuickFixes(problem, binding.diagnosticBar, editor);
+                return;
+            }
+        }
+    }
+
+    void jumpToNextProblem() {
+        CodeEditText editor = callbacks.getActiveCodeEditor();
+        if (editor == null) return;
+        List<Problem> problems = editor.getProblems();
+        if (problems.isEmpty()) return;
+
+        int cursorLine = editor.getCursorLine() + 1;
+        Problem nextErrorAfter = null;
+        Problem firstErrorWrap = null;
+        Problem nextWarningAfter = null;
+        Problem firstWarningWrap = null;
+        Problem nextAnyAfter = null;
+        Problem firstAnyWrap = null;
+
+        for (Problem p : problems) {
+            if (p == null) continue;
+            int line = p.getLine();
+            boolean isAfter = line > cursorLine;
+
+            if (p.getSeverity() == Problem.Severity.ERROR) {
+                if (isAfter && (nextErrorAfter == null || line < nextErrorAfter.getLine())) {
+                    nextErrorAfter = p;
+                }
+                if (firstErrorWrap == null || line < firstErrorWrap.getLine()) {
+                    firstErrorWrap = p;
+                }
+            } else if (p.getSeverity() == Problem.Severity.WARNING) {
+                if (isAfter && (nextWarningAfter == null || line < nextWarningAfter.getLine())) {
+                    nextWarningAfter = p;
+                }
+                if (firstWarningWrap == null || line < firstWarningWrap.getLine()) {
+                    firstWarningWrap = p;
+                }
+            }
+            if (isAfter && (nextAnyAfter == null || line < nextAnyAfter.getLine())) {
+                nextAnyAfter = p;
+            }
+            if (firstAnyWrap == null || line < firstAnyWrap.getLine()) {
+                firstAnyWrap = p;
+            }
+        }
+
+        Problem target = nextErrorAfter != null ? nextErrorAfter
+                : nextWarningAfter != null ? nextWarningAfter
+                : nextAnyAfter != null ? nextAnyAfter
+                : firstErrorWrap != null ? firstErrorWrap
+                : firstWarningWrap != null ? firstWarningWrap
+                : firstAnyWrap;
+        if (target != null) {
+            callbacks.jumpToPosition(target.getFile(), target.getLine(), target.getColumn());
+        }
+    }
+
+    private void showOrApplyQuickFixes(Problem problem, View anchorView, CodeEditText editor) {
+        List<CodeAction> fixes = QuickFixEngine.deduplicateActions(
+                LspEditorBridge.getCodeActionsForProblem(problem, editor));
+        if (fixes.size() == 1) {
+            applyQuickFixAction(fixes.get(0), problem, editor);
+        } else if (fixes.size() > 1) {
+            View anchor = anchorView != null ? anchorView : binding.quickSymbolBar;
+            CustomPopupMenu popup = new CustomPopupMenu(anchor.getContext(), anchor);
+            popup.setTokenView(editor);
+            popup.setCardBackgroundColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface));
+            popup.setTextColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
+            for (CodeAction fix : fixes) {
+                popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_lightbulb, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning, fix.title,
+                        () -> applyQuickFixAction(fix, problem, editor));
+            }
+            popup.show();
+        }
     }
 
     private void applyQuickFixAction(CodeAction action, Problem problem, CodeEditText editor) {

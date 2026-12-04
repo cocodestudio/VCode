@@ -31,6 +31,7 @@ import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.TextDecoration;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -99,6 +100,8 @@ public final class EditorRenderer {
 
     private int[] colorBuffer = new int[1024];
     private boolean[] underlineBuffer = new boolean[1024];
+    private boolean[] unnecessaryBuffer = new boolean[1024];
+    private boolean[] deprecatedBuffer = new boolean[1024];
     private boolean[] previewBuffer = new boolean[1024];
     private int[] previewColorBuffer = new int[1024];
     private GradientPreview[] previewGradientBuffer = new GradientPreview[1024];
@@ -334,11 +337,12 @@ public final class EditorRenderer {
                     float spaceW = spaceWidth > 0 ? spaceWidth : charWidth;
                     drawVisualCol = VisualLayoutEngine.computeVisualCol(contentLine, srStart, startVisCol, effectiveTabSize);
 
-                    if (lineTokens == null || lineTokens.isEmpty()) {
+                    if ((lineTokens == null || lineTokens.isEmpty()) && !hasTagProblemsOnLine(line)) {
                         textPaint.setColor(defaultTextColor);
-                        drawLineSegment(canvas, lineBuffer, 0, renderLen, x, baseY, spaceW, effectiveTabSize, defaultTextColor, false);
+                        drawLineSegment(canvas, lineBuffer, 0, renderLen, x, baseY, spaceW, effectiveTabSize, defaultTextColor, false, false);
                     } else {
-                        drawTokenizedSubRow(canvas, lineTokens, startVisCol, renderLen, x, baseY, spaceW, effectiveTabSize);
+                        drawTokenizedSubRow(canvas, line, lineTokens != null ? lineTokens : Collections.emptyList(),
+                                startVisCol, renderLen, x, baseY, spaceW, effectiveTabSize);
                     }
                 }
             }
@@ -464,13 +468,47 @@ public final class EditorRenderer {
             lineBuffer = new char[newCap];
             colorBuffer = new int[newCap];
             underlineBuffer = new boolean[newCap];
+            unnecessaryBuffer = new boolean[newCap];
+            deprecatedBuffer = new boolean[newCap];
             previewBuffer = new boolean[newCap];
             previewColorBuffer = new int[newCap];
             previewGradientBuffer = new GradientPreview[newCap];
         }
     }
 
+    private boolean hasTagProblemsOnLine(int lineIdx) {
+        List<Problem> problems = state.getDecorations().currentProblems;
+        for (int i = 0; i < problems.size(); i++) {
+            Problem p = problems.get(i);
+            if (p != null && p.getLine() - 1 == lineIdx && (p.isUnnecessary() || p.isDeprecated())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void applyDiagnosticSpanTags(int lineIdx, int startVisCol, int renderLen) {
+        List<Problem> problems = state.getDecorations().currentProblems;
+        for (int pIdx = 0; pIdx < problems.size(); pIdx++) {
+            Problem p = problems.get(pIdx);
+            if (p == null || p.getLine() - 1 != lineIdx) continue;
+            boolean isUnnecessary = p.isUnnecessary();
+            boolean isDeprecated = p.isDeprecated();
+            if (!isUnnecessary && !isDeprecated) continue;
+
+            int colStart = Math.max(0, p.getColumn() - 1);
+            int colEnd = colStart + Math.max(1, p.getLength());
+            int s = Math.max(0, Math.min(renderLen, colStart - startVisCol));
+            int e = Math.max(0, Math.min(renderLen, colEnd - startVisCol));
+            for (int i = s; i < e; i++) {
+                if (isUnnecessary) unnecessaryBuffer[i] = true;
+                if (isDeprecated) deprecatedBuffer[i] = true;
+            }
+        }
+    }
+
     private void drawTokenizedSubRow(@NonNull Canvas canvas,
+                                     int lineIdx,
                                      @NonNull List<HighlightToken> lineTokens,
                                      int startVisCol,
                                      int renderLen,
@@ -480,6 +518,8 @@ public final class EditorRenderer {
                                      int effectiveTabSize) {
         Arrays.fill(colorBuffer, 0, renderLen, defaultTextColor);
         Arrays.fill(underlineBuffer, 0, renderLen, false);
+        Arrays.fill(unnecessaryBuffer, 0, renderLen, false);
+        Arrays.fill(deprecatedBuffer, 0, renderLen, false);
         Arrays.fill(previewBuffer, 0, renderLen, false);
         Arrays.fill(previewGradientBuffer, 0, renderLen, null);
 
@@ -500,6 +540,7 @@ public final class EditorRenderer {
                 previewGradientBuffer[s] = tok.gradientPreview;
             }
         }
+        applyDiagnosticSpanTags(lineIdx, startVisCol, renderLen);
 
         int start = 0;
         float currentX = x;
@@ -532,12 +573,21 @@ public final class EditorRenderer {
 
             int c = colorBuffer[start];
             boolean u = underlineBuffer[start];
+            boolean unnec = unnecessaryBuffer[start];
+            boolean dep = deprecatedBuffer[start];
             int end = start + 1;
-            while (end < renderLen && !previewBuffer[end] && colorBuffer[end] == c && underlineBuffer[end] == u) {
+            while (end < renderLen && !previewBuffer[end]
+                    && colorBuffer[end] == c
+                    && underlineBuffer[end] == u
+                    && unnecessaryBuffer[end] == unnec
+                    && deprecatedBuffer[end] == dep) {
                 end++;
             }
 
-            currentX = drawLineSegment(canvas, lineBuffer, start, end - start, currentX, baseY, spaceW, effectiveTabSize, c, u);
+            int drawColor = unnec
+                    ? Color.argb(Math.round(Color.alpha(c) * 0.58f), Color.red(c), Color.green(c), Color.blue(c))
+                    : c;
+            currentX = drawLineSegment(canvas, lineBuffer, start, end - start, currentX, baseY, spaceW, effectiveTabSize, drawColor, u, dep);
             start = end;
         }
         textPaint.setColor(defaultTextColor);
@@ -546,7 +596,7 @@ public final class EditorRenderer {
 
     private float drawLineSegment(Canvas canvas, char[] buffer, int start, int count,
                                   float startX, float baseY, float spaceW, int effectiveTabSize,
-                                  int color, boolean underline) {
+                                  int color, boolean underline, boolean strikethrough) {
         textPaint.setColor(color);
         float curX = startX;
         int visualCol = drawVisualCol;
@@ -583,6 +633,9 @@ public final class EditorRenderer {
                 canvas.drawText(buffer, runStart, runLen, curX, baseY, textPaint);
                 if (underline) {
                     drawUnderlineStroke(canvas, curX, curX + runW, baseY);
+                }
+                if (strikethrough) {
+                    drawStrikethroughStroke(canvas, curX, curX + runW, baseY);
                 }
                 curX += runW;
                 visualCol += runLen;
@@ -826,6 +879,22 @@ public final class EditorRenderer {
         }
     }
 
+    private void drawStrikethroughStroke(Canvas canvas, float startX, float endX, float baseY) {
+        float strikeY = baseY + (textPaint.ascent() + textPaint.descent()) * 0.45f;
+        textPaint.setStyle(Paint.Style.STROKE);
+        textPaint.setStrokeWidth(1.5f);
+        canvas.drawLine(startX, strikeY, endX, strikeY, textPaint);
+        textPaint.setStyle(Paint.Style.FILL);
+    }
+
+    public static boolean shouldDrawSquiggly(@Nullable Problem problem) {
+        return problem != null && shouldDrawSquiggly(problem.getSeverity());
+    }
+
+    public static boolean shouldDrawSquiggly(@Nullable Problem.Severity severity) {
+        return severity == Problem.Severity.ERROR || severity == Problem.Severity.WARNING;
+    }
+
     private void drawDiagnostics(Canvas canvas, int firstLine, int lastLine,
                                  float paddingLeft, float paddingTop) {
         List<Problem> currentProblems = state.getDecorations().currentProblems;
@@ -834,11 +903,11 @@ public final class EditorRenderer {
         Content content = state.getContent();
         int lineCount = content.lineCount();
         for (Problem problem : currentProblems) {
+            if (!shouldDrawSquiggly(problem)) continue;
             int lineIdx = problem.getLine() - 1;
             if (lineIdx < firstLine || lineIdx > lastLine) continue;
             if (lineIdx < 0 || lineIdx >= lineCount) continue;
             if (state.isLineInsideCollapsedBlock(lineIdx)) continue;
-            if (problem.getSeverity() == Problem.Severity.INFO) continue;
 
             int colStart = Math.max(0, problem.getColumn() - 1);
             int lineLen = content.lineLength(lineIdx);
