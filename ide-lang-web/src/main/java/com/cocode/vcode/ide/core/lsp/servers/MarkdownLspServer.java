@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.MarkdownDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
@@ -282,33 +284,14 @@ public final class MarkdownLspServer implements LspServer {
         }
 
         try {
-            String uri = doc.getUri();
-            String text = doc.getText();
-            File docFile = new File(uri);
-            List<Problem> problems = new ArrayList<>();
-            if (TreeSitterNativePort.Global.get().isAvailable()) {
-                try (CstLease lease = LanguageServiceFacade.getInstance()
-                        .acquireCstLease(uri, doc, null)) {
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(docFile, lease, text);
-                    if (cstProblems != null && !cstProblems.isEmpty()) {
-                        problems.addAll(cstProblems);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            List<Problem> mdProblems = MarkdownLinter.analyze(docFile, text);
-            if (mdProblems != null) {
-                problems.addAll(mdProblems);
-            }
-            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(docFile, problems);
-            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
-
-            List<Diagnostic> result = new ArrayList<>(deduped.size());
-            for (Problem p : deduped) {
-                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
-                result.add(new Diagnostic(d.range, d.severity, d.code, "markdown", d.message, d.tags, d.data, d.customQuickFixes));
-            }
-            return result;
+            File docFile = new File(doc.getHostUri());
+            MarkdownDiagnosticAnalyzer analyzer = new MarkdownDiagnosticAnalyzer();
+            List<Diagnostic> combined = new ArrayList<>();
+            combined.addAll(analyzer.analyzeFast(doc, null));
+            combined.addAll(analyzer.analyzeSlow(doc, null));
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(
+                    docFile, DiagnosticCollector.toProblems(combined, docFile));
+            return DiagnosticCollector.toDiagnostics(deduped);
         } catch (Throwable t) {
             return Collections.emptyList();
         }

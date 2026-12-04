@@ -5,7 +5,9 @@ import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionItem;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.CssDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.language.ParseResult;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
@@ -295,40 +297,14 @@ public final class CssLspServer implements LspServer {
         }
 
         try {
-            String uri = doc.getUri();
-            String text = doc.getText();
-            File file = new File(uri);
-            List<Problem> problems = new ArrayList<>();
-            if (TreeSitterNativePort.Global.get().isAvailable()) {
-                try (CstLease lease = LanguageServiceFacade.getInstance()
-                        .acquireCstLease(uri, doc, null)) {
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
-                    if (cstProblems != null && !cstProblems.isEmpty()) {
-                        problems.addAll(cstProblems);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            List<Problem> lintProblems = CssLinter.analyze(file, text);
-            if (lintProblems != null) {
-                problems.addAll(lintProblems);
-            }
-
-            List<Problem> filtered = new ArrayList<>();
-            for (Problem p : problems) {
-                if (p != null && p.getLine() > 0) {
-                    filtered.add(p);
-                }
-            }
-            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(file, filtered);
-            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
-
-            List<Diagnostic> diags = new ArrayList<>(deduped.size());
-            for (Problem p : deduped) {
-                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
-                diags.add(new Diagnostic(d.range, d.severity, d.code, "css", d.message, d.tags, d.data, d.customQuickFixes));
-            }
-            return diags;
+            File file = new File(doc.getHostUri());
+            CssDiagnosticAnalyzer analyzer = new CssDiagnosticAnalyzer();
+            List<Diagnostic> combined = new ArrayList<>();
+            combined.addAll(analyzer.analyzeFast(doc, null));
+            combined.addAll(analyzer.analyzeSlow(doc, null));
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(
+                    file, DiagnosticCollector.toProblems(combined, file));
+            return DiagnosticCollector.toDiagnostics(deduped);
         } catch (Throwable t) {
             return Collections.emptyList();
         }

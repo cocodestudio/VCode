@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.HtmlDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
@@ -260,80 +262,14 @@ public final class HtmlLspServer implements LspServer {
         }
 
         try {
-            String uri = doc.getUri();
-            String text = doc.getText();
-            File file = uriToFile(uri);
-            List<Problem> problems = new ArrayList<>();
-
-            // 1. Lint host HTML structure + cached embedded CST blocks from a single CstLease
-            List<EmbeddedSubTree> cachedEmbeddedTrees = Collections.emptyList();
-            if (TreeSitterNativePort.Global.get().isAvailable()) {
-                try (CstLease lease = LanguageServiceFacade.getInstance()
-                        .acquireCstLease(uri, doc, null)) {
-                    if (lease != null && !lease.isClosed()) {
-                        List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
-                        if (cstProblems != null && !cstProblems.isEmpty()) {
-                            problems.addAll(cstProblems);
-                        }
-                        for (EmbeddedSubTree sub : lease.embeddedTrees()) {
-                            if (sub != null && sub.getNativeTreePtr() != 0L) {
-                                List<Problem> subProblems = TreeSitterDiagnosticProvider.getProblems(
-                                        file, sub.getNativeTreePtr(), text);
-                                if (subProblems != null && !subProblems.isEmpty()) {
-                                    problems.addAll(subProblems);
-                                }
-                            }
-                        }
-                        cachedEmbeddedTrees = lease.embeddedTrees();
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            List<Problem> htmlProblems = HtmlLinter.analyze(file, text);
-            if (htmlProblems != null) {
-                problems.addAll(htmlProblems);
-            }
-
-            // 2. Lint embedded CSS blocks with 1:1 coordinate projection
-            List<HtmlEmbeddedProjector.EmbeddedRegion> regions = HtmlEmbeddedProjector.findEmbeddedRegions(text);
-            TextSnapshot virtualCssDoc = HtmlEmbeddedProjector.createVirtualCssSnapshot(doc, regions);
-            if (virtualCssDoc != null && cssServer != null) {
-                List<Diagnostic> cssDiags = cssServer.diagnostics(virtualCssDoc);
-                if (cssDiags != null) {
-                    for (Diagnostic d : cssDiags) {
-                        if (d == null) continue;
-                        Problem p = d.toProblem(file, doc.getOffsetIndexCache());
-                        if (HtmlEmbeddedProjector.isInsideRegion(p, doc, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS)) {
-                            problems.add(p);
-                        }
-                    }
-                }
-            }
-
-            // 3. Lint embedded JS blocks with 1:1 coordinate projection
-            TextSnapshot virtualJsDoc = HtmlEmbeddedProjector.createVirtualJsSnapshot(doc, regions);
-            if (virtualJsDoc != null && jsServer != null) {
-                List<Diagnostic> jsDiags = jsServer.diagnostics(virtualJsDoc);
-                if (jsDiags != null) {
-                    for (Diagnostic d : jsDiags) {
-                        if (d == null) continue;
-                        Problem p = d.toProblem(file, doc.getOffsetIndexCache());
-                        if (HtmlEmbeddedProjector.isInsideRegion(p, doc, regions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS)) {
-                            problems.add(p);
-                        }
-                    }
-                }
-            }
-
-            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(file, problems);
-            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
-
-            List<Diagnostic> diags = new ArrayList<>(deduped.size());
-            for (Problem p : deduped) {
-                Diagnostic d = Diagnostic.fromProblem(p, doc.getOffsetIndexCache());
-                diags.add(new Diagnostic(d.range, d.severity, d.code, "html", d.message, d.tags, d.data, d.customQuickFixes));
-            }
-            return diags;
+            File file = uriToFile(doc.getHostUri());
+            HtmlDiagnosticAnalyzer analyzer = new HtmlDiagnosticAnalyzer();
+            List<Diagnostic> combined = new ArrayList<>();
+            combined.addAll(analyzer.analyzeFast(doc, null));
+            combined.addAll(analyzer.analyzeSlow(doc, null));
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(
+                    file, DiagnosticCollector.toProblems(combined, file));
+            return DiagnosticCollector.toDiagnostics(deduped);
         } catch (Throwable t) {
             return Collections.emptyList();
         }

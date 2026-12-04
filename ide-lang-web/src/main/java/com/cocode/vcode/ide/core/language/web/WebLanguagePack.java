@@ -12,6 +12,11 @@ import com.cocode.vcode.ide.core.diagnostic.MarkdownBrokenLinkRule;
 import com.cocode.vcode.ide.core.diagnostic.SyntaxErrorRule;
 import com.cocode.vcode.ide.core.diagnostic.UndeclaredVariableRule;
 import com.cocode.vcode.ide.core.diagnostic.UnreachableCodeRule;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.CssDiagnosticAnalyzer;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.HtmlDiagnosticAnalyzer;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.JsTsDiagnosticAnalyzer;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.JsonDiagnosticAnalyzer;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.MarkdownDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.diagnostic.util.LinterUtils;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
@@ -91,7 +96,19 @@ public final class WebLanguagePack implements LanguagePackRegistrar {
         hub.registerPlugin(new MarkdownLanguagePlugin());
 
         registerDiagnosticProviders();
+        registerDiagnosticAnalyzers();
         registerDiagnosticRules();
+    }
+
+    private static void registerDiagnosticAnalyzers() {
+        CssDiagnosticAnalyzer css = new CssDiagnosticAnalyzer();
+        JsTsDiagnosticAnalyzer jsTs = new JsTsDiagnosticAnalyzer();
+        JsonDiagnosticAnalyzer json = new JsonDiagnosticAnalyzer();
+        DiagnosticEngine.registerAnalyzer(jsTs);
+        DiagnosticEngine.registerAnalyzer(css);
+        DiagnosticEngine.registerAnalyzer(json);
+        DiagnosticEngine.registerAnalyzer(new MarkdownDiagnosticAnalyzer());
+        DiagnosticEngine.registerAnalyzer(new HtmlDiagnosticAnalyzer(css, jsTs, json));
     }
 
     private static void registerDiagnosticProviders() {

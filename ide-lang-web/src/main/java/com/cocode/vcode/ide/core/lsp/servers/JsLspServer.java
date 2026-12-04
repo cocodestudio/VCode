@@ -6,7 +6,9 @@ import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.JsTsDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
@@ -260,45 +262,14 @@ public final class JsLspServer implements LspServer {
             return Collections.emptyList();
         }
         try {
-            File file = new File(doc.getUri());
-            List<Problem> problems = new ArrayList<>();
-            if (TreeSitterNativePort.Global.get().isAvailable()) {
-                try (CstLease lease = LanguageServiceFacade.getInstance()
-                        .acquireCstLease(doc.getUri(), doc, null)) {
-                    List<Problem> tsProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
-                    if (tsProblems != null && !tsProblems.isEmpty()) {
-                        problems.addAll(tsProblems);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            if (problems.isEmpty()) {
-                problems.addAll(BracketMatcher.findMismatches(file, text));
-            }
-            List<Problem> jsProblems = JsLinter.analyze(file, text, WorkspaceIndex.getInstance());
-            if (jsProblems != null) problems.addAll(jsProblems);
-            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(file, problems);
-            if (deduped == null || deduped.isEmpty()) return Collections.emptyList();
-
-            List<Diagnostic> out = new ArrayList<>(deduped.size());
-            for (Problem p : deduped) {
-                if (p == null) continue;
-                LspPosition start = new LspPosition(p.getLine() - 1, p.getColumn() - 1);
-                LspPosition end = new LspPosition(p.getLine() - 1, (p.getColumn() - 1) + Math.max(1, p.getLength()));
-
-                DiagnosticSeverity sev = DiagnosticSeverity.WARNING;
-                if (p.getSeverity() == Problem.Severity.ERROR) sev = DiagnosticSeverity.ERROR;
-                else if (p.getSeverity() == Problem.Severity.INFO) sev = DiagnosticSeverity.INFORMATION;
-
-                out.add(new Diagnostic(
-                        new LspRange(start, end),
-                        sev,
-                        p.getCode() != null ? p.getCode() : "javascript",
-                        "javascript",
-                        p.getMessage()
-                ));
-            }
-            return out;
+            File file = new File(doc.getHostUri());
+            JsTsDiagnosticAnalyzer analyzer = new JsTsDiagnosticAnalyzer();
+            List<Diagnostic> combined = new ArrayList<>();
+            combined.addAll(analyzer.analyzeFast(doc, null));
+            combined.addAll(analyzer.analyzeSlow(doc, null));
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(
+                    file, DiagnosticCollector.toProblems(combined, file));
+            return DiagnosticCollector.toDiagnostics(deduped);
         } catch (Throwable t) {
             return Collections.emptyList();
         }

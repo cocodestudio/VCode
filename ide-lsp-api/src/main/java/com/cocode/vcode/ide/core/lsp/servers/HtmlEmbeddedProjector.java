@@ -28,6 +28,7 @@ public final class HtmlEmbeddedProjector {
     public static class EmbeddedRegion {
         public static final int TYPE_CSS = 1;
         public static final int TYPE_JS = 2;
+        public static final int TYPE_JSON = 3;
 
         public final int type;
         public final int startOffset;
@@ -82,11 +83,14 @@ public final class HtmlEmbeddedProjector {
                     String openTag = html.substring(p, openTagEnd + 1);
                     if (!hasAttribute(openTag, "src") && isValidScriptType(openTag)) {
                         String scriptType = getAttributeValue(openTag, "type");
-                        boolean isModule = scriptType != null && "module".equalsIgnoreCase(scriptType.trim());
+                        boolean isJson = isJsonScriptType(scriptType);
+                        boolean isModule = !isJson && scriptType != null && "module".equalsIgnoreCase(scriptType.trim());
                         int contentStart = openTagEnd + 1;
                         int closeTag = indexOfIgnoreCase(html, "</script", contentStart);
                         int contentEnd = (closeTag != -1) ? closeTag : len;
-                        regions.add(new EmbeddedRegion(EmbeddedRegion.TYPE_JS, contentStart, contentEnd, "script", isModule));
+                        regions.add(new EmbeddedRegion(
+                                isJson ? EmbeddedRegion.TYPE_JSON : EmbeddedRegion.TYPE_JS,
+                                contentStart, contentEnd, "script", isModule));
                         if (closeTag != -1) {
                             int closeTagEnd = html.indexOf('>', closeTag + 8);
                             p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
@@ -253,7 +257,17 @@ public final class HtmlEmbeddedProjector {
                 || type.equals("text/ecmascript")
                 || type.equals("application/ecmascript")
                 || type.equals("javascript")
-                || type.equals("module");
+                || type.equals("module")
+                || isJsonScriptType(type);
+    }
+
+    private static boolean isJsonScriptType(@Nullable String rawType) {
+        if (rawType == null) return false;
+        String type = rawType.trim().toLowerCase();
+        return type.equals("application/json")
+                || type.equals("application/ld+json")
+                || type.equals("importmap")
+                || type.equals("speculationrules");
     }
 
     private static boolean isValidStyleType(String openTag) {
@@ -417,7 +431,8 @@ public final class HtmlEmbeddedProjector {
     public static TextSnapshot createVirtualCssSnapshot(@NonNull TextSnapshot htmlSnapshot, @Nullable List<EmbeddedRegion> regions) {
         String virtualText = projectVirtualText(htmlSnapshot.getText(), regions, EmbeddedRegion.TYPE_CSS);
         if (virtualText == null) return null;
-        return new TextSnapshot(htmlSnapshot.getUri(), htmlSnapshot.getVersion(), "css", virtualText, null);
+        String hostUri = htmlSnapshot.getHostUri();
+        return new TextSnapshot(hostUri + "#vcode-embedded.css", hostUri, htmlSnapshot.getVersion(), "css", virtualText, null);
     }
 
     /**
@@ -428,7 +443,8 @@ public final class HtmlEmbeddedProjector {
     public static TextSnapshot createVirtualJsSnapshot(@NonNull TextSnapshot htmlSnapshot, @Nullable List<EmbeddedRegion> regions) {
         String virtualText = projectVirtualText(htmlSnapshot.getText(), regions, EmbeddedRegion.TYPE_JS);
         if (virtualText == null) return null;
-        return new TextSnapshot(htmlSnapshot.getUri(), htmlSnapshot.getVersion(), "javascript", virtualText, null);
+        String hostUri = htmlSnapshot.getHostUri();
+        return new TextSnapshot(hostUri + "#vcode-embedded.js", hostUri, htmlSnapshot.getVersion(), "javascript", virtualText, null);
     }
 
     /**
@@ -442,9 +458,35 @@ public final class HtmlEmbeddedProjector {
         if (activeRegion != null && activeRegion.isModule) {
             String virtualText = projectVirtualText(htmlSnapshot.getText(), activeRegion);
             if (virtualText == null) return null;
-            return new TextSnapshot(htmlSnapshot.getUri(), htmlSnapshot.getVersion(), "javascript", virtualText, null);
+            String hostUri = htmlSnapshot.getHostUri();
+            return new TextSnapshot(
+                    hostUri + "#vcode-embedded-module-" + activeRegion.startOffset + ".js",
+                    hostUri,
+                    htmlSnapshot.getVersion(),
+                    "javascript",
+                    virtualText,
+                    null);
         }
         return createVirtualJsSnapshot(htmlSnapshot, regions);
+    }
+
+    /**
+     * Builds a virtual JSON TextSnapshot for an embedded &lt;script type="application/json"&gt; region.
+     */
+    @Nullable
+    public static TextSnapshot createVirtualJsonSnapshot(@NonNull TextSnapshot htmlSnapshot,
+                                                         @Nullable EmbeddedRegion jsonRegion) {
+        if (jsonRegion == null || jsonRegion.type != EmbeddedRegion.TYPE_JSON) return null;
+        String virtualText = projectVirtualText(htmlSnapshot.getText(), jsonRegion);
+        if (virtualText == null) return null;
+        String hostUri = htmlSnapshot.getHostUri();
+        return new TextSnapshot(
+                hostUri + "#vcode-embedded-" + jsonRegion.startOffset + ".json",
+                hostUri,
+                htmlSnapshot.getVersion(),
+                "json",
+                virtualText,
+                null);
     }
 
     /**

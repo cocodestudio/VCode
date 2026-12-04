@@ -16,6 +16,8 @@ import java.util.Objects;
 public final class TextSnapshot {
 
     private final String uri;
+    @Nullable
+    private final String hostUri;
     private final int version;
     private final String languageId;
     private volatile String text;
@@ -34,7 +36,17 @@ public final class TextSnapshot {
                         @Nullable String languageId,
                         @Nullable String text,
                         @Nullable OffsetIndexCache cache) {
+        this(uri, null, version, languageId, text, cache);
+    }
+
+    public TextSnapshot(@NonNull String uri,
+                        @Nullable String hostUri,
+                        int version,
+                        @Nullable String languageId,
+                        @Nullable String text,
+                        @Nullable OffsetIndexCache cache) {
         this.uri = Objects.requireNonNull(uri, "uri must not be null");
+        this.hostUri = hostUri;
         this.version = version;
         this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
         this.text = (text != null) ? text : "";
@@ -48,6 +60,7 @@ public final class TextSnapshot {
                         @NonNull java.util.function.Supplier<String> textSupplier,
                         @Nullable OffsetIndexCache cache) {
         this.uri = Objects.requireNonNull(uri, "uri must not be null");
+        this.hostUri = null;
         this.version = version;
         this.languageId = (languageId != null && !languageId.isEmpty()) ? languageId : "plaintext";
         this.text = null;
@@ -59,6 +72,15 @@ public final class TextSnapshot {
     @NonNull
     public String getUri() {
         return uri;
+    }
+
+    @NonNull
+    public String getHostUri() {
+        return hostUri != null ? hostUri : uri;
+    }
+
+    public boolean isEmbeddedVirtual() {
+        return hostUri != null;
     }
 
     public int getVersion() {

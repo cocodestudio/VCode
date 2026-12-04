@@ -4,7 +4,9 @@ import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.language.js.JsCstSupport;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
+import com.cocode.vcode.ide.core.diagnostic.analyzers.JsTsDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
@@ -249,37 +251,14 @@ public final class TsLspServer implements LspServer {
         String text = doc.getText();
         if (text.trim().isEmpty()) return Collections.emptyList();
         try {
-            File file = new File(doc.getUri());
-            List<Problem> problems = new ArrayList<>();
-            if (TreeSitterNativePort.Global.get().isAvailable()) {
-                try (CstLease lease = LanguageServiceFacade.getInstance()
-                        .acquireCstLease(doc.getUri(), doc, null)) {
-                    List<Problem> cstProblems = TreeSitterDiagnosticProvider.getProblems(file, lease, text);
-                    if (cstProblems != null && !cstProblems.isEmpty()) {
-                        problems.addAll(cstProblems);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            if (problems.isEmpty()) {
-                problems.addAll(BracketMatcher.findMismatches(file, text));
-            }
-            List<Problem> tsProblems = TsLinter.analyze(file, text, WorkspaceIndex.getInstance());
-            if (tsProblems != null) problems.addAll(tsProblems);
-            List<Problem> raw = DiagnosticEngine.deduplicateAndSort(file, problems);
-            if (raw == null || raw.isEmpty()) return Collections.emptyList();
-
-            List<Diagnostic> result = new ArrayList<>(raw.size());
-            for (Problem p : raw) {
-                int line = Math.max(0, p.getLine() - 1);
-                int col = Math.max(0, p.getColumn() - 1);
-                int len = Math.max(1, p.getLength());
-                LspRange range = new LspRange(new LspPosition(line, col), new LspPosition(line, col + len));
-                DiagnosticSeverity sev = mapSeverity(p.getSeverity());
-                String diagCode = p.getCode() != null ? p.getCode() : "";
-                result.add(new Diagnostic(range, sev, diagCode, "ts", p.getMessage()));
-            }
-            return result;
+            File file = new File(doc.getHostUri());
+            JsTsDiagnosticAnalyzer analyzer = new JsTsDiagnosticAnalyzer();
+            List<Diagnostic> combined = new ArrayList<>();
+            combined.addAll(analyzer.analyzeFast(doc, null));
+            combined.addAll(analyzer.analyzeSlow(doc, null));
+            List<Problem> deduped = DiagnosticEngine.deduplicateAndSort(
+                    file, DiagnosticCollector.toProblems(combined, file));
+            return DiagnosticCollector.toDiagnostics(deduped);
         } catch (Throwable t) {
             return Collections.emptyList();
         }
