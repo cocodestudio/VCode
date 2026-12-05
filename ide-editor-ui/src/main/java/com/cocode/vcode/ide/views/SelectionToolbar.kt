@@ -124,6 +124,10 @@ class SelectionToolbar(private val context: Context) {
      */
     fun show() {
         val ed = editor ?: return
+        if (ed.isSnippetSessionActive) {
+            hide()
+            return
+        }
 
         val hasPasteData = checkHasPasteData()
         val hasSelection = ed.hasSelection()

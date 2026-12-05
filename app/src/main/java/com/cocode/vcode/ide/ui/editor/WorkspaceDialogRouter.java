@@ -60,6 +60,7 @@ final class WorkspaceDialogRouter {
         boolean isReadOnly();
         void showFindReplaceBar();
         void toggleReadOnly();
+        void updateCursorQuickFixCount();
         void jumpToPosition(int line, int column);
         void jumpToPosition(File file, int line, int column);
         void jumpToLine(int line);
@@ -199,9 +200,11 @@ final class WorkspaceDialogRouter {
             public void onQuickFixSelected(Problem problem, View anchorView) {
                 if (problem == null) return;
                 callbacks.jumpToPosition(problem.getFile(), problem.getLine(), problem.getColumn());
-                CodeEditText editor = callbacks.getActiveCodeEditor();
-                if (editor == null) return;
-                showOrApplyQuickFixes(problem, anchorView, editor);
+                binding.diagnosticBar.post(() -> {
+                    CodeEditText editor = callbacks.getActiveCodeEditor();
+                    if (editor == null) return;
+                    showOrApplyQuickFixes(problem, binding.diagnosticBar, editor);
+                });
             }
 
             @Override
@@ -295,7 +298,7 @@ final class WorkspaceDialogRouter {
         if (activeQuickFixPopup != null && activeQuickFixPopup.isShowing()) {
             activeQuickFixPopup.dismiss();
         }
-        View anchor = anchorView != null ? anchorView : binding.quickSymbolBar;
+        View anchor = anchorView != null ? anchorView : binding.diagnosticBar;
         CustomPopupMenu popup = new CustomPopupMenu(anchor.getContext(), anchor);
         popup.setTokenView(editor);
         popup.setCardBackgroundColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface));
@@ -319,7 +322,7 @@ final class WorkspaceDialogRouter {
             editor.removeProblem(problem);
             viewModel.removeProblem(problem);
         }
-        binding.quickSymbolBar.checkQuickFixAvailable();
+        callbacks.updateCursorQuickFixCount();
     }
 
     void navigateWithUnsavedCheck(Runnable navigateAction) {

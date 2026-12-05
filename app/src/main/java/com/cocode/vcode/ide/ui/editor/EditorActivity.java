@@ -158,6 +158,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             @Override public boolean isReadOnly() { return viewerCoordinator.isReadOnly(); }
             @Override public void showFindReplaceBar() { viewerCoordinator.showFindReplaceBar(); }
             @Override public void toggleReadOnly() { viewerCoordinator.toggleReadOnly(); }
+            @Override public void updateCursorQuickFixCount() { viewerCoordinator.updateCursorQuickFixCount(); }
             @Override public void jumpToPosition(int line, int column) { viewerCoordinator.jumpToPosition(line, column); }
             @Override public void jumpToPosition(File file, int line, int column) { viewerCoordinator.jumpToPosition(file, line, column); }
             @Override public void jumpToLine(int line) { EditorActivity.this.jumpToLine(line); }
@@ -266,8 +267,6 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         binding.diagnosticBar.setOnClickListener(v -> dialogRouter.showProblemsSheet());
         binding.diagnosticBar.setOnQuickFixClickListener(dialogRouter::triggerQuickFixAtCursor);
         binding.diagnosticBar.setOnJumpToNextProblemListener(dialogRouter::jumpToNextProblem);
-        binding.quickSymbolBar.setOnQuickFixCountListener(binding.diagnosticBar::updateCursorQuickFixes);
-        binding.quickSymbolBar.setOnQuickFixActionListener(dialogRouter::applyQuickFixAction);
         binding.btnOverflow.setOnClickListener(v -> dialogRouter.showOverflowMenu());
         binding.tabBar.setOnTabClickListener(viewerCoordinator::switchToTab);
         binding.tabBar.setOnTabCloseListener(index -> {

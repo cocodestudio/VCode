@@ -224,7 +224,7 @@ public class TerminalSession {
         }
     }
 
-    private void ensureHostProfile(@NonNull String projectName, @NonNull File projectRoot, @NonNull Map<String, String> env) {
+    private void ensureHostProfile(@NonNull String projectName, @NonNull File projectRoot, @NonNull File histFile, @NonNull Map<String, String> env) {
         try {
             File filesDir = StoragePaths.Global.get().filesDir();
             if (filesDir != null && !filesDir.exists()) {
@@ -237,6 +237,9 @@ public class TerminalSession {
                 writer.write("export COLUMNS=1000\n");
                 writer.write("export VCODE_PROJECT_NAME=\"" + projectName.replace("\"", "\\\"") + "\"\n");
                 writer.write("export HOME=\"" + projectRoot.getAbsolutePath() + "\"\n");
+                writer.write("export HISTFILE=\"" + histFile.getAbsolutePath().replace("\"", "\\\"") + "\"\n");
+                writer.write("export HISTSIZE=1000\n");
+                writer.write("export HISTFILESIZE=1000\n");
                 writer.write("export GIT_DISCOVERY_ACROSS_FILESYSTEM=1\n");
                 writer.write("export GIT_CONFIG_PARAMETERS=\"'safe.directory=*'\"\n\n");
                 writer.write("_vcode_prompt_dir() {\n");
@@ -333,11 +336,20 @@ public class TerminalSession {
             boolean isUserland = userlandManager.isInstalled();
             String prefixPath = userlandManager.getPrefixDir().getAbsolutePath();
 
+            File terminalDir = new File(new File(projectRoot, ".vcode"), "terminal");
+            if (!terminalDir.exists()) {
+                terminalDir.mkdirs();
+            }
+            File hostHistFile = new File(terminalDir, "history");
+
             Map<String, String> env = new java.util.HashMap<>();
             String currentPath = System.getenv("PATH");
             env.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:"
                     + (currentPath != null ? currentPath : "/system/bin:/system/xbin") + ":" + prefixPath + "/bin");
             env.put("HOME", projectRoot.getAbsolutePath());
+            env.put("HISTFILE", hostHistFile.getAbsolutePath());
+            env.put("HISTSIZE", "1000");
+            env.put("HISTFILESIZE", "1000");
             env.put("TERM", "xterm-256color");
             env.put("LANG", "en_US.UTF-8");
             env.put("LC_ALL", "en_US.UTF-8");
@@ -348,7 +360,7 @@ public class TerminalSession {
             env.put("GIT_DISCOVERY_ACROSS_FILESYSTEM", "1");
             env.put("GIT_CONFIG_PARAMETERS", "'safe.directory=*'");
             env.put("PS1", "\u0001\u001B[01;32m\u0002" + resolvedProjectName + ":~\u0001\u001B[00m\u0002$ ");
-            ensureHostProfile(resolvedProjectName, projectRoot, env);
+            ensureHostProfile(resolvedProjectName, projectRoot, hostHistFile, env);
 
             PtySessionProcess p = null;
             Process fallbackProc = null;

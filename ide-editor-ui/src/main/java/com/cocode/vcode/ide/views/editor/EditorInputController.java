@@ -509,6 +509,7 @@ public final class EditorInputController {
     private void performBackspaceInternal() {
         if (deleteSelectionForIme()) {
             finishCursorEditVisuals();
+            host.notifySelectionChanged();
             return;
         }
         Content content = state.getContent();

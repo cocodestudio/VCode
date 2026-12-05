@@ -185,6 +185,7 @@ public class ProblemsBottomSheet extends BaseBottomSheetDialogFragment {
             holder.binding.btnQuickFix.setVisibility(hasFix ? View.VISIBLE : View.GONE);
             if (hasFix) {
                 holder.binding.btnQuickFix.setOnClickListener(v -> {
+                    dismiss();
                     if (listener != null) {
                         listener.onQuickFixSelected(item, v);
                     }

@@ -159,6 +159,7 @@ public final class CodeInputConnection extends BaseInputConnection {
                             host.snapshotAt(delStart, null));
                     host.invalidateView();
                     host.scheduleHighlight();
+                    host.notifySelectionChanged();
                     return true;
                 }
             }
@@ -252,7 +253,11 @@ public final class CodeInputConnection extends BaseInputConnection {
     }
 
     private void deleteSurroundingTextInternal(int beforeLength, int afterLength) {
-        if (controller.deleteSelectionForIme()) return;
+        if (controller.deleteSelectionForIme()) {
+            controller.finishCursorEditVisuals();
+            host.notifySelectionChanged();
+            return;
+        }
 
         Content content = state.getContent();
         ContentPosition cursor = state.getCursor();

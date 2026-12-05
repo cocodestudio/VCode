@@ -113,7 +113,7 @@ public class CodeEditorLayout extends LinearLayout {
         codeEditText.setOnSelectionChangeListener(new CodeEditText.OnSelectionChangeListener() {
             @Override
             public void onSelectionChanged(boolean hasSelection) {
-                if (hasSelection) {
+                if (hasSelection && !codeEditText.isSnippetSessionActive()) {
                     selectionToolbar.show();
                     if (lspNavigationToolbar != null) lspNavigationToolbar.hide();
                 } else {
@@ -123,7 +123,7 @@ public class CodeEditorLayout extends LinearLayout {
 
             @Override
             public void onEmptyLongPress() {
-                if (selectionToolbar != null) {
+                if (selectionToolbar != null && !codeEditText.isSnippetSessionActive()) {
                     selectionToolbar.show();
                     if (lspNavigationToolbar != null) lspNavigationToolbar.hide();
                 }
@@ -134,7 +134,11 @@ public class CodeEditorLayout extends LinearLayout {
         codeEditText.setOnScrollChangeListener((scrollX, scrollY) -> {
             lineNumberView.setScrollY(scrollY);
             if (selectionToolbar.isVisible()) {
-                selectionToolbar.show();
+                if (codeEditText.isSnippetSessionActive()) {
+                    selectionToolbar.hide();
+                } else {
+                    selectionToolbar.show();
+                }
             }
             if (lspNavigationToolbar.isVisible()) {
                 lspNavigationToolbar.hide();

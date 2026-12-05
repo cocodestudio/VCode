@@ -6,7 +6,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -16,10 +15,6 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.editor.ui.R;
-import com.cocode.vcode.ide.core.model.Problem;
-import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
-import com.cocode.vcode.ide.core.lsp.model.CodeAction;
-import com.cocode.vcode.ide.core.quickfix.QuickFixEngine;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.util.ViewDisplayUtils;
 
@@ -31,34 +26,18 @@ import com.cocode.vcode.ide.core.events.Disposable;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.function.IntConsumer;
 
 /**
- * Keyboard accessory toolbar for inserting programming symbols
- * and triggering quick fixes.
+ * Keyboard accessory toolbar for inserting programming symbols.
  */
 public class QuickSymbolBar extends LinearLayout {
 
     private List<String> currentSymbols = new ArrayList<>(AppSettings.DEFAULT_QUICK_SYMBOLS);
     private final List<View> customChipViews = new ArrayList<>();
 
-    private ImageView btnQuickFix;
-    private View dividerQuickFix;
     private LinearLayout layoutKeysContainer;
     private WeakReference<CodeEditText> activeEditorRef;
-    private final Runnable cursorChangeListener = this::checkQuickFixAvailable;
-    private final Runnable diagnosticsChangeListener = this::checkQuickFixAvailable;
-    private IntConsumer quickFixCountListener;
-    private OnQuickFixActionListener quickFixActionListener;
-
-    /**
-     * Optional host callback to apply quick fixes with workspace resource execution and ViewModel sync.
-     */
-    public interface OnQuickFixActionListener {
-        void onApplyQuickFix(@NonNull CodeAction action, @Nullable Problem problem, @NonNull CodeEditText editor);
-    }
 
     public QuickSymbolBar(@NonNull Context context) {
         this(context, null);
@@ -77,11 +56,7 @@ public class QuickSymbolBar extends LinearLayout {
         setOrientation(HORIZONTAL);
         LayoutInflater.from(context).inflate(R.layout.view_quick_symbol_bar, this, true);
 
-        btnQuickFix = findViewById(R.id.btn_quick_fix);
-        dividerQuickFix = findViewById(R.id.divider_quick_fix);
         layoutKeysContainer = findViewById(R.id.layout_keys_container);
-
-        btnQuickFix.setOnClickListener(v -> onQuickFixClicked());
 
         populateSymbolKeys(context);
     }
@@ -229,126 +204,10 @@ public class QuickSymbolBar extends LinearLayout {
     }
 
     /**
-     * Binds an active CodeEditText instance to this bar and attaches cursor and diagnostic listeners.
+     * Binds an active CodeEditText instance to this bar for symbol insertion and extension chips.
      */
     public void bindEditor(@Nullable CodeEditText editor) {
-        CodeEditText oldEditor = activeEditorRef != null ? activeEditorRef.get() : null;
-        if (oldEditor != null) {
-            oldEditor.removeCursorChangeListener(cursorChangeListener);
-            oldEditor.removeDiagnosticsChangeListener(diagnosticsChangeListener);
-        }
-
         activeEditorRef = editor != null ? new WeakReference<>(editor) : null;
-        if (editor != null) {
-            editor.addCursorChangeListener(cursorChangeListener);
-            editor.addDiagnosticsChangeListener(diagnosticsChangeListener);
-            checkQuickFixAvailable();
-        } else {
-            setQuickFixVisible(false);
-        }
-    }
-
-    public void setOnQuickFixCountListener(@Nullable IntConsumer listener) {
-        this.quickFixCountListener = listener;
-    }
-
-    public void setOnQuickFixActionListener(@Nullable OnQuickFixActionListener listener) {
-        this.quickFixActionListener = listener;
-    }
-
-    /**
-     * Re-checks whether quick fixes are available at the editor's cursor position.
-     */
-    public void checkQuickFixAvailable() {
-        CodeEditText editor = activeEditorRef != null ? activeEditorRef.get() : null;
-        if (editor == null) {
-            setQuickFixVisible(false);
-            if (quickFixCountListener != null) {
-                quickFixCountListener.accept(0);
-            }
-            return;
-        }
-
-        List<Problem> problems = editor.getProblemsAtCursor();
-        int fixCount = 0;
-        for (Problem p : problems) {
-            if (LspEditorBridge.hasCodeActionsForProblem(p, editor)) {
-                fixCount++;
-            }
-        }
-        setQuickFixVisible(fixCount > 0);
-        if (quickFixCountListener != null) {
-            quickFixCountListener.accept(fixCount);
-        }
-    }
-
-    private void setQuickFixVisible(boolean visible) {
-        int visibility = visible ? VISIBLE : GONE;
-        if (btnQuickFix != null && btnQuickFix.getVisibility() != visibility) {
-            btnQuickFix.setVisibility(visibility);
-        }
-        if (dividerQuickFix != null && dividerQuickFix.getVisibility() != visibility) {
-            dividerQuickFix.setVisibility(visibility);
-        }
-    }
-
-    private void onQuickFixClicked() {
-        CodeEditText editor = activeEditorRef != null ? activeEditorRef.get() : null;
-        if (editor == null) return;
-
-        List<Problem> problems = editor.getProblemsAtCursor();
-        if (problems == null || problems.isEmpty()) {
-            setQuickFixVisible(false);
-            return;
-        }
-
-        CustomPopupMenu popup = new CustomPopupMenu(getContext(), btnQuickFix);
-        if (editor != null) {
-            popup.setTokenView(editor);
-        }
-        popup.setCardBackgroundColor(ContextCompat.getColor(getContext(), R.color.vcode_bg_surface));
-        popup.setTextColor(ContextCompat.getColor(getContext(), R.color.vcode_text_primary));
-        int totalFixes = 0;
-        List<CodeAction> rawFixes = new ArrayList<>();
-        IdentityHashMap<CodeAction, Problem> problemByAction = new IdentityHashMap<>();
-
-        for (Problem p : problems) {
-            List<CodeAction> candidateFixes = LspEditorBridge.getCodeActionsForProblem(p, editor);
-            if (candidateFixes != null) {
-                for (CodeAction fix : candidateFixes) {
-                    if (fix != null) {
-                        rawFixes.add(fix);
-                        problemByAction.put(fix, p);
-                    }
-                }
-            }
-        }
-
-        List<CodeAction> deduplicatedFixes = QuickFixEngine.deduplicateActions(rawFixes);
-        for (CodeAction fix : deduplicatedFixes) {
-            totalFixes++;
-            final Problem finalProb = problemByAction.get(fix);
-            popup.addItem(R.drawable.ic_lightbulb, R.color.vcode_accent_warning, fix.title, () -> {
-                if (quickFixActionListener != null) {
-                    quickFixActionListener.onApplyQuickFix(fix, finalProb, editor);
-                } else {
-                    if (fix.edit != null) {
-                        editor.applyWorkspaceEdit(fix.edit);
-                    }
-                    if (finalProb != null) {
-                        editor.removeProblem(finalProb);
-                    }
-                    checkQuickFixAvailable();
-                }
-            });
-        }
-
-        if (totalFixes == 0) {
-            setQuickFixVisible(false);
-            return;
-        }
-
-        popup.show();
     }
 
     @Override

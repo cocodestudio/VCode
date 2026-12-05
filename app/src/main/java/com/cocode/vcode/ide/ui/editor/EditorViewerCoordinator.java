@@ -14,8 +14,10 @@ import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.databinding.ActivityEditorBinding;
@@ -32,6 +34,7 @@ import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 /**
@@ -49,6 +52,8 @@ final class EditorViewerCoordinator {
     private IFileViewer activeViewer;
     private LocalWebServer localWebServer;
     private boolean isReadOnly = false;
+    private WeakReference<CodeEditText> diagnosticEditorRef;
+    private final Runnable diagnosticQuickFixListener = this::updateCursorQuickFixCount;
 
     EditorViewerCoordinator(@NonNull EditorActivity activity,
                             @NonNull ActivityEditorBinding binding,
@@ -178,6 +183,8 @@ final class EditorViewerCoordinator {
         AppSettings currentSettings = viewModel.getSettingsLiveData().getValue();
         if (currentSettings != null && !currentSettings.enableDiagnostics) {
             binding.diagnosticBar.setVisibility(View.GONE);
+            bindDiagnosticEditor(null);
+            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         List<EditorFile> files = viewModel.getOpenFiles().getValue();
@@ -185,11 +192,15 @@ final class EditorViewerCoordinator {
         if (files == null || idx == null || idx < 0 || idx >= files.size()
                 || !(activeViewer instanceof CodeFileViewer) || getActiveCodeEditor() == null) {
             binding.diagnosticBar.setVisibility(View.GONE);
+            bindDiagnosticEditor(null);
+            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         EditorFile activeFile = files.get(idx);
         if (activeFile == null || !LanguageHub.getInstance().supportsDiagnostics(activeFile.getFileType())) {
             binding.diagnosticBar.setVisibility(View.GONE);
+            bindDiagnosticEditor(null);
+            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         CodeEditText editor = getActiveCodeEditor();
@@ -197,12 +208,46 @@ final class EditorViewerCoordinator {
                 : (activeFile.getContent() == null || activeFile.getContent().trim().isEmpty());
         if (isEmpty) {
             binding.diagnosticBar.setVisibility(View.GONE);
+            bindDiagnosticEditor(null);
+            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         binding.diagnosticBar.setVisibility(View.VISIBLE);
         int[] counts = viewModel.getActiveFileDiagnostics().getValue();
         if (counts != null) binding.diagnosticBar.update(counts[0], counts[1], counts[2]);
         else binding.diagnosticBar.setLoading();
+        bindDiagnosticEditor(editor);
+        updateCursorQuickFixCount();
+    }
+
+    private void bindDiagnosticEditor(@Nullable CodeEditText editor) {
+        CodeEditText oldEditor = diagnosticEditorRef != null ? diagnosticEditorRef.get() : null;
+        if (oldEditor == editor) return;
+        if (oldEditor != null) {
+            oldEditor.removeCursorChangeListener(diagnosticQuickFixListener);
+            oldEditor.removeDiagnosticsChangeListener(diagnosticQuickFixListener);
+        }
+        diagnosticEditorRef = editor != null ? new WeakReference<>(editor) : null;
+        if (editor != null) {
+            editor.addCursorChangeListener(diagnosticQuickFixListener);
+            editor.addDiagnosticsChangeListener(diagnosticQuickFixListener);
+        }
+    }
+
+    void updateCursorQuickFixCount() {
+        CodeEditText editor = getActiveCodeEditor();
+        if (editor == null || binding.diagnosticBar.getVisibility() != View.VISIBLE) {
+            binding.diagnosticBar.updateCursorQuickFixes(0);
+            return;
+        }
+        List<Problem> problems = editor.getProblemsAtCursor();
+        int fixCount = 0;
+        for (Problem p : problems) {
+            if (LspEditorBridge.hasCodeActionsForProblem(p, editor)) {
+                fixCount++;
+            }
+        }
+        binding.diagnosticBar.updateCursorQuickFixes(fixCount);
     }
 
     void updateBreadcrumbVisibility() {

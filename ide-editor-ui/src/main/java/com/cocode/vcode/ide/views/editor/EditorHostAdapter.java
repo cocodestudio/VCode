@@ -400,7 +400,7 @@ public final class EditorHostAdapter implements
         cb.scheduleBlink();
         EditorInputController ic = cb.getInputController();
         boolean fromIme = ic != null && ic.isSettingSelectionFromIme();
-        if (!fromIme) cb.onSelectionChangedExplicit(hasSelection);
+        if (!fromIme || !hasSelection) cb.onSelectionChangedExplicit(hasSelection);
         EditorSnippetCoordinator sc = cb.getSnippetCoordinator();
         if (sc != null) sc.onCursorChangedExternally();
         if (navToolbarView != null && navToolbarView.getVisibility() == View.VISIBLE) {

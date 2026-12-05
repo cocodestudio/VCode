@@ -18,27 +18,6 @@
         android:orientation="horizontal"
         android:paddingHorizontal="4dp">
 
-        <ImageView
-            android:id="@+id/btn_quick_fix"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:layout_marginStart="2dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/vcode_bg_symbol_key_interactive"
-            android:contentDescription="@string/vcode_quick_fix"
-            android:padding="5dp"
-            android:src="@drawable/ic_lightbulb"
-            android:visibility="gone"
-            app:tint="@color/vcode_accent_warning" />
-
-        <View
-            android:id="@+id/divider_quick_fix"
-            android:layout_width="1dp"
-            android:layout_height="18dp"
-            android:layout_marginEnd="4dp"
-            android:background="@color/vcode_divider"
-            android:visibility="gone" />
-
         <HorizontalScrollView
             android:id="@+id/scroll_symbols"
             android:layout_width="0dp"
