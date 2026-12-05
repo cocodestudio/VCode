@@ -17,7 +17,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetGoToLineBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * GoToLineBottomSheet provides a numeric input interface for navigating to a specific line in the editor.
@@ -59,7 +59,7 @@ public class GoToLineBottomSheet extends BaseBottomSheetDialogFragment {
         super.onViewCreated(view, savedInstanceState);
 
         // Apply visual styling
-        UiUtils.setViewRounded(binding.etLineNumber, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etLineNumber, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         setupTypefaces();
         resetHelperText();
 
@@ -125,7 +125,7 @@ public class GoToLineBottomSheet extends BaseBottomSheetDialogFragment {
      */
     private void resetHelperText() {
         binding.tvLineHelper.setText("1 – ".concat(String.valueOf(maxLines)));
-        binding.tvLineHelper.setTextColor(ContextCompat.getColor(requireContext(), R.color.vcode_text_hint));
+        binding.tvLineHelper.setTextColor(ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
     }
 
     /**
@@ -133,7 +133,7 @@ public class GoToLineBottomSheet extends BaseBottomSheetDialogFragment {
      */
     private void showError(String errorMessage) {
         binding.tvLineHelper.setText(errorMessage);
-        binding.tvLineHelper.setTextColor(ContextCompat.getColor(requireContext(), R.color.vcode_accent_error));
+        binding.tvLineHelper.setTextColor(ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error));
     }
 
     @Override

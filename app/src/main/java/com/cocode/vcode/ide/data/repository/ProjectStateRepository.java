@@ -2,7 +2,7 @@ package com.cocode.vcode.ide.data.repository;
 
 import androidx.lifecycle.MutableLiveData;
 
-import com.cocode.vcode.ide.VCodeApplication;
+import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.data.model.ProjectState;
 import com.cocode.vcode.ide.data.model.Result;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
@@ -50,7 +50,7 @@ public class ProjectStateRepository {
      * in app-private internal storage keyed by a hash of the directory path.
      */
     public static File getVirtualStorageDir(File projectDir, boolean isFromIntent) {
-        android.content.Context ctx = VCodeApplication.getInstance();
+        File filesDir = StoragePaths.Global.get().filesDir();
         String absPath = projectDir.getAbsolutePath().replace('\\', '/');
         String lowerAbsPath = absPath.toLowerCase(java.util.Locale.US);
         String templatesLower = com.cocode.vcode.ide.core.template.FileTemplateManager.TEMPLATES_DIR_NAME.toLowerCase(java.util.Locale.US);
@@ -59,8 +59,8 @@ public class ProjectStateRepository {
                 || projectDir.getName().equalsIgnoreCase("templates")
                 || lowerAbsPath.contains("/" + templatesLower + "/")
                 || lowerAbsPath.endsWith("/" + templatesLower)) {
-            if (ctx != null) {
-                File bucket = new File(ctx.getFilesDir(), "templates_virtual");
+            if (filesDir != null) {
+                File bucket = new File(filesDir, "templates_virtual");
                 if (!bucket.exists()) {
                     bucket.mkdirs();
                 }
@@ -70,8 +70,8 @@ public class ProjectStateRepository {
 
         if (isFromIntent) {
             String safeKey = Integer.toHexString(absPath.hashCode());
-            if (ctx != null) {
-                File bucket = new File(ctx.getFilesDir(), "intent_virtual/" + safeKey);
+            if (filesDir != null) {
+                File bucket = new File(filesDir, "intent_virtual/" + safeKey);
                 if (!bucket.exists()) {
                     bucket.mkdirs();
                 }
@@ -92,9 +92,9 @@ public class ProjectStateRepository {
             return virtualDir;
         }
 
-        if (ctx != null) {
+        if (filesDir != null) {
             String safeKey = Integer.toHexString(absPath.hashCode());
-            File bucket = new File(ctx.getFilesDir(), "external_virtual/" + safeKey);
+            File bucket = new File(filesDir, "external_virtual/" + safeKey);
             if (!bucket.exists()) {
                 bucket.mkdirs();
             }
@@ -194,7 +194,7 @@ public class ProjectStateRepository {
      * is stored in app-private internal storage keyed by a hash of the directory path.
      */
     public static File getSessionStorageDir(File projectDir, boolean isFromIntent) {
-        android.content.Context ctx = VCodeApplication.getInstance();
+        File filesDir = StoragePaths.Global.get().filesDir();
         String absPath = projectDir.getAbsolutePath().replace('\\', '/');
         String lowerAbsPath = absPath.toLowerCase(java.util.Locale.US);
         String templatesLower = com.cocode.vcode.ide.core.template.FileTemplateManager.TEMPLATES_DIR_NAME.toLowerCase(java.util.Locale.US);
@@ -203,8 +203,8 @@ public class ProjectStateRepository {
                 || projectDir.getName().equalsIgnoreCase("templates")
                 || lowerAbsPath.contains("/" + templatesLower + "/")
                 || lowerAbsPath.endsWith("/" + templatesLower)) {
-            if (ctx != null) {
-                File bucket = new File(ctx.getFilesDir(), "templates_session");
+            if (filesDir != null) {
+                File bucket = new File(filesDir, "templates_session");
                 if (!bucket.exists()) {
                     bucket.mkdirs();
                 }
@@ -214,8 +214,8 @@ public class ProjectStateRepository {
 
         if (isFromIntent) {
             String safeKey = Integer.toHexString(absPath.hashCode());
-            if (ctx != null) {
-                File bucket = new File(ctx.getFilesDir(), "intent_sessions/" + safeKey);
+            if (filesDir != null) {
+                File bucket = new File(filesDir, "intent_sessions/" + safeKey);
                 if (!bucket.exists()) {
                     bucket.mkdirs();
                 }
@@ -236,9 +236,9 @@ public class ProjectStateRepository {
             return stateDir;
         }
 
-        if (ctx != null) {
+        if (filesDir != null) {
             String safeKey = Integer.toHexString(absPath.hashCode());
-            File bucket = new File(ctx.getFilesDir(), "external_sessions/" + safeKey);
+            File bucket = new File(filesDir, "external_sessions/" + safeKey);
             if (!bucket.exists()) {
                 bucket.mkdirs();
             }

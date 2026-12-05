@@ -20,7 +20,7 @@ import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.databinding.BottomSheetCreateNewFileBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 
@@ -96,7 +96,7 @@ public class NewFileBottomSheet extends BaseBottomSheetDialogFragment {
         binding.etFileName.setTypeface(fm.getUiMedium(ctx));
         binding.btnCreateFile.setTypeface(fm.getUiSemiBold(ctx));
 
-        UiUtils.setViewRounded(binding.etFileName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etFileName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     private void setupListeners() {

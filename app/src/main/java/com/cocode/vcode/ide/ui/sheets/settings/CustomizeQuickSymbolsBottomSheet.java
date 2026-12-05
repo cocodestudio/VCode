@@ -25,7 +25,7 @@ import com.cocode.vcode.ide.databinding.ItemQuickSymbolChipSuggestedBinding;
 import com.cocode.vcode.ide.ui.settings.SettingsViewModel;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.google.android.material.chip.Chip;
 
 import java.util.ArrayList;
@@ -103,7 +103,7 @@ public class CustomizeQuickSymbolsBottomSheet extends BaseBottomSheetDialogFragm
         binding.btnAddSymbol.setTypeface(fm.getUiMedium(context));
         binding.btnSaveSymbols.setTypeface(fm.getUiSemiBold(context));
 
-        UiUtils.setViewRounded(binding.etCustomSymbol, UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etCustomSymbol, UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         UiUtils.applyAccentToEditText(binding.etCustomSymbol);
     }
 
@@ -186,7 +186,7 @@ public class CustomizeQuickSymbolsBottomSheet extends BaseBottomSheetDialogFragm
         binding.layoutPreviewKeys.removeAllViews();
         int heightPx = UiUtils.dpToPx(context, 28);
         int marginPx = UiUtils.dpToPx(context, 2);
-        int textColor = ContextCompat.getColor(context, R.color.vcode_text_primary);
+        int textColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary);
 
         for (String sym : activeSymbols) {
             TextView keyView = new TextView(context);
@@ -196,7 +196,7 @@ public class CustomizeQuickSymbolsBottomSheet extends BaseBottomSheetDialogFragm
             boolean isTextLabel = sym.equals("Tab");
             keyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTextLabel ? 11 : 13);
             keyView.setTypeface(isTextLabel ? fm.getUiMedium(context) : fm.getCodeFont(context));
-            keyView.setBackgroundResource(R.drawable.vcode_bg_symbol_key_interactive);
+            keyView.setBackgroundResource(com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_symbol_key_interactive);
 
             int minWidth = isTextLabel ? UiUtils.dpToPx(context, 42) : UiUtils.dpToPx(context, 32);
             keyView.setMinWidth(minWidth);

@@ -15,7 +15,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetCreateGithubRepoBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * Bottom sheet dialog for creating a new repository on GitHub and pushing the local project.
@@ -48,7 +48,7 @@ public class CreateGitHubRepoBottomSheet extends BaseBottomSheetDialogFragment {
         super.onViewCreated(view, savedInstanceState);
 
         Context context = requireContext();
-        int bgColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int bgColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
 
         UiUtils.setViewRounded(binding.etRepoName, UiUtils.dpToPx(context, 10), bgColor);
         UiUtils.setViewRounded(binding.etRepoDescription, UiUtils.dpToPx(context, 10), bgColor);

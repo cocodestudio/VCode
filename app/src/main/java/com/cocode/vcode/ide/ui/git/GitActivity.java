@@ -209,7 +209,7 @@ public class GitActivity extends BaseActivity {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenWidth = getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+            int maxWidth = getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
             int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
             dialog.getWindow().setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
         }

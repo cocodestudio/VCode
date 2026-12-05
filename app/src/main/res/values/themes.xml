@@ -103,13 +103,7 @@
     <style name="Theme.VCode.Night" parent="Theme.VCode">
         <item name="android:windowLightStatusBar">false</item>
     </style>
-
-    <style name="VCodePopupMenuAnimation">
-        <item name="android:windowEnterAnimation">@anim/vcode_popup_enter</item>
-        <item name="android:windowExitAnimation">@anim/vcode_popup_exit</item>
-    </style>
-
-    <!-- Transparent theme used by FileOpenActivity so no UI flash appears
+<!-- Transparent theme used by FileOpenActivity so no UI flash appears
          when VCode is invoked as a file handler from external apps. -->
     <style name="Theme.VCode.Transparent" parent="Theme.VCode">
         <item name="android:windowIsTranslucent">true</item>

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.KeyEvent;
 import java.io.File;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -26,9 +27,18 @@ public class KeybindingManagerTest {
 
     @Before
     public void setUp() {
+        KeybindingManager.resetInstanceForTest();
         context = RuntimeEnvironment.getApplication();
-        manager = KeybindingManager.getInstance(context);
+        KeybindingManager.installInstance(new KeybindingManager(
+                com.cocode.vcode.ide.core.platform.StoragePaths.forRootDir(context.getFilesDir()),
+                new com.cocode.vcode.ide.platform.AndroidStringProvider(context)));
+        manager = KeybindingManager.getInstance();
         manager.resetToDefaults();
+    }
+
+    @After
+    public void tearDown() {
+        KeybindingManager.resetInstanceForTest();
     }
 
     @Test
@@ -69,32 +79,32 @@ public class KeybindingManagerTest {
     @Test
     public void testFindCommandFromKeyEvent() {
         // Ctrl + S -> SAVE_ALL
-        KeyEvent saveEvent = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S, 0, KeyEvent.META_CTRL_ON);
-        KeyCommand cmd = manager.findCommand(saveEvent, KeyCommand.Scope.GLOBAL);
+        KeyCommand cmd = manager.findCommand(new KeyInput(KeyStroke.parseKeyCode("S"), true, false, false, false), KeyCommand.Scope.GLOBAL);
         assertEquals(KeyCommand.SAVE_ALL, cmd);
 
         // Alt + R -> TOGGLE_READ_ONLY
-        KeyEvent roEvent = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_R, 0, KeyEvent.META_ALT_ON);
+        KeyInput roEvent = new KeyInput(KeyStroke.parseKeyCode("R"), false, true, false, false);
         KeyCommand roCmd = manager.findCommand(roEvent, KeyCommand.Scope.GLOBAL);
         assertEquals(KeyCommand.TOGGLE_READ_ONLY, roCmd);
 
         // Ctrl + Shift + C -> EXTRACT_CSS
-        KeyEvent cssEvent = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON);
+        KeyInput cssEvent = new KeyInput(KeyStroke.parseKeyCode("C"), true, false, true, false);
         KeyCommand cssCmd = manager.findCommand(cssEvent, KeyCommand.Scope.GLOBAL);
         assertEquals(KeyCommand.EXTRACT_CSS, cssCmd);
 
         // Ctrl + Shift + J -> EXTRACT_JS
-        KeyEvent jsEvent = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_J, 0, KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON);
+        KeyInput jsEvent = new KeyInput(KeyStroke.parseKeyCode("J"), true, false, true, false);
         KeyCommand jsCmd = manager.findCommand(jsEvent, KeyCommand.Scope.GLOBAL);
         assertEquals(KeyCommand.EXTRACT_JS, jsCmd);
 
         // Ctrl + Z -> UNDO (Scope.EDITOR)
-        KeyEvent undoEvent = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON);
+        KeyInput undoEvent = new KeyInput(KeyInput.KEYCODE_Z, true, false, false, false);
         KeyCommand undoCmd = manager.findCommand(undoEvent, KeyCommand.Scope.EDITOR);
         assertEquals(KeyCommand.UNDO, undoCmd);
 
         // Editor scope falls back to Global commands
-        KeyCommand saveInEditor = manager.findCommand(saveEvent, KeyCommand.Scope.EDITOR);
+        KeyCommand saveInEditor = manager.findCommand(
+                new KeyInput(KeyStroke.parseKeyCode("S"), true, false, false, false), KeyCommand.Scope.EDITOR);
         assertEquals(KeyCommand.SAVE_ALL, saveInEditor);
     }
 
@@ -192,5 +202,39 @@ public class KeybindingManagerTest {
         assertNull(manager.getKeyStroke(KeyCommand.SAVE_ALL));
 
         manager.resetToDefaults();
+    }
+
+    @Test
+    public void testLoadFromFile_handlesCorruptJsonWithoutCrashing() throws Exception {
+        File kbFile = new File(context.getFilesDir(), "keybindings.json");
+        java.nio.file.Files.write(kbFile.toPath(), "{ this is invalid json content }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // Must not throw or crash
+        manager.loadFromFile();
+
+        // Defaults must remain intact
+        assertNotNull(manager.getKeyStroke(KeyCommand.SAVE_ALL));
+        assertEquals(KeyEvent.KEYCODE_S, manager.getKeyStroke(KeyCommand.SAVE_ALL).keyCode);
+
+        kbFile.delete();
+    }
+
+    @Test
+    public void testSaveToFile_atomicWriteAndPersistence() {
+        KeyStroke customStroke = KeyStroke.fromString("Ctrl+Shift+F");
+        manager.setKeybinding(KeyCommand.FIND, customStroke);
+        assertTrue(manager.saveToFile());
+
+        File kbFile = manager.getKeybindingsJsonFile();
+        assertTrue(kbFile.exists());
+        assertTrue(kbFile.length() > 0);
+
+        manager.loadDefaults();
+        manager.loadFromFile();
+        assertEquals(customStroke, manager.getKeyStroke(KeyCommand.FIND));
+
+        manager.resetToDefaults();
+        manager.saveToFile();
+        kbFile.delete();
     }
 }

@@ -26,8 +26,10 @@ import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.utils.CodeFormatter;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.span.HighlightSpanApplier;
+import com.cocode.vcode.ide.views.util.SyntaxColorPaletteLoader;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -85,13 +87,23 @@ public class ApiTesterViewer implements IFileViewer {
         return binding.getRoot();
     }
 
+    private static final String API_HEADERS_ASSET = "data/api_headers.json";
+
     private void loadApiHeadersDict() {
         try {
-            InputStream is = context.getAssets().open("api_headers.json");
-            byte[] buffer = new byte[is.available()];
-            is.read(buffer);
-            is.close();
-            apiHeadersDict = new JSONObject(new String(buffer, StandardCharsets.UTF_8));
+            String jsonStr = null;
+            if (context != null) {
+                try (InputStream is = context.getAssets().open(API_HEADERS_ASSET);
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                    jsonStr = sb.toString();
+                }
+            }
+            apiHeadersDict = (jsonStr != null) ? new JSONObject(jsonStr) : new JSONObject();
         } catch (Exception e) {
             apiHeadersDict = new JSONObject();
         }
@@ -99,7 +111,7 @@ public class ApiTesterViewer implements IFileViewer {
 
     private void setupUI() {
         int radius = UiUtils.dpToPx(context, 10);
-        int elevatedColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int elevatedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
 
         UiUtils.setViewRounded(binding.tvMethod, radius, elevatedColor);
         UiUtils.setViewRounded(binding.etUrl, radius, elevatedColor);
@@ -141,13 +153,13 @@ public class ApiTesterViewer implements IFileViewer {
 
     private void selectTab(boolean headers) {
         if (headers) {
-            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
-            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_secondary));
+            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
+            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
             binding.layoutHeadersContainer.setVisibility(View.VISIBLE);
             binding.layoutBodyContainer.setVisibility(View.GONE);
         } else {
-            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, R.color.vcode_accent_primary));
-            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, R.color.vcode_text_secondary));
+            binding.tvTabBody.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
+            binding.tvTabHeaders.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
             binding.layoutBodyContainer.setVisibility(View.VISIBLE);
             binding.layoutHeadersContainer.setVisibility(View.GONE);
         }
@@ -164,7 +176,7 @@ public class ApiTesterViewer implements IFileViewer {
         etValue.setTypeface(fm.getUiMedium(context));
 
         int radius = UiUtils.dpToPx(context, 8);
-        int elevatedColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int elevatedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
         UiUtils.setViewRounded(etKey, radius, elevatedColor);
         UiUtils.setViewRounded(etValue, radius, elevatedColor);
 
@@ -244,14 +256,14 @@ public class ApiTesterViewer implements IFileViewer {
                             android.widget.TextView tv = view.findViewById(android.R.id.text1);
                             if (tv != null) {
                                 tv.setTypeface(com.cocode.vcode.ide.utils.FontManager.getInstance().getUiMedium(context));
-                                tv.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.vcode_text_primary));
+                                tv.setTextColor(androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
                                 tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
                             }
                             return view;
                         }
                     };
                     popup.setAdapter(adapter);
-                    popup.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.vcode_bg_autocomplete_popup));
+                    popup.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(context, com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_popup_surface));
                     if (!popup.isShowing()) {
                         popup.show();
                     }
@@ -278,7 +290,7 @@ public class ApiTesterViewer implements IFileViewer {
         etValue.setTypeface(fm.getUiMedium(context));
 
         int radius = UiUtils.dpToPx(context, 8);
-        int elevatedColor = ContextCompat.getColor(context, R.color.vcode_bg_elevated);
+        int elevatedColor = ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
         UiUtils.setViewRounded(etKey, radius, elevatedColor);
         UiUtils.setViewRounded(etValue, radius, elevatedColor);
 
@@ -419,8 +431,9 @@ public class ApiTesterViewer implements IFileViewer {
                 String finalFormattedResponse = formattedResponse;
                 CharSequence highlightedResponse = finalFormattedResponse;
                 try {
-                    JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter(context);
-                    highlightedResponse = highlighter.highlight(finalFormattedResponse);
+                    SyntaxColorPaletteLoader.load(context);
+                    JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter();
+                    highlightedResponse = HighlightSpanApplier.highlight(highlighter, finalFormattedResponse);
                 } catch (Exception ignored) {
                 }
 
@@ -463,10 +476,10 @@ public class ApiTesterViewer implements IFileViewer {
             int radius = UiUtils.dpToPx(context, 10);
             if (statusCode == -1) {
                 statusText = "ERROR";
-                UiUtils.setViewRounded(binding.tvResponseStatus, radius, ContextCompat.getColor(context, R.color.vcode_status_error));
+                UiUtils.setViewRounded(binding.tvResponseStatus, radius, ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_status_error));
             } else {
                 statusText = statusCode + " " + (statusMessage != null ? statusMessage : "OK");
-                int color = ContextCompat.getColor(context, success ? R.color.vcode_status_success : R.color.vcode_status_error);
+                int color = ContextCompat.getColor(context, success ? com.cocode.vcode.ide.editor.ui.R.color.vcode_status_success : com.cocode.vcode.ide.editor.ui.R.color.vcode_status_error);
                 UiUtils.setViewRounded(binding.tvResponseStatus, radius, color);
             }
 

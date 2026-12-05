@@ -1,0 +1,168 @@
+{
+  "Media Query": {
+    "prefix": [
+      "mq",
+      "@media",
+      "media"
+    ],
+    "body": [
+      "@media (${1|min-width,max-width|}: ${2:768px}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Responsive CSS media query"
+  },
+  "Flex Center": {
+    "prefix": [
+      "flexCenter",
+      "flex-center"
+    ],
+    "body": [
+      "display: flex;",
+      "justify-content: center;",
+      "align-items: center;"
+    ],
+    "description": "Center child elements via flexbox"
+  },
+  "Flex Column": {
+    "prefix": "flexColumn",
+    "body": [
+      "display: flex;",
+      "flex-direction: column;"
+    ],
+    "description": "Vertical flexbox column layout"
+  },
+  "Flex Row": {
+    "prefix": "flexRow",
+    "body": [
+      "display: flex;",
+      "flex-direction: row;",
+      "align-items: center;"
+    ],
+    "description": "Horizontal flexbox row layout"
+  },
+  "Grid Center": {
+    "prefix": [
+      "gridCenter",
+      "grid-layout"
+    ],
+    "body": [
+      "display: grid;",
+      "place-items: center;"
+    ],
+    "description": "Center content via CSS grid"
+  },
+  "Responsive Grid Auto-Fit": {
+    "prefix": "gridAuto",
+    "body": [
+      "display: grid;",
+      "grid-template-columns: repeat(auto-fit, minmax(${1:250px}, 1fr));",
+      "gap: ${2:1rem};"
+    ],
+    "description": "Responsive auto-fitting CSS grid layout"
+  },
+  "Keyframes Animation": {
+    "prefix": [
+      "keyframes",
+      "@keyframes",
+      "kf"
+    ],
+    "body": [
+      "@keyframes ${1:animationName} {",
+      "\t0% {",
+      "\t\t${2:opacity: 0;}",
+      "\t}",
+      "\t100% {",
+      "\t\t${3:opacity: 1;}",
+      "\t}",
+      "}"
+    ],
+    "description": "CSS @keyframes animation declaration"
+  },
+  "Root Custom Properties": {
+    "prefix": "root",
+    "body": [
+      ":root {",
+      "\t--${1:primary-color}: ${2:#007acc};",
+      "\t$0",
+      "}"
+    ],
+    "description": "CSS root custom variables definition"
+  },
+  "CSS Variable Usage": {
+    "prefix": "var",
+    "body": [
+      "var(--${1:property-name})"
+    ],
+    "description": "Resolve CSS custom property"
+  },
+  "Box Shadow": {
+    "prefix": "boxShadow",
+    "body": [
+      "box-shadow: ${1:0} ${2:4px} ${3:6px} ${4:rgba(0, 0, 0, 0.1)};"
+    ],
+    "description": "CSS box shadow definition"
+  },
+  "Transition Property": {
+    "prefix": "transition",
+    "body": [
+      "transition: ${1:all} ${2:0.3s} ${3|ease,ease-in,ease-out,ease-in-out,linear|};"
+    ],
+    "description": "CSS transition shorthand"
+  },
+  "Transform Property": {
+    "prefix": "transform",
+    "body": [
+      "transform: ${1|translate,rotate,scale,skew|}(${2:0});"
+    ],
+    "description": "CSS 2D transform function"
+  },
+  "Font Face Definition": {
+    "prefix": "fontFace",
+    "body": [
+      "@font-face {",
+      "\tfont-family: '${1:FontFamily}';",
+      "\tsrc: url('${2:font.woff2}') format('woff2');",
+      "\tfont-weight: ${3|normal,bold,100,200,300,400,500,600,700,800,900|};",
+      "\tfont-style: ${4|normal,italic|};",
+      "}"
+    ],
+    "description": "Custom @font-face rule"
+  },
+  "Box Sizing Reset": {
+    "prefix": "reset",
+    "body": [
+      "*, *::before, *::after {",
+      "\tbox-sizing: border-box;",
+      "\tmargin: 0;",
+      "\tpadding: 0;",
+      "}"
+    ],
+    "description": "Universal CSS box model reset"
+  },
+  "Aspect Ratio": {
+    "prefix": "aspectRatio",
+    "body": [
+      "aspect-ratio: ${1:16} / ${2:9};"
+    ],
+    "description": "Aspect ratio dimension constraint"
+  },
+  "Backdrop Filter Blur": {
+    "prefix": "backdropFilter",
+    "body": [
+      "backdrop-filter: blur(${1:10px});"
+    ],
+    "description": "Frosted glass backdrop blur filter"
+  },
+  "Clearfix": {
+    "prefix": "clearfix",
+    "body": [
+      "${1:&}::after {",
+      "\tcontent: '';",
+      "\tdisplay: table;",
+      "\tclear: both;",
+      "}"
+    ],
+    "description": "Clearfix hack for floated elements"
+  }
+}

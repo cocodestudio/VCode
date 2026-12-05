@@ -1,11 +1,18 @@
 package com.cocode.vcode.ide.utils;
 
+import android.content.ContentResolver;
 import android.content.Context;
-import android.net.Uri;
 import android.os.Environment;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.lsp.UriNormalizer;
+import com.cocode.vcode.ide.core.platform.SafContentPort;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.model.FileNode;
+import com.cocode.vcode.ide.platform.AndroidUriBridge;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -17,7 +24,11 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -55,6 +66,59 @@ public class FileUtils {
     }
 
     /**
+     * Reads UTF-8 text from disk with LF normalization while preserving any trailing newline.
+     */
+    public static String readFileExact(File file) throws IOException {
+        if (file == null || !file.exists()) throw new IOException("File not found: " + file);
+        long length = file.length();
+        int initialCapacity = (length > 0 && length <= (16 * 1024 * 1024)) ? (int) length : 16;
+        StringBuilder sb = new StringBuilder(initialCapacity);
+        try (InputStreamReader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
+            char[] buf = new char[4096];
+            int n;
+            boolean pendingCr = false;
+            while ((n = reader.read(buf)) != -1) {
+                for (int i = 0; i < n; i++) {
+                    char c = buf[i];
+                    if (pendingCr) {
+                        if (c == '\n') {
+                            sb.append('\n');
+                            pendingCr = false;
+                            continue;
+                        }
+                        sb.append('\n');
+                        pendingCr = false;
+                    }
+                    if (c == '\r') {
+                        pendingCr = true;
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+            if (pendingCr) {
+                sb.append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Returns true when {@code inMemoryContent} still matches what is on disk.
+     *
+     * <p>{@link #readFile(File)} strips a single trailing newline while {@link #writeFile(File, String)}
+     * writes the buffer verbatim; checking {@link #readFileExact(File)} on mismatch avoids
+     * spurious external-reload events right after an auto-save of a trailing-newline buffer.
+     */
+    public static boolean matchesDiskContent(File file, String readFileContent, String inMemoryContent)
+            throws IOException {
+        if (readFileContent != null && readFileContent.equals(inMemoryContent)) {
+            return true;
+        }
+        return readFileExact(file).equals(inMemoryContent);
+    }
+
+    /**
      * Determines whether two File objects point to the same physical file on disk,
      * comparing canonical paths when possible and falling back to absolute paths.
      */
@@ -70,15 +134,18 @@ public class FileUtils {
 
     /**
      * Writes text content to a file with UTF-8 encoding.
-     * Writes to a temporary sibling file first before renaming to destination.
+     * Writes to a temporary sibling file first, fsyncs, and atomically renames to destination.
      */
-    public static void writeFile(File file, String content) throws IOException {
-        if (file == null) throw new IOException("File is null");
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
+    public static void writeFile(File targetFile, String content) throws IOException {
+        if (targetFile == null) throw new IOException("File is null");
+        File absFile = targetFile.getAbsoluteFile();
+        File parent = absFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.exists()) {
+            throw new IOException("Failed to create parent directory: " + parent);
+        }
 
-        File tempFile = new File(parent != null ? parent : file.getAbsoluteFile().getParentFile(),
-                file.getName() + "." + System.currentTimeMillis() + ".tmp");
+        File tempFile = new File(parent,
+                absFile.getName() + "." + System.nanoTime() + ".tmp");
         try {
             try (FileOutputStream fos = new FileOutputStream(tempFile);
                  BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(fos, StandardCharsets.UTF_8))) {
@@ -87,19 +154,74 @@ public class FileUtils {
                 fos.getFD().sync();
             }
 
-            if (!tempFile.renameTo(file)) {
-                if (file.exists() && !file.delete()) {
-                    throw new IOException("Failed to replace destination file: " + file);
+            try {
+                try {
+                    Files.move(tempFile.toPath(), absFile.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tempFile.toPath(), absFile.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
                 }
-                if (!tempFile.renameTo(file)) {
-                    throw new IOException("Failed to rename temporary file " + tempFile + " to destination " + file);
-                }
+            } catch (IOException e) {
+                throw new IOException("Failed to commit atomic write for " + absFile, e);
             }
         } finally {
             if (tempFile.exists()) {
                 tempFile.delete();
             }
         }
+    }
+
+    /**
+     * Atomically persists UTF-8 text to a {@link VirtualFile}.
+     * <ul>
+     *   <li>{@code content://} SAF URIs stream through {@link ContentResolver#openOutputStream(Uri, String)}
+     *   with {@code "wt"} truncation mode, flush, and safe stream closure.</li>
+     *   <li>{@code file://} URIs and standard POSIX paths run through the temp-file, fsync, and rename sequence.</li>
+     * </ul>
+     */
+    public static void atomicWrite(@Nullable Context context,
+                                   @NonNull VirtualFile file,
+                                   @Nullable String content) throws IOException {
+        if (file == null) {
+            throw new IOException("VirtualFile is null");
+        }
+
+        VfsUri uri = file.getUri();
+        String scheme = uri != null ? uri.getScheme() : null;
+
+        if ("content".equalsIgnoreCase(scheme)
+                || (scheme == null && UriNormalizer.isContentUri(file.getPath()))) {
+            VfsUri targetUri = uri != null ? uri : VfsUri.parse(file.getPath());
+            if (context != null) {
+                writeToUri(context, targetUri, content);
+                return;
+            }
+            SafContentPort safPort = SafContentPort.Global.get();
+            if (safPort != null) {
+                safPort.writeUtf8(targetUri, content != null ? content : "");
+                return;
+            }
+            throw new IOException("Context is null");
+        }
+
+        if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
+            throw new IOException("Unsupported URI scheme for atomicWrite: " + scheme);
+        }
+
+        File targetFile = file.toJavaFile();
+        if (targetFile == null) {
+            String raw = uri != null ? uri.toString() : file.getPath();
+            String normalized = UriNormalizer.normalize(raw);
+            if (normalized != null && !normalized.isEmpty()) {
+                targetFile = new File(normalized);
+            }
+        }
+        if (targetFile == null) {
+            throw new IOException("Unable to resolve local file path for: " + file.getPath());
+        }
+        writeFile(targetFile, content);
     }
 
     /**
@@ -176,6 +298,24 @@ public class FileUtils {
      */
     public static boolean deleteRecursive(File file) {
         if (file == null || !file.exists()) return false;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursive(child);
+                }
+            }
+        }
+        if (file.delete()) {
+            return true;
+        }
+        // Retry deletion after releasing lingering file handles on Windows
+        System.gc();
+        try {
+            Thread.sleep(20);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
         if (file.isDirectory()) {
             File[] children = file.listFiles();
             if (children != null) {
@@ -271,36 +411,6 @@ public class FileUtils {
         }
 
         return dir;
-    }
-
-    /**
-     * Launches a system chooser intent to open the specified file with an external application.
-     */
-    public static void openFileExternally(Context context, java.io.File file) {
-        try {
-            String authority = context.getPackageName() + ".fileprovider";
-            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(context, authority, file);
-
-            String mimeType = "*/*";
-            String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(uri.toString());
-            if (extension != null && !extension.isEmpty()) {
-                String type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
-                if (type != null) {
-                    mimeType = type;
-                }
-            }
-
-            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, mimeType);
-
-            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-
-            context.startActivity(android.content.Intent.createChooser(intent, "Open " + file.getName() + " with..."));
-
-        } catch (Exception e) {
-            android.widget.Toast.makeText(context, R.string.vcode_no_app_found_to_open_file, android.widget.Toast.LENGTH_SHORT).show();
-        }
     }
 
     /**
@@ -444,16 +554,18 @@ public class FileUtils {
      * <p>
      * Returns null if the URI cannot be resolved.
      */
-    public static File resolveUri(Context context, Uri uri) {
-        if (uri == null) return null;
-        String scheme = uri.getScheme();
+    public static File resolveUri(Context context, VfsUri vfsUri) {
+        if (vfsUri == null) return null;
+        String scheme = vfsUri.getScheme();
 
         if ("file".equalsIgnoreCase(scheme)) {
-            String path = uri.getPath();
+            String path = vfsUri.getPath();
             return path != null ? new File(path) : null;
         }
 
         if ("content".equalsIgnoreCase(scheme)) {
+            android.net.Uri uri = AndroidUriBridge.toAndroidUri(vfsUri);
+            if (uri == null) return null;
             // Attempt direct file path resolution for local storage providers
             File realFile = resolveContentUriToRealFile(context, uri);
             if (realFile != null && realFile.exists()) {
@@ -471,7 +583,7 @@ public class FileUtils {
      * Attempts to resolve a content:// URI to a real file-system path without copying.
      * Returns null when the URI belongs to a cloud or sandboxed provider.
      */
-    private static File resolveContentUriToRealFile(Context context, Uri uri) {
+    private static File resolveContentUriToRealFile(Context context, android.net.Uri uri) {
         // Method A: _data column (works for many MediaStore and legacy content providers)
         try (android.database.Cursor cursor = context.getContentResolver().query(
                 uri, new String[]{"_data"}, null, null, null)) {
@@ -513,8 +625,8 @@ public class FileUtils {
                         }
                         if (id != null) {
                             try {
-                                Uri dlUri = android.content.ContentUris.withAppendedId(
-                                        Uri.parse("content://downloads/public_downloads"),
+                                android.net.Uri dlUri = android.content.ContentUris.withAppendedId(
+                                        android.net.Uri.parse("content://downloads/public_downloads"),
                                         Long.parseLong(id));
                                 try (android.database.Cursor c = context.getContentResolver().query(
                                         dlUri, new String[]{"_data"}, null, null, null)) {
@@ -539,7 +651,7 @@ public class FileUtils {
                         String docId = android.provider.DocumentsContract.getDocumentId(uri);
                         String[] parts = docId.split(":", 2);
                         if (parts.length == 2) {
-                            Uri mediaUri;
+                            android.net.Uri mediaUri;
                             switch (parts[0]) {
                                 case "image":
                                     mediaUri = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
@@ -584,7 +696,7 @@ public class FileUtils {
      * Infers the file extension from the MIME type when the display name has none
      * (common for WhatsApp, Gmail attachments, etc.).
      */
-    private static File copyUriToCache(Context context, Uri uri) {
+    private static File copyUriToCache(Context context, android.net.Uri uri) {
         // Get the display name from the provider
         String fileName = null;
         try (android.database.Cursor cursor = context.getContentResolver().query(
@@ -636,28 +748,60 @@ public class FileUtils {
     }
 
     /**
-     * Writes UTF-8 content back to a content:// URI via ContentResolver.
-     * Used to save edits back to files opened from external providers (e.g. Google Drive).
+     * Writes UTF-8 content back to a content:// URI via ContentResolver using {@code "wt"} mode.
+     * Used to save edits back to files opened from SAF and external document providers.
      */
-    public static void writeToUri(Context context, Uri uri, String content) throws IOException {
-        try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
+    public static void writeToUri(Context context, VfsUri uri, String content) throws IOException {
+        if (context == null) throw new IOException("Context is null");
+        if (uri == null) throw new IOException("URI is null");
+        ContentResolver resolver = context.getContentResolver();
+        if (resolver == null) throw new IOException("ContentResolver is unavailable");
+
+        android.net.Uri androidUri = AndroidUriBridge.toAndroidUri(uri);
+        if (androidUri == null) throw new IOException("URI is null");
+
+        byte[] bytes = content != null ? content.getBytes(StandardCharsets.UTF_8) : new byte[0];
+        try (OutputStream out = resolver.openOutputStream(androidUri, "wt")) {
             if (out == null) throw new IOException("Cannot open output stream for URI: " + uri);
-            out.write(content != null ? content.getBytes(StandardCharsets.UTF_8) : new byte[0]);
+            out.write(bytes);
+            out.flush();
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            throw new IOException("Failed to write output stream for URI: " + uri, e);
         }
     }
 
-    public static File uriToFile(String uri) {
+    /**
+     * Resolves a File from a URI string or filesystem path.
+     * Supports file:///, file://, file:/, raw file paths, and URL-decoded strings.
+     * Normalizes Windows paths when a leading slash precedes a drive letter (e.g. /C:/... -> C:\...).
+     * Returns null for {@code content://} URIs since SAF URIs do not guarantee a direct POSIX path.
+     */
+    public static File fileFromUri(String uri) {
         if (uri == null || uri.trim().isEmpty()) return null;
         String path = uri.trim();
+        if (UriNormalizer.isContentUri(path)) {
+            return null;
+        }
+        try {
+            path = URLDecoder.decode(path, StandardCharsets.UTF_8.name());
+        } catch (Exception ignored) {
+        }
         if (path.startsWith("file:///")) {
             path = path.substring(7);
-            if (path.length() > 2 && path.charAt(0) == '/' && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
-                path = path.substring(1);
-            }
         } else if (path.startsWith("file://")) {
             path = path.substring(7);
+        } else if (path.startsWith("file:/")) {
+            path = path.substring(5);
+        }
+        // Normalize Windows paths if a leading slash precedes a drive letter (e.g. /C:/... -> C:\...)
+        if (path.length() >= 3 && path.charAt(0) == '/' && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
+            path = path.substring(1);
         }
         return new File(path);
+    }
+
+    public static File uriToFile(String uri) {
+        return fileFromUri(uri);
     }
 
     public interface ProgressListener {

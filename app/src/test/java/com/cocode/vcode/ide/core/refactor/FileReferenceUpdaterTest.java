@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.cocode.vcode.ide.core.model.FileType;
+import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.junit.After;
@@ -12,6 +14,8 @@ import org.junit.Test;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
 
 public class FileReferenceUpdaterTest {
 
@@ -245,5 +249,33 @@ public class FileReferenceUpdaterTest {
 
         String updatedVendor = FileUtils.readFile(vendorJs);
         assertEquals("import React from 'react';\nimport { map } from 'lodash';\nconst cdn = 'https://cdn.example.com/app.js';", updatedVendor);
+    }
+
+    @Test
+    public void testCleanOpenTabWrittenToDiskAndAllMatchingTabsUpdated() throws IOException {
+        File helperJs = createProjectFile("aaa_old_util.js", "export const magic = 42;");
+        File appJs = createProjectFile("app.js", "import { magic } from './aaa_old_util.js';\nconsole.log(magic);");
+
+        String initialApp = FileUtils.readFile(appJs);
+        EditorFile openAppPrimary = new EditorFile("tab-1", appJs, initialApp, FileType.JAVASCRIPT);
+        openAppPrimary.markSaved();
+
+        EditorFile openAppDuplicate = new EditorFile("tab-2", appJs, initialApp, FileType.JAVASCRIPT);
+        openAppDuplicate.markSaved();
+
+        File newHelperJs = new File(tempProjectDir, "aaa_new_util.js");
+        assertTrue(helperJs.renameTo(newHelperJs));
+
+        List<EditorFile> openFiles = Arrays.asList(openAppPrimary, openAppDuplicate);
+        FileReferenceUpdater.RefactorResult result = FileReferenceUpdater.updateReferences(
+                tempProjectDir, helperJs, newHelperJs, openFiles
+        );
+
+        assertEquals(1, result.referencesUpdatedCount);
+        String expected = "import { magic } from './aaa_new_util.js';\nconsole.log(magic);";
+        assertEquals(expected, openAppPrimary.getContent());
+        assertEquals(expected, openAppDuplicate.getContent());
+        assertFalse("Clean open tab must stay saved after disk write", openAppPrimary.isDirty());
+        assertEquals("Clean open tab changes must persist to disk", expected, FileUtils.readFile(appJs));
     }
 }

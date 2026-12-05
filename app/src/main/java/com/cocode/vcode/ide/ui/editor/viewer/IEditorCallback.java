@@ -1,20 +1,21 @@
 package com.cocode.vcode.ide.ui.editor.viewer;
 
-import com.cocode.vcode.ide.core.model.Problem;
+import com.cocode.vcode.ide.core.lsp.EditorBridgeCallback;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.views.BreadcrumbView;
+
+import java.io.File;
+import java.util.List;
 
 /**
  * Callback interface to allow viewers to communicate with the hosting EditorActivity
- * for global UI updates like JSON status bar or find/replace bar.
+ * for global UI updates like navigation, references, and breadcrumbs.
  */
-public interface IEditorCallback {
+public interface IEditorCallback extends EditorBridgeCallback {
 
-    void reportDiagnosticLoading(java.io.File file);
+    void navigateToLocation(LspLocation location);
 
-    void reportProblems(java.io.File file, java.util.List<Problem> problems);
+    void showReferences(List<LspLocation> references);
 
-    void navigateToLocation(com.cocode.vcode.ide.core.lsp.LspLocation location);
-
-    void showReferences(java.util.List<com.cocode.vcode.ide.core.lsp.LspLocation> references);
-
-    void reportBreadcrumbSymbols(java.io.File file, java.util.List<com.cocode.vcode.ide.views.BreadcrumbView.BreadcrumbSymbol> symbols);
+    void reportBreadcrumbSymbols(File file, List<BreadcrumbView.BreadcrumbSymbol> symbols);
 }

@@ -15,19 +15,22 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.editor.search.SearchEngine;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspLocation;
-import com.cocode.vcode.ide.core.lsp.ProjectIndex;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.SearchResult;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.databinding.BottomSheetProjectSearchBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.span.SolidHighlightSpan;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -141,15 +144,15 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
             binding.llSearchInputsContainer.setVisibility(View.GONE);
             binding.tvTitle.setText(customTitle != null && !customTitle.isEmpty()
                     ? customTitle
-                    : getString(R.string.vcode_find_usages));
+                    : getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages));
             loadUsages();
         } else {
             binding.llSearchInputsContainer.setVisibility(View.VISIBLE);
             binding.tvTitle.setText(R.string.vcode_find_in_files);
             searchEngine = new SearchEngine();
 
-            UiUtils.setViewRounded(binding.etSearchQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
-            UiUtils.setViewRounded(binding.etReplaceQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+            UiUtils.setViewRounded(binding.etSearchQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+            UiUtils.setViewRounded(binding.etReplaceQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
             binding.etSearchQuery.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
             binding.etReplaceQuery.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
 
@@ -205,11 +208,11 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
 
     private void updateToggleUi(com.google.android.material.button.MaterialButton btn, boolean isActive) {
         if (isActive) {
-            btn.setBackgroundColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_branch_chip_bg));
-            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_accent_primary));
+            btn.setBackgroundColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_branch_chip_bg));
+            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
         } else {
             btn.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_text_secondary));
+            btn.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary));
         }
     }
 
@@ -248,7 +251,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
                 int screenWidth = requireContext().getResources().getDisplayMetrics().widthPixels;
-                int maxWidth = requireContext().getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+                int maxWidth = requireContext().getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
                 int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
                 dialog.getWindow().setLayout(targetWidth, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
             }
@@ -295,7 +298,21 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
         binding.progressSearch.setVisibility(View.VISIBLE);
         ExecutorProvider.getInstance().runOnCpu(() -> {
             List<FileGroup> allResults = new ArrayList<>();
-            searchInDirectory(projectRoot, query, allResults);
+            if (!isRegex && SearchEngine.isSymbolQuery(query)) {
+                Set<String> candidatePaths = WorkspaceIndex.getInstance().getInvertedIndex().findCandidateFiles(query);
+                if (!candidatePaths.isEmpty()) {
+                    for (String path : candidatePaths) {
+                        File candidate = new File(path);
+                        if (candidate.exists() && candidate.isFile()) {
+                            searchSingleFile(candidate, query, allResults);
+                            if (allResults.size() > 100) break;
+                        }
+                    }
+                }
+            }
+            if (allResults.isEmpty()) {
+                searchInDirectory(projectRoot, query, allResults);
+            }
 
             ExecutorProvider.getInstance().runOnMain(() -> {
                 if (!isAdded()) return;
@@ -410,9 +427,9 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
     }
 
     private List<String> getFileLines(File file) {
-        LspDocument doc = ProjectIndex.getInstance().getDocument(file.getAbsolutePath());
-        if (doc != null && doc.text != null) {
-            String[] split = doc.text.split("\r?\n", -1);
+        TextSnapshot doc = WorkspaceIndex.getInstance().getDocument(file.getAbsolutePath());
+        if (doc != null) {
+            String[] split = doc.getText().split("\r?\n", -1);
             return Arrays.asList(split);
         }
 
@@ -458,37 +475,32 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                     continue;
                 }
 
-                try {
-                    // Only read reasonably sized files, skip files > 500kb
-                    if (f.length() > 1024 * 500) continue;
-
-                    StringBuilder sb = new StringBuilder();
-                    try (java.io.BufferedReader br = new java.io.BufferedReader(
-                            new java.io.InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
-                        char[] buf = new char[4096];
-                        int read;
-                        while ((read = br.read(buf)) != -1) sb.append(buf, 0, read);
-                    }
-                    String content = sb.toString();
-                    List<SearchResult> results = searchEngine.find(query, content, isCaseSensitive, isRegex, isWholeWord);
-                    if (!results.isEmpty()) {
-                        FileGroup group = new FileGroup();
-                        group.file = f;
-                        for (SearchResult r : results) {
-                            int start = Math.max(0, r.absoluteStart - 30);
-                            int end = Math.min(content.length(), r.absoluteEnd + 30);
-                            String rawSnippet = content.substring(start, end);
-                            String snippet = rawSnippet.replace('\n', ' ');
-                            int matchStart = r.absoluteStart - start;
-                            int matchEnd = r.absoluteEnd - start;
-                            group.matches.add(new ProjectSearchResult(f, r.lineNumber, r.columnStart, snippet, matchStart, matchEnd));
-                        }
-                        outResults.add(group);
-                        if (outResults.size() > 100) return; // limit files
-                    }
-                } catch (Exception ignored) {
-                }
+                searchSingleFile(f, query, outResults);
+                if (outResults.size() > 100) return; // limit files
             }
+        }
+    }
+
+    private void searchSingleFile(File f, String query, List<FileGroup> outResults) {
+        try {
+            if (f.length() > 1024 * 500) return;
+            String content = DefaultVirtualFileSystem.getInstance().readText(VirtualFile.fromFile(f)).toString();
+            List<SearchResult> results = searchEngine.find(query, content, isCaseSensitive, isRegex, isWholeWord);
+            if (!results.isEmpty()) {
+                FileGroup group = new FileGroup();
+                group.file = f;
+                for (SearchResult r : results) {
+                    int start = Math.max(0, r.absoluteStart - 30);
+                    int end = Math.min(content.length(), r.absoluteEnd + 30);
+                    String rawSnippet = content.substring(start, end);
+                    String snippet = rawSnippet.replace('\n', ' ');
+                    int matchStart = r.absoluteStart - start;
+                    int matchEnd = r.absoluteEnd - start;
+                    group.matches.add(new ProjectSearchResult(f, r.lineNumber, r.columnStart, snippet, matchStart, matchEnd));
+                }
+                outResults.add(group);
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -587,12 +599,12 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                 fh.binding.tvMatchesCount.setText(String.valueOf(group.matches.size()));
                 fh.binding.tvMatchesCount.setTypeface(FontManager.getInstance().getUiMedium(holder.itemView.getContext()));
 
-                com.cocode.vcode.ide.utils.FileIconHelper.setFileIconAndColor(fh.binding.ivFileIcon, group.file.getName());
+                com.cocode.vcode.ide.ui.util.FileIconHelper.setFileIconAndColor(fh.binding.ivFileIcon, group.file.getName());
 
                 if (group.expanded) {
-                    fh.binding.ivChevron.setImageResource(R.drawable.ic_chevron_down);
+                    fh.binding.ivChevron.setImageResource(com.cocode.vcode.ide.editor.ui.R.drawable.ic_chevron_down);
                 } else {
-                    fh.binding.ivChevron.setImageResource(R.drawable.ic_chevron_right);
+                    fh.binding.ivChevron.setImageResource(com.cocode.vcode.ide.editor.ui.R.drawable.ic_chevron_right);
                 }
 
                 fh.itemView.setOnClickListener(v -> {
@@ -609,7 +621,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
                 mh.binding.tvLineNumber.setTypeface(FontManager.getInstance().getCodeFont(holder.itemView.getContext()));
 
                 android.text.SpannableString ss = new android.text.SpannableString(match.snippet);
-                int color = androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.vcode_accent_warning);
+                int color = androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning);
                 ss.setSpan(new SolidHighlightSpan(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 100)),
                         Math.max(0, match.matchStart),
                         Math.min(ss.length(), match.matchEnd),

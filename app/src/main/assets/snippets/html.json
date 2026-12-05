@@ -1,0 +1,237 @@
+{
+  "HTML5 Boilerplate": {
+    "prefix": [
+      "html5",
+      "!",
+      "doctype"
+    ],
+    "body": [
+      "<!DOCTYPE html>",
+      "<html lang=\"en\">",
+      "<head>",
+      "\t<meta charset=\"UTF-8\">",
+      "\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">",
+      "\t<title>${1:Document}</title>",
+      "</head>",
+      "<body>",
+      "\t$0",
+      "</body>",
+      "</html>"
+    ],
+    "description": "Modern HTML5 document template"
+  },
+  "Link CSS": {
+    "prefix": "linkCss",
+    "body": [
+      "<link rel=\"stylesheet\" href=\"${1:style.css}\">"
+    ],
+    "description": "External stylesheet link"
+  },
+  "Link Favicon": {
+    "prefix": "linkFavicon",
+    "body": [
+      "<link rel=\"shortcut icon\" href=\"${1:favicon.ico}\" type=\"image/x-icon\">"
+    ],
+    "description": "Favicon resource link"
+  },
+  "Inline Script": {
+    "prefix": "script",
+    "body": [
+      "<script>",
+      "\t$0",
+      "</script>"
+    ],
+    "description": "Inline JavaScript script tag"
+  },
+  "External Script": {
+    "prefix": "scriptSrc",
+    "body": [
+      "<script src=\"${1:script.js}\"></script>"
+    ],
+    "description": "External JavaScript file script tag"
+  },
+  "Module Script": {
+    "prefix": "scriptModule",
+    "body": [
+      "<script type=\"module\" src=\"${1:main.js}\"></script>"
+    ],
+    "description": "ES Module JavaScript script tag"
+  },
+  "Inline Style": {
+    "prefix": "style",
+    "body": [
+      "<style>",
+      "\t$0",
+      "</style>"
+    ],
+    "description": "Inline CSS style tag"
+  },
+  "Meta Viewport": {
+    "prefix": [
+      "metaViewport",
+      "viewport"
+    ],
+    "body": [
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+    ],
+    "description": "Responsive mobile viewport meta tag"
+  },
+  "Meta Description": {
+    "prefix": "metaDesc",
+    "body": [
+      "<meta name=\"description\" content=\"${1:description}\">"
+    ],
+    "description": "Page description meta tag"
+  },
+  "Hyperlink": {
+    "prefix": "a",
+    "body": [
+      "<a href=\"${1:#}\">${2:Link Text}</a>"
+    ],
+    "description": "Anchor hyperlink tag"
+  },
+  "External Hyperlink": {
+    "prefix": "aBlank",
+    "body": [
+      "<a href=\"${1:https://}\" target=\"_blank\" rel=\"noopener noreferrer\">${2:Link Text}</a>"
+    ],
+    "description": "Secure external hyperlink opening in new tab"
+  },
+  "Image Tag": {
+    "prefix": "img",
+    "body": [
+      "<img src=\"${1:image.jpg}\" alt=\"${2:description}\">"
+    ],
+    "description": "Standard image tag"
+  },
+  "Responsive Picture": {
+    "prefix": "picture",
+    "body": [
+      "<picture>",
+      "\t<source srcset=\"${1:image.webp}\" type=\"image/webp\">",
+      "\t<img src=\"${2:image.jpg}\" alt=\"${3:alt}\">",
+      "</picture>"
+    ],
+    "description": "Responsive picture tag with WebP source"
+  },
+  "Form Container": {
+    "prefix": "form",
+    "body": [
+      "<form action=\"${1:action}\" method=\"${2|POST,GET|}\">",
+      "\t$0",
+      "</form>"
+    ],
+    "description": "HTML form tag"
+  },
+  "Form Input": {
+    "prefix": "input",
+    "body": [
+      "<input type=\"${1|text,password,email,number,checkbox,radio,file,submit,hidden|}\" name=\"${2:name}\" id=\"${2:name}\">"
+    ],
+    "description": "Form input control"
+  },
+  "Labeled Input": {
+    "prefix": "labelInput",
+    "body": [
+      "<label for=\"${1:id}\">${2:Label}</label>",
+      "<input type=\"${3|text,email,password,number|}\" name=\"${1:id}\" id=\"${1:id}\">"
+    ],
+    "description": "Accessible form input with connected label"
+  },
+  "Button Element": {
+    "prefix": "button",
+    "body": [
+      "<button type=\"${1|button,submit,reset|}\">${2:Click Me}</button>"
+    ],
+    "description": "HTML button element"
+  },
+  "Select Dropdown": {
+    "prefix": "select",
+    "body": [
+      "<select name=\"${1:name}\" id=\"${1:name}\">",
+      "\t<option value=\"${2:val}\">${3:Option}</option>",
+      "\t$0",
+      "</select>"
+    ],
+    "description": "Form select dropdown"
+  },
+  "Textarea Element": {
+    "prefix": "textarea",
+    "body": [
+      "<textarea name=\"${1:name}\" id=\"${1:name}\" rows=\"${2:4}\" cols=\"${3:50}\">$0</textarea>"
+    ],
+    "description": "Multiline textarea control"
+  },
+  "Semantic Table": {
+    "prefix": "table",
+    "body": [
+      "<table>",
+      "\t<thead>",
+      "\t\t<tr>",
+      "\t\t\t<th>${1:Header}</th>",
+      "\t\t</tr>",
+      "\t</thead>",
+      "\t<tbody>",
+      "\t\t<tr>",
+      "\t\t\t<td>${2:Data}</td>",
+      "\t\t</tr>",
+      "\t</tbody>",
+      "</table>"
+    ],
+    "description": "Complete HTML data table"
+  },
+  "Unordered List": {
+    "prefix": "ul",
+    "body": [
+      "<ul>",
+      "\t<li>${1:Item}</li>",
+      "\t$0",
+      "</ul>"
+    ],
+    "description": "Unordered list with list item"
+  },
+  "Ordered List": {
+    "prefix": "ol",
+    "body": [
+      "<ol>",
+      "\t<li>${1:Item}</li>",
+      "\t$0",
+      "</ol>"
+    ],
+    "description": "Ordered numbered list"
+  },
+  "Audio Player": {
+    "prefix": "audio",
+    "body": [
+      "<audio controls src=\"${1:audio.mp3}\">",
+      "\t${2:Your browser does not support audio.}",
+      "</audio>"
+    ],
+    "description": "HTML5 audio player"
+  },
+  "Video Player": {
+    "prefix": "video",
+    "body": [
+      "<video controls width=\"${1:640}\" height=\"${2:360}\" src=\"${3:video.mp4}\">",
+      "\t${4:Your browser does not support video.}",
+      "</video>"
+    ],
+    "description": "HTML5 video player"
+  },
+  "Canvas Container": {
+    "prefix": "canvas",
+    "body": [
+      "<canvas id=\"${1:canvas}\" width=\"${2:300}\" height=\"${3:150}\"></canvas>"
+    ],
+    "description": "HTML5 graphics canvas"
+  },
+  "SVG Container": {
+    "prefix": "svg",
+    "body": [
+      "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"${1:0 0 100 100}\" width=\"${2:100}\" height=\"${3:100}\">",
+      "\t$0",
+      "</svg>"
+    ],
+    "description": "Vector SVG canvas container"
+  }
+}

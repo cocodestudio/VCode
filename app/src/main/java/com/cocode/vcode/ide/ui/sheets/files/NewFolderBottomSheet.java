@@ -18,7 +18,7 @@ import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 
@@ -73,7 +73,7 @@ public class NewFolderBottomSheet extends BaseBottomSheetDialogFragment {
         viewModel = new ViewModelProvider(requireActivity()).get(EditorViewModel.class);
 
         // Apply visual styling
-        UiUtils.setViewRounded(binding.etFolderName, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etFolderName, UiUtils.dpToPx(requireContext(), 10), ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         setupTypefaces(context);
         setupBreadcrumb();
         setupInitialState();
@@ -108,7 +108,7 @@ public class NewFolderBottomSheet extends BaseBottomSheetDialogFragment {
         binding.etFolderName.requestFocus();
         binding.etFolderName.postDelayed(() -> {
             if (getContext() != null) {
-                com.cocode.vcode.ide.utils.UiUtils.showKeyboard(binding.etFolderName);
+                com.cocode.vcode.ide.ui.util.UiUtils.showKeyboard(binding.etFolderName);
             }
         }, 200);
     }

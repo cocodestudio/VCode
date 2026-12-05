@@ -88,7 +88,7 @@ public class ImportDestinationDialog extends DialogFragment {
         Dialog dialog = getDialog();
         if (dialog != null && dialog.getWindow() != null) {
             int screenWidth = requireContext().getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = requireContext().getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+            int maxWidth = requireContext().getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
             int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
             dialog.getWindow().setLayout(targetWidth, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
         }

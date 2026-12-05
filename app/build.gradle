@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {
@@ -20,18 +21,6 @@ android {
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'
         }
-        externalNativeBuild {
-            cmake {
-                arguments "-DANDROID_STL=none"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path file('src/main/cpp/CMakeLists.txt')
-            version '3.22.1'
-        }
     }
 
     buildTypes {
@@ -50,6 +39,16 @@ android {
     buildFeatures {
         viewBinding true
         buildConfig true
+        compose true
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                maxHeapSize = "2048m"
+            }
+        }
     }
 
     packaging {
@@ -57,12 +56,23 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            excludes += ['plugin.properties', 'about.html', 'META-INF/*','META-INF/*.kotlin_module']
+            excludes += ['plugin.properties', 'about.html', 'META-INF/AL2.0', 'META-INF/LGPL2.1', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
         }
     }
 }
 
 dependencies {
+    implementation project(':ide-platform')
+    implementation project(':ide-text')
+    implementation project(':ide-vfs')
+    implementation project(':ide-treesitter')
+    implementation project(':ide-pty')
+    implementation project(':ide-lsp-api')
+    implementation project(':ide-index')
+    implementation project(':ide-lang-web')
+    implementation project(':ide-tools')
+    implementation project(':ide-editor-ui')
+
     implementation libs.appcompat
     implementation libs.material
     implementation libs.constraintlayout
@@ -70,6 +80,16 @@ dependencies {
     implementation libs.fragment
     implementation libs.window
     implementation libs.slidingpanelayout
+
+    implementation platform(libs.androidx.compose.bom)
+    implementation libs.androidx.compose.ui
+    implementation libs.androidx.compose.foundation
+    implementation libs.androidx.compose.material3
+    implementation libs.androidx.compose.runtime
+    implementation libs.androidx.compose.animation
+    implementation libs.androidx.compose.ui.tooling.preview
+    implementation libs.androidx.activity.compose
+    debugImplementation libs.androidx.compose.ui.tooling
     
     coreLibraryDesugaring libs.desugar.jdk.libs
 
@@ -82,10 +102,6 @@ dependencies {
     implementation libs.slf4j.api
     implementation libs.slf4j.nop
     implementation libs.preference
-
-    // LSP data model types (in-process, no JSON-RPC transport used)
-    implementation libs.lsp4j
-
 
     implementation libs.security.crypto
     implementation libs.documentfile

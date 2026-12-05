@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.ui.filetree.helper;
 
 import android.content.Context;
 
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileOperationManager;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -58,6 +59,16 @@ public class FileClipboardHelper {
 
                 if (opManager.getCancelToken().get()) {
                     success = false;
+                }
+                if (success) {
+                    DefaultVirtualFileSystem vfs = DefaultVirtualFileSystem.getInstance();
+                    vfs.invalidateDirectory(destinationDir);
+                    if (isCut) {
+                        vfs.invalidateDirectory(source.getParentFile());
+                        if (source.isDirectory()) {
+                            vfs.invalidateDirectory(source);
+                        }
+                    }
                 }
             } catch (Exception e) {
                 android.util.Log.e("VCode", "Paste failed", e);

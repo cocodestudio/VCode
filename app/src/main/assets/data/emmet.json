@@ -1,0 +1,848 @@
+{
+  "htmlBoilerplate": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n\t<meta charset=\"UTF-8\">\n\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n\t<title>${1:Document}</title>\n</head>\n<body>\n\t$0\n</body>\n</html>",
+  "loremWords": [
+    "lorem",
+    "ipsum",
+    "dolor",
+    "sit",
+    "amet",
+    "consectetur",
+    "adipiscing",
+    "elit",
+    "sed",
+    "do",
+    "eiusmod",
+    "tempor",
+    "incididunt",
+    "ut",
+    "labore",
+    "et",
+    "dolore",
+    "magna",
+    "aliqua",
+    "enim",
+    "ad",
+    "minim",
+    "veniam",
+    "quis",
+    "nostrud",
+    "exercitation",
+    "ullamco",
+    "laboris",
+    "nisi",
+    "aliquip",
+    "ex",
+    "ea",
+    "commodo",
+    "consequat",
+    "duis",
+    "aute",
+    "irure",
+    "in",
+    "reprehenderit",
+    "voluptate",
+    "velit",
+    "esse",
+    "cillum",
+    "fugiat",
+    "nulla",
+    "pariatur",
+    "excepteur",
+    "sint",
+    "occaecat",
+    "cupidatat",
+    "non",
+    "proident",
+    "sunt",
+    "culpa",
+    "qui",
+    "officia",
+    "deserunt",
+    "mollit",
+    "anim",
+    "id",
+    "est",
+    "laborum"
+  ],
+  "htmlAliases": {
+    "link:css": "<link rel=\"stylesheet\" href=\"style.css\">",
+    "link:print": "<link rel=\"stylesheet\" href=\"print.css\" media=\"print\">",
+    "link:favicon": "<link rel=\"shortcut icon\" href=\"favicon.ico\" type=\"image/x-icon\">",
+    "link:touch": "<link rel=\"apple-touch-icon\" href=\"favicon.png\">",
+    "link:rss": "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"RSS\" href=\"rss.xml\">",
+    "link:atom": "<link rel=\"alternate\" type=\"application/atom+xml\" title=\"Atom\" href=\"atom.xml\">",
+    "meta:vp": "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">",
+    "meta:utf": "<meta charset=\"UTF-8\">",
+    "meta:compat": "<meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">",
+    "script:src": "<script src=\"$1\"></script>",
+    "style": "<style>\n\t$0\n</style>",
+    "input:text": "<input type=\"text\" name=\"$1\" id=\"$2\">",
+    "input:password": "<input type=\"password\" name=\"$1\" id=\"$2\">",
+    "input:p": "<input type=\"password\" name=\"$1\" id=\"$2\">",
+    "input:checkbox": "<input type=\"checkbox\" name=\"$1\" id=\"$2\">",
+    "input:c": "<input type=\"checkbox\" name=\"$1\" id=\"$2\">",
+    "input:radio": "<input type=\"radio\" name=\"$1\" id=\"$2\">",
+    "input:r": "<input type=\"radio\" name=\"$1\" id=\"$2\">",
+    "input:submit": "<input type=\"submit\" value=\"${1:Submit}\">",
+    "input:s": "<input type=\"submit\" value=\"${1:Submit}\">",
+    "input:button": "<input type=\"button\" value=\"${1:Button}\">",
+    "input:b": "<input type=\"button\" value=\"${1:Button}\">",
+    "input:file": "<input type=\"file\" name=\"$1\" id=\"$2\">",
+    "input:f": "<input type=\"file\" name=\"$1\" id=\"$2\">",
+    "input:hidden": "<input type=\"hidden\" name=\"$1\">",
+    "input:h": "<input type=\"hidden\" name=\"$1\">",
+    "input:email": "<input type=\"email\" name=\"$1\" id=\"$2\">",
+    "input:e": "<input type=\"email\" name=\"$1\" id=\"$2\">",
+    "input:number": "<input type=\"number\" name=\"$1\" id=\"$2\">",
+    "input:date": "<input type=\"date\" name=\"$1\" id=\"$2\">",
+    "input:datetime": "<input type=\"datetime-local\" name=\"$1\" id=\"$2\">",
+    "input:time": "<input type=\"time\" name=\"$1\" id=\"$2\">",
+    "input:month": "<input type=\"month\" name=\"$1\" id=\"$2\">",
+    "input:week": "<input type=\"week\" name=\"$1\" id=\"$2\">",
+    "input:tel": "<input type=\"tel\" name=\"$1\" id=\"$2\">",
+    "input:url": "<input type=\"url\" name=\"$1\" id=\"$2\">",
+    "input:search": "<input type=\"search\" name=\"$1\" id=\"$2\">",
+    "input:color": "<input type=\"color\" name=\"$1\" id=\"$2\">",
+    "input:range": "<input type=\"range\" name=\"$1\" id=\"$2\">",
+    "input:image": "<input type=\"image\" src=\"$1\" alt=\"$2\">",
+    "form:get": "<form action=\"$1\" method=\"get\">\n\t$0\n</form>",
+    "form:post": "<form action=\"$1\" method=\"post\">\n\t$0\n</form>",
+    "a:link": "<a href=\"${1:http://}\">$0</a>",
+    "a:mail": "<a href=\"mailto:${1:}\">$0</a>",
+    "a:tel": "<a href=\"tel:+${1:}\">$0</a>",
+    "btn:s": "<button type=\"submit\">$0</button>",
+    "btn:r": "<button type=\"reset\">$0</button>",
+    "btn:b": "<button type=\"button\">$0</button>",
+    "select+": "<select name=\"$1\" id=\"$2\">\n\t<option value=\"$3\">$0</option>\n</select>",
+    "ol+": "<ol>\n\t<li>$0</li>\n</ol>",
+    "ul+": "<ul>\n\t<li>$0</li>\n</ul>",
+    "dl+": "<dl>\n\t<dt>$1</dt>\n\t<dd>$2</dd>\n</dl>",
+    "table+": "<table>\n\t<tr>\n\t\t<td>$0</td>\n\t</tr>\n</table>",
+    "bq": "<blockquote>$0</blockquote>",
+    "btn": "<button>$0</button>",
+    "fig": "<figure>$0</figure>",
+    "figc": "<figcaption>$0</figcaption>",
+    "pic": "<picture>$0</picture>",
+    "ifr": "<iframe src=\"$1\" frameborder=\"0\">$0</iframe>",
+    "emb": "<embed src=\"$1\" type=\"$2\">",
+    "obj": "<object data=\"$1\" type=\"$2\">$0</object>",
+    "aud": "<audio src=\"$1\">$0</audio>",
+    "vid": "<video src=\"$1\">$0</video>",
+    "str": "<strong>$0</strong>",
+    "prog": "<progress value=\"$1\" max=\"${2:100}\">$0</progress>",
+    "sect": "<section>$0</section>",
+    "art": "<article>$0</article>",
+    "hdr": "<header>$0</header>",
+    "ftr": "<footer>$0</footer>",
+    "nav": "<nav>$0</nav>",
+    "menu": "<menu>$0</menu>",
+    "dialog": "<dialog>$0</dialog>",
+    "tarea": "<textarea name=\"$1\" id=\"$2\" cols=\"${3:30}\" rows=\"${4:10}\">$0</textarea>"
+  },
+  "htmlSnippetAliases": {
+    "select+": "<select name=\"$1\" id=\"$2\">\n\t<option value=\"$3\">$0</option>\n</select>",
+    "ol+": "<ol>\n\t<li>$0</li>\n</ol>",
+    "ul+": "<ul>\n\t<li>$0</li>\n</ul>",
+    "dl+": "<dl>\n\t<dt>$1</dt>\n\t<dd>$2</dd>\n</dl>",
+    "table+": "<table>\n\t<tr>\n\t\t<td>$0</td>\n\t</tr>\n</table>"
+  },
+  "elementAliases": {
+    "bq": "blockquote",
+    "btn": "button",
+    "fig": "figure",
+    "figc": "figcaption",
+    "pic": "picture",
+    "ifr": "iframe",
+    "emb": "embed",
+    "obj": "object",
+    "aud": "audio",
+    "vid": "video",
+    "str": "strong",
+    "prog": "progress",
+    "sect": "section",
+    "art": "article",
+    "hdr": "header",
+    "ftr": "footer",
+    "tarea": "textarea"
+  },
+  "defaultTagAttributes": {
+    "a": {
+      "href": ""
+    },
+    "link": {
+      "rel": "stylesheet",
+      "href": ""
+    },
+    "img": {
+      "src": "",
+      "alt": ""
+    },
+    "input": {
+      "type": "text"
+    },
+    "form": {
+      "action": ""
+    },
+    "iframe": {
+      "src": "",
+      "frameborder": "0"
+    }
+  },
+  "colonTagTemplates": {
+    "input:text": {
+      "tag": "input",
+      "attributes": {
+        "type": "text",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:password": {
+      "tag": "input",
+      "attributes": {
+        "type": "password",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:p": {
+      "tag": "input",
+      "attributes": {
+        "type": "password",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:checkbox": {
+      "tag": "input",
+      "attributes": {
+        "type": "checkbox",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:c": {
+      "tag": "input",
+      "attributes": {
+        "type": "checkbox",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:radio": {
+      "tag": "input",
+      "attributes": {
+        "type": "radio",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:r": {
+      "tag": "input",
+      "attributes": {
+        "type": "radio",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:submit": {
+      "tag": "input",
+      "attributes": {
+        "type": "submit",
+        "value": ""
+      }
+    },
+    "input:s": {
+      "tag": "input",
+      "attributes": {
+        "type": "submit",
+        "value": ""
+      }
+    },
+    "input:reset": {
+      "tag": "input",
+      "attributes": {
+        "type": "reset",
+        "value": ""
+      }
+    },
+    "input:button": {
+      "tag": "input",
+      "attributes": {
+        "type": "button",
+        "value": ""
+      }
+    },
+    "input:b": {
+      "tag": "input",
+      "attributes": {
+        "type": "button",
+        "value": ""
+      }
+    },
+    "input:file": {
+      "tag": "input",
+      "attributes": {
+        "type": "file",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:f": {
+      "tag": "input",
+      "attributes": {
+        "type": "file",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:hidden": {
+      "tag": "input",
+      "attributes": {
+        "type": "hidden",
+        "name": ""
+      }
+    },
+    "input:h": {
+      "tag": "input",
+      "attributes": {
+        "type": "hidden",
+        "name": ""
+      }
+    },
+    "input:image": {
+      "tag": "input",
+      "attributes": {
+        "type": "image",
+        "src": "",
+        "alt": ""
+      }
+    },
+    "input:i": {
+      "tag": "input",
+      "attributes": {
+        "type": "image",
+        "src": "",
+        "alt": ""
+      }
+    },
+    "input:email": {
+      "tag": "input",
+      "attributes": {
+        "type": "email",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:e": {
+      "tag": "input",
+      "attributes": {
+        "type": "email",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:number": {
+      "tag": "input",
+      "attributes": {
+        "type": "number",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:date": {
+      "tag": "input",
+      "attributes": {
+        "type": "date",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:datetime": {
+      "tag": "input",
+      "attributes": {
+        "type": "datetime-local",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:time": {
+      "tag": "input",
+      "attributes": {
+        "type": "time",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:month": {
+      "tag": "input",
+      "attributes": {
+        "type": "month",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:week": {
+      "tag": "input",
+      "attributes": {
+        "type": "week",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:tel": {
+      "tag": "input",
+      "attributes": {
+        "type": "tel",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:url": {
+      "tag": "input",
+      "attributes": {
+        "type": "url",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:search": {
+      "tag": "input",
+      "attributes": {
+        "type": "search",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:color": {
+      "tag": "input",
+      "attributes": {
+        "type": "color",
+        "name": "",
+        "id": ""
+      }
+    },
+    "input:range": {
+      "tag": "input",
+      "attributes": {
+        "type": "range",
+        "name": "",
+        "id": ""
+      }
+    },
+    "link:css": {
+      "tag": "link",
+      "attributes": {
+        "rel": "stylesheet",
+        "href": "style.css"
+      }
+    },
+    "link:print": {
+      "tag": "link",
+      "attributes": {
+        "rel": "stylesheet",
+        "href": "print.css",
+        "media": "print"
+      }
+    },
+    "link:favicon": {
+      "tag": "link",
+      "attributes": {
+        "rel": "shortcut icon",
+        "href": "favicon.ico",
+        "type": "image/x-icon"
+      }
+    },
+    "link:touch": {
+      "tag": "link",
+      "attributes": {
+        "rel": "apple-touch-icon",
+        "href": "favicon.png"
+      }
+    },
+    "link:rss": {
+      "tag": "link",
+      "attributes": {
+        "rel": "alternate",
+        "type": "application/rss+xml",
+        "title": "RSS",
+        "href": "rss.xml"
+      }
+    },
+    "link:atom": {
+      "tag": "link",
+      "attributes": {
+        "rel": "alternate",
+        "type": "application/atom+xml",
+        "title": "Atom",
+        "href": "atom.xml"
+      }
+    },
+    "meta:vp": {
+      "tag": "meta",
+      "attributes": {
+        "name": "viewport",
+        "content": "width=device-width, initial-scale=1.0"
+      }
+    },
+    "meta:utf": {
+      "tag": "meta",
+      "attributes": {
+        "charset": "UTF-8"
+      }
+    },
+    "meta:compat": {
+      "tag": "meta",
+      "attributes": {
+        "http-equiv": "X-UA-Compatible",
+        "content": "IE=edge"
+      }
+    },
+    "script:src": {
+      "tag": "script",
+      "attributes": {
+        "src": ""
+      }
+    },
+    "form:get": {
+      "tag": "form",
+      "attributes": {
+        "action": "",
+        "method": "get"
+      }
+    },
+    "form:post": {
+      "tag": "form",
+      "attributes": {
+        "action": "",
+        "method": "post"
+      }
+    },
+    "a:link": {
+      "tag": "a",
+      "attributes": {
+        "href": "http://"
+      }
+    },
+    "a:mail": {
+      "tag": "a",
+      "attributes": {
+        "href": "mailto:"
+      }
+    },
+    "a:tel": {
+      "tag": "a",
+      "attributes": {
+        "href": "tel:+"
+      }
+    },
+    "btn:s": {
+      "tag": "button",
+      "attributes": {
+        "type": "submit"
+      }
+    },
+    "btn:r": {
+      "tag": "button",
+      "attributes": {
+        "type": "reset"
+      }
+    },
+    "btn:b": {
+      "tag": "button",
+      "attributes": {
+        "type": "button"
+      }
+    }
+  },
+  "contextualParentTags": {
+    "ul": "li",
+    "ol": "li",
+    "table": "tr",
+    "tbody": "tr",
+    "thead": "tr",
+    "tfoot": "tr",
+    "tr": "td",
+    "select": "option",
+    "dl": "dt",
+    "map": "area",
+    "colgroup": "col"
+  },
+  "cssUnitlessProperties": [
+    "z-index",
+    "opacity",
+    "font-weight",
+    "line-height",
+    "flex",
+    "flex-grow",
+    "flex-shrink",
+    "order"
+  ],
+  "cssHexProperties": {
+    "c": {
+      "property": "color",
+      "prefix": ""
+    },
+    "col": {
+      "property": "color",
+      "prefix": ""
+    },
+    "bg": {
+      "property": "background",
+      "prefix": ""
+    },
+    "bd": {
+      "property": "border",
+      "prefix": "1px solid "
+    },
+    "bdc": {
+      "property": "border-color",
+      "prefix": ""
+    }
+  },
+  "cssAbbreviations": {
+    "d": "display: $0;",
+    "df": "display: flex;",
+    "dif": "display: inline-flex;",
+    "db": "display: block;",
+    "dib": "display: inline-block;",
+    "di": "display: inline;",
+    "dn": "display: none;",
+    "dg": "display: grid;",
+    "dig": "display: inline-grid;",
+    "dt": "display: table;",
+    "dc": "display: contents;",
+    "fxd": "flex-direction: $0;",
+    "fxdr": "flex-direction: row;",
+    "fxdc": "flex-direction: column;",
+    "fxdrr": "flex-direction: row-reverse;",
+    "fxdcr": "flex-direction: column-reverse;",
+    "fxw": "flex-wrap: wrap;",
+    "fxwn": "flex-wrap: nowrap;",
+    "fxg": "flex-grow: $0;",
+    "fxs": "flex-shrink: $0;",
+    "fxb": "flex-basis: $0;",
+    "fx": "flex: $0;",
+    "jc": "justify-content: $0;",
+    "jcc": "justify-content: center;",
+    "jcsb": "justify-content: space-between;",
+    "jcsa": "justify-content: space-around;",
+    "jcse": "justify-content: space-evenly;",
+    "jcfs": "justify-content: flex-start;",
+    "jcfe": "justify-content: flex-end;",
+    "ai": "align-items: $0;",
+    "aic": "align-items: center;",
+    "ais": "align-items: stretch;",
+    "aifs": "align-items: flex-start;",
+    "aife": "align-items: flex-end;",
+    "aib": "align-items: baseline;",
+    "as": "align-self: $0;",
+    "asc": "align-self: center;",
+    "ac": "align-content: $0;",
+    "acc": "align-content: center;",
+    "ji": "justify-items: $0;",
+    "js": "justify-self: $0;",
+    "pi": "place-items: center;",
+    "pc": "place-content: center;",
+    "gtc": "grid-template-columns: $0;",
+    "gtr": "grid-template-rows: $0;",
+    "gg": "grid-gap: $0;",
+    "gap": "gap: $0;",
+    "rg": "row-gap: $0;",
+    "cg": "column-gap: $0;",
+    "gc": "grid-column: $0;",
+    "gr": "grid-row: $0;",
+    "ga": "grid-area: $0;",
+    "gaf": "grid-auto-flow: $0;",
+    "gac": "grid-auto-columns: $0;",
+    "gar": "grid-auto-rows: $0;",
+    "pos": "position: $0;",
+    "poss": "position: static;",
+    "posr": "position: relative;",
+    "posa": "position: absolute;",
+    "posf": "position: fixed;",
+    "posst": "position: sticky;",
+    "t": "top: $0;",
+    "r": "right: $0;",
+    "b": "bottom: $0;",
+    "l": "left: $0;",
+    "z": "z-index: $0;",
+    "za": "z-index: auto;",
+    "inset": "inset: $0;",
+    "m": "margin: $0;",
+    "mt": "margin-top: $0;",
+    "mr": "margin-right: $0;",
+    "mb": "margin-bottom: $0;",
+    "ml": "margin-left: $0;",
+    "mx": "margin-inline: $0;",
+    "my": "margin-block: $0;",
+    "ma": "margin: auto;",
+    "mxa": "margin-inline: auto;",
+    "p": "padding: $0;",
+    "pt": "padding-top: $0;",
+    "pr": "padding-right: $0;",
+    "pb": "padding-bottom: $0;",
+    "pl": "padding-left: $0;",
+    "px": "padding-inline: $0;",
+    "py": "padding-block: $0;",
+    "w": "width: $0;",
+    "wa": "width: auto;",
+    "h": "height: $0;",
+    "ha": "height: auto;",
+    "maw": "max-width: $0;",
+    "mah": "max-height: $0;",
+    "miw": "min-width: $0;",
+    "mih": "min-height: $0;",
+    "w100": "width: 100%;",
+    "h100": "height: 100%;",
+    "ff": "font-family: $0;",
+    "fs": "font-size: $0;",
+    "fw": "font-weight: $0;",
+    "fwb": "font-weight: bold;",
+    "fwn": "font-weight: normal;",
+    "fsi": "font-style: italic;",
+    "fsn": "font-style: normal;",
+    "ta": "text-align: $0;",
+    "tac": "text-align: center;",
+    "tal": "text-align: left;",
+    "tar": "text-align: right;",
+    "taj": "text-align: justify;",
+    "td": "text-decoration: $0;",
+    "tdn": "text-decoration: none;",
+    "tdu": "text-decoration: underline;",
+    "tt": "text-transform: $0;",
+    "ttu": "text-transform: uppercase;",
+    "ttl": "text-transform: lowercase;",
+    "ttc": "text-transform: capitalize;",
+    "lh": "line-height: $0;",
+    "ls": "letter-spacing: $0;",
+    "ws": "white-space: $0;",
+    "wsnw": "white-space: nowrap;",
+    "wof": "word-break: break-all;",
+    "tov": "text-overflow: ellipsis;",
+    "bg": "background: $0;",
+    "bgc": "background-color: $0;",
+    "bgi": "background-image: url($0);",
+    "bgp": "background-position: $0;",
+    "bgs": "background-size: $0;",
+    "bgsc": "background-size: cover;",
+    "bgr": "background-repeat: $0;",
+    "bgrn": "background-repeat: no-repeat;",
+    "bd": "border: $0;",
+    "bdn": "border: none;",
+    "bds": "border: 1px solid $0;",
+    "bdt": "border-top: $0;",
+    "bdr": "border-right: $0;",
+    "bdb": "border-bottom: $0;",
+    "bdl": "border-left: $0;",
+    "bdrs": "border-radius: $0;",
+    "br": "border-radius: $0;",
+    "brc": "border-radius: 50%;",
+    "bxsh": "box-shadow: $0;",
+    "bxshn": "box-shadow: none;",
+    "bxz": "box-sizing: border-box;",
+    "bsbb": "box-sizing: border-box;",
+    "bscb": "box-sizing: content-box;",
+    "ov": "overflow: $0;",
+    "ovh": "overflow: hidden;",
+    "ova": "overflow: auto;",
+    "ovs": "overflow: scroll;",
+    "ovv": "overflow: visible;",
+    "ovx": "overflow-x: $0;",
+    "ovy": "overflow-y: $0;",
+    "v": "visibility: $0;",
+    "vh": "visibility: hidden;",
+    "vv": "visibility: visible;",
+    "op": "opacity: $0;",
+    "op0": "opacity: 0;",
+    "op1": "opacity: 1;",
+    "cur": "cursor: $0;",
+    "curp": "cursor: pointer;",
+    "curd": "cursor: default;",
+    "pe": "pointer-events: $0;",
+    "pen": "pointer-events: none;",
+    "us": "user-select: none;",
+    "trs": "transition: $0;",
+    "trsa": "transition: all 0.3s ease;",
+    "anim": "animation: $0;",
+    "animd": "animation-duration: $0;",
+    "tf": "transform: $0;",
+    "ct": "content: \"$0\"",
+    "ol": "outline: $0;",
+    "oln": "outline: none;",
+    "rsz": "resize: $0;",
+    "ap": "appearance: none;",
+    "fil": "filter: $0;",
+    "obf": "object-fit: $0;",
+    "obfc": "object-fit: cover;",
+    "obfct": "object-fit: contain;",
+    "ar": "aspect-ratio: $0;",
+    "lis": "list-style: $0;",
+    "lisn": "list-style: none;",
+    "c": "color: $0;",
+    "fll": "float: left;",
+    "flr": "float: right;",
+    "fln": "float: none;",
+    "clb": "clear: both;",
+    "cll": "clear: left;",
+    "clr": "clear: right;",
+    "cen": "display: flex;\njustify-content: center;\nalign-items: center;",
+    "abscen": "position: absolute;\ntop: 50%;\nleft: 50%;\ntransform: translate(-50%, -50%);",
+    "trun": "overflow: hidden;\ntext-overflow: ellipsis;\nwhite-space: nowrap;"
+  },
+  "cssPropertyMap": {
+    "m": "margin",
+    "mt": "margin-top",
+    "mr": "margin-right",
+    "mb": "margin-bottom",
+    "ml": "margin-left",
+    "mx": "margin-inline",
+    "my": "margin-block",
+    "p": "padding",
+    "pt": "padding-top",
+    "pr": "padding-right",
+    "pb": "padding-bottom",
+    "pl": "padding-left",
+    "px": "padding-inline",
+    "py": "padding-block",
+    "w": "width",
+    "h": "height",
+    "maw": "max-width",
+    "mah": "max-height",
+    "miw": "min-width",
+    "mih": "min-height",
+    "fs": "font-size",
+    "lh": "line-height",
+    "ls": "letter-spacing",
+    "br": "border-radius",
+    "bdrs": "border-radius",
+    "t": "top",
+    "r": "right",
+    "b": "bottom",
+    "l": "left",
+    "gap": "gap",
+    "rg": "row-gap",
+    "cg": "column-gap",
+    "op": "opacity",
+    "z": "z-index",
+    "fw": "font-weight",
+    "fl": "float",
+    "cl": "clear",
+    "bs": "box-sizing",
+    "bxz": "box-sizing"
+  },
+  "cssUnitAliases": {
+    "p": "%",
+    "%": "%",
+    "e": "em",
+    "r": "rem",
+    "x": "px",
+    "vh": "vh",
+    "vw": "vw",
+    "vmin": "vmin",
+    "vmax": "vmax",
+    "pt": "pt",
+    "s": "s",
+    "ms": "ms"
+  }
+}

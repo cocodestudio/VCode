@@ -3,11 +3,12 @@ package com.cocode.vcode.ide.core.console;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Thread-safe singleton repository and LiveData stream for in-editor live console logs.
@@ -17,13 +18,19 @@ public final class LiveConsoleManager {
     private static final int MAX_LOG_CAPACITY = 500;
     private static volatile LiveConsoleManager instance;
 
+    private final IdeScheduler scheduler;
     private final Object lock = new Object();
     private final List<ConsoleLogEntry> logList = new ArrayList<>();
     private final MutableLiveData<List<ConsoleLogEntry>> logsLiveData = new MutableLiveData<>(Collections.emptyList());
     private final MutableLiveData<Integer> errorCountLiveData = new MutableLiveData<>(0);
     private int errorCount = 0;
 
-    private LiveConsoleManager() {
+    public LiveConsoleManager() {
+        this(null);
+    }
+
+    public LiveConsoleManager(IdeScheduler scheduler) {
+        this.scheduler = scheduler;
     }
 
     public static LiveConsoleManager getInstance() {
@@ -35,6 +42,18 @@ public final class LiveConsoleManager {
             }
         }
         return instance;
+    }
+
+    public static void installInstance(LiveConsoleManager custom) {
+        instance = Objects.requireNonNull(custom, "custom");
+    }
+
+    public static void resetForTest() {
+        instance = null;
+    }
+
+    private IdeScheduler activeScheduler() {
+        return scheduler != null ? scheduler : IdeScheduler.getInstance();
     }
 
     /**
@@ -62,7 +81,7 @@ public final class LiveConsoleManager {
         }
 
         try {
-            ExecutorProvider.getInstance().runOnMain(() -> {
+            activeScheduler().runOnUi(() -> {
                 logsLiveData.setValue(snapshot);
                 errorCountLiveData.setValue(currentErrors);
             });
@@ -80,7 +99,7 @@ public final class LiveConsoleManager {
             errorCount = 0;
         }
         try {
-            ExecutorProvider.getInstance().runOnMain(() -> {
+            activeScheduler().runOnUi(() -> {
                 logsLiveData.setValue(Collections.emptyList());
                 errorCountLiveData.setValue(0);
             });

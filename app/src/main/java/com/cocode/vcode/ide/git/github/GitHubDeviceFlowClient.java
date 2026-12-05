@@ -1,9 +1,6 @@
 package com.cocode.vcode.ide.git.github;
 
-import android.os.Handler;
-import android.os.Looper;
-
-import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import org.json.JSONObject;
 
@@ -28,7 +25,7 @@ public class GitHubDeviceFlowClient {
     private static final String TOKEN_URL = "https://github.com/login/oauth/access_token";
 
     public void requestDeviceCode(DeviceCodeCallback callback) {
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnNetwork(() -> {
             try {
                 URL url = new URL(BASE_URL);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
@@ -58,7 +55,7 @@ public class GitHubDeviceFlowClient {
                         obj.getInt("interval")
                 );
 
-                new Handler(Looper.getMainLooper()).post(() -> callback.onSuccess(res));
+                IdeScheduler.getInstance().runOnUi(() -> callback.onSuccess(res));
 
             } catch (Exception e) {
                 postError(callback, e.getMessage());
@@ -67,20 +64,20 @@ public class GitHubDeviceFlowClient {
     }
 
     private void postError(DeviceCodeCallback callback, String error) {
-        new Handler(Looper.getMainLooper()).post(() -> callback.onError(error));
+        IdeScheduler.getInstance().runOnUi(() -> callback.onError(error));
     }
 
     public void pollForToken(String deviceCode, int initialInterval, AtomicBoolean isCancelled, TokenPollListener listener) {
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        IdeScheduler.getInstance().runOnNetwork(() -> {
             int interval = initialInterval;
             long startTime = System.currentTimeMillis();
             long expiryTime = startTime + (900 * 1000); // Default to 15m if not specified, though loop will cancel on expired_token from API anyway
 
-            Handler mainHandler = new Handler(Looper.getMainLooper());
+            IdeScheduler scheduler = IdeScheduler.getInstance();
 
             while (!isCancelled.get()) {
                 if (System.currentTimeMillis() > expiryTime) {
-                    mainHandler.post(listener::onExpired);
+                    scheduler.runOnUi(listener::onExpired);
                     return;
                 }
 
@@ -120,23 +117,23 @@ public class GitHubDeviceFlowClient {
                             interval += 5;
                             continue;
                         } else if ("expired_token".equals(error)) {
-                            mainHandler.post(listener::onExpired);
+                            scheduler.runOnUi(listener::onExpired);
                             return;
                         } else if ("access_denied".equals(error)) {
-                            mainHandler.post(listener::onDenied);
+                            scheduler.runOnUi(listener::onDenied);
                             return;
                         } else {
-                            mainHandler.post(() -> listener.onError(error));
+                            scheduler.runOnUi(() -> listener.onError(error));
                             return;
                         }
                     } else if (obj.has("access_token")) {
                         String token = obj.getString("access_token");
-                        mainHandler.post(() -> listener.onSuccess(token));
+                        scheduler.runOnUi(() -> listener.onSuccess(token));
                         return;
                     }
 
                 } catch (Exception e) {
-                    mainHandler.post(() -> listener.onError(e.getMessage()));
+                    scheduler.runOnUi(() -> listener.onError(e.getMessage()));
                     return;
                 }
             }

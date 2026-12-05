@@ -18,9 +18,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import java.io.File;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -54,7 +52,12 @@ public class ProjectRepositoryTest {
             latch.countDown();
         });
 
-        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (latch.getCount() > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+        assertTrue("Project creation must finish within 5 seconds", latch.getCount() == 0);
         assertTrue(resultHolder[0].isSuccess());
 
         Project project = resultHolder[0].getData();

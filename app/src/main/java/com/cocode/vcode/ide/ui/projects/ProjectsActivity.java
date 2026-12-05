@@ -31,6 +31,7 @@ import com.cocode.vcode.ide.data.model.Project;
 import com.cocode.vcode.ide.databinding.ActivityProjectsBinding;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
+import com.cocode.vcode.ide.ui.editor.AndroidKeyInputMapper;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.git.github.GitHubApiClient;
@@ -47,8 +48,8 @@ import com.cocode.vcode.ide.ui.sheets.git.GitHubLoginBottomSheet;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.MarginItemDecorator;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.MarginItemDecorator;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -467,8 +468,8 @@ public class ProjectsActivity extends BaseActivity {
         binding.tvSearchEmptyTitle.setTypeface(fm.getUiSemiBold(this));
         binding.tvSearchEmptyDesc.setTypeface(fm.getUiMedium(this));
 
-        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, R.color.vcode_bg_elevated));
-        UiUtils.setViewRounded(binding.viewMiddleLine, UiUtils.dpToPx(this, 990), ContextCompat.getColor(this, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.viewMiddleLine, UiUtils.dpToPx(this, 990), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
 
         // Ensure native EditText cursor and handles use the app's primary accent color
         UiUtils.applyAccentToEditText(binding.etSearch);
@@ -559,7 +560,8 @@ public class ProjectsActivity extends BaseActivity {
                 }
             }
 
-            KeyCommand cmd = KeybindingManager.getInstance(this).findCommand(event);
+            KeyCommand cmd = KeybindingManager.getInstance().findCommand(
+                    AndroidKeyInputMapper.fromKeyEvent(event));
             if (cmd != null) {
                 switch (cmd) {
                     case OPEN_SETTINGS:

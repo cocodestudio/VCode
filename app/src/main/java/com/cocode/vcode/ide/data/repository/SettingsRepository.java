@@ -2,340 +2,132 @@ package com.cocode.vcode.ide.data.repository;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
 
-import androidx.annotation.Nullable;
-
+import com.cocode.vcode.ide.core.platform.StoragePaths;
+import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.data.model.AppSettings;
-import com.cocode.vcode.ide.data.prefs.PreferenceKeys;
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer;
+import com.cocode.vcode.ide.data.settings.SettingsService;
+import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
+import com.cocode.vcode.ide.platform.AndroidPreferenceStore;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
- * Repository for managing global IDE settings (via {@link SharedPreferences}) and per-project settings overrides.
+ * Android-bound facade over {@link SettingsService}, preserving per-{@link Context}
+ * {@link SharedPreferences} channels while delegating snapshots, 400ms debounced persistence,
+ * and non-destructive project override isolation to the unified pure-Java settings service.
  */
 public class SettingsRepository {
 
+    public static final long DISK_WRITE_DEBOUNCE_MS = SettingsService.DISK_WRITE_DEBOUNCE_MS;
     private static final String PREFS_NAME = "vcode_settings";
-    private final SharedPreferences prefs;
-    private final Context context;
+    private static final Map<Context, String> CHANNEL_KEYS = new WeakHashMap<>();
+
+    public interface OnSettingsChangedListener {
+        void onSettingsChanged(@NonNull AppSettings settings);
+    }
+
+    private final SettingsService service;
+    private final Map<OnSettingsChangedListener, SettingsService.OnSettingsChangedListener> listenerAdapters =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public SettingsRepository(Context context) {
-        this.context = context.getApplicationContext();
-        this.prefs = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-    }
-
-    /**
-     * Loads the global application settings from SharedPreferences.
-     */
-    public AppSettings loadSettings() {
-        AppSettings s = new AppSettings();
-
-        // Editor layout preferences
-        s.fontSize = prefs.getInt(PreferenceKeys.FONT_SIZE, s.fontSize);
-        s.tabSize = prefs.getInt(PreferenceKeys.TAB_SIZE, s.tabSize);
-        s.showLineNumbers = prefs.getBoolean(PreferenceKeys.SHOW_LINE_NUMBERS, s.showLineNumbers);
-        s.autoCloseBrackets = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_BRACKETS, s.autoCloseBrackets);
-        s.autoCloseHtmlTags = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_HTML_TAGS, s.autoCloseHtmlTags);
-        s.autoCloseQuotes = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_QUOTES, s.autoCloseQuotes);
-        s.wordWrap = prefs.getBoolean(PreferenceKeys.WORD_WRAP, s.wordWrap);
-        s.highlightCurrentLine = prefs.getBoolean(PreferenceKeys.HIGHLIGHT_CURRENT_LINE, s.highlightCurrentLine);
-        s.autoIndent = prefs.getBoolean(PreferenceKeys.AUTO_INDENT, s.autoIndent);
-        s.matchBrackets = prefs.getBoolean(PreferenceKeys.MATCH_BRACKETS, s.matchBrackets);
-        s.rainbowBrackets = prefs.getBoolean(PreferenceKeys.RAINBOW_BRACKETS, s.rainbowBrackets);
-        s.bracketHighlighting = prefs.getBoolean(PreferenceKeys.BRACKET_HIGHLIGHTING, prefs.getBoolean(PreferenceKeys.MATCH_BRACKETS, s.bracketHighlighting));
-        s.matchBrackets = s.bracketHighlighting;
-        s.enableDiagnostics = prefs.getBoolean(PreferenceKeys.ENABLE_DIAGNOSTICS, s.enableDiagnostics);
-        s.showSquigglyLines = prefs.getBoolean(PreferenceKeys.SHOW_SQUIGGLY_LINES, s.showSquigglyLines);
-        if (!s.enableDiagnostics) {
-            s.showSquigglyLines = false;
-        }
-        s.deleteMatchingPairs = prefs.getBoolean(PreferenceKeys.DELETE_MATCHING_PAIRS, s.deleteMatchingPairs);
-        s.forceLargeFileHighlighting = prefs.getBoolean(PreferenceKeys.FORCE_LARGE_FILE_HIGHLIGHTING, s.forceLargeFileHighlighting);
-        s.showQuickSymbolBar = prefs.getBoolean(PreferenceKeys.SHOW_QUICK_SYMBOL_BAR, s.showQuickSymbolBar);
-        String quickSymbolsJson = prefs.getString(PreferenceKeys.QUICK_SYMBOLS, null);
-        if (quickSymbolsJson != null && !quickSymbolsJson.trim().isEmpty()) {
-            try {
-                org.json.JSONArray arr = new org.json.JSONArray(quickSymbolsJson);
-                java.util.List<String> list = new java.util.ArrayList<>();
-                for (int i = 0; i < arr.length(); i++) {
-                    list.add(arr.optString(i));
-                }
-                s.quickSymbols = list;
-            } catch (Exception ignored) {
+        Context appContext = context.getApplicationContext();
+        String channelKey;
+        synchronized (CHANNEL_KEYS) {
+            channelKey = CHANNEL_KEYS.get(appContext);
+            if (channelKey == null) {
+                channelKey = "android:" + System.identityHashCode(appContext);
+                CHANNEL_KEYS.put(appContext, channelKey);
             }
         }
-
-        // Language syntax preferences
-        s.jsonFormatOnSave = prefs.getBoolean(PreferenceKeys.JSON_FORMAT_ON_SAVE, s.jsonFormatOnSave);
-
-        // Git author credentials
+        SettingsService graphService = IdeAppGraph.getInstalledSettingsService(channelKey);
+        if (graphService != null) {
+            this.service = graphService;
+            return;
+        }
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         GitCredentialStore credentialStore = new GitCredentialStore();
-        s.gitAuthorName = credentialStore.getLocalAuthorName(context);
-        s.gitAuthorEmail = credentialStore.getLocalAuthorEmail(context);
-
-        if (s.gitAuthorName == null || s.gitAuthorName.isEmpty()) {
-            s.gitAuthorName = prefs.getString(PreferenceKeys.GIT_AUTHOR_NAME, "");
-        }
-        if (s.gitAuthorEmail == null || s.gitAuthorEmail.isEmpty()) {
-            s.gitAuthorEmail = prefs.getString(PreferenceKeys.GIT_AUTHOR_EMAIL, "");
-        }
-
-        s.gitDefaultBranch = prefs.getString(PreferenceKeys.GIT_DEFAULT_BRANCH, s.gitDefaultBranch);
-        s.gitAutoFetch = prefs.getBoolean(PreferenceKeys.GIT_AUTO_FETCH, s.gitAutoFetch);
-        s.gitConfirmPush = prefs.getBoolean(PreferenceKeys.GIT_CONFIRM_PUSH, s.gitConfirmPush);
-        s.gitConfirmHardReset = prefs.getBoolean(PreferenceKeys.GIT_CONFIRM_HARD_RESET, s.gitConfirmHardReset);
-        s.gitShowFileTreeStatus = prefs.getBoolean(PreferenceKeys.GIT_SHOW_FILE_STATUS, s.gitShowFileTreeStatus);
-        s.gitDefaultRemote = prefs.getString(PreferenceKeys.GIT_DEFAULT_REMOTE, s.gitDefaultRemote);
-
-        // Theme and appearance
-        String themeStr = prefs.getString(PreferenceKeys.THEME, s.theme.name());
-        try {
-            s.theme = AppSettings.Theme.valueOf(themeStr);
-        } catch (Exception e) {
-            s.theme = AppSettings.Theme.SYSTEM;
-        }
-
-        // Preview options
-        s.openPreviewInApp = prefs.getBoolean(PreferenceKeys.OPEN_PREVIEW_IN_APP, s.openPreviewInApp);
-        s.autoRefreshPreview = prefs.getBoolean(PreferenceKeys.AUTO_REFRESH_PREVIEW, s.autoRefreshPreview);
-
-        // Auto-save
-        s.autoSave = prefs.getBoolean(PreferenceKeys.AUTO_SAVE, s.autoSave);
-        s.autoSaveDelay = prefs.getInt(PreferenceKeys.AUTO_SAVE_INTERVAL, s.autoSaveDelay);
-
-        // Confirmation dialogs
-        s.confirmOnTabClose = prefs.getBoolean(PreferenceKeys.CONFIRM_ON_TAB_CLOSE, s.confirmOnTabClose);
-        s.confirmOnProjectDelete = prefs.getBoolean(PreferenceKeys.CONFIRM_ON_PROJECT_DEL, s.confirmOnProjectDelete);
-
-        // Sync with external settings.json if present, or seed it
-        File extFile = SettingsJsonSerializer.getExternalSettingsFile(context);
-        if (extFile.exists() && extFile.length() > 0) {
-            SettingsJsonSerializer.ValidationResult result =
-                    SettingsJsonSerializer.readAndValidateFromFile(extFile, s);
-            if (result.isValid && result.settings != null) {
-                s = result.settings;
+        SettingsService.AuthorProfileStore authorStore = new SettingsService.AuthorProfileStore() {
+            @Override @Nullable public String getAuthorName() { return credentialStore.getLocalAuthorName(appContext); }
+            @Override @Nullable public String getAuthorEmail() { return credentialStore.getLocalAuthorEmail(appContext); }
+            @Override public void saveAuthor(@NonNull String name, @NonNull String email) {
+                credentialStore.saveLocalAuthor(appContext, name, email);
             }
-        } else {
-            try {
-                SettingsJsonSerializer.writeSettingsToFile(extFile, s);
-            } catch (Exception ignored) {
-            }
-        }
-
-        return s;
+        };
+        this.service = new SettingsService(
+                channelKey,
+                new AndroidPreferenceStore(prefs),
+                SettingsJsonSerializer.getExternalSettingsFile(appContext.getExternalFilesDir(null)),
+                authorStore,
+                null);
     }
 
-    /**
-     * Loads settings merged with project-specific settings if present.
-     */
-    public AppSettings loadMergedSettings(java.io.File projectDir) {
-        AppSettings global = loadSettings();
-        if (projectDir == null) return global;
-
-        java.io.File metaFile = new java.io.File(new java.io.File(new java.io.File(projectDir, ProjectRepository.VCODE_DIR), ProjectRepository.META_DIR), ProjectRepository.PROJECT_FILE);
-        if (!metaFile.exists()) return global;
-
-        try {
-            java.io.File settingsFile = new java.io.File(projectDir, "project_settings.json");
-            java.io.File targetFile = settingsFile.exists() ? settingsFile : metaFile;
-
-            if (targetFile.exists()) {
-                JSONObject sObj = getJsonObject(targetFile, metaFile, settingsFile);
-
-                if (sObj != null) {
-                    if (sObj.has("tabSize")) global.tabSize = sObj.getInt("tabSize");
-                    if (sObj.has("autoIndent")) global.autoIndent = sObj.getBoolean("autoIndent");
-
-                    if (sObj.has("jsonFormatOnSave"))
-                        global.jsonFormatOnSave = sObj.getBoolean("jsonFormatOnSave");
-                    if (sObj.has("autoCloseBrackets"))
-                        global.autoCloseBrackets = sObj.getBoolean("autoCloseBrackets");
-                    if (sObj.has("autoCloseHtmlTags"))
-                        global.autoCloseHtmlTags = sObj.getBoolean("autoCloseHtmlTags");
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return global;
+    public SettingsRepository(@NonNull StoragePaths storagePaths, @NonNull IdeScheduler scheduler) {
+        this.service = new SettingsService(storagePaths, scheduler);
     }
 
-    @Nullable
-    private JSONObject getJsonObject(File targetFile, File metaFile, File settingsFile) throws IOException, JSONException {
-        StringBuilder sb = new StringBuilder();
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(targetFile), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line);
-            }
-        }
-        JSONObject obj = new JSONObject(sb.toString());
-        JSONObject sObj = null;
-
-        if (targetFile == metaFile && obj.has("settings")) {
-            sObj = obj.getJSONObject("settings");
-        } else if (targetFile == settingsFile) {
-            sObj = obj;
-        }
-        return sObj;
+    @NonNull
+    public SettingsService getSettingsService() {
+        return service;
     }
 
-    /**
-     * Saves the global application settings to SharedPreferences.
-     */
-    public void saveSettings(AppSettings s) {
-        if (s == null) return;
-        SharedPreferences.Editor ed = prefs.edit();
-
-        ed.putInt(PreferenceKeys.FONT_SIZE, s.fontSize);
-        ed.putInt(PreferenceKeys.TAB_SIZE, s.tabSize);
-        ed.putBoolean(PreferenceKeys.SHOW_LINE_NUMBERS, s.showLineNumbers);
-        ed.putBoolean(PreferenceKeys.AUTO_CLOSE_BRACKETS, s.autoCloseBrackets);
-        ed.putBoolean(PreferenceKeys.AUTO_CLOSE_HTML_TAGS, s.autoCloseHtmlTags);
-        ed.putBoolean(PreferenceKeys.AUTO_CLOSE_QUOTES, s.autoCloseQuotes);
-        ed.putBoolean(PreferenceKeys.WORD_WRAP, s.wordWrap);
-        ed.putBoolean(PreferenceKeys.HIGHLIGHT_CURRENT_LINE, s.highlightCurrentLine);
-        ed.putBoolean(PreferenceKeys.AUTO_INDENT, s.autoIndent);
-        ed.putBoolean(PreferenceKeys.MATCH_BRACKETS, s.bracketHighlighting);
-        ed.putBoolean(PreferenceKeys.RAINBOW_BRACKETS, s.rainbowBrackets);
-        ed.putBoolean(PreferenceKeys.BRACKET_HIGHLIGHTING, s.bracketHighlighting);
-        if (!s.enableDiagnostics) {
-            s.showSquigglyLines = false;
-        }
-        ed.putBoolean(PreferenceKeys.ENABLE_DIAGNOSTICS, s.enableDiagnostics);
-        ed.putBoolean(PreferenceKeys.SHOW_SQUIGGLY_LINES, s.showSquigglyLines);
-        ed.putBoolean(PreferenceKeys.DELETE_MATCHING_PAIRS, s.deleteMatchingPairs);
-        ed.putBoolean(PreferenceKeys.FORCE_LARGE_FILE_HIGHLIGHTING, s.forceLargeFileHighlighting);
-        ed.putBoolean(PreferenceKeys.SHOW_QUICK_SYMBOL_BAR, s.showQuickSymbolBar);
-        if (s.quickSymbols != null) {
-            org.json.JSONArray arr = new org.json.JSONArray();
-            for (String sym : s.quickSymbols) {
-                arr.put(sym);
-            }
-            ed.putString(PreferenceKeys.QUICK_SYMBOLS, arr.toString());
-        } else {
-            ed.remove(PreferenceKeys.QUICK_SYMBOLS);
-        }
-
-        ed.putBoolean(PreferenceKeys.JSON_FORMAT_ON_SAVE, s.jsonFormatOnSave);
-
-        ed.putString(PreferenceKeys.GIT_AUTHOR_NAME, s.gitAuthorName != null ? s.gitAuthorName : "");
-        ed.putString(PreferenceKeys.GIT_AUTHOR_EMAIL, s.gitAuthorEmail != null ? s.gitAuthorEmail : "");
-        ed.putString(PreferenceKeys.GIT_DEFAULT_BRANCH, s.gitDefaultBranch != null ? s.gitDefaultBranch : "main");
-        ed.putBoolean(PreferenceKeys.GIT_AUTO_FETCH, s.gitAutoFetch);
-        ed.putBoolean(PreferenceKeys.GIT_CONFIRM_PUSH, s.gitConfirmPush);
-        ed.putBoolean(PreferenceKeys.GIT_CONFIRM_HARD_RESET, s.gitConfirmHardReset);
-        ed.putBoolean(PreferenceKeys.GIT_SHOW_FILE_STATUS, s.gitShowFileTreeStatus);
-        ed.putString(PreferenceKeys.GIT_DEFAULT_REMOTE, s.gitDefaultRemote != null ? s.gitDefaultRemote : "origin");
-
-        ed.putString(PreferenceKeys.THEME, s.theme != null ? s.theme.name() : AppSettings.Theme.SYSTEM.name());
-
-        ed.putBoolean(PreferenceKeys.OPEN_PREVIEW_IN_APP, s.openPreviewInApp);
-        ed.putBoolean(PreferenceKeys.AUTO_REFRESH_PREVIEW, s.autoRefreshPreview);
-
-        ed.putBoolean(PreferenceKeys.AUTO_SAVE, s.autoSave);
-        ed.putInt(PreferenceKeys.AUTO_SAVE_INTERVAL, s.autoSaveDelay);
-
-        ed.putBoolean(PreferenceKeys.CONFIRM_ON_TAB_CLOSE, s.confirmOnTabClose);
-        ed.putBoolean(PreferenceKeys.CONFIRM_ON_PROJECT_DEL, s.confirmOnProjectDelete);
-
-        ed.apply();
-
-        // Update Git author credentials store
-        GitCredentialStore credentialStore = new GitCredentialStore();
-        credentialStore.saveLocalAuthor(
-                context,
-                s.gitAuthorName != null ? s.gitAuthorName : "",
-                s.gitAuthorEmail != null ? s.gitAuthorEmail : ""
-        );
-
-        // Sync external settings.json file
-        try {
-            File extFile = SettingsJsonSerializer.getExternalSettingsFile(context);
-            SettingsJsonSerializer.writeSettingsToFile(extFile, s);
-        } catch (Exception ignored) {
+    public void addListener(@NonNull OnSettingsChangedListener listener) {
+        SettingsService.OnSettingsChangedListener adapter = listener::onSettingsChanged;
+        SettingsService.OnSettingsChangedListener prev = listenerAdapters.putIfAbsent(listener, adapter);
+        if (prev == null) {
+            service.addListener(adapter);
         }
     }
 
-    /**
-     * Exports settings to settings.json inside VCodeProjects directory.
-     *
-     * @param s The settings to export.
-     * @return The target File where settings were exported.
-     */
+    public void removeListener(@NonNull OnSettingsChangedListener listener) {
+        SettingsService.OnSettingsChangedListener adapter = listenerAdapters.remove(listener);
+        if (adapter != null) {
+            service.removeListener(adapter);
+        }
+    }
+
+    public AppSettings loadSettings() { return service.loadSettings(); }
+    public AppSettings loadMergedSettings(@Nullable File projectDir) { return service.loadMergedSettings(projectDir); }
+    public void saveSettings(AppSettings s) { service.saveSettings(s); }
+    public boolean hasPendingDiskWrite() { return service.hasPendingDiskWrite(); }
+    public void flushPendingSaves() { service.flushPendingSaves(); }
+
+    @VisibleForTesting
+    public void flushPendingSavesSync() { service.flushPendingSavesSync(); }
+
     public File exportSettingsToProjects(AppSettings s) throws IOException, JSONException {
-        File target = SettingsJsonSerializer.getProjectsExportFile();
-        SettingsJsonSerializer.writeSettingsToFile(target, s);
-        return target;
+        return service.exportSettingsToProjects(s);
     }
 
-    /**
-     * Imports settings from a content URI, validates its format, and persists if valid.
-     *
-     * @param uri The URI of the JSON file.
-     * @return ValidationResult containing the imported settings or a human-friendly error message.
-     */
-    public SettingsJsonSerializer.ValidationResult importSettingsFromUri(Uri uri) {
-        AppSettings current = loadSettings();
-        SettingsJsonSerializer.ValidationResult result =
-                SettingsJsonSerializer.readAndValidateFromUri(context, uri, current);
-        if (result.isValid && result.settings != null) {
-            saveSettings(result.settings);
-        }
-        return result;
+    public SettingsJsonSerializer.ValidationResult importSettingsFromUri(@NonNull VfsUri uri) {
+        return service.importSettingsFromUri(uri);
     }
 
-    /**
-     * Saves per-project settings overrides into the project's metadata configuration file.
-     */
-    public void saveProjectSettings(java.io.File projectDir, AppSettings s) {
-        if (projectDir == null || s == null) return;
-        java.io.File metaFile = new java.io.File(new java.io.File(new java.io.File(projectDir, ProjectRepository.VCODE_DIR), ProjectRepository.META_DIR), ProjectRepository.PROJECT_FILE);
-        if (!metaFile.exists()) return;
-
-        try {
-            StringBuilder sb = new StringBuilder();
-            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(metaFile), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line);
-                }
-            }
-            org.json.JSONObject obj = new org.json.JSONObject(sb.toString());
-            org.json.JSONObject sObj = new org.json.JSONObject();
-            sObj.put("tabSize", s.tabSize);
-            sObj.put("autoIndent", s.autoIndent);
-            sObj.put("jsonFormatOnSave", s.jsonFormatOnSave);
-            sObj.put("autoCloseBrackets", s.autoCloseBrackets);
-            sObj.put("autoCloseHtmlTags", s.autoCloseHtmlTags);
-
-            obj.put("settings", sObj);
-
-            try (java.io.BufferedWriter writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(metaFile), StandardCharsets.UTF_8))) {
-                writer.write(obj.toString(2));
-            }
-        } catch (Exception ignored) {
-        }
+    public void saveProjectSettings(@NonNull File projectDir, @NonNull JSONObject overrides) {
+        service.saveProjectSettings(projectDir, overrides);
     }
 
-    /**
-     * Caches the ID of the last active project.
-     */
-    public void saveLastProjectId(String projectId) {
-        prefs.edit().putString(PreferenceKeys.LAST_PROJECT_ID, projectId != null ? projectId : "").apply();
+    public void saveProjectSettings(@NonNull File projectDir, @NonNull Map<String, ?> overrides) {
+        service.saveProjectSettings(projectDir, overrides);
     }
 
-    /**
-     * Returns the ID of the last active project.
-     */
-    public String loadLastProjectId() {
-        return prefs.getString(PreferenceKeys.LAST_PROJECT_ID, "");
+    public void saveProjectSettings(File projectDir, AppSettings s) {
+        service.saveProjectSettings(projectDir, s);
     }
+
+    public void saveLastProjectId(String projectId) { service.saveLastProjectId(projectId); }
+    public String loadLastProjectId() { return service.loadLastProjectId(); }
 }

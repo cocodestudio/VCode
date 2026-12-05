@@ -6,6 +6,7 @@ import android.widget.Toast;
 import androidx.fragment.app.FragmentManager;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
@@ -34,7 +35,7 @@ public class EditorMenuHelper {
             FileType type = activeFile.getFileType();
             boolean isBinary = activeFile.isBinaryAsset();
 
-            boolean supportsPreview = type == FileType.CSV || type == FileType.SVG || type == FileType.MARKDOWN;
+            boolean supportsPreview = LanguageHub.getInstance().supportsInlinePreview(type);
             String relPath = activeFile.getRelativePath(viewModel.getProjectRoot());
             boolean isPreviewMode = supportsPreview && viewModel.getPreviewState(relPath);
 
@@ -48,30 +49,28 @@ public class EditorMenuHelper {
         if (showTextEditingOptions) {
             boolean isVirtual = activeFile.isVirtual();
             if (!isVirtual) {
-                options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_magnifying_glass, activity.getString(R.string.vcode_find_hint).replace("...", "/Replace"), callbacks::onShowFindReplace));
+                options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, activity.getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_hint).replace("...", "/Replace"), callbacks::onShowFindReplace));
                 options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_lock, activity.getString(R.string.vcode_read_only), true, callbacks.isReadOnly(), callbacks::onToggleReadOnly));
             }
             if (CodeFormatter.isFormatSupported(files.get(activeIndex).getFileType())) {
-                options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_wand_magic, "Format Code", callbacks::onFormatCode));
+                options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_wand_magic, activity.getString(R.string.vcode_action_format_code), callbacks::onFormatCode));
             }
             if (!isVirtual) {
                 options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_arrow_right, activity.getString(R.string.vcode_go_to_line), callbacks::onGoToLine));
 
-                if (activeFile.getFileType() == FileType.HTML) {
+                if (LanguageHub.getInstance().isEmbeddedHost(activeFile.getFileType())) {
                     options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_scissors, activity.getString(R.string.vcode_cmd_extract_css), () -> callbacks.onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type.STYLE)));
                     options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_scissors, activity.getString(R.string.vcode_cmd_extract_js), () -> callbacks.onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type.SCRIPT)));
                 }
             }
         }
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_terminal, activity.getString(R.string.vcode_web_console), () -> {
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal, activity.getString(R.string.vcode_web_console), () -> {
             com.cocode.vcode.ide.ui.sheets.editor.ConsoleBottomSheet consoleSheet = new com.cocode.vcode.ide.ui.sheets.editor.ConsoleBottomSheet();
             consoleSheet.show(fragmentManager, "ConsoleSheet");
         }));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_star, "Snippet Manager", callbacks::onShowSnippetManager));
-
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_terminal, activity.getString(R.string.vcode_terminal), () -> viewModel.openTerminal()));
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal, activity.getString(R.string.vcode_terminal), () -> viewModel.openTerminal()));
 
         options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_box, activity.getString(R.string.vcode_package_manager), () -> {
             if (viewModel.getProjectRoot() != null) {
@@ -81,9 +80,9 @@ public class EditorMenuHelper {
             }
         }));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_globe, "API Tester", () -> viewModel.openApiTester()));
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_globe, "API Tester", () -> viewModel.openApiTester()));
 
-        options.add(new EditorOptionsBottomSheet.Option(R.drawable.ic_git, "Git", () -> callbacks.onNavigateWithUnsavedCheck(() -> {
+        options.add(new EditorOptionsBottomSheet.Option(com.cocode.vcode.ide.editor.ui.R.drawable.ic_git, "Git", () -> callbacks.onNavigateWithUnsavedCheck(() -> {
             Intent navToGit = new Intent(activity, GitActivity.class);
             if (viewModel.getProjectRoot() != null) {
                 navToGit.putExtra("project_path", viewModel.getProjectRoot().getAbsolutePath());
@@ -139,8 +138,6 @@ public class EditorMenuHelper {
         void onFormatCode();
 
         void onGoToLine();
-
-        void onShowSnippetManager();
 
         void onExtractTags(com.cocode.vcode.ide.utils.TagExtractor.Type type);
 

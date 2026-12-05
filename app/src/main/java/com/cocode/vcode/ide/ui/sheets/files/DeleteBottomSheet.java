@@ -17,7 +17,7 @@ import com.cocode.vcode.ide.utils.FontManager;
 
 /**
  * DeleteBottomSheet provides a generic confirmation interface for deleting various project assets.
- * It dynamically adjusts its messaging based on the {@link DeleteType} (Project, File, Folder, Snippet, or Branch).
+ * It dynamically adjusts its messaging based on the {@link DeleteType} (Project, File, Folder, Branch, Discard, or Stash).
  */
 public class DeleteBottomSheet extends BaseBottomSheetDialogFragment {
 
@@ -89,9 +89,6 @@ public class DeleteBottomSheet extends BaseBottomSheetDialogFragment {
         } else if (deleteType == DeleteType.FOLDER) {
             binding.tvDelete.setText(getString(R.string.vcode_delete_folder, itemName));
             binding.tvDesc.setText(getString(R.string.vcode_action_cannot_be_undone, "folder"));
-        } else if (deleteType == DeleteType.SNIPPET) {
-            binding.tvDelete.setText(getString(R.string.vcode_delete_snippet, itemName));
-            binding.tvDesc.setText(getString(R.string.vcode_action_cannot_be_undone, "snippet"));
         } else if (deleteType == DeleteType.BRANCH) {
             binding.tvDelete.setText(getString(R.string.vcode_delete_branch, itemName));
             binding.tvDesc.setText(getString(R.string.vcode_action_cannot_be_undone, "branch"));
@@ -145,7 +142,7 @@ public class DeleteBottomSheet extends BaseBottomSheetDialogFragment {
      * Enumeration of supported deletion targets.
      */
     public enum DeleteType {
-        PROJECT, FILE, FOLDER, SNIPPET, BRANCH, DISCARD, STASH
+        PROJECT, FILE, FOLDER, BRANCH, DISCARD, STASH
     }
 
     /**

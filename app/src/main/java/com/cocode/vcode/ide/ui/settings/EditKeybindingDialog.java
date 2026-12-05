@@ -15,8 +15,8 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
-import com.cocode.vcode.ide.core.keybinding.KeycapViewHelper;
 import com.cocode.vcode.ide.databinding.DialogEditKeybindingBinding;
+import com.cocode.vcode.ide.ui.editor.AndroidKeyInputMapper;
 import com.cocode.vcode.ide.utils.FontManager;
 
 /**
@@ -40,7 +40,7 @@ public class EditKeybindingDialog extends Dialog {
         super(context);
         this.command = command;
         this.savedListener = savedListener;
-        this.keybindingManager = KeybindingManager.getInstance(context);
+        this.keybindingManager = KeybindingManager.getInstance();
     }
 
     @Override
@@ -72,7 +72,7 @@ public class EditKeybindingDialog extends Dialog {
 
     private void setupInitialState() {
         String title = getContext().getString(R.string.vcode_change_keybinding_title)
-                + ": " + getContext().getString(command.getTitleResId());
+                + ": " + getContext().getString(KeyCommandUiMapper.getTitleResId(command));
         binding.tvDialogTitle.setText(title);
 
         recordedStroke = keybindingManager.getKeyStroke(command);
@@ -139,7 +139,7 @@ public class EditKeybindingDialog extends Dialog {
                 return false;
             }
 
-            KeyStroke stroke = KeyStroke.fromKeyEvent(event);
+            KeyStroke stroke = AndroidKeyInputMapper.toKeyStroke(event);
             if (stroke != null) {
                 recordedStroke = stroke;
                 binding.tvRecordingHint.setVisibility(View.GONE);
@@ -148,7 +148,7 @@ public class EditKeybindingDialog extends Dialog {
 
                 KeyCommand conflict = keybindingManager.findConflictingCommand(command, recordedStroke);
                 if (conflict != null) {
-                    String conflictTitle = getContext().getString(conflict.getTitleResId());
+                    String conflictTitle = getContext().getString(KeyCommandUiMapper.getTitleResId(conflict));
                     binding.tvConflictWarning.setText(getContext().getString(R.string.vcode_key_conflict_warning, conflictTitle));
                     binding.tvConflictWarning.setVisibility(View.VISIBLE);
                 } else {

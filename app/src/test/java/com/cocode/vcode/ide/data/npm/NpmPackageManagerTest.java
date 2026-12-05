@@ -1,9 +1,9 @@
 package com.cocode.vcode.ide.data.npm;
 
-import com.cocode.vcode.ide.core.autocomplete.ProjectSymbolIndex;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.data.npm.extractor.NpmTarballExtractor;
 import com.cocode.vcode.ide.data.npm.safeguard.StorageSafeguardManager;
 import com.cocode.vcode.ide.data.npm.sync.PackageJsonSync;
@@ -14,9 +14,9 @@ import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSemanticLinter;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
-import com.cocode.vcode.ide.core.lsp.LspDocument;
-import com.cocode.vcode.ide.core.lsp.LspPosition;
-import com.cocode.vcode.ide.core.lsp.LspSignatureHelp;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.SignatureHelp;
 import com.cocode.vcode.ide.core.lsp.servers.JsSignatureParser;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -43,6 +43,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.lsp.model.SignatureInformation;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -67,18 +68,18 @@ public class NpmPackageManagerTest {
 
         Map<String, String> deps = PackageJsonSync.getDependencies(projectRoot);
         assertEquals(1, deps.size());
-        assertEquals("4.17.21", deps.get("lodash"));
+        assertEquals("^4.17.21", deps.get("lodash"));
 
         // 2. Add devDependency
         PackageJsonSync.addDependency(projectRoot, "@types/node", "20.10.0", true);
         Map<String, String> devDeps = PackageJsonSync.getDevDependencies(projectRoot);
         assertEquals(1, devDeps.size());
-        assertEquals("20.10.0", devDeps.get("@types/node"));
+        assertEquals("^20.10.0", devDeps.get("@types/node"));
 
         // 3. Update existing dependency
         PackageJsonSync.addDependency(projectRoot, "lodash", "4.18.0", false);
         deps = PackageJsonSync.getDependencies(projectRoot);
-        assertEquals("4.18.0", deps.get("lodash"));
+        assertEquals("^4.18.0", deps.get("lodash"));
 
         // 4. Remove dependency
         PackageJsonSync.removeDependency(projectRoot, "lodash");
@@ -218,7 +219,7 @@ public class NpmPackageManagerTest {
         assertTrue("math-lib should be indexed successfully", indexed);
 
         // Verify symbols in ProjectSymbolIndex
-        List<CompletionItem> exports = ProjectSymbolIndex.getInstance().getExportsForPath("math-lib");
+        List<CompletionItem> exports = WorkspaceIndex.getInstance().getExportsForPath("math-lib");
         assertNotNull(exports);
         assertFalse(exports.isEmpty());
 
@@ -239,11 +240,11 @@ public class NpmPackageManagerTest {
         assertTrue("deps_symbols.idx cache file should exist", cacheFile.exists());
 
         // Clear in-memory symbols and test cold-start cache restore
-        ProjectSymbolIndex.getInstance().clearInMemorySymbols();
+        WorkspaceIndex.getInstance().clearInMemorySymbols();
         boolean loaded = TypeDefinitionIndexer.loadCachedDependencySymbols(projectRoot);
         assertTrue("Should reload from cache", loaded);
 
-        List<CompletionItem> reloadedExports = ProjectSymbolIndex.getInstance().getExportsForPath("math-lib");
+        List<CompletionItem> reloadedExports = WorkspaceIndex.getInstance().getExportsForPath("math-lib");
         assertNotNull(reloadedExports);
         assertFalse(reloadedExports.isEmpty());
     }
@@ -393,7 +394,8 @@ public class NpmPackageManagerTest {
         for (CompletionItem item : namedItems) {
             if ("debounce".equals(item.getLabel())) {
                 hasDebounceNamed = true;
-                assertEquals("Should be tagged with lodash (npm)", "lodash (npm)", item.getDetail());
+                assertEquals("Should be tagged with package name", "lodash", item.getDetail());
+                assertEquals("lodash", item.getLabelDetails().description);
             }
         }
         assertTrue("import { } from 'lodash' should suggest debounce", hasDebounceNamed);
@@ -432,7 +434,7 @@ public class NpmPackageManagerTest {
         boolean indexed = TypeDefinitionIndexer.indexDependency(projectRoot, "complex-lib");
         assertTrue("complex-lib should be indexed via multi-file @types reference", indexed);
 
-        List<CompletionItem> exports = ProjectSymbolIndex.getInstance().getExportsForPath("complex-lib");
+        List<CompletionItem> exports = WorkspaceIndex.getInstance().getExportsForPath("complex-lib");
         assertNotNull(exports);
         assertFalse(exports.isEmpty());
 
@@ -560,13 +562,13 @@ public class NpmPackageManagerTest {
         File mainFile = new File(projectRoot, "main.js");
         FileUtils.writeFile(mainFile, code1);
 
-        LspDocument doc1 = new LspDocument(mainFile.getAbsolutePath(), code1, "javascript", 1);
+        TextSnapshot doc1 = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", code1);
         LspPosition pos1 = new LspPosition(1, 10); // inside `axios.get(`
-        LspSignatureHelp sigHelp1 = JsSignatureParser.parse(doc1, pos1);
+        SignatureHelp sigHelp1 = JsSignatureParser.parse(doc1, pos1);
 
         assertNotNull("Signature help should not be null for axios.get(", sigHelp1);
         assertFalse(sigHelp1.signatures.isEmpty());
-        LspSignatureHelp.LspSignatureInformation sigInfo1 = sigHelp1.signatures.get(0);
+        SignatureInformation sigInfo1 = sigHelp1.signatures.get(0);
         assertTrue("display label should contain get(url: string, ...): " + sigInfo1.label,
                 sigInfo1.label.contains("get(url: string"));
         assertFalse("display label should NOT have double parens: " + sigInfo1.label,
@@ -578,9 +580,9 @@ public class NpmPackageManagerTest {
         // 2. Test signature help for active parameter 1: axios.get('/api', |)
         String code2 = "import axios from 'axios';\naxios.get('/api', ";
         FileUtils.writeFile(mainFile, code2);
-        LspDocument doc2 = new LspDocument(mainFile.getAbsolutePath(), code2, "javascript", 1);
+        TextSnapshot doc2 = new TextSnapshot(mainFile.getAbsolutePath(), 1, "javascript", code2);
         LspPosition pos2 = new LspPosition(1, 18);
-        LspSignatureHelp sigHelp2 = JsSignatureParser.parse(doc2, pos2);
+        SignatureHelp sigHelp2 = JsSignatureParser.parse(doc2, pos2);
 
         assertNotNull(sigHelp2);
         assertEquals("Active parameter index should be 1", 1, sigHelp2.activeParameter);

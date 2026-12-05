@@ -55,7 +55,7 @@ public class ExtensionSettingsFragment extends Fragment {
     }
 
     private void populateExtensionSettings() {
-        ConfigurationRegistry registry = AppSettings.getConfigurationRegistry();
+        ConfigurationRegistry registry = ConfigurationRegistry.getInstance();
         List<ConfigurationItem> items = registry.getAllItems();
 
         if (items.isEmpty()) {

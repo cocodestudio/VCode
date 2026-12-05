@@ -2,22 +2,28 @@ package com.cocode.vcode.ide.ui.git;
 
 import android.app.Application;
 import android.content.SharedPreferences;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.preference.PreferenceManager;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 
 import java.io.File;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -301,15 +307,19 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void stashCreate() {
-        runAction(() -> repository.stashCreate());
+        runAction(() -> repository.stashCreate(), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void stashCreate(String message) {
-        runAction(() -> repository.stashCreate(message));
+        runAction(() -> repository.stashCreate(message), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void stashApply(int id) {
-        runAction(() -> repository.stashApply(id));
+        runAction(() -> repository.stashApply(id), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    public void stashPop(int id) {
+        runAction(() -> repository.stashPop(id), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void stashDrop(int id) {
@@ -322,7 +332,29 @@ public class GitViewModel extends AndroidViewModel {
             String name = author != null ? author.getName() : null;
             String email = author != null ? author.getEmail() : null;
             repository.pull(remoteUrl, pat, branch, name, email);
-        });
+        }, SyncMode.OVERWRITE_DIRTY);
+    }
+
+    /**
+     * Executes a synchronous pull (intended for worker-thread callers such as the Remote tab)
+     * and synchronizes open documents, live editors, and the workspace delta index afterward.
+     */
+    @NonNull
+    public String pullSync(String remoteUrl, String pat, String branch) throws Exception {
+        GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+        try {
+            AuthorInfo author = resolveAuthor();
+            String name = author != null ? author.getName() : null;
+            String email = author != null ? author.getEmail() : null;
+            String summary = repository.pull(remoteUrl, pat, branch, name, email);
+            GitWorkspaceSyncHelper.syncAfterGitMutation(
+                    repository, resolveProjectDir(), pre, null, true);
+            return summary;
+        } catch (GitRepository.GitConflictException e) {
+            GitWorkspaceSyncHelper.syncAfterGitMutation(
+                    repository, resolveProjectDir(), pre, e.getConflictingFiles(), false);
+            throw e;
+        }
     }
 
     public void fetch(String remoteUrl, String pat) {
@@ -335,26 +367,18 @@ public class GitViewModel extends AndroidViewModel {
             String resolvedName = author != null ? author.getName() : "GitHub User";
             String resolvedEmail = author != null ? author.getEmail() : "user@noreply.github.com";
 
-            try {
-                repository.revertCommit(commitSha, resolvedName, resolvedEmail);
-                ExecutorProvider.getInstance().runOnMain(() ->
-                        android.widget.Toast.makeText(getApplication(), R.string.vcode_revert_successful, android.widget.Toast.LENGTH_SHORT).show());
-            } catch (GitRepository.GitConflictException e) {
-                conflictEvent.postValue(e);
-            }
-        });
+            repository.revertCommit(commitSha, resolvedName, resolvedEmail);
+            ExecutorProvider.getInstance().runOnMain(() ->
+                    android.widget.Toast.makeText(getApplication(), R.string.vcode_revert_successful, android.widget.Toast.LENGTH_SHORT).show());
+        }, SyncMode.OVERWRITE_DIRTY);
     }
 
     public void revertCommit(String commitSha, String authorName, String authorEmail) {
         runAction(() -> {
-            try {
-                repository.revertCommit(commitSha, authorName, authorEmail);
-                ExecutorProvider.getInstance().runOnMain(() ->
-                        android.widget.Toast.makeText(getApplication(), R.string.vcode_revert_successful, android.widget.Toast.LENGTH_SHORT).show());
-            } catch (GitRepository.GitConflictException e) {
-                conflictEvent.postValue(e);
-            }
-        });
+            repository.revertCommit(commitSha, authorName, authorEmail);
+            ExecutorProvider.getInstance().runOnMain(() ->
+                    android.widget.Toast.makeText(getApplication(), R.string.vcode_revert_successful, android.widget.Toast.LENGTH_SHORT).show());
+        }, SyncMode.OVERWRITE_DIRTY);
     }
 
     public void clearConflictEvent() {
@@ -366,11 +390,11 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void checkoutBranch(String name) {
-        runAction(() -> repository.checkoutBranch(name));
+        runAction(() -> repository.checkoutBranch(name), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void checkoutRemoteAsBranch(String remoteName) {
-        runAction(() -> repository.checkoutRemoteBranchAsLocal(remoteName));
+        runAction(() -> repository.checkoutRemoteBranchAsLocal(remoteName), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void mergeBranch(String branchName) {
@@ -379,7 +403,7 @@ public class GitViewModel extends AndroidViewModel {
             String name = author != null ? author.getName() : null;
             String email = author != null ? author.getEmail() : null;
             repository.mergeBranch(branchName, name, email);
-        });
+        }, SyncMode.OVERWRITE_DIRTY);
     }
 
     public void renameBranch(String oldName, String newName) {
@@ -391,15 +415,15 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void softReset(String commitRef) {
-        runAction(() -> repository.softReset(commitRef));
+        runAction(() -> repository.softReset(commitRef), SyncMode.PRESERVE_DIRTY);
     }
 
     public void mixedReset(String commitRef) {
-        runAction(() -> repository.mixedReset(commitRef));
+        runAction(() -> repository.mixedReset(commitRef), SyncMode.PRESERVE_DIRTY);
     }
 
     public void hardReset(String commitRef) {
-        runAction(() -> repository.hardReset(commitRef));
+        runAction(() -> repository.hardReset(commitRef), SyncMode.OVERWRITE_DIRTY);
     }
 
     public void stageFile(String path) {
@@ -407,11 +431,18 @@ public class GitViewModel extends AndroidViewModel {
     }
 
     public void discardFile(String path) {
-        runAction(() -> repository.discardFile(path));
+        runAction(() -> repository.discardFile(path), SyncMode.OVERWRITE_DIRTY,
+                path != null ? Collections.singletonList(path) : null);
     }
 
     public void discardAll() {
-        runAction(() -> repository.discardAll());
+        runAction(() -> repository.discardAll(), SyncMode.OVERWRITE_DIRTY);
+    }
+
+    @Nullable
+    private File resolveProjectDir() {
+        if (currentProjectDir != null) return currentProjectDir;
+        return repository != null ? repository.getRepoDir() : null;
     }
 
     /**
@@ -419,15 +450,47 @@ public class GitViewModel extends AndroidViewModel {
      * Automatically triggers a full refresh upon successful execution.
      */
     private void runAction(GitAction action) {
-        isLoading.setValue(true);
+        runAction(action, SyncMode.NONE, null);
+    }
+
+    private void runAction(GitAction action, SyncMode syncMode) {
+        runAction(action, syncMode, null);
+    }
+
+    private void runAction(GitAction action, SyncMode syncMode, @Nullable Collection<String> explicitRelPaths) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            isLoading.setValue(true);
+        } else {
+            isLoading.postValue(true);
+        }
         ExecutorProvider.getInstance().runOnIo(() -> {
+            GitWorkspaceSyncHelper.PreMutationSnapshot pre = syncMode != SyncMode.NONE
+                    ? GitWorkspaceSyncHelper.capturePreState(repository)
+                    : null;
             try {
                 action.execute();
-                refreshAll();
-                if (currentProjectDir != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(currentProjectDir);
+                if (syncMode != SyncMode.NONE) {
+                    GitWorkspaceSyncHelper.syncAfterGitMutation(
+                            repository,
+                            resolveProjectDir(),
+                            pre,
+                            explicitRelPaths,
+                            syncMode == SyncMode.OVERWRITE_DIRTY
+                    );
+                } else if (resolveProjectDir() != null) {
+                    WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(resolveProjectDir());
                 }
+                refreshAll();
             } catch (GitRepository.GitConflictException e) {
+                if (syncMode != SyncMode.NONE) {
+                    GitWorkspaceSyncHelper.syncAfterGitMutation(
+                            repository,
+                            resolveProjectDir(),
+                            pre,
+                            e.getConflictingFiles(),
+                            false
+                    );
+                }
                 conflictEvent.postValue(e);
             } catch (Exception e) {
                 postError(e.getMessage());
@@ -435,6 +498,12 @@ public class GitViewModel extends AndroidViewModel {
                 isLoading.postValue(false);
             }
         });
+    }
+
+    private enum SyncMode {
+        NONE,
+        PRESERVE_DIRTY,
+        OVERWRITE_DIRTY
     }
 
     public void clearErrorMessage() {

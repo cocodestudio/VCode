@@ -1,0 +1,243 @@
+package com.cocode.vcode.ide.git.core;
+
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.diff.DiffEntry;
+import org.eclipse.jgit.diff.DiffFormatter;
+import org.eclipse.jgit.dircache.DirCacheIterator;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.AbstractTreeIterator;
+import org.eclipse.jgit.treewalk.CanonicalTreeParser;
+import org.eclipse.jgit.treewalk.EmptyTreeIterator;
+import org.eclipse.jgit.treewalk.FileTreeIterator;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * Generates bounded unified diffs for working tree, staged index, commits, and ref comparisons.
+ */
+final class GitDiffService {
+
+    static final int MAX_DIFF_BYTES = 1_048_576;
+    static final String DIFF_TRUNCATED_MARKER = "\n@@ Diff truncated (exceeds 1 MB) @@\n";
+
+    static class DiffTruncatedException extends IOException {
+        DiffTruncatedException() {
+            super("Diff output exceeded 1 MB limit");
+        }
+    }
+
+    /**
+     * Bounded stream that halts diff formatting once {@code maxBytes} is reached
+     * so huge bundles or binary dumps cannot exhaust mobile heap.
+     */
+    static class BoundedDiffOutputStream extends OutputStream {
+        private final ByteArrayOutputStream buffer;
+        private final int maxBytes;
+        private boolean truncated = false;
+
+        BoundedDiffOutputStream(int maxBytes) {
+            this.maxBytes = maxBytes;
+            this.buffer = new ByteArrayOutputStream(Math.min(maxBytes, 8192));
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            if (truncated) {
+                return;
+            }
+            if (buffer.size() < maxBytes) {
+                buffer.write(b);
+            } else {
+                truncated = true;
+                throw new GitRepository.DiffTruncatedException();
+            }
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            if (truncated) {
+                return;
+            }
+            if (b == null) {
+                throw new NullPointerException();
+            }
+            if (off < 0 || len < 0 || off + len > b.length) {
+                throw new IndexOutOfBoundsException();
+            }
+            int remaining = maxBytes - buffer.size();
+            if (remaining <= 0) {
+                truncated = true;
+                throw new GitRepository.DiffTruncatedException();
+            }
+            if (len <= remaining) {
+                buffer.write(b, off, len);
+            } else {
+                buffer.write(b, off, remaining);
+                truncated = true;
+                throw new GitRepository.DiffTruncatedException();
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+
+        boolean isTruncated() {
+            return truncated;
+        }
+
+        int getByteCount() {
+            return buffer.size();
+        }
+
+        String toDiffString() {
+            String text = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+            return truncated ? text + DIFF_TRUNCATED_MARKER : text;
+        }
+    }
+
+    private final GitRepoHandle handle;
+
+    GitDiffService(@NonNull GitRepoHandle handle) {
+        this.handle = handle;
+    }
+
+    String getFileDiff(String path, boolean staged) throws Exception {
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null || git.getRepository() == null) {
+                return "";
+            }
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            try (DiffFormatter formatter = new DiffFormatter(out)) {
+                formatter.setRepository(git.getRepository());
+                AbstractTreeIterator oldTree;
+                AbstractTreeIterator newTree;
+                if (staged) {
+                    oldTree = getHeadTree(git.getRepository());
+                    newTree = new DirCacheIterator(git.getRepository().readDirCache());
+                } else {
+                    oldTree = new DirCacheIterator(git.getRepository().readDirCache());
+                    newTree = new FileTreeIterator(git.getRepository());
+                }
+                List<DiffEntry> entries = formatter.scan(oldTree, newTree);
+                formatDiffEntriesSafely(formatter, entries, path, out);
+            }
+            return out.toDiffString();
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
+    String getCommitFileDiff(String commitSha, String path) throws Exception {
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null || git.getRepository() == null) {
+                return "";
+            }
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            Repository repository = git.getRepository();
+            ObjectId commitId = repository.resolve(commitSha);
+            try (RevWalk walk = new RevWalk(repository);
+                 DiffFormatter df = new DiffFormatter(out)) {
+                df.setRepository(repository);
+                RevCommit commit = walk.parseCommit(commitId);
+                RevCommit parent = commit.getParentCount() > 0
+                        ? walk.parseCommit(commit.getParent(0).getId()) : null;
+
+                List<DiffEntry> diffs;
+                if (parent != null) {
+                    diffs = df.scan(parent.getTree(), commit.getTree());
+                } else {
+                    diffs = df.scan(new EmptyTreeIterator(),
+                            new CanonicalTreeParser(null, walk.getObjectReader(), commit.getTree()));
+                }
+                formatDiffEntriesSafely(df, diffs, path, out);
+            }
+            return out.toDiffString();
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
+    String getDiffBetweenRefsForFile(String oldRef, String newRef, String path) throws Exception {
+        handle.acquireRead();
+        try {
+            Git git = handle.getGit();
+            if (handle.isClosed() || git == null || git.getRepository() == null) {
+                return "";
+            }
+            Repository repo = git.getRepository();
+            ObjectId oldId = repo.resolve(oldRef + "^{tree}");
+            ObjectId newId = repo.resolve(newRef + "^{tree}");
+            if (oldId == null || newId == null) {
+                return "";
+            }
+
+            BoundedDiffOutputStream out = new BoundedDiffOutputStream(MAX_DIFF_BYTES);
+            try (ObjectReader reader = repo.newObjectReader();
+                 DiffFormatter df = new DiffFormatter(out)) {
+                df.setRepository(repo);
+                CanonicalTreeParser oldTree = new CanonicalTreeParser();
+                oldTree.reset(reader, oldId);
+                CanonicalTreeParser newTree = new CanonicalTreeParser();
+                newTree.reset(reader, newId);
+
+                List<DiffEntry> diffs = df.scan(oldTree, newTree);
+                formatDiffEntriesSafely(df, diffs, path, out);
+            }
+            return out.toDiffString();
+        } finally {
+            handle.releaseRead();
+        }
+    }
+
+    private static void formatDiffEntriesSafely(@NonNull DiffFormatter formatter,
+                                                @NonNull List<DiffEntry> diffs,
+                                                @NonNull String path,
+                                                @NonNull BoundedDiffOutputStream out) throws IOException {
+        for (DiffEntry entry : diffs) {
+            if (path.equals(entry.getNewPath()) || path.equals(entry.getOldPath())) {
+                try {
+                    formatter.format(entry);
+                } catch (IOException e) {
+                    if (out.isTruncated()) {
+                        break;
+                    }
+                    throw e;
+                }
+                if (out.isTruncated()) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private static AbstractTreeIterator getHeadTree(@NonNull Repository repository) throws Exception {
+        ObjectId head = repository.resolve("HEAD^{tree}");
+        if (head == null) {
+            return new CanonicalTreeParser();
+        }
+        CanonicalTreeParser treeParser = new CanonicalTreeParser();
+        try (ObjectReader reader = repository.newObjectReader()) {
+            treeParser.reset(reader, head);
+        }
+        return treeParser;
+    }
+}

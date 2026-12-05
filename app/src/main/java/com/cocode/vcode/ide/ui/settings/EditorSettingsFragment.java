@@ -90,10 +90,19 @@ public class EditorSettingsFragment extends Fragment {
         binding.tvCustomizeQuickSymbolsDesc.setTypeface(fm.getUiFont(requireContext()));
         binding.tvDesktopTerminal.setTypeface(fm.getUiMedium(requireContext()));
         binding.tvDesktopTerminalDesc.setTypeface(fm.getUiFont(requireContext()));
+        binding.tvCodeFormatter.setTypeface(fm.getUiMedium(requireContext()));
+        binding.tvCodeFormatterDesc.setTypeface(fm.getUiFont(requireContext()));
     }
 
     private void setupListeners() {
         binding.btnBack.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
+
+        binding.opCodeFormatter.setOnClickListener(v -> {
+            if (requireActivity() instanceof SettingsActivity) {
+                ((SettingsActivity) requireActivity()).navigateToCategory(
+                        FormatterSettingsFragment.newInstance());
+            }
+        });
 
         binding.opShowLineNumbers.setOnClickListener(_view ->
                 binding.switchLineNumbers.setChecked(!binding.switchLineNumbers.isChecked()));

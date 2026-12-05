@@ -1,0 +1,31 @@
+plugins {
+    id 'java-library'
+    alias(libs.plugins.kotlin.jvm)
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+kotlin {
+    jvmToolchain(11)
+}
+
+dependencies {
+    api project(':ide-platform')
+    api project(':ide-text')
+    api project(':ide-vfs')
+    api project(':ide-lsp-api')
+    api project(':ide-index')
+
+    implementation libs.org.eclipse.jgit
+    implementation libs.org.eclipse.jgit.ssh.jsch
+    implementation libs.jsch
+    implementation libs.slf4j.api
+    implementation libs.org.json
+
+    testImplementation libs.junit
+    testImplementation libs.mockito.core
+    testImplementation libs.mockito.inline
+}

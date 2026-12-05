@@ -15,7 +15,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetStashMessageBinding;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.util.Objects;
 
@@ -54,7 +54,7 @@ public class StashMessageBottomSheet extends BaseBottomSheetDialogFragment {
         binding.etStashMessage.setTypeface(fm.getUiMedium(context));
         binding.btnStash.setTypeface(fm.getUiSemiBold(context));
 
-        UiUtils.setViewRounded(binding.etStashMessage, UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.etStashMessage, UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
 
         binding.btnStash.setOnClickListener(v -> {
             String message = Objects.requireNonNull(binding.etStashMessage.getText()).toString().trim();

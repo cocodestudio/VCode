@@ -1,0 +1,2 @@
+-keep class com.cocode.vcode.ide.views.** { *; }
+-keep class com.cocode.vcode.ide.editor.ui.databinding.* { *; }

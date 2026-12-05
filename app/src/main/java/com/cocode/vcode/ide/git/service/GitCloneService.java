@@ -9,12 +9,14 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.core.events.GitEvent;
+import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
 import com.cocode.vcode.ide.git.core.GitRepository;
-import com.cocode.vcode.ide.ui.projects.ProjectsActivity;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 
@@ -128,7 +130,13 @@ public class GitCloneService extends Service {
     }
 
     private void startForegroundNotification() {
-        Intent notificationIntent = new Intent(this, ProjectsActivity.class);
+        Intent notificationIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (notificationIntent == null) {
+            notificationIntent = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setPackage(getPackageName());
+        }
+        notificationIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 this,
                 0,
@@ -161,7 +169,7 @@ public class GitCloneService extends Service {
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
     }
 
-    private void showCompletionNotification(boolean success, String message) {
+    private void showCompletionNotification(File targetDir, boolean success, String message) {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(success ? "Clone Successful" : "Clone Failed")
                 .setContentText(message)
@@ -179,17 +187,16 @@ public class GitCloneService extends Service {
         completeIntent.setPackage(getPackageName());
         sendBroadcast(completeIntent);
 
-        Runnable listener = com.cocode.vcode.ide.ui.projects.ProjectsViewModel.onCloneCompleteListener;
-        if (listener != null) {
-            listener.run();
-        }
+        IdeEventBus.getInstance().publish(
+                new GitEvent.GitCloneCompleteEvent(targetDir != null ? targetDir : new File("."), success, message)
+        );
 
         stopSelf();
     }
 
     private void performClone(String repoUrl, String projectName, File targetProjectDirectory, String gitUser, String gitToken, String projectId) {
         ExecutorProvider.getInstance().runOnIo(() -> {
-            var result = GitRepository.cloneRepo(this, repoUrl, targetProjectDirectory, gitUser, gitToken, new GitRepository.CloneProgressCallback() {
+            var result = GitRepository.cloneRepo(getFilesDir(), repoUrl, targetProjectDirectory, gitUser, gitToken, new GitRepository.CloneProgressCallback() {
                 @Override
                 public void onProgress(String task, int done, int total) {
                     int percentage = total > 0 ? (int) (((float) done / total) * 100) : 0;
@@ -246,21 +253,21 @@ public class GitCloneService extends Service {
 
                     CloneListener listener = getListener();
                     if (listener != null) listener.onSuccess();
-                    showCompletionNotification(true, projectName + " cloned successfully.");
+                    showCompletionNotification(targetProjectDirectory, true, projectName + " cloned successfully.");
                 } catch (Exception e) {
-                    android.util.Log.e("VCode", "Error during clone post-processing", e);
+                    IdeLogger.Global.e("VCode", "Error during clone post-processing", e);
                     String traceMessage = parseGitError(e);
                     FileUtils.deleteRecursive(targetProjectDirectory);
                     CloneListener listener = getListener();
                     if (listener != null) listener.onFailure(traceMessage);
-                    showCompletionNotification(false, traceMessage);
+                    showCompletionNotification(targetProjectDirectory, false, traceMessage);
                 }
             } else {
                 String errMsg = result.getMessage() != null ? parseGitError(new Exception(result.getMessage())) : "Unknown critical failure.";
                 FileUtils.deleteRecursive(targetProjectDirectory);
                 CloneListener listener = getListener();
                 if (listener != null) listener.onFailure(errMsg);
-                showCompletionNotification(false, errMsg);
+                showCompletionNotification(targetProjectDirectory, false, errMsg);
             }
         });
     }

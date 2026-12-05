@@ -11,7 +11,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeyStroke;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
-import com.cocode.vcode.ide.core.keybinding.KeycapViewHelper;
 import com.cocode.vcode.ide.databinding.ItemKeybindingBinding;
 import com.cocode.vcode.ide.utils.FontManager;
 
@@ -39,7 +38,7 @@ public class KeyboardSettingsAdapter extends RecyclerView.Adapter<KeyboardSettin
                                    @NonNull List<KeyCommand> commands,
                                    @Nullable OnKeybindingClickListener listener) {
         this.context = context;
-        this.keybindingManager = KeybindingManager.getInstance(context);
+        this.keybindingManager = KeybindingManager.getInstance();
         this.allCommands = new ArrayList<>(commands);
         this.filteredCommands.addAll(allCommands);
         this.listener = listener;
@@ -72,7 +71,7 @@ public class KeyboardSettingsAdapter extends RecyclerView.Adapter<KeyboardSettin
             filteredCommands.addAll(allCommands);
         } else {
             for (KeyCommand cmd : allCommands) {
-                String title = context.getString(cmd.getTitleResId()).toLowerCase(Locale.getDefault());
+                String title = context.getString(KeyCommandUiMapper.getTitleResId(cmd)).toLowerCase(Locale.getDefault());
                 String cmdId = cmd.getCommandId().toLowerCase(Locale.getDefault());
                 KeyStroke stroke = keybindingManager.getKeyStroke(cmd);
                 String keyStr = (stroke != null) ? stroke.toDisplayString().toLowerCase(Locale.getDefault()) : "";
@@ -108,7 +107,7 @@ public class KeyboardSettingsAdapter extends RecyclerView.Adapter<KeyboardSettin
         }
 
         void bind(@NonNull KeyCommand command) {
-            binding.tvCommandTitle.setText(command.getTitleResId());
+            binding.tvCommandTitle.setText(KeyCommandUiMapper.getTitleResId(command));
             binding.tvCommandId.setText(command.getCommandId());
 
             KeyStroke stroke = keybindingManager.getKeyStroke(command);

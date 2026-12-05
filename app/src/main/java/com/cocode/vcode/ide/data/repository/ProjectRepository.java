@@ -3,8 +3,8 @@ package com.cocode.vcode.ide.data.repository;
 import android.content.Context;
 import android.os.Build;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
@@ -98,6 +98,10 @@ public class ProjectRepository {
     public static String getProjectName(@Nullable File file) {
         if (file == null) {
             return "";
+        }
+        if (file.isDirectory() && (FileTemplateManager.TEMPLATES_DIR_NAME.equalsIgnoreCase(file.getName())
+                || "templates".equalsIgnoreCase(file.getName()))) {
+            return "templates";
         }
         File projectRoot = findProjectRoot(file);
         if (projectRoot == null) {
@@ -267,6 +271,11 @@ public class ProjectRepository {
             } else if ("HTML".equals(templateChoice)) {
                 String htmlContent = readTemplateFromAssets("template_blank.html");
                 FileUtils.writeFile(new File(projectDir, resolvedMainFile), htmlContent);
+            } else {
+                File target = new File(projectDir, resolvedMainFile);
+                if (!target.exists()) {
+                    FileUtils.writeFile(target, "");
+                }
             }
         }
     }

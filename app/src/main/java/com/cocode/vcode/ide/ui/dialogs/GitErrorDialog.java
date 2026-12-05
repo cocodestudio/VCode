@@ -36,7 +36,7 @@ public class GitErrorDialog {
      * Displays a basic Git error dialog with a single Dismiss button.
      */
     public static void show(Context context, String title, String message) {
-        show(context, R.drawable.ic_triangle_exclamation, title, message, null, null, null);
+        show(context, com.cocode.vcode.ide.editor.ui.R.drawable.ic_triangle_exclamation, title, message, null, null, null);
     }
 
     /**
@@ -94,7 +94,7 @@ public class GitErrorDialog {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = context.getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+            int maxWidth = context.getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
             int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
             dialog.getWindow().setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
@@ -121,7 +121,7 @@ public class GitErrorDialog {
         String title = context.getString(R.string.vcode_git_checkout_conflict_title);
 
         show(context,
-                R.drawable.ic_triangle_exclamation,
+                com.cocode.vcode.ide.editor.ui.R.drawable.ic_triangle_exclamation,
                 title,
                 message,
                 context.getString(R.string.vcode_view_changes),
@@ -130,7 +130,7 @@ public class GitErrorDialog {
                         onViewChanges.run();
                     }
                 },
-                context.getString(R.string.vcode_action_cancel));
+                context.getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_cancel));
     }
 
     /**
@@ -178,7 +178,7 @@ public class GitErrorDialog {
                 || lowerMsg.contains("network") || lowerMsg.contains("host")
                 || lowerMsg.contains("offline") || lowerMsg.contains("unreachable")) {
             show(context,
-                    R.drawable.ic_globe,
+                    com.cocode.vcode.ide.editor.ui.R.drawable.ic_globe,
                     context.getString(R.string.vcode_git_connection_failed_title),
                     context.getString(R.string.vcode_git_connection_failed_desc),
                     context.getString(R.string.vcode_dismiss),
@@ -205,7 +205,7 @@ public class GitErrorDialog {
         }
 
         show(context,
-                R.drawable.ic_triangle_exclamation,
+                com.cocode.vcode.ide.editor.ui.R.drawable.ic_triangle_exclamation,
                 title,
                 cleanMsg,
                 context.getString(R.string.vcode_dismiss),

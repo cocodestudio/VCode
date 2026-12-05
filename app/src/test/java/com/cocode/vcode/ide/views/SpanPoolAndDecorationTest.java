@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.views;
 
-import com.cocode.vcode.ide.core.editor.text.SpanPool;
+import com.cocode.vcode.ide.views.span.SpanPool;
 import com.cocode.vcode.ide.views.span.SyntaxHighlightSpan;
 
 import org.junit.Test;

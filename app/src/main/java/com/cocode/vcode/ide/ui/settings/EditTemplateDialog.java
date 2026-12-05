@@ -22,7 +22,7 @@ import com.cocode.vcode.ide.core.template.FileTemplate;
 import com.cocode.vcode.ide.core.template.FileTemplateManager;
 import com.cocode.vcode.ide.databinding.DialogEditTemplateBinding;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 /**
@@ -80,7 +80,7 @@ public class EditTemplateDialog extends Dialog {
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenWidth = getContext().getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = getContext().getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
+            int maxWidth = getContext().getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
             int targetWidth = Math.min((int) (screenWidth * 0.88f), maxWidth);
             window.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.CENTER);
@@ -103,7 +103,7 @@ public class EditTemplateDialog extends Dialog {
         binding.btnSave.setTypeface(fm.getUiSemiBold(ctx));
 
         int radius = UiUtils.dpToPx(ctx, 10);
-        int bgColor = ContextCompat.getColor(ctx, R.color.vcode_bg_elevated);
+        int bgColor = ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated);
 
         UiUtils.setViewRounded(binding.etTemplateName, radius, bgColor);
         UiUtils.setViewRounded(binding.etTemplateExtension, radius, bgColor);

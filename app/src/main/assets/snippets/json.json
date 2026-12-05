@@ -1,0 +1,137 @@
+{
+  "Package JSON": {
+    "prefix": "package.json",
+    "body": [
+      "{",
+      "\t\"name\": \"${1:my-package}\",",
+      "\t\"version\": \"${2:1.0.0}\",",
+      "\t\"description\": \"${3:Package description}\",",
+      "\t\"main\": \"${4:index.js}\",",
+      "\t\"scripts\": {",
+      "\t\t\"test\": \"echo \\\"Error: no test specified\\\" && exit 1\"",
+      "\t},",
+      "\t\"keywords\": [],",
+      "\t\"author\": \"$TM_GIT_AUTHOR_NAME\",",
+      "\t\"license\": \"${5:ISC}\"",
+      "}"
+    ],
+    "description": "Standard Node.js package.json manifest"
+  },
+  "TSConfig JSON": {
+    "prefix": "tsconfig.json",
+    "body": [
+      "{",
+      "\t\"compilerOptions\": {",
+      "\t\t\"target\": \"${1|es2022,es2020,es2018,es6|}\",",
+      "\t\t\"module\": \"${2|commonjs,esnext,node16|}\",",
+      "\t\t\"moduleResolution\": \"${3|node,node16|}\",",
+      "\t\t\"strict\": true,",
+      "\t\t\"esModuleInterop\": true,",
+      "\t\t\"skipLibCheck\": true,",
+      "\t\t\"forceConsistentCasingInFileNames\": true,",
+      "\t\t\"outDir\": \"${4:./dist}\"",
+      "\t},",
+      "\t\"include\": [\"${5:src/**/*}\"]",
+      "}"
+    ],
+    "description": "TypeScript tsconfig.json configuration"
+  },
+  "Web Manifest": {
+    "prefix": "manifest.json",
+    "body": [
+      "{",
+      "\t\"name\": \"${1:App Name}\",",
+      "\t\"short_name\": \"${2:App}\",",
+      "\t\"start_url\": \"${3:.}\",",
+      "\t\"display\": \"${4|standalone,fullscreen,minimal-ui,browser|}\",",
+      "\t\"background_color\": \"${5:#ffffff}\",",
+      "\t\"theme_color\": \"${6:#007acc}\",",
+      "\t\"icons\": [",
+      "\t\t{",
+      "\t\t\t\"src\": \"${7:icon-192.png}\",",
+      "\t\t\t\"sizes\": \"192x192\",",
+      "\t\t\t\"type\": \"image/png\"",
+      "\t\t}",
+      "\t]",
+      "}"
+    ],
+    "description": "PWA web application manifest"
+  },
+  "ESLint JSON": {
+    "prefix": "eslintrc.json",
+    "body": [
+      "{",
+      "\t\"env\": {",
+      "\t\t\"browser\": true,",
+      "\t\t\"es2021\": true",
+      "\t},",
+      "\t\"extends\": \"eslint:recommended\"",
+      "}"
+    ],
+    "description": "ESLint configuration template"
+  },
+  "JSON Schema Ref": {
+    "prefix": "schema",
+    "body": [
+      "\"\\$schema\": \"${1:http://json-schema.org/draft-07/schema#}\""
+    ],
+    "description": "JSON schema reference URI"
+  },
+  "Key-Value String": {
+    "prefix": "key: value",
+    "body": [
+      "\"${1:key}\": \"${2:value}\""
+    ],
+    "description": "Key-value string pair"
+  },
+  "Key-Value Number": {
+    "prefix": "key: number",
+    "body": [
+      "\"${1:key}\": ${2:0}"
+    ],
+    "description": "Key-value number pair"
+  },
+  "Key-Value Boolean": {
+    "prefix": "key: boolean",
+    "body": [
+      "\"${1:key}\": ${2|true,false|}"
+    ],
+    "description": "Key-value boolean pair"
+  },
+  "Key-Value Object": {
+    "prefix": "key: object",
+    "body": [
+      "\"${1:key}\": {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Key-value object pair"
+  },
+  "Key-Value Array": {
+    "prefix": "key: array",
+    "body": [
+      "\"${1:key}\": [",
+      "\t$0",
+      "]"
+    ],
+    "description": "Key-value array pair"
+  },
+  "Empty Object": {
+    "prefix": "{}",
+    "body": [
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Empty JSON object block"
+  },
+  "Empty Array": {
+    "prefix": "[]",
+    "body": [
+      "[",
+      "\t$0",
+      "]"
+    ],
+    "description": "Empty JSON array block"
+  }
+}

@@ -10,7 +10,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ActivitySettingsBinding;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * SettingsActivity hosts the application settings experience using a two-level navigation model.

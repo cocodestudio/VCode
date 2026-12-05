@@ -1,11 +1,13 @@
 package com.cocode.vcode.ide.core.extension;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.command.CommandRegistry;
 import com.cocode.vcode.ide.core.events.Disposable;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
+import com.cocode.vcode.ide.core.language.api.LanguageHub;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.data.preferences.ConfigurationRegistry;
 
 import java.io.File;
@@ -71,25 +73,18 @@ public class ExtensionContext {
         return ConfigurationRegistry.getInstance();
     }
 
-    /**
-     * Registers a custom viewer factory and tracks its disposable token for automatic cleanup.
-     */
     @NonNull
-    public Disposable registerViewer(@NonNull com.cocode.vcode.ide.ui.editor.viewer.ViewerManager.ViewerPredicate predicate,
-                                     @NonNull com.cocode.vcode.ide.ui.editor.viewer.ViewerManager.ViewerFactory factory) {
-        Disposable d = com.cocode.vcode.ide.ui.editor.viewer.ViewerManager.registerGlobalViewer(predicate, factory);
-        addDisposable(d);
-        return d;
+    public LanguageHub getLanguageHub() {
+        return LanguageHub.getInstance();
     }
 
     /**
-     * Registers a preview request handler (e.g. for module rewriting, dev server proxies, synthetic routing)
-     * and tracks its disposable token for automatic cleanup upon deactivation.
+     * Registers a custom {@link LanguagePlugin} in {@link LanguageHub} and tracks its
+     * disposable handle for automatic cleanup when the extension is unloaded.
      */
     @NonNull
-    public Disposable registerPreviewHandler(@NonNull com.cocode.vcode.ide.ui.preview.PreviewRequestHandler handler) {
-        com.cocode.vcode.ide.ui.preview.PreviewRequestHandler.registerHandler(handler);
-        Disposable d = () -> com.cocode.vcode.ide.ui.preview.PreviewRequestHandler.unregisterHandler(handler);
+    public Disposable registerLanguagePlugin(@NonNull LanguagePlugin plugin) {
+        Disposable d = LanguageHub.getInstance().registerPluginDisposable(plugin);
         addDisposable(d);
         return d;
     }

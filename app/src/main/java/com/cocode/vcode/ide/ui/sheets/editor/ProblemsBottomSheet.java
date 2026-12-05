@@ -16,13 +16,13 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.databinding.BottomSheetProblemsBinding;
-import com.cocode.vcode.ide.ui.editor.EditorActivity;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.ui.editor.EditorViewModelFactory;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
+import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.views.CodeEditText;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,19 +31,37 @@ import java.util.List;
  */
 public class ProblemsBottomSheet extends BaseBottomSheetDialogFragment {
 
+    private static final String ARG_FILTER_FILE_PATH = "filter_file_path";
+
     private ProblemsAdapter adapter;
     private ProblemListener listener;
     private EditorViewModel viewModel;
     private BottomSheetProblemsBinding binding;
 
-    private java.io.File filterFile;
+    private File filterFile;
 
     public void setListener(ProblemListener listener) {
         this.listener = listener;
     }
 
-    public void setFilterFile(java.io.File file) {
+    public void setFilterFile(File file) {
         this.filterFile = file;
+        if (!isStateSaved()) {
+            Bundle args = getArguments() != null ? getArguments() : new Bundle();
+            args.putString(ARG_FILTER_FILE_PATH, file != null ? file.getAbsolutePath() : null);
+            setArguments(args);
+        }
+    }
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (filterFile == null && getArguments() != null) {
+            String savedPath = getArguments().getString(ARG_FILTER_FILE_PATH);
+            if (savedPath != null && !savedPath.isEmpty()) {
+                filterFile = new File(savedPath);
+            }
+        }
     }
 
     @Nullable
@@ -71,16 +89,22 @@ public class ProblemsBottomSheet extends BaseBottomSheetDialogFragment {
 
         viewModel.getProblems().observe(getViewLifecycleOwner(), problems -> {
             List<Problem> filtered = new ArrayList<>();
-            if (problems != null) {
-                for (Problem p : problems) {
-                    if (filterFile == null || (p.getFile() != null && p.getFile().equals(filterFile))) {
-                        filtered.add(p);
+            if (filterFile != null) {
+                List<Problem> direct = viewModel.getProblemsForFile(filterFile);
+                if (!direct.isEmpty()) {
+                    filtered.addAll(direct);
+                } else if (problems != null) {
+                    for (Problem p : problems) {
+                        if (p.getFile() != null && FileUtils.isSameFile(p.getFile(), filterFile)) {
+                            filtered.add(p);
+                        }
                     }
                 }
-                adapter.setProblems(filtered, viewModel.getProjectRoot() != null ? viewModel.getProjectRoot().getAbsolutePath() : "");
-            } else {
-                adapter.setProblems(filtered, "");
+            } else if (problems != null) {
+                filtered.addAll(problems);
             }
+            String rootPath = viewModel.getProjectRoot() != null ? viewModel.getProjectRoot().getAbsolutePath() : "";
+            adapter.setProblems(filtered, rootPath);
             boolean isEmpty = filtered.isEmpty();
             binding.layoutEmptyState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
             binding.rvProblems.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
@@ -141,30 +165,27 @@ public class ProblemsBottomSheet extends BaseBottomSheetDialogFragment {
             int colorRes;
             switch (item.getSeverity()) {
                 case ERROR:
-                    iconRes = com.cocode.vcode.ide.R.drawable.ic_error;
-                    colorRes = com.cocode.vcode.ide.R.color.vcode_accent_error;
+                    iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_error;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error;
                     break;
                 case WARNING:
-                    iconRes = R.drawable.ic_triangle_exclamation;
-                    colorRes = com.cocode.vcode.ide.R.color.vcode_accent_warning;
+                    iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_triangle_exclamation;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_warning;
                     break;
                 default: // INFO
-                    iconRes = com.cocode.vcode.ide.R.drawable.ic_info;
-                    colorRes = com.cocode.vcode.ide.R.color.vcode_accent_primary;
+                    iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_info;
+                    colorRes = com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary;
                     break;
             }
             holder.binding.ivSeverity.setImageResource(iconRes);
             holder.binding.ivSeverity.setColorFilter(
                     androidx.core.content.ContextCompat.getColor(ctx, colorRes));
 
-            CodeEditText activeEditor = null;
-            if (getActivity() instanceof EditorActivity) {
-                activeEditor = ((EditorActivity) getActivity()).getActiveCodeEditor();
-            }
-            boolean hasFix = LspEditorBridge.hasCodeActionsForProblem(item, activeEditor);
+            boolean hasFix = LspEditorBridge.hasCodeActionsForProblem(item, null);
             holder.binding.btnQuickFix.setVisibility(hasFix ? View.VISIBLE : View.GONE);
             if (hasFix) {
                 holder.binding.btnQuickFix.setOnClickListener(v -> {
+                    dismiss();
                     if (listener != null) {
                         listener.onQuickFixSelected(item, v);
                     }

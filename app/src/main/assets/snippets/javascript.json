@@ -1,0 +1,394 @@
+{
+  "For Loop": {
+    "prefix": "for",
+    "body": [
+      "for (let ${1:index} = 0; ${1:index} < ${2:array}.length; ${1:index}++) {",
+      "\tconst ${3:element} = ${2:array}[${1:index}];",
+      "\t$0",
+      "}"
+    ],
+    "description": "Standard indexed for loop"
+  },
+  "For-in Loop": {
+    "prefix": "forin",
+    "body": [
+      "for (const ${1:key} in ${2:object}) {",
+      "\tif (Object.prototype.hasOwnProperty.call(${2:object}, ${1:key})) {",
+      "\t\tconst ${3:element} = ${2:object}[${1:key}];",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "For-in loop with hasOwnProperty check"
+  },
+  "For-of Loop": {
+    "prefix": "forof",
+    "body": [
+      "for (const ${1:iterator} of ${2:iterable}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "For-of iterable loop"
+  },
+  "For-await-of Loop": {
+    "prefix": "forawait",
+    "body": [
+      "for await (const ${1:iterator} of ${2:iterable}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "For-await-of asynchronous iterable loop"
+  },
+  "Array forEach": {
+    "prefix": "forEach",
+    "body": [
+      "${1:array}.forEach(${2:element} => {",
+      "\t$0",
+      "});"
+    ],
+    "description": "Array.prototype.forEach callback"
+  },
+  "Array map": {
+    "prefix": "map",
+    "body": [
+      "${1:array}.map(${2:element} => ${3:transform})"
+    ],
+    "description": "Array.prototype.map callback"
+  },
+  "Array filter": {
+    "prefix": "filter",
+    "body": [
+      "${1:array}.filter(${2:element} => ${3:condition})"
+    ],
+    "description": "Array.prototype.filter callback"
+  },
+  "Array reduce": {
+    "prefix": "reduce",
+    "body": [
+      "${1:array}.reduce((${2:accumulator}, ${3:currentValue}) => {",
+      "\t$0",
+      "\treturn ${2:accumulator};",
+      "}, ${4:initialValue});"
+    ],
+    "description": "Array.prototype.reduce callback"
+  },
+  "Named Function": {
+    "prefix": "function",
+    "body": [
+      "function ${1:name}(${2:params}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Named function declaration"
+  },
+  "Arrow Function": {
+    "prefix": "afn",
+    "body": [
+      "(${1:params}) => {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Arrow function expression"
+  },
+  "Async Function": {
+    "prefix": "asyncFunction",
+    "body": [
+      "async function ${1:name}(${2:params}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Asynchronous named function declaration"
+  },
+  "Async Arrow Function": {
+    "prefix": "asyncArrow",
+    "body": [
+      "async (${1:params}) => {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Asynchronous arrow function expression"
+  },
+  "Generator Function": {
+    "prefix": "generator",
+    "body": [
+      "function* ${1:name}(${2:params}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Generator function declaration"
+  },
+  "Class Definition": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "\tconstructor(${2:params}) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "ES6 class declaration with constructor"
+  },
+  "Class Subclass": {
+    "prefix": "subclass",
+    "body": [
+      "class ${1:Name} extends ${2:Base} {",
+      "\tconstructor(${3:params}) {",
+      "\t\tsuper(${4:params});",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Class extension with super constructor call"
+  },
+  "Class Method": {
+    "prefix": "method",
+    "body": [
+      "${1:name}(${2:params}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Class method definition"
+  },
+  "Getter Property": {
+    "prefix": "getter",
+    "body": [
+      "get ${1:property}() {",
+      "\treturn this._${1:property};",
+      "}"
+    ],
+    "description": "Class getter accessor"
+  },
+  "Setter Property": {
+    "prefix": "setter",
+    "body": [
+      "set ${1:property}(${2:value}) {",
+      "\tthis._${1:property} = ${2:value};",
+      "}"
+    ],
+    "description": "Class setter mutator"
+  },
+  "Import Named": {
+    "prefix": [
+      "import",
+      "im"
+    ],
+    "body": [
+      "import { ${2:named} } from '${1:module}';"
+    ],
+    "description": "ES6 named import statement"
+  },
+  "Import Default": {
+    "prefix": "importDefault",
+    "body": [
+      "import ${2:defaultName} from '${1:module}';"
+    ],
+    "description": "ES6 default import statement"
+  },
+  "Import All": {
+    "prefix": "importAll",
+    "body": [
+      "import * as ${2:alias} from '${1:module}';"
+    ],
+    "description": "ES6 namespace import statement"
+  },
+  "Export Named": {
+    "prefix": "export",
+    "body": [
+      "export { ${1:name} };"
+    ],
+    "description": "ES6 named export statement"
+  },
+  "Export Default": {
+    "prefix": "exportDefault",
+    "body": [
+      "export default ${1:name};"
+    ],
+    "description": "ES6 default export statement"
+  },
+  "Export Const": {
+    "prefix": "exportConst",
+    "body": [
+      "export const ${1:name} = ${2:value};"
+    ],
+    "description": "Exported constant variable declaration"
+  },
+  "If Statement": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "If conditional block"
+  },
+  "If-Else Statement": {
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${2}",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "If-else conditional branching"
+  },
+  "Switch Statement": {
+    "prefix": "switch",
+    "body": [
+      "switch (${1:key}) {",
+      "\tcase ${2:value}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "\tdefault:",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "Switch branching block"
+  },
+  "While Loop": {
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "While iteration loop"
+  },
+  "Do-While Loop": {
+    "prefix": "dowhile",
+    "body": [
+      "do {",
+      "\t$0",
+      "} while (${1:condition});"
+    ],
+    "description": "Do-while post-test loop"
+  },
+  "Try-Catch Block": {
+    "prefix": "trycatch",
+    "body": [
+      "try {",
+      "\t${1}",
+      "} catch (${2:error}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Exception handling try-catch block"
+  },
+  "Try-Catch-Finally Block": {
+    "prefix": "trycatchfinally",
+    "body": [
+      "try {",
+      "\t${1}",
+      "} catch (${2:error}) {",
+      "\t${3}",
+      "} finally {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Try-catch-finally block"
+  },
+  "Set Timeout": {
+    "prefix": "setTimeout",
+    "body": [
+      "setTimeout(() => {",
+      "\t$0",
+      "}, ${1:1000});"
+    ],
+    "description": "Single-shot timer callback"
+  },
+  "Set Interval": {
+    "prefix": "setInterval",
+    "body": [
+      "setInterval(() => {",
+      "\t$0",
+      "}, ${1:1000});"
+    ],
+    "description": "Recurring interval timer callback"
+  },
+  "Promise Constructor": {
+    "prefix": [
+      "promise",
+      "prom"
+    ],
+    "body": [
+      "new Promise((resolve, reject) => {",
+      "\t$0",
+      "});"
+    ],
+    "description": "Promise instance creation"
+  },
+  "Async IIFE": {
+    "prefix": "asyncIIFE",
+    "body": [
+      "(async () => {",
+      "\t$0",
+      "})();"
+    ],
+    "description": "Immediately-invoked asynchronous function expression"
+  },
+  "Console Log": {
+    "prefix": [
+      "log",
+      "clg"
+    ],
+    "body": [
+      "console.log(${1:value});"
+    ],
+    "description": "Log output to system console"
+  },
+  "Console Error": {
+    "prefix": "error",
+    "body": [
+      "console.error(${1:error});"
+    ],
+    "description": "Log error to system console"
+  },
+  "Console Warn": {
+    "prefix": "warn",
+    "body": [
+      "console.warn(${1:warning});"
+    ],
+    "description": "Log warning to system console"
+  },
+  "Console Table": {
+    "prefix": "table",
+    "body": [
+      "console.table(${1:data});"
+    ],
+    "description": "Log tabular data to console"
+  },
+  "JSON Stringify": {
+    "prefix": "stringify",
+    "body": [
+      "JSON.stringify(${1:object}, null, 2)"
+    ],
+    "description": "Serialize object to formatted JSON string"
+  },
+  "JSON Parse": {
+    "prefix": "parse",
+    "body": [
+      "JSON.parse(${1:string})"
+    ],
+    "description": "Parse JSON string into object"
+  },
+  "Fetch Request": {
+    "prefix": "fetch",
+    "body": [
+      "fetch('${1:url}')",
+      "\t.then(response => response.json())",
+      "\t.then(data => {",
+      "\t\t$0",
+      "\t});"
+    ],
+    "description": "Fetch API HTTP promise chain"
+  },
+  "Fetch Async": {
+    "prefix": "fetchAsync",
+    "body": [
+      "const response = await fetch('${1:url}');",
+      "const ${2:data} = await response.json();",
+      "$0"
+    ],
+    "description": "Asynchronous fetch request with await"
+  }
+}

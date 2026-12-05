@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.lsp;
 
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -15,13 +17,12 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.robolectric.shadows.ShadowLooper;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import com.cocode.vcode.ide.core.service.TextSnapshot;
 
 @RunWith(RobolectricTestRunner.class)
 public class ProjectIndexTest {
@@ -31,12 +32,12 @@ public class ProjectIndexTest {
 
     @Before
     public void setup() {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     @After
     public void tearDown() {
-        ProjectIndex.getInstance().clear();
+        WorkspaceIndex.getInstance().clear();
     }
 
     @Test
@@ -54,7 +55,7 @@ public class ProjectIndexTest {
         }
 
         CountDownLatch latch = new CountDownLatch(1);
-        ProjectIndex.getInstance().indexProject(srcDir, latch::countDown);
+        WorkspaceIndex.getInstance().indexProject(srcDir, latch::countDown);
         
         // Wait for indexing to complete (io thread -> main thread callback)
         long timeout = System.currentTimeMillis() + 5000;
@@ -65,23 +66,23 @@ public class ProjectIndexTest {
         assertTrue("Indexing should complete within 5 seconds", latch.getCount() == 0);
 
         // Test querying symbols
-        List<SymbolEntry> funcSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("myGlobal");
+        List<SymbolEntry> funcSymbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("myGlobal");
         assertFalse("Should find myGlobalFunc", funcSymbols.isEmpty());
         
-        List<SymbolEntry> constSymbols = ProjectIndex.getInstance().findSymbolsByPrefix("MY_");
+        List<SymbolEntry> constSymbols = WorkspaceIndex.getInstance().findSymbolsByPrefix("MY_");
         assertFalse("Should find MY_CONST", constSymbols.isEmpty());
         
-        List<SymbolEntry> cssSymbols = ProjectIndex.getInstance().findSymbolsByPrefix(".header");
+        List<SymbolEntry> cssSymbols = WorkspaceIndex.getInstance().findSymbolsByPrefix(".header");
         assertFalse("Should find .header-class", cssSymbols.isEmpty());
 
         // Test finding exact declaration
-        List<LspLocation> exactMatches = ProjectIndex.getInstance().findDefinitions("myGlobalFunc");
+        List<LspLocation> exactMatches = WorkspaceIndex.getInstance().findDefinitions("myGlobalFunc");
         assertFalse("Should find exact match", exactMatches.isEmpty());
         
         // Test document caching
-        LspDocument doc = ProjectIndex.getInstance().getDocument(jsFile.getAbsolutePath());
-        assertNotNull("Should have cached LspDocument for JS", doc);
-        assertTrue(doc.text.contains("MY_CONST"));
+        TextSnapshot doc = WorkspaceIndex.getInstance().getDocument(jsFile.getAbsolutePath());
+        assertNotNull("Should have cached TextSnapshot for JS", doc);
+        assertTrue(doc.getText().contains("MY_CONST"));
     }
 
     @Test
@@ -99,7 +100,7 @@ public class ProjectIndexTest {
         }
 
         CountDownLatch latch1 = new CountDownLatch(1);
-        ProjectIndex.getInstance().indexProject(srcDir, latch1::countDown);
+        WorkspaceIndex.getInstance().indexProject(srcDir, latch1::countDown);
 
         long timeout = System.currentTimeMillis() + 5000;
         while (latch1.getCount() > 0 && System.currentTimeMillis() < timeout) {
@@ -113,8 +114,8 @@ public class ProjectIndexTest {
         assertFalse("legacy symbols.idx should not be created", cacheFile.exists());
 
         // Clear in-memory indices to simulate fresh session / cold restart
-        ProjectIndex.getInstance().clear();
-        assertTrue("All URIs should be empty after clear", ProjectIndex.getInstance().getAllUris().isEmpty());
+        WorkspaceIndex.getInstance().clear();
+        assertTrue("All URIs should be empty after clear", WorkspaceIndex.getInstance().getAllUris().isEmpty());
 
         // Inject a stray .tmp file into .vcode/cache/
         File cacheDir = new File(srcDir, ".vcode/cache");
@@ -127,7 +128,7 @@ public class ProjectIndexTest {
 
         // Re-index project
         CountDownLatch latch2 = new CountDownLatch(1);
-        ProjectIndex.getInstance().indexProject(srcDir, latch2::countDown);
+        WorkspaceIndex.getInstance().indexProject(srcDir, latch2::countDown);
 
         timeout = System.currentTimeMillis() + 5000;
         while (latch2.getCount() > 0 && System.currentTimeMillis() < timeout) {
@@ -137,18 +138,18 @@ public class ProjectIndexTest {
         assertTrue("Re-indexing should complete", latch2.getCount() == 0);
 
         // Verify that getAllUris() returns the indexed files!
-        List<String> uris = ProjectIndex.getInstance().getAllUris();
+        List<String> uris = WorkspaceIndex.getInstance().getAllUris();
         assertFalse("getAllUris() must not be empty after re-indexing", uris.isEmpty());
 
         // Verify symbols are available
-        List<SymbolEntry> cssSymbols = ProjectIndex.getInstance().getFileSymbols(cssFile.getAbsolutePath());
+        List<SymbolEntry> cssSymbols = WorkspaceIndex.getInstance().getFileSymbols(cssFile.getAbsolutePath());
         assertFalse("CSS symbols must be available", cssSymbols.isEmpty());
         assertEquals(".app-banner", cssSymbols.get(0).name);
 
         // Verify document loading on demand
-        LspDocument doc = ProjectIndex.getInstance().getDocument(cssFile.getAbsolutePath());
+        TextSnapshot doc = WorkspaceIndex.getInstance().getDocument(cssFile.getAbsolutePath());
         assertNotNull("getDocument should return document", doc);
-        assertTrue(doc.text.contains(".app-banner"));
+        assertTrue(doc.getText().contains(".app-banner"));
 
         // Verify stray tmp file was purged
         assertFalse("Stray tmp file in .vcode/cache/ should be cleaned up", strayTmp.exists());
@@ -157,7 +158,7 @@ public class ProjectIndexTest {
         assertTrue(cssFile.delete());
 
         CountDownLatch latch3 = new CountDownLatch(1);
-        ProjectIndex.getInstance().indexProject(srcDir, latch3::countDown);
+        WorkspaceIndex.getInstance().indexProject(srcDir, latch3::countDown);
 
         timeout = System.currentTimeMillis() + 5000;
         while (latch3.getCount() > 0 && System.currentTimeMillis() < timeout) {
@@ -168,7 +169,7 @@ public class ProjectIndexTest {
 
         // Confirm deleted file is pruned from getAllUris()
         boolean cssStillPresent = false;
-        for (String u : ProjectIndex.getInstance().getAllUris()) {
+        for (String u : WorkspaceIndex.getInstance().getAllUris()) {
             if (u.endsWith("app.css")) {
                 cssStillPresent = true;
                 break;

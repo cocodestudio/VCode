@@ -1,7 +1,7 @@
 package com.cocode.vcode.ide.core.language.md;
 
-import com.cocode.vcode.ide.core.autocomplete.VFSManager;
-import com.cocode.vcode.ide.core.model.CompletionItem;
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -165,7 +165,7 @@ public class MarkdownAutoCompleteEngineTest {
         new File(appDir, "index.html").createNewFile();
         File readme = new File(projectRoot, "README.md");
         readme.createNewFile();
-        VFSManager.getInstance().clear();
+        DefaultVirtualFileSystem.getInstance().clearCache();
 
         MarkdownAutoCompleteEngine engine = new MarkdownAutoCompleteEngine(null);
         engine.setCurrentFile(readme);

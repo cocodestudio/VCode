@@ -24,7 +24,7 @@ import com.cocode.vcode.ide.data.npm.model.NpmPackageInfo;
 import com.cocode.vcode.ide.databinding.ActivityPackageManagerBinding;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -129,9 +129,9 @@ public class PackageManagerActivity extends BaseActivity implements PackagesAdap
         activeTab = tab;
         adapter.clearSelection();
 
-        int activeColor = ContextCompat.getColor(this, R.color.vcode_accent_primary);
-        int onPrimaryColor = ContextCompat.getColor(this, R.color.vcode_on_primary);
-        int inactiveTextColor = ContextCompat.getColor(this, R.color.vcode_text_secondary);
+        int activeColor = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary);
+        int onPrimaryColor = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_on_primary);
+        int inactiveTextColor = ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary);
 
         if (tab == TAB_SEARCH) {
             binding.btnTabSearch.setBackgroundTintList(ColorStateList.valueOf(activeColor));
@@ -165,7 +165,7 @@ public class PackageManagerActivity extends BaseActivity implements PackagesAdap
     }
 
     private void setupSearchInput() {
-        UiUtils.setViewRounded(binding.layoutSearchBar, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.layoutSearchBar, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         UiUtils.applyAccentToEditText(binding.etSearch);
 
         binding.etSearch.addTextChangedListener(new TextWatcher() {

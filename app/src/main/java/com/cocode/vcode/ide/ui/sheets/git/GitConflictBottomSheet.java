@@ -5,7 +5,6 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -16,15 +15,19 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetConflictResolutionBinding;
+import com.cocode.vcode.ide.databinding.ItemConflictFileBinding;
 import com.cocode.vcode.ide.git.core.GitRepository;
+import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bottom sheet dialog for resolving merge and rebase conflicts with side-by-side choices.
+ * Bottom sheet dialog for resolving merge, rebase, and stash-pop conflicts, syncing resolved
+ * content straight into open editor buffers so conflict markers disappear without manual reloads.
  */
 public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
 
@@ -40,7 +43,8 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
                             List<String> conflictingFiles, Runnable onResolved) {
         GitConflictBottomSheet sheet = new GitConflictBottomSheet();
         Bundle args = new Bundle();
-        args.putStringArrayList(KEY_FILES, new java.util.ArrayList<>(conflictingFiles));
+        args.putStringArrayList(KEY_FILES,
+                conflictingFiles != null ? new ArrayList<>(conflictingFiles) : new ArrayList<>());
         sheet.setArguments(args);
         sheet.repository = repository;
         sheet.onResolved = onResolved;
@@ -80,6 +84,8 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvOursDesc.setTypeface(fm.getUiMedium(ctx));
         binding.tvTheirsTitle.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvTheirsDesc.setTypeface(fm.getUiMedium(ctx));
+        binding.tvBothTitle.setTypeface(fm.getUiSemiBold(ctx));
+        binding.tvBothDesc.setTypeface(fm.getUiMedium(ctx));
         binding.tvAbortTitle.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvAbortDesc.setTypeface(fm.getUiMedium(ctx));
     }
@@ -90,37 +96,81 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
     }
 
     private void setupListeners() {
-        binding.optionAcceptOurs.setOnClickListener(v -> resolveWith(true));
-        binding.optionAcceptTheirs.setOnClickListener(v -> resolveWith(false));
+        binding.optionAcceptOurs.setOnClickListener(v -> resolveWith(GitRepository.ConflictStrategy.OURS));
+        binding.optionAcceptTheirs.setOnClickListener(v -> resolveWith(GitRepository.ConflictStrategy.THEIRS));
+        binding.optionAcceptBoth.setOnClickListener(v -> resolveWith(GitRepository.ConflictStrategy.BOTH));
         binding.optionAbortMerge.setOnClickListener(v -> abortMerge());
     }
 
-    private void resolveWith(boolean ours) {
+    private void setOptionsEnabled(boolean enabled) {
+        if (binding == null) return;
+        binding.optionAcceptOurs.setEnabled(enabled);
+        binding.optionAcceptTheirs.setEnabled(enabled);
+        binding.optionAcceptBoth.setEnabled(enabled);
+        binding.optionAbortMerge.setEnabled(enabled);
+    }
+
+    /**
+     * Resolves all conflicting paths on disk, stages them in Git, and pushes the clean text into
+     * DocumentStore, active CodeEditText views, and WorkspaceIndexService.
+     */
+    public static void resolveConflictsSync(@NonNull GitRepository repository,
+                                            @NonNull List<String> conflictingFiles,
+                                            @NonNull GitRepository.ConflictStrategy strategy) throws Exception {
+        for (String path : conflictingFiles) {
+            if (path == null || path.isEmpty()) continue;
+            repository.resolveConflictFile(path, strategy);
+        }
+        GitWorkspaceSyncHelper.syncResolvedFiles(repository, conflictingFiles);
+    }
+
+    /**
+     * Aborts the active merge, rebase, or stash-pop conflict on disk and resynchronizes open
+     * editor buffers and the workspace symbol index.
+     */
+    public static void abortMergeSync(@NonNull GitRepository repository,
+                                      @Nullable List<String> conflictingFiles) throws Exception {
+        GitWorkspaceSyncHelper.PreMutationSnapshot pre = GitWorkspaceSyncHelper.capturePreState(repository);
+        repository.abortConflictState();
+        GitWorkspaceSyncHelper.syncAfterGitMutation(
+                repository, repository.getRepoDir(), pre, conflictingFiles, true);
+    }
+
+    private void resolveWith(@NonNull GitRepository.ConflictStrategy strategy) {
         if (repository == null || conflictingFiles == null) {
-            dismiss();
+            dismissAllowingStateLoss();
             return;
         }
+        setOptionsEnabled(false);
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                for (String path : conflictingFiles) {
-                    repository.checkoutConflictFile(path, ours);
-                    repository.stageFile(path);
-                }
-                if (repository.getRepoDir() != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(repository.getRepoDir());
-                }
+                resolveConflictsSync(repository, conflictingFiles, strategy);
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    String version = getString(ours ? R.string.vcode_version_local : R.string.vcode_version_remote);
-                    if (isAdded()) Toast.makeText(requireContext(),
-                            getString(R.string.vcode_conflicts_resolved, version),
-                            Toast.LENGTH_LONG).show();
+                    if (isAdded()) {
+                        int versionRes;
+                        if (strategy == GitRepository.ConflictStrategy.OURS) {
+                            versionRes = R.string.vcode_version_local;
+                        } else if (strategy == GitRepository.ConflictStrategy.THEIRS) {
+                            versionRes = R.string.vcode_version_remote;
+                        } else {
+                            versionRes = R.string.vcode_version_both;
+                        }
+                        String version = getString(versionRes);
+                        Toast.makeText(requireContext(),
+                                getString(R.string.vcode_conflicts_resolved, version),
+                                Toast.LENGTH_LONG).show();
+                    }
                     if (onResolved != null) onResolved.run();
-                    dismiss();
+                    dismissAllowingStateLoss();
                 });
             } catch (Exception e) {
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (isAdded()) Toast.makeText(requireContext(),
-                            getString(R.string.vcode_failed_to_resolve, e.getMessage()), Toast.LENGTH_SHORT).show();
+                    setOptionsEnabled(true);
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(),
+                                getString(R.string.vcode_failed_to_resolve, e.getMessage()),
+                                Toast.LENGTH_SHORT).show();
+                    }
                 });
             }
         });
@@ -128,25 +178,30 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
 
     private void abortMerge() {
         if (repository == null) {
-            dismiss();
+            dismissAllowingStateLoss();
             return;
         }
+        setOptionsEnabled(false);
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                repository.hardReset("ORIG_HEAD");
-                if (repository.getRepoDir() != null) {
-                    com.cocode.vcode.ide.core.event.WorkspaceEventManager.getInstance().notifyWorkspaceFilesChanged(repository.getRepoDir());
-                }
+                abortMergeSync(repository, conflictingFiles);
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (isAdded())
-                        Toast.makeText(requireContext(), R.string.vcode_merge_aborted_repository_restored_to, Toast.LENGTH_SHORT).show();
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(),
+                                R.string.vcode_merge_aborted_repository_restored_to,
+                                Toast.LENGTH_SHORT).show();
+                    }
                     if (onResolved != null) onResolved.run();
-                    dismiss();
+                    dismissAllowingStateLoss();
                 });
             } catch (Exception e) {
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (isAdded()) Toast.makeText(requireContext(),
-                            getString(R.string.vcode_failed_to_abort, e.getMessage()), Toast.LENGTH_SHORT).show();
+                    setOptionsEnabled(true);
+                    if (isAdded()) {
+                        Toast.makeText(requireContext(),
+                                getString(R.string.vcode_failed_to_abort, e.getMessage()),
+                                Toast.LENGTH_SHORT).show();
+                    }
                 });
             }
         });
@@ -158,8 +213,6 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
         binding = null;
     }
 
-    // Conflict file adapter
-
     private static class FilesAdapter extends RecyclerView.Adapter<FilesAdapter.VH> {
         private final List<String> files;
 
@@ -170,13 +223,14 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
         @NonNull
         @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new VH(LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_conflict_file, parent, false));
+            ItemConflictFileBinding itemBinding = ItemConflictFileBinding.inflate(
+                    LayoutInflater.from(parent.getContext()), parent, false);
+            return new VH(itemBinding);
         }
 
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
-            h.tv.setText(files.get(pos));
+            h.itemBinding.tvConflictFileName.setText(files.get(pos));
         }
 
         @Override
@@ -185,11 +239,11 @@ public class GitConflictBottomSheet extends BaseBottomSheetDialogFragment {
         }
 
         static class VH extends RecyclerView.ViewHolder {
-            final TextView tv;
+            final ItemConflictFileBinding itemBinding;
 
-            VH(@NonNull View v) {
-                super(v);
-                tv = v.findViewById(R.id.tv_conflict_file_name);
+            VH(@NonNull ItemConflictFileBinding itemBinding) {
+                super(itemBinding.getRoot());
+                this.itemBinding = itemBinding;
             }
         }
     }

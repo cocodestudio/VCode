@@ -14,6 +14,7 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.template.FileTemplate;
 import com.cocode.vcode.ide.databinding.ItemTemplateBinding;
 import com.cocode.vcode.ide.utils.FontManager;
+import com.cocode.vcode.ide.views.util.ViewIconHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -126,8 +127,8 @@ public class TemplatesSettingsAdapter extends RecyclerView.Adapter<TemplatesSett
             binding.tvTemplateSnippet.setText(snippet.length() > 0 ? snippet.toString() : context.getString(R.string.vcode_none));
 
             FileType fileType = FileType.fromExtension(template.getExtension());
-            binding.ivFileIcon.setImageResource(fileType.getIconResId());
-            binding.ivFileIcon.setColorFilter(ContextCompat.getColor(context, fileType.getColorResId()));
+            binding.ivFileIcon.setImageResource(ViewIconHelper.getIconResId(fileType));
+            binding.ivFileIcon.setColorFilter(ContextCompat.getColor(context, ViewIconHelper.getColorResId(fileType)));
 
             binding.getRoot().setOnClickListener(v -> {
                 if (clickListener != null) {

@@ -52,7 +52,7 @@ public class KeyboardSettingsFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        keybindingManager = KeybindingManager.getInstance(requireContext());
+        keybindingManager = KeybindingManager.getInstance();
 
         setupDesign();
         setupListeners();

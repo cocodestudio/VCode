@@ -5,12 +5,13 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Resources;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.command.CommandItem;
 import com.cocode.vcode.ide.core.command.CommandRegistry;
 import com.cocode.vcode.ide.core.events.Disposable;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
 import com.cocode.vcode.ide.data.preferences.ConfigurationRegistry;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -309,7 +310,7 @@ public class ExtensionHost {
                     activeExtensions.put(manifest.getId(), activeExt);
                     loaded.add(activeExt);
                 } catch (Throwable t) {
-                    android.util.Log.e("ExtensionHost", "Failed loading extension from " + dir.getAbsolutePath(), t);
+                    IdeLogger.Global.e("ExtensionHost", "Failed loading extension from " + dir.getAbsolutePath(), t);
                 }
             }
         }

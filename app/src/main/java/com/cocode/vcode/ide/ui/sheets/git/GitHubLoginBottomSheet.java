@@ -20,12 +20,12 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.BottomSheetGithubLoginBinding;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.github.GitHubApiClient;
-import com.cocode.vcode.ide.git.github.GitHubAuthNotificationHelper;
 import com.cocode.vcode.ide.git.github.GitHubDeviceFlowClient;
+import com.cocode.vcode.ide.ui.git.GitHubAuthNotificationHelper;
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -299,7 +299,7 @@ public class GitHubLoginBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvUserCode.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvAuthStatus.setTypeface(fm.getUiMedium(ctx));
 
-        UiUtils.setViewRounded(binding.layoutDeviceCode, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, R.color.vcode_bg_elevated));
+        UiUtils.setViewRounded(binding.layoutDeviceCode, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
     }
 
     private void setLoadingState(boolean isLoading) {

@@ -1,7 +1,6 @@
 package com.cocode.vcode.ide.ui.editor.viewer;
 
 import android.content.Context;
-import android.content.Intent;
 import android.net.Uri;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -10,18 +9,20 @@ import android.widget.FrameLayout;
 
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.EditorFile;
+import com.cocode.vcode.ide.data.repository.FileRepository;
+import com.cocode.vcode.ide.data.repository.ProjectRepository;
+import com.cocode.vcode.ide.data.repository.ProjectStateRepository;
+import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
-import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowWebView;
 
 import java.io.File;
@@ -29,11 +30,9 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -41,16 +40,31 @@ public class WebPreviewViewerTest {
 
     private Context context;
     private WebPreviewViewer viewer;
-    private EditorViewModel viewModel;
+    private TestEditorViewModel viewModel;
     private File tempDir;
     private File markdownFile;
     private File targetFile;
 
+    private static class TestEditorViewModel extends EditorViewModel {
+        File openedFile;
+
+        public TestEditorViewModel(Context context) {
+            super(context, new FileRepository(), new ProjectStateRepository(),
+                    new SettingsRepository(context), new ProjectRepository(context));
+        }
+
+        @Override
+        public void openFile(File file) {
+            this.openedFile = file;
+        }
+    }
+
     @Before
     public void setUp() throws Exception {
         context = RuntimeEnvironment.getApplication();
+        context.setTheme(com.cocode.vcode.ide.R.style.Theme_VCode);
         viewer = new WebPreviewViewer();
-        viewModel = mock(EditorViewModel.class);
+        viewModel = new TestEditorViewModel(context);
 
         tempDir = new File(context.getCacheDir(), "preview_test_" + System.currentTimeMillis());
         assertTrue(tempDir.mkdirs());
@@ -129,9 +143,8 @@ public class WebPreviewViewerTest {
         boolean handled = client.shouldOverrideUrlLoading(webView, request);
         assertTrue(handled);
 
-        ArgumentCaptor<File> fileCaptor = ArgumentCaptor.forClass(File.class);
-        verify(viewModel).openFile(fileCaptor.capture());
-        assertEquals(targetFile.getAbsolutePath(), fileCaptor.getValue().getAbsolutePath());
+        assertNotNull(viewModel.openedFile);
+        assertEquals(targetFile.getAbsolutePath(), viewModel.openedFile.getAbsolutePath());
     }
 
     @Test

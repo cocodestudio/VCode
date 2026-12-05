@@ -7,6 +7,7 @@ import android.provider.OpenableColumns;
 
 import androidx.documentfile.provider.DocumentFile;
 
+import com.cocode.vcode.ide.core.vfs.DefaultVirtualFileSystem;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileOperationManager;
 
@@ -51,6 +52,7 @@ public class FileImportHelper {
                 android.util.Log.e("VCode", "Import files failed", e);
                 success = false;
             } finally {
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(root);
                 final boolean finalSuccess = success;
                 ExecutorProvider.getInstance().runOnMain(() -> {
                     opManager.finishOperation("Import Files", finalSuccess ? "Imported successfully" : "Import failed or cancelled", finalSuccess);
@@ -82,6 +84,7 @@ public class FileImportHelper {
                 android.util.Log.e("VCode", "Folder import failed", e);
                 success[0] = false;
             } finally {
+                DefaultVirtualFileSystem.getInstance().invalidateDirectory(root);
                 if (opManager.getCancelToken().get()) success[0] = false;
 
                 final boolean finalSuccess = success[0];

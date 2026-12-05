@@ -1,0 +1,155 @@
+package com.cocode.vcode.ide.views.editor;
+
+import android.content.Context;
+import android.graphics.Paint;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.cocode.vcode.ide.core.editor.text.ContentPosition;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Unit tests for {@link EditorTouchController} covering word selection boundaries, selection
+ * handle hit-testing, and drag-handle updates.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(manifest = Config.NONE)
+public class EditorTouchControllerTest {
+
+    @Test
+    public void testSelectWordAtRespectsIdentifiersAndDelimiterBoundaries() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("const value_1 = foo();");
+        TestHost host = new TestHost(state);
+        VisualLayoutEngine layout = createLayout(state);
+        Context context = RuntimeEnvironment.getApplication();
+        EditorTouchController controller = new EditorTouchController(context, state, layout, host);
+
+        assertTrue(controller.selectWordAt(new ContentPosition(0, 8)));
+        assertEquals(new ContentPosition(0, 6), state.getSelectionAnchor());
+        assertEquals(new ContentPosition(0, 13), state.getCursor());
+
+        // Cursor adjacent to punctuation without trailing whitespace must not bridge into the word.
+        assertFalse(controller.selectWordAt(new ContentPosition(0, 19)));
+    }
+
+    @Test
+    public void testHitTestAndDragSelectionHandleUpdatesSelectionAnchor() {
+        EditorState state = new EditorState();
+        state.getContent().loadText("alpha beta gamma");
+        state.setSelectionAnchor(new ContentPosition(0, 2));
+        state.setCursor(new ContentPosition(0, 8));
+        TestHost host = new TestHost(state);
+        VisualLayoutEngine layout = createLayout(state);
+        layout.updateFontMetrics(20, 10f, 10f);
+        Context context = RuntimeEnvironment.getApplication();
+        EditorTouchController controller = new EditorTouchController(context, state, layout, host);
+        controller.updateHandleMetrics(2f);
+
+        // Start handle is at (2 * 10, 0).
+        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.hitTestHandle(20f, 2f));
+        // End handle is at (8 * 10, lineHeightPx=20).
+        assertEquals(EditorTouchController.HANDLE_DRAG_END, controller.hitTestHandle(80f, 20f));
+
+        long t = SystemClock.uptimeMillis();
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 20f, 2f, 0)));
+        assertEquals(EditorTouchController.HANDLE_DRAG_START, controller.getActiveDragHandle());
+        assertTrue(host.dragStarted);
+
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, 0f, 2f, 0)));
+        assertEquals(new ContentPosition(0, 0), state.getSelectionAnchor());
+
+        assertTrue(controller.onTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, 0f, 2f, 0)));
+        assertEquals(EditorTouchController.HANDLE_DRAG_NONE, controller.getActiveDragHandle());
+        assertTrue(host.dragEnded);
+
+        state.setSelectionAnchor(null);
+        assertNull(state.getSelectionAnchor());
+    }
+
+    private static VisualLayoutEngine createLayout(@NonNull EditorState state) {
+        return new VisualLayoutEngine(state, new VisualLayoutEngine.Host() {
+            private final Paint paint = new Paint();
+            @Override public int getViewWidth() { return 400; }
+            @Override public int getViewHeight() { return 200; }
+            @Override public int getPaddingLeftPx() { return 0; }
+            @Override public int getPaddingTopPx() { return 0; }
+            @Override public int getPaddingRightPx() { return 0; }
+            @Override public int getPaddingBottomPx() { return 0; }
+            @Override public int getScrollXPx() { return 0; }
+            @Override public int getScrollYPx() { return 0; }
+            @Override public int getDisplayWidthPx() { return 400; }
+            @Override public void getWindowLocation(@NonNull int[] outLocation) {}
+            @Override @Nullable public Paint getTextPaint() { return paint; }
+            @Override public void postToUi(@NonNull Runnable action) { action.run(); }
+            @Override public void postDelayedToUi(@NonNull Runnable action, long delayMs) {}
+            @Override public void removeUiCallbacks(@NonNull Runnable action) {}
+            @Override public void postOnAnimation(@NonNull Runnable action) { action.run(); }
+            @Override public void requestViewLayout() {}
+            @Override public void invalidateView() {}
+            @Override public void scrollViewTo(int x, int y) {}
+            @Override public void scrollAdjustedTo(int x, int y) {}
+            @Override public void syncLineMetricsToGutter() {}
+            @Override public void repositionVisiblePopups() {}
+        });
+    }
+
+    private static final class TestHost implements EditorTouchController.Host {
+        private final EditorState state;
+        boolean dragStarted;
+        boolean dragEnded;
+
+        TestHost(@NonNull EditorState state) {
+            this.state = state;
+        }
+
+        @Override public int getViewWidth() { return 400; }
+        @Override public int getViewHeight() { return 200; }
+        @Override public int getPaddingLeftPx() { return 0; }
+        @Override public int getPaddingTopPx() { return 0; }
+        @Override public int getPaddingRightPx() { return 0; }
+        @Override public int getPaddingBottomPx() { return 0; }
+        @Override public int getScrollXPx() { return 0; }
+        @Override public int getScrollYPx() { return 0; }
+        @Override public void requestViewFocus() {}
+        @Override public void requestDisallowParentIntercept(boolean disallow) {}
+        @Override public void scrollByDelta(int dx, int dy) {}
+        @Override public void scrollToCoords(int x, int y) {}
+        @Override public void invalidateView() {}
+        @Override public void postInvalidateOnAnimation() {}
+        @Override public void flushActiveComposingToUndo() {}
+        @Override public void setCursorAndClearSelection(@NonNull ContentPosition pos) {
+            state.setCursor(pos);
+            state.setSelectionAnchor(null);
+        }
+        @Override public void setSelectionRange(@NonNull ContentPosition anchor, @NonNull ContentPosition cursor) {
+            state.setSelectionAnchor(anchor);
+            state.setCursor(cursor);
+        }
+        @Override public void setSelectionAnchor(@Nullable ContentPosition anchor) {
+            state.setSelectionAnchor(anchor);
+        }
+        @Override public void setCursor(@NonNull ContentPosition cursor) {
+            state.setCursor(cursor);
+        }
+        @Override public void onTapConfirmed() {}
+        @Override public void onSelectionHandleDragStarted() { dragStarted = true; }
+        @Override public void onSelectionHandleDragEnded() { dragEnded = true; }
+        @Override public void onLongPressWordSelected() {}
+        @Override public void onEmptyLongPress(@NonNull ContentPosition pressed) {}
+        @Override public void onDoubleTapWordSelected() {}
+    }
+}

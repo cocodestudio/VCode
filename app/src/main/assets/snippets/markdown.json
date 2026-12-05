@@ -1,0 +1,277 @@
+{
+  "# Heading 1": {
+    "prefix": [
+      "#",
+      "h1"
+    ],
+    "body": [
+      "# ${1:Heading 1}",
+      "$0"
+    ],
+    "description": "H1 header"
+  },
+  "## Heading 2": {
+    "prefix": [
+      "##",
+      "h2"
+    ],
+    "body": [
+      "## ${1:Heading 2}",
+      "$0"
+    ],
+    "description": "H2 header"
+  },
+  "### Heading 3": {
+    "prefix": [
+      "###",
+      "h3"
+    ],
+    "body": [
+      "### ${1:Heading 3}",
+      "$0"
+    ],
+    "description": "H3 header"
+  },
+  "#### Heading 4": {
+    "prefix": [
+      "####",
+      "h4"
+    ],
+    "body": [
+      "#### ${1:Heading 4}",
+      "$0"
+    ],
+    "description": "H4 header"
+  },
+  "##### Heading 5": {
+    "prefix": [
+      "#####",
+      "h5"
+    ],
+    "body": [
+      "##### ${1:Heading 5}",
+      "$0"
+    ],
+    "description": "H5 header"
+  },
+  "###### Heading 6": {
+    "prefix": [
+      "######",
+      "h6"
+    ],
+    "body": [
+      "###### ${1:Heading 6}",
+      "$0"
+    ],
+    "description": "H6 header"
+  },
+  "- Bullet List": {
+    "prefix": [
+      "-",
+      "bullet"
+    ],
+    "body": [
+      "- ${1:List item}"
+    ],
+    "description": "Unordered list item"
+  },
+  "1. Numbered List": {
+    "prefix": [
+      "1.",
+      "numbered"
+    ],
+    "body": [
+      "1. ${1:List item}"
+    ],
+    "description": "Ordered list item"
+  },
+  "- [ ] Task List": {
+    "prefix": [
+      "task",
+      "- [ ]"
+    ],
+    "body": [
+      "- [ ] ${1:Task item}"
+    ],
+    "description": "Task checkbox item"
+  },
+  "> Blockquote": {
+    "prefix": [
+      "quote",
+      ">"
+    ],
+    "body": [
+      "> ${1:Quoted text}"
+    ],
+    "description": "Blockquote markdown callout"
+  },
+  "--- Horizontal Rule": {
+    "prefix": [
+      "---",
+      "hr"
+    ],
+    "body": [
+      "---\\n$0"
+    ],
+    "description": "Horizontal dividing line"
+  },
+  "``` Code Block": {
+    "prefix": [
+      "```",
+      "codeblock"
+    ],
+    "body": [
+      "```${1:text}",
+      "$0",
+      "```"
+    ],
+    "description": "Fenced code block"
+  },
+  "```js JavaScript Block": {
+    "prefix": [
+      "```js",
+      "jsblock"
+    ],
+    "body": [
+      "```javascript",
+      "$0",
+      "```"
+    ],
+    "description": "JavaScript fenced code block"
+  },
+  "```html HTML Block": {
+    "prefix": [
+      "```html",
+      "htmlblock"
+    ],
+    "body": [
+      "```html",
+      "$0",
+      "```"
+    ],
+    "description": "HTML fenced code block"
+  },
+  "```css CSS Block": {
+    "prefix": [
+      "```css",
+      "cssblock"
+    ],
+    "body": [
+      "```css",
+      "$0",
+      "```"
+    ],
+    "description": "CSS fenced code block"
+  },
+  "```json JSON Block": {
+    "prefix": [
+      "```json",
+      "jsonblock"
+    ],
+    "body": [
+      "```json",
+      "$0",
+      "```"
+    ],
+    "description": "JSON fenced code block"
+  },
+  "[link](url)": {
+    "prefix": [
+      "link",
+      "["
+    ],
+    "body": [
+      "[${1:link}](${2:url})"
+    ],
+    "description": "Markdown hyperlink"
+  },
+  "![image](url)": {
+    "prefix": [
+      "img",
+      "image",
+      "!"
+    ],
+    "body": [
+      "![${1:alt}](${2:url})"
+    ],
+    "description": "Markdown image link"
+  },
+  "**bold**": {
+    "prefix": [
+      "bold",
+      "**"
+    ],
+    "body": [
+      "**${1:bold text}**$0"
+    ],
+    "description": "Bold text"
+  },
+  "*italic*": {
+    "prefix": [
+      "italic",
+      "*"
+    ],
+    "body": [
+      "*${1:italic text}*$0"
+    ],
+    "description": "Italic text"
+  },
+  "`inline code`": {
+    "prefix": [
+      "inlineCode",
+      "`"
+    ],
+    "body": [
+      "`${1:code}`$0"
+    ],
+    "description": "Inline code span"
+  },
+  "~~strikethrough~~": {
+    "prefix": [
+      "strikethrough",
+      "~~"
+    ],
+    "body": [
+      "~~${1:strikethrough text}~~$0"
+    ],
+    "description": "Strikethrough text"
+  },
+  "Markdown Table 2-Col": {
+    "prefix": "table",
+    "body": [
+      "| ${1:Header 1} | ${2:Header 2} |",
+      "| --- | --- |",
+      "| ${3:Item 1} | ${4:Item 2} |",
+      "$0"
+    ],
+    "description": "Two-column Markdown table"
+  },
+  "Markdown Table 3-Col": {
+    "prefix": "table3",
+    "body": [
+      "| ${1:Column 1} | ${2:Column 2} | ${3:Column 3} |",
+      "| --- | --- | --- |",
+      "| ${4:Value 1} | ${5:Value 2} | ${6:Value 3} |",
+      "$0"
+    ],
+    "description": "Three-column Markdown table"
+  },
+  "Shields Badge": {
+    "prefix": "badge",
+    "body": [
+      "[![${1:Label}](${2:https://img.shields.io/badge/})}](${3:https://})"
+    ],
+    "description": "Shields.io Markdown status badge"
+  },
+  "Collapsible Details": {
+    "prefix": "details",
+    "body": [
+      "<details>",
+      "<summary>${1:Summary description}</summary>",
+      "",
+      "$0",
+      "</details>"
+    ],
+    "description": "Collapsible HTML details block"
+  }
+}

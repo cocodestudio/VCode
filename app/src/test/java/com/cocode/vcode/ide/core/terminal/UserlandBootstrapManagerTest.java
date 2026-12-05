@@ -106,7 +106,12 @@ public class UserlandBootstrapManagerTest {
 
     @Test
     public void testEnsureBaseEnvironmentProvisionsLibAndTallocLinks() throws IOException {
-        File nativeLibDir = new File(context.getApplicationInfo().nativeLibraryDir);
+        String nativeLibPath = context.getApplicationInfo().nativeLibraryDir;
+        if (nativeLibPath == null || nativeLibPath.isEmpty()) {
+            nativeLibPath = new File(context.getFilesDir(), "mockNativeLibs").getAbsolutePath();
+            context.getApplicationInfo().nativeLibraryDir = nativeLibPath;
+        }
+        File nativeLibDir = new File(nativeLibPath);
         nativeLibDir.mkdirs();
         File mockTalloc = new File(nativeLibDir, "libtalloc.so");
         mockTalloc.createNewFile();
@@ -132,7 +137,8 @@ public class UserlandBootstrapManagerTest {
         String content = com.cocode.vcode.ide.utils.FileUtils.readFile(vcodeProfile);
         assertTrue("vcode.sh must configure VCODE_PROJECT_NAME", content.contains("VCODE_PROJECT_NAME"));
         assertTrue("vcode.sh must configure HOME to /workspace", content.contains("HOME=\"${HOME:-/workspace}\""));
-        assertTrue("vcode.sh must configure PS1 ending with dollar sign", content.contains("\\w\\[\\033[00m\\]$ '") || content.contains("\\w\\033[00m$ '"));
+        assertTrue("vcode.sh must configure PS1 ending with dollar sign",
+                content.contains("$(_vcode_prompt_dir)") && content.contains("$ '"));
 
         File profile = new File(etcDir, "profile");
         assertTrue("etc/profile must exist", profile.exists());

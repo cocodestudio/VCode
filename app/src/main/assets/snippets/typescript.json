@@ -1,0 +1,172 @@
+{
+  "Interface": {
+    "prefix": "interface",
+    "body": [
+      "interface ${1:Name} {",
+      "\t${2:property}: ${3:type};",
+      "\t$0",
+      "}"
+    ],
+    "description": "TypeScript interface declaration"
+  },
+  "Interface Extends": {
+    "prefix": "interfaceExtends",
+    "body": [
+      "interface ${1:Name} extends ${2:Base} {",
+      "\t${3:property}: ${4:type};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Interface inheritance declaration"
+  },
+  "Type Alias": {
+    "prefix": "type",
+    "body": [
+      "type ${1:Name} = ${2:type};"
+    ],
+    "description": "TypeScript type alias declaration"
+  },
+  "Type Union": {
+    "prefix": "typeUnion",
+    "body": [
+      "type ${1:Name} = ${2:TypeA} | ${3:TypeB};"
+    ],
+    "description": "TypeScript union type declaration"
+  },
+  "Type Intersection": {
+    "prefix": "typeIntersection",
+    "body": [
+      "type ${1:Name} = ${2:TypeA} & ${3:TypeB};"
+    ],
+    "description": "TypeScript intersection type declaration"
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:FirstMember} = ${3:0},",
+      "\t$0",
+      "}"
+    ],
+    "description": "Numeric enumeration"
+  },
+  "String Enum": {
+    "prefix": "stringEnum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:FirstMember} = '${3:VALUE}',",
+      "\t$0",
+      "}"
+    ],
+    "description": "String enumeration"
+  },
+  "Const Enum": {
+    "prefix": "constEnum",
+    "body": [
+      "const enum ${1:Name} {",
+      "\t${2:FirstMember} = ${3:0},",
+      "\t$0",
+      "}"
+    ],
+    "description": "Compile-time inline const enum"
+  },
+  "Generic Function": {
+    "prefix": "genericFunction",
+    "body": [
+      "function ${1:name}<${2:T}>(${3:arg}: ${2:T}): ${4:T} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Generic function declaration"
+  },
+  "Generic Arrow Function": {
+    "prefix": "genericArrow",
+    "body": [
+      "<${1:T}>(${2:arg}: ${1:T}): ${3:T} => {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Generic arrow function expression"
+  },
+  "Class Implements": {
+    "prefix": "classImplements",
+    "body": [
+      "class ${1:Name} implements ${2:Interface} {",
+      "\tconstructor(${3:params}) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Class declaration implementing an interface"
+  },
+  "Abstract Class": {
+    "prefix": "abstractClass",
+    "body": [
+      "abstract class ${1:Name} {",
+      "\tabstract ${2:method}(): ${3:void};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Abstract base class declaration"
+  },
+  "Public Method": {
+    "prefix": "publicMethod",
+    "body": [
+      "public ${1:name}(${2:params}): ${3:void} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Public method declaration with return type"
+  },
+  "Private Method": {
+    "prefix": "privateMethod",
+    "body": [
+      "private ${1:name}(${2:params}): ${3:void} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Private class method declaration"
+  },
+  "Protected Method": {
+    "prefix": "protectedMethod",
+    "body": [
+      "protected ${1:name}(${2:params}): ${3:void} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Protected class method declaration"
+  },
+  "Readonly Property": {
+    "prefix": "readonly",
+    "body": [
+      "readonly ${1:name}: ${2:type};"
+    ],
+    "description": "Readonly property declaration"
+  },
+  "As Const Assertion": {
+    "prefix": "asConst",
+    "body": [
+      "as const"
+    ],
+    "description": "Const type assertion"
+  },
+  "Type Guard": {
+    "prefix": "typeGuard",
+    "body": [
+      "function is${1:Type}(${2:val}: unknown): ${2:val} is ${1:Type} {",
+      "\treturn $0;",
+      "}"
+    ],
+    "description": "Custom type predicate function"
+  },
+  "Namespace": {
+    "prefix": "namespace",
+    "body": [
+      "namespace ${1:Name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "TypeScript namespace container"
+  }
+}
+

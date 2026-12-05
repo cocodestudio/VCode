@@ -16,7 +16,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ActivityDebugBinding;
 import com.cocode.vcode.ide.ui.projects.ProjectsActivity;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 
 /**
  * Crash log inspection activity that displays uncaught exception stack traces.

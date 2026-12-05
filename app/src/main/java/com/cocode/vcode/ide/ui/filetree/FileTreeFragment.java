@@ -3,28 +3,20 @@ package com.cocode.vcode.ide.ui.filetree;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.TypedValue;
 import android.view.InputDevice;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.PopupWindow;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
@@ -35,10 +27,10 @@ import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.databinding.FragmentFileTreeBinding;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
-import com.cocode.vcode.ide.databinding.ItemCustomPopupBinding;
-import com.cocode.vcode.ide.databinding.LayoutCustomPopupBinding;
 import com.cocode.vcode.ide.ui.dialogs.ImportDestinationDialog;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
+import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.ui.filetree.helper.FileClipboardHelper;
 import com.cocode.vcode.ide.ui.filetree.helper.FileImportHelper;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
@@ -46,8 +38,9 @@ import com.cocode.vcode.ide.ui.sheets.files.NewFileBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.NewFolderBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet;
+import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.cocode.vcode.ide.utils.UiUtils;
+import com.cocode.vcode.ide.views.CustomPopupMenu;
 
 import java.io.File;
 import java.util.HashMap;
@@ -88,6 +81,8 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     );
     private DrawerLayout.DrawerListener drawerListener = null;
     private DrawerLayout attachedDrawerLayout = null;
+    @Nullable
+    private CustomPopupMenu activeContextPopup = null;
 
     @Override
     public void onAttach(@NonNull Context context) {
@@ -242,7 +237,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
      */
     private void copyUrisToProject(List<Uri> uris) {
         File root = selectedImportDestination != null ? selectedImportDestination : viewModel.getProjectRoot();
-        FileImportHelper.copyUrisToProject(requireContext(), uris, root, () -> viewModel.refreshFileTree());
+        FileImportHelper.copyUrisToProject(requireContext(), uris, root, () -> {
+            viewModel.refreshFileTree();
+            if (viewModel.getProjectRoot() != null) {
+                WorkspaceIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+            }
+        });
     }
 
     /**
@@ -250,7 +250,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
      */
     private void copyFolderToProject(Uri treeUri) {
         File root = selectedImportDestination != null ? selectedImportDestination : viewModel.getProjectRoot();
-        FileImportHelper.copyFolderToProject(requireContext(), treeUri, root, () -> viewModel.refreshFileTree());
+        FileImportHelper.copyFolderToProject(requireContext(), treeUri, root, () -> {
+            viewModel.refreshFileTree();
+            if (viewModel.getProjectRoot() != null) {
+                WorkspaceIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+            }
+        });
     }
 
     private void showImportDestinationDialog(Runnable onConfirmed) {
@@ -290,87 +295,70 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     @Override
     public void onNodeContextMenu(View anchor, FileNode node, float x, float y) {
         if (!isAdded() || getContext() == null) return;
+        dismissActiveContextPopup();
         File file = node.getFile();
         boolean isRoot = viewModel.getProjectRoot() != null && file.getAbsolutePath().equals(viewModel.getProjectRoot().getAbsolutePath());
 
         File clipboardFile = adapter.getClipboardFile();
         boolean canPaste = clipboardFile != null && clipboardFile.exists();
 
-        LayoutCustomPopupBinding popupBinding = LayoutCustomPopupBinding.inflate(getLayoutInflater());
-        int screenWidth = requireContext().getResources().getDisplayMetrics().widthPixels;
-        int screenHeight = requireContext().getResources().getDisplayMetrics().heightPixels;
-        int maxWidth = requireContext().getResources().getDimensionPixelSize(R.dimen.dialog_max_width);
-        int preferredWidth = UiUtils.dpToPx(requireContext(), 220);
-        int width = Math.min(preferredWidth, Math.min((int) (screenWidth * 0.92f), maxWidth));
-
-        PopupWindow popupWindow = new PopupWindow(
-                popupBinding.getRoot(),
-                width,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                true
-        );
-        popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popupWindow.setElevation(8f);
-        popupWindow.setAnimationStyle(R.style.VCodePopupMenuAnimation);
+        CustomPopupMenu popup = new CustomPopupMenu(requireContext(), anchor)
+                .setWidth(UiUtils.dpToPx(requireContext(), 220))
+                .setOnDismissListener(() -> activeContextPopup = null);
 
         if (isRoot) {
             if (canPaste) {
-                addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_file_plus, getString(R.string.vcode_paste), () -> {
-                    performPaste(file);
-                });
-                addDivider(popupBinding.popupContainer);
+                popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_paste), () -> performPaste(file));
+                popup.addDivider();
             }
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
-            addDivider(popupBinding.popupContainer);
-            addFindInFilesPopupItem(popupBinding.popupContainer, popupWindow, file, node);
+            popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
+            popup.addDivider();
+            addFindInFilesPopupItem(popup, file, node);
         } else {
             if ("package.json".equals(file.getName())) {
-                addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
-                addDivider(popupBinding.popupContainer);
+                popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
+                popup.addDivider();
             }
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_pen, getString(R.string.vcode_rename), () -> showRenameDialog(file));
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_copy, getString(R.string.vcode_copy), () -> {
-                adapter.setClipboardState(file, false);
-            });
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_scissors, getString(R.string.vcode_cut), () -> {
-                adapter.setClipboardState(file, true);
-            });
+            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, getString(R.string.vcode_rename), () -> showRenameDialog(file));
+            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_copy), () -> adapter.setClipboardState(file, false));
+            popup.addItem(R.drawable.ic_scissors, getString(R.string.vcode_cut), () -> adapter.setClipboardState(file, true));
 
             if (canPaste) {
-                addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_file_plus, getString(R.string.vcode_paste), () -> {
+                popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_paste), () -> {
                     File destDir = file.isDirectory() ? file : file.getParentFile();
                     performPaste(destDir);
                 });
             }
 
-            addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_copy, getString(R.string.vcode_copy_path), () -> showCopyPathPopup(anchor, file));
+            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_copy_path), () -> showCopyPathPopup(anchor, file));
 
-            addDivider(popupBinding.popupContainer);
+            popup.addDivider();
 
-            addFindInFilesPopupItem(popupBinding.popupContainer, popupWindow, file, node);
+            addFindInFilesPopupItem(popup, file, node);
 
             if (!file.isDirectory()) {
-                addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_usages), () -> {
-                    List<com.cocode.vcode.ide.core.lsp.LspLocation> usages = com.cocode.vcode.ide.core.lsp.ProjectIndex.getInstance().findFileUsages(file.getName());
+                popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages), () -> {
+                    List<LspLocation> usages = WorkspaceIndex.getInstance().findFileUsages(file.getName());
                     if (usages == null || usages.isEmpty()) {
-                        Toast.makeText(getContext(), R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(getContext(), com.cocode.vcode.ide.editor.ui.R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     ProjectSearchBottomSheet searchSheet = new ProjectSearchBottomSheet();
-                    searchSheet.setUsages(getString(R.string.vcode_find_usages), file.getName(), usages);
+                    searchSheet.setUsages(getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_find_usages), file.getName(), usages);
                     searchSheet.setListener(this::navigateToSearchResult);
                     searchSheet.show(getChildFragmentManager(), "FindUsages");
                 });
             }
 
-            addDivider(popupBinding.popupContainer);
+            popup.addDivider();
 
-            View deleteItem = addPopupItem(popupBinding.popupContainer, popupWindow, R.drawable.ic_trash, getString(R.string.vcode_delete), () -> showDeleteDialog(file));
-            TextView tvTitle = deleteItem.findViewById(R.id.tv_title);
-            ImageView ivIcon = deleteItem.findViewById(R.id.iv_icon);
-            int errorColor = ContextCompat.getColor(requireContext(), R.color.vcode_accent_error);
-            if (tvTitle != null) tvTitle.setTextColor(errorColor);
-            if (ivIcon != null) ivIcon.setColorFilter(errorColor);
+            popup.addItem(
+                    R.drawable.ic_trash,
+                    com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
+                    com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
+                    getString(R.string.vcode_delete),
+                    () -> showDeleteDialog(file)
+            );
         }
 
         List<com.cocode.vcode.ide.core.command.CommandItem> fileCommands =
@@ -379,11 +367,11 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         for (com.cocode.vcode.ide.core.command.CommandItem cmd : fileCommands) {
             if ("File".equalsIgnoreCase(cmd.getCategory()) || "FileTree".equalsIgnoreCase(cmd.getCategory())) {
                 if (!hasCustomFileCommand) {
-                    addDivider(popupBinding.popupContainer);
+                    popup.addDivider();
                     hasCustomFileCommand = true;
                 }
-                int icon = cmd.getIconResId() != 0 ? cmd.getIconResId() : R.drawable.ic_terminal;
-                addPopupItem(popupBinding.popupContainer, popupWindow, icon, cmd.getTitle(), () -> {
+                int icon = cmd.getIconResId() != 0 ? cmd.getIconResId() : com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal;
+                popup.addItem(icon, cmd.getTitle(), () -> {
                     try {
                         cmd.execute(file, node);
                     } catch (Throwable t) {
@@ -393,34 +381,17 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             }
         }
 
-        popupBinding.getRoot().measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int popupHeight = popupBinding.getRoot().getMeasuredHeight();
-
         int[] anchorLocation = new int[2];
         anchor.getLocationOnScreen(anchorLocation);
-
+        int clickXOnScreen = anchorLocation[0] + (int) x;
         int clickYOnScreen = anchorLocation[1] + (int) y;
-        int spaceBelow = screenHeight - clickYOnScreen;
 
-        int xOffset = (int) x;
-        if (anchorLocation[0] + xOffset + width > screenWidth) {
-            xOffset = Math.max(0, screenWidth - anchorLocation[0] - width - UiUtils.dpToPx(requireContext(), 8));
-        }
-
-        int yOffset;
-        if (spaceBelow >= popupHeight) {
-            yOffset = (int) y - anchor.getHeight();
-        } else {
-            yOffset = (int) y - anchor.getHeight() - popupHeight;
-        }
-
-        popupWindow.showAsDropDown(anchor, xOffset, yOffset);
+        activeContextPopup = popup;
+        popup.showAtAnchorRect(anchor, clickXOnScreen, clickYOnScreen, clickXOnScreen, clickYOnScreen);
     }
 
-    private void addFindInFilesPopupItem(ViewGroup container, PopupWindow popupWindow, File file, FileNode node) {
-        addPopupItem(container, popupWindow, R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_in_files), () -> {
+    private void addFindInFilesPopupItem(CustomPopupMenu popup, File file, FileNode node) {
+        popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_magnifying_glass, getString(R.string.vcode_find_in_files), () -> {
             if (file.isDirectory()) {
                 ProjectSearchBottomSheet searchSheet = new ProjectSearchBottomSheet();
                 searchSheet.setProjectRoot(file);
@@ -446,51 +417,28 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
     private void showCopyPathPopup(View anchor, File file) {
         if (!isAdded() || getContext() == null) return;
-        new com.cocode.vcode.ide.views.CustomPopupMenu(requireContext(), anchor)
-                .addItem(R.drawable.ic_copy, getString(R.string.vcode_absolute_path), () -> {
+        dismissActiveContextPopup();
+        CustomPopupMenu popup = new CustomPopupMenu(requireContext(), anchor)
+                .setOnDismissListener(() -> activeContextPopup = null)
+                .addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_absolute_path), () -> {
                     copyToSystemClipboard("Absolute Path", file.getAbsolutePath());
                 })
-                .addItem(R.drawable.ic_copy, getString(R.string.vcode_relative_path), () -> {
+                .addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_relative_path), () -> {
                     if (viewModel.getProjectRoot() != null) {
                         String relPath = file.getAbsolutePath().replace(viewModel.getProjectRoot().getAbsolutePath() + File.separator, "");
                         if (relPath.startsWith(File.separator)) relPath = relPath.substring(1);
                         copyToSystemClipboard("Relative Path", relPath);
                     }
-                })
-                .show();
+                });
+        activeContextPopup = popup;
+        popup.show();
     }
 
-    private View addPopupItem(ViewGroup container, PopupWindow popup, int iconRes, String title, Runnable action) {
-        ItemCustomPopupBinding itemBinding = ItemCustomPopupBinding.inflate(getLayoutInflater(), container, false);
-        itemBinding.ivIcon.setImageResource(iconRes);
-        itemBinding.tvTitle.setText(title);
-        itemBinding.tvTitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelSmall);
-        itemBinding.tvTitle.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vcode_text_primary));
-        itemBinding.tvTitle.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
-        itemBinding.getRoot().setOnClickListener(v -> {
-            popup.dismiss();
-            action.run();
-        });
-        container.addView(itemBinding.getRoot());
-        return itemBinding.getRoot();
-    }
-
-    private void addDivider(ViewGroup container) {
-        View divider = new View(requireContext());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                UiUtils.dpToPx(requireContext(), 1)
-        );
-        params.setMargins(0, UiUtils.dpToPx(requireContext(), 4), 0, UiUtils.dpToPx(requireContext(), 4));
-        divider.setLayoutParams(params);
-        divider.setBackgroundColor(getThemeColor(com.google.android.material.R.attr.colorOutlineVariant));
-        container.addView(divider);
-    }
-
-    private int getThemeColor(int attrRes) {
-        TypedValue typedValue = new TypedValue();
-        requireContext().getTheme().resolveAttribute(attrRes, typedValue, true);
-        return typedValue.data;
+    private void dismissActiveContextPopup() {
+        if (activeContextPopup != null) {
+            activeContextPopup.dismissImmediate();
+            activeContextPopup = null;
+        }
     }
 
     private void copyToSystemClipboard(String label, String text) {
@@ -506,9 +454,16 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         File source = adapter.getClipboardFile();
         boolean isCut = adapter.isCutAction();
         FileClipboardHelper.performPaste(requireContext(), source, isCut, destinationDir, (success, src, tgt) -> {
-            if (success && isCut) {
-                adapter.setClipboardState(null, false);
-                viewModel.handleNodeMoved(src, tgt);
+            if (success) {
+                if (isCut) {
+                    adapter.setClipboardState(null, false);
+                    viewModel.handleNodeMoved(src, tgt);
+                } else {
+                    viewModel.refreshFileTree();
+                    if (viewModel.getProjectRoot() != null) {
+                        WorkspaceIndex.getInstance().indexProjectIncremental(viewModel.getProjectRoot());
+                    }
+                }
             } else {
                 viewModel.refreshFileTree();
             }
@@ -561,6 +516,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
     @Override
     public void onDestroyView() {
+        dismissActiveContextPopup();
         if (attachedDrawerLayout != null && drawerListener != null) {
             attachedDrawerLayout.removeDrawerListener(drawerListener);
             drawerListener = null;

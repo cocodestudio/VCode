@@ -1,6 +1,6 @@
 package com.cocode.vcode.ide.core.extension;
 
-import androidx.annotation.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 /**
  * Service Provider Interface for native and dynamic VCode plugins.
