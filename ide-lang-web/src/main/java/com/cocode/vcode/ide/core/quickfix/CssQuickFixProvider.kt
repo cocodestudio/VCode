@@ -69,7 +69,7 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
                 val endOff = snapshot.toOffset(diag.range.end)
                 val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
                 val lineEnd = text.indexOf('\n', startOff).let { if (it < 0) text.length else it }
-                val impIdx = text.indexOf("!important", maxOf(lineStart, startOff - 10))
+                val impIdx = text.indexOf("!important", maxOf(lineStart, startOff))
                 val impRange = if (impIdx in lineStart until lineEnd) {
                     val delStart = if (impIdx > lineStart && text[impIdx - 1] == ' ') impIdx - 1 else impIdx
                     snapshot.toRange(delStart, impIdx + "!important".length)
@@ -99,8 +99,7 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
                 val startOff = snapshot.toOffset(diag.range.start)
                 val endOff = snapshot.toOffset(diag.range.end)
                 if (startOff in 0..endOff && endOff <= text.length) {
-                    val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
-                    val lineEnd = text.indexOf('\n', endOff).let { if (it < 0) text.length else it + 1 }
+                    val delRange = computeCssDeclarationRemovalRange(snapshot, text, startOff, endOff)
                     val title = if (code == "CSS_VAR_UNUSED" || (diag.message ?: "").contains("Unused CSS custom property")) {
                         "Remove unused CSS variable"
                     } else {
@@ -112,7 +111,7 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
                             CodeActionKind.QUICKFIX,
                             listOf(diag),
                             true,
-                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(lineStart, lineEnd), "")))),
+                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(delRange, "")))),
                             null,
                             null
                         )
@@ -180,10 +179,35 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
     ) {
         val text = doc.text
         val uri = doc.uri
-        var blockStart = text.lastIndexOf('{', cursorOffset)
-        if (blockStart == -1) blockStart = text.indexOf('{', cursorOffset)
+        var blockStart = -1
+        var depth = 0
+        for (i in (cursorOffset.coerceAtMost(text.length) - 1) downTo 0) {
+            when (text[i]) {
+                '}' -> depth++
+                '{' -> {
+                    if (depth == 0) {
+                        blockStart = i
+                        break
+                    }
+                    depth--
+                }
+            }
+        }
         if (blockStart == -1) return
-        val blockEnd = text.indexOf('}', blockStart)
+        var blockEnd = -1
+        var fwdDepth = 0
+        for (i in (blockStart + 1) until text.length) {
+            when (text[i]) {
+                '{' -> fwdDepth++
+                '}' -> {
+                    if (fwdDepth == 0) {
+                        blockEnd = i
+                        break
+                    }
+                    fwdDepth--
+                }
+            }
+        }
         if (blockEnd == -1) return
 
         val blockContent = text.substring(blockStart, blockEnd)
@@ -239,7 +263,7 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
         if (lineEnd == -1) lineEnd = text.length
 
         val line = text.substring(lineStart, lineEnd)
-        if (!line.contains("@media") && !line.contains("px")) return
+        if (!line.contains("@media") || !line.contains("px")) return
 
         val m = PAT_PX_UNIT.matcher(line)
         while (m.find()) {
@@ -305,6 +329,31 @@ class CssQuickFixProvider : LanguageQuickFixProvider {
                 }
             }
         }
+    }
+
+    private fun computeCssDeclarationRemovalRange(
+        doc: TextSnapshot,
+        text: String,
+        startOff: Int,
+        endOff: Int
+    ): LspRange {
+        val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', endOff).let { if (it < 0) text.length else it }
+        // Find end of the CSS declaration (up to ';' or '}' on the same rule)
+        var declEnd = endOff
+        while (declEnd < text.length && text[declEnd] != ';' && text[declEnd] != '}' && text[declEnd] != '\n') {
+            declEnd++
+        }
+        if (declEnd < text.length && text[declEnd] == ';') declEnd++
+        val beforeBlank = text.substring(lineStart, startOff).isBlank()
+        val afterBlank = text.substring(declEnd, lineEnd).isBlank()
+        if (beforeBlank && afterBlank) {
+            val endWithNl = if (lineEnd < text.length && text[lineEnd] == '\n') lineEnd + 1 else lineEnd
+            return doc.toRange(lineStart, endWithNl)
+        }
+        var delStart = startOff
+        while (delStart > lineStart && (text[delStart - 1] == ' ' || text[delStart - 1] == '\t')) delStart--
+        return doc.toRange(delStart, declEnd)
     }
 
     private fun formatMediaVal(valNum: Double): String {

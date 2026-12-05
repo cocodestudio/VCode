@@ -67,14 +67,14 @@ public final class MdLexer {
             return MdLineStream.L_BLOCKQUOTE;
         }
 
-        // Code fence
-        if (c == '`') {
-            int backticks = 0;
-            while (i < end && source.charAt(i) == '`') {
-                backticks++;
+        // Code fence (``` or ~~~)
+        if (c == '`' || c == '~') {
+            int fenceLen = 0;
+            while (i < end && source.charAt(i) == c) {
+                fenceLen++;
                 i++;
             }
-            if (backticks >= 3) {
+            if (fenceLen >= 3) {
                 return MdLineStream.L_CODE_FENCE;
             }
             return MdLineStream.L_PARAGRAPH;

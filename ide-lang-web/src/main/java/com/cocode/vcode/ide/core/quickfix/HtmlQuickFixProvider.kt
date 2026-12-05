@@ -93,7 +93,9 @@ class HtmlQuickFixProvider(
             val vCss = HtmlEmbeddedProjector.createVirtualCssSnapshot(hostSnapshot, regions)
             if (vCss != null) {
                 val subActions = cssProvider.provideQuickFixes(vCss, range, cssDiags, stringProvider, token)
-                for (a in subActions) out.add(remapActionToHost(a, vCss.uri, hostUri))
+                val targetReg = cursorRegion?.takeIf { it.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_CSS }
+                    ?: cssDiags.firstOrNull()?.range?.start?.let { HtmlEmbeddedProjector.getRegionAt(regions, hostSnapshot.toOffset(it)) }
+                for (a in subActions) out.add(remapActionToHost(a, vCss.uri, hostUri, hostSnapshot, targetReg))
             }
         }
 
@@ -103,7 +105,9 @@ class HtmlQuickFixProvider(
             val vJs = HtmlEmbeddedProjector.createVirtualJsSnapshot(hostSnapshot, regions)
             if (vJs != null) {
                 val subActions = jsTsProvider.provideQuickFixes(vJs, range, classicJsDiags, stringProvider, token)
-                for (a in subActions) out.add(remapActionToHost(a, vJs.uri, hostUri))
+                val targetReg = cursorRegion?.takeIf { it.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS && !it.isModule }
+                    ?: classicJsDiags.firstOrNull()?.range?.start?.let { HtmlEmbeddedProjector.getRegionAt(regions, hostSnapshot.toOffset(it)) }
+                for (a in subActions) out.add(remapActionToHost(a, vJs.uri, hostUri, hostSnapshot, targetReg))
             }
         }
 
@@ -116,7 +120,7 @@ class HtmlQuickFixProvider(
             val subActions = jsTsProvider.provideQuickFixes(
                 vMod, range, moduleJsDiags[modReg].orEmpty(), stringProvider, token
             )
-            for (a in subActions) out.add(remapActionToHost(a, vMod.uri, hostUri))
+            for (a in subActions) out.add(remapActionToHost(a, vMod.uri, hostUri, hostSnapshot, modReg))
         }
 
         val jsonRegionsToRun = LinkedHashSet<HtmlEmbeddedProjector.EmbeddedRegion>(jsonDiags.keys)
@@ -128,21 +132,32 @@ class HtmlQuickFixProvider(
             val subActions = jsonProvider.provideQuickFixes(
                 vJson, range, jsonDiags[jsonReg].orEmpty(), stringProvider, token
             )
-            for (a in subActions) out.add(remapActionToHost(a, vJson.uri, hostUri))
+            for (a in subActions) out.add(remapActionToHost(a, vJson.uri, hostUri, hostSnapshot, jsonReg))
         }
     }
 
-    private fun remapActionToHost(action: CodeAction, virtualUri: String, hostUri: String): CodeAction {
+    private fun remapActionToHost(
+        action: CodeAction,
+        virtualUri: String,
+        hostUri: String,
+        hostSnapshot: TextSnapshot,
+        region: HtmlEmbeddedProjector.EmbeddedRegion?
+    ): CodeAction {
         val edit = action.edit ?: return action
         if (!edit.changes.containsKey(virtualUri)) return action
         val remappedChanges = HashMap<String, List<TextEdit>>(edit.changes.size)
         for ((k, v) in edit.changes) {
             val targetKey = if (k == virtualUri) hostUri else k
+            val mappedEdits = if (k == virtualUri && region != null) {
+                v.map { te -> remapTextEditToRegion(te, hostSnapshot, region) }
+            } else {
+                v
+            }
             val existing = remappedChanges[targetKey]
             if (existing == null) {
-                remappedChanges[targetKey] = v
+                remappedChanges[targetKey] = mappedEdits
             } else {
-                remappedChanges[targetKey] = existing + v
+                remappedChanges[targetKey] = existing + mappedEdits
             }
         }
         val remappedEdit = WorkspaceEdit(remappedChanges, edit.resourceOperations)
@@ -155,6 +170,30 @@ class HtmlQuickFixProvider(
             action.command,
             action.data
         )
+    }
+
+    private fun remapTextEditToRegion(
+        edit: TextEdit,
+        hostSnapshot: TextSnapshot,
+        region: HtmlEmbeddedProjector.EmbeddedRegion
+    ): TextEdit {
+        val r = edit.range ?: return edit
+        val startOff = hostSnapshot.toOffset(r.start)
+        val endOff = hostSnapshot.toOffset(r.end)
+        // Translate top-of-file (0, 0) insertions (e.g. auto-imports) to the start of the embedded region
+        if (startOff == 0 && endOff == 0 && region.startOffset > 0) {
+            val hostText = hostSnapshot.text
+            var insOff = region.startOffset
+            if (insOff < region.endOffset && hostText[insOff] == '\n') insOff++
+            val pos = hostSnapshot.toPosition(insOff)
+            return TextEdit(LspRange(pos, pos), edit.newText)
+        }
+        val clampedStart = startOff.coerceIn(region.startOffset, region.endOffset)
+        val clampedEnd = endOff.coerceIn(clampedStart, region.endOffset)
+        if (clampedStart != startOff || clampedEnd != endOff) {
+            return TextEdit(hostSnapshot.toRange(clampedStart, clampedEnd), edit.newText)
+        }
+        return edit
     }
 
     private fun addNativeHtmlFixes(
@@ -171,9 +210,8 @@ class HtmlQuickFixProvider(
         // 1. Missing alt="" on <img>
         if (code == "HTML_MISSING_ALT" || msg.contains("missing 'alt'")) {
             val offset = doc.toOffset(diag.range.start)
-            var tagStart = text.lastIndexOf("<img", maxOf(0, offset))
-            if (tagStart == -1) tagStart = offset
-            val gt = text.indexOf('>', tagStart)
+            val tagStart = findOpenTagStart(text, offset, "img")
+            val gt = findTagCloseGt(text, tagStart)
             if (gt > tagStart) {
                 val insertOffset = if (gt > 0 && text[gt - 1] == '/') gt - 1 else gt
                 val pos = doc.toPosition(insertOffset)
@@ -195,9 +233,8 @@ class HtmlQuickFixProvider(
         // 2. Missing type="button" on <button>
         if (code == "HTML_BUTTON_MISSING_TYPE" || (msg.contains("missing 'type'") && msg.contains("button"))) {
             val offset = doc.toOffset(diag.range.start)
-            var tagStart = text.lastIndexOf("<button", maxOf(0, offset))
-            if (tagStart == -1) tagStart = offset
-            val gt = text.indexOf('>', tagStart)
+            val tagStart = findOpenTagStart(text, offset, "button")
+            val gt = findTagCloseGt(text, tagStart)
             if (gt > tagStart) {
                 val insertOffset = if (gt > 0 && text[gt - 1] == '/') gt - 1 else gt
                 val pos = doc.toPosition(insertOffset)
@@ -218,22 +255,7 @@ class HtmlQuickFixProvider(
 
         // 3. Missing <meta charset="UTF-8">
         if (code == "HTML_MISSING_CHARSET" || msg.contains("charset")) {
-            val headIdx = indexOfIgnoreCase(text, "<head>")
-            val insertOffset: Int
-            val insertText: String
-            if (headIdx >= 0) {
-                insertOffset = headIdx + 6
-                insertText = "\n    <meta charset=\"UTF-8\">"
-            } else {
-                val htmlIdx = indexOfIgnoreCase(text, "<html>")
-                if (htmlIdx >= 0) {
-                    insertOffset = htmlIdx + 6
-                    insertText = "\n<head>\n    <meta charset=\"UTF-8\">\n</head>"
-                } else {
-                    insertOffset = 0
-                    insertText = "<meta charset=\"UTF-8\">\n"
-                }
-            }
+            val (insertOffset, insertText) = computeHeadInsertion(text, "<meta charset=\"UTF-8\">")
             val pos = doc.toPosition(insertOffset)
             val edit = TextEdit(LspRange(pos, pos), insertText)
             actions.add(
@@ -252,9 +274,8 @@ class HtmlQuickFixProvider(
         // 4. target="_blank" missing rel="noopener noreferrer"
         if (code == "HTML_TARGET_BLANK_SECURITY" || msg.contains("noopener")) {
             val offset = doc.toOffset(diag.range.start)
-            var tagStart = text.lastIndexOf("<a", maxOf(0, offset))
-            if (tagStart == -1) tagStart = offset
-            val gt = text.indexOf('>', tagStart)
+            val tagStart = findOpenTagStart(text, offset, "a")
+            val gt = findTagCloseGt(text, tagStart)
             if (gt > tagStart) {
                 val pos = doc.toPosition(gt)
                 val edit = TextEdit(LspRange(pos, pos), " rel=\"noopener noreferrer\"")
@@ -272,7 +293,7 @@ class HtmlQuickFixProvider(
             }
         }
 
-        // 5. Unclosed HTML tag -> Insert closing tag </tag>
+        // 5. Unclosed HTML tag -> Insert closing tag </tag> at the structural boundary
         if (code == "HTML_UNCLOSED_TAG" || code == "ProblemCode.HTML_UNCLOSED_TAG" ||
             msg.contains("Unclosed tag")
         ) {
@@ -284,13 +305,7 @@ class HtmlQuickFixProvider(
                     "Insert closing tag </%1\$s>",
                     tagName
                 )
-                val lastLine = maxOf(0, doc.lineCount - 1)
-                val lastCol = doc.getLine(lastLine).length
-                val endRange = LspRange(
-                    com.cocode.vcode.ide.core.lsp.model.LspPosition(lastLine, lastCol),
-                    com.cocode.vcode.ide.core.lsp.model.LspPosition(lastLine, lastCol)
-                )
-                val edit = TextEdit(endRange, "</$tagName>\n")
+                val edit = computeUnclosedTagCloseEdit(doc, text, diag, tagName)
                 actions.add(
                     CodeAction(
                         title,
@@ -345,9 +360,10 @@ class HtmlQuickFixProvider(
 
         // 7. Missing lang attribute on <html>
         if (code == "HTML_MISSING_LANG" || (msg.contains("lang") && msg.contains("<html"))) {
-            val htmlStart = indexOfIgnoreCase(text, "<html")
-            if (htmlStart >= 0) {
-                val gt = text.indexOf('>', htmlStart)
+            val htmlMatch = PAT_HTML_TAG.find(text)
+            if (htmlMatch != null) {
+                val htmlStart = htmlMatch.range.first
+                val gt = findTagCloseGt(text, htmlStart)
                 if (gt > htmlStart && !text.substring(htmlStart, gt).contains("lang=", ignoreCase = true)) {
                     val pos = doc.toPosition(gt)
                     actions.add(
@@ -367,17 +383,10 @@ class HtmlQuickFixProvider(
 
         // 8. Missing viewport <meta>
         if (code == "HTML_MISSING_VIEWPORT" || msg.contains("viewport")) {
-            val headIdx = indexOfIgnoreCase(text, "<head>")
-            val (insertOffset, insertText) = if (headIdx >= 0) {
-                (headIdx + 6) to "\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
-            } else {
-                val htmlIdx = indexOfIgnoreCase(text, "<html>")
-                if (htmlIdx >= 0) {
-                    (htmlIdx + 6) to "\n<head>\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>"
-                } else {
-                    0 to "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
-                }
-            }
+            val (insertOffset, insertText) = computeHeadInsertion(
+                text,
+                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+            )
             val pos = doc.toPosition(insertOffset)
             actions.add(
                 CodeAction(
@@ -411,12 +420,7 @@ class HtmlQuickFixProvider(
                     )
                 )
             } else {
-                val headIdx = indexOfIgnoreCase(text, "<head>")
-                val (insertOffset, insertText) = if (headIdx >= 0) {
-                    (headIdx + 6) to "\n    <title>Document</title>"
-                } else {
-                    0 to "<title>Document</title>\n"
-                }
+                val (insertOffset, insertText) = computeHeadInsertion(text, "<title>Document</title>")
                 val pos = doc.toPosition(insertOffset)
                 actions.add(
                     CodeAction(
@@ -467,7 +471,7 @@ class HtmlQuickFixProvider(
             val s = doc.toOffset(diag.range.start)
             val e = doc.toOffset(diag.range.end)
             if (s in 0 until e && e <= text.length) {
-                val delStart = if (s > 0 && text[s - 1] == ' ') s - 1 else s
+                val delStart = if (s > 0 && (text[s - 1] == ' ' || text[s - 1] == '\t')) s - 1 else s
                 val title = if (code == "HTML_REDUNDANT_TYPE_ATTR" || msg.contains("Redundant 'type'")) {
                     "Remove redundant 'type' attribute"
                 } else {
@@ -490,9 +494,8 @@ class HtmlQuickFixProvider(
         // 12. <script src=...> missing defer
         if ((code == "HTML_SCRIPT_MISSING_DEFER" || msg.contains("defer")) && diag.range != null) {
             val offset = doc.toOffset(diag.range.start)
-            var tagStart = text.lastIndexOf("<script", maxOf(0, offset))
-            if (tagStart == -1) tagStart = offset
-            val gt = text.indexOf('>', tagStart)
+            val tagStart = findOpenTagStart(text, offset, "script")
+            val gt = findTagCloseGt(text, tagStart)
             if (gt > tagStart && !text.substring(tagStart, gt).contains("defer", ignoreCase = true)) {
                 val pos = doc.toPosition(gt)
                 actions.add(
@@ -512,9 +515,8 @@ class HtmlQuickFixProvider(
         // 13. <img> missing loading="lazy"
         if ((code == "HTML_LAZY_LOADING" || msg.contains("loading=\"lazy\"")) && diag.range != null) {
             val offset = doc.toOffset(diag.range.start)
-            var tagStart = text.lastIndexOf("<img", maxOf(0, offset))
-            if (tagStart == -1) tagStart = offset
-            val gt = text.indexOf('>', tagStart)
+            val tagStart = findOpenTagStart(text, offset, "img")
+            val gt = findTagCloseGt(text, tagStart)
             if (gt > tagStart && !text.substring(tagStart, gt).contains("loading=", ignoreCase = true)) {
                 val insertOffset = if (gt > 0 && text[gt - 1] == '/') gt - 1 else gt
                 val pos = doc.toPosition(insertOffset)
@@ -533,6 +535,162 @@ class HtmlQuickFixProvider(
         }
     }
 
+    private fun computeUnclosedTagCloseEdit(
+        doc: TextSnapshot,
+        text: String,
+        diag: Diagnostic,
+        tagName: String
+    ): TextEdit {
+        val openStart = doc.toOffset(diag.range.start).coerceIn(0, text.length)
+        val openGt = findTagCloseGt(text, openStart)
+        val contentStart = if (openGt >= 0) openGt + 1 else doc.toOffset(diag.range.end).coerceIn(openStart, text.length)
+
+        val stack = ArrayDeque<String>()
+        var boundary = text.length
+        var hasChildTag = false
+        var i = contentStart
+        while (i < text.length) {
+            if (text[i] == '<') {
+                if (text.startsWith("<!--", i)) {
+                    val cEnd = text.indexOf("-->", i + 4)
+                    i = if (cEnd >= 0) cEnd + 3 else text.length
+                    continue
+                }
+                if (i + 1 < text.length && text[i + 1] == '!') {
+                    val dEnd = findTagCloseGt(text, i)
+                    i = if (dEnd >= 0) dEnd + 1 else text.length
+                    continue
+                }
+                val isClosing = i + 1 < text.length && text[i + 1] == '/'
+                var ns = if (isClosing) i + 2 else i + 1
+                while (ns < text.length && text[ns].isWhitespace()) ns++
+                var ne = ns
+                while (ne < text.length && (text[ne].isLetterOrDigit() || text[ne] == '-' || text[ne] == '_' || text[ne] == ':')) {
+                    ne++
+                }
+                if (ne > ns) {
+                    val name = text.substring(ns, ne).lowercase(Locale.ROOT)
+                    val gt = findTagCloseGt(text, i)
+                    val tagEnd = if (gt >= 0) gt + 1 else text.length
+                    val isSelfClosing = (gt > 0 && text[gt - 1] == '/') || name in VOID_TAGS
+                    if (isClosing) {
+                        if (stack.contains(name)) {
+                            while (stack.isNotEmpty()) {
+                                if (stack.removeLast() == name) break
+                            }
+                        } else {
+                            // Reached closing tag of an enclosing parent
+                            boundary = i
+                            break
+                        }
+                    } else {
+                        hasChildTag = true
+                        if (name == "script" || name == "style") {
+                            val closeNeedle = "</$name"
+                            val rawClose = text.lowercase(Locale.ROOT).indexOf(closeNeedle, tagEnd)
+                            if (rawClose >= 0) {
+                                val rawGt = text.indexOf('>', rawClose)
+                                i = if (rawGt >= 0) rawGt + 1 else text.length
+                                continue
+                            }
+                        }
+                        if (!isSelfClosing) {
+                            stack.addLast(name)
+                        }
+                    }
+                    i = tagEnd
+                    continue
+                }
+            }
+            i++
+        }
+
+        val openLineStart = text.lastIndexOf('\n', (openStart - 1).coerceAtLeast(0)).let { if (openStart == 0 || it < 0) 0 else it + 1 }
+        val openIndent = text.substring(openLineStart, openStart).takeWhile { it == ' ' || it == '\t' }
+        val openLineEnd = text.indexOf('\n', contentStart).let { if (it < 0) text.length else it }
+
+        // Inline case: no child tags and content is on the opening line (or single-line)
+        val afterOpenLineBlank = boundary <= openLineEnd ||
+            text.substring(openLineEnd, boundary).isBlank()
+        if (!hasChildTag && afterOpenLineBlank) {
+            var ins = minOf(boundary, openLineEnd)
+            while (ins > contentStart && (text[ins - 1] == ' ' || text[ins - 1] == '\t' || text[ins - 1] == '\r')) {
+                ins--
+            }
+            val pos = doc.toPosition(ins)
+            return TextEdit(LspRange(pos, pos), "</$tagName>")
+        }
+
+        // Multi-line block case: insert before enclosing parent's closing tag or at EOF
+        if (boundary < text.length) {
+            val parentLineStart = text.lastIndexOf('\n', (boundary - 1).coerceAtLeast(0)).let { if (boundary == 0 || it < 0) 0 else it + 1 }
+            return if (text.substring(parentLineStart, boundary).isBlank()) {
+                val pos = doc.toPosition(parentLineStart)
+                TextEdit(LspRange(pos, pos), "$openIndent</$tagName>\n")
+            } else {
+                val pos = doc.toPosition(boundary)
+                TextEdit(LspRange(pos, pos), "</$tagName>")
+            }
+        }
+
+        val eofPos = doc.toPosition(text.length)
+        val eofText = if (text.endsWith("\n")) "$openIndent</$tagName>\n" else "\n$openIndent</$tagName>"
+        return TextEdit(LspRange(eofPos, eofPos), eofText)
+    }
+
+    private fun findOpenTagStart(text: String, offset: Int, tagName: String): Int {
+        val lower = text.lowercase(Locale.ROOT)
+        val target = "<${tagName.lowercase(Locale.ROOT)}"
+        var pos = offset.coerceIn(0, text.length)
+        while (pos >= 0) {
+            val idx = lower.lastIndexOf(target, pos)
+            if (idx < 0) break
+            val after = idx + target.length
+            if (after >= lower.length || lower[after].isWhitespace() || lower[after] == '>' || lower[after] == '/') {
+                return idx
+            }
+            pos = idx - 1
+        }
+        return offset.coerceIn(0, text.length)
+    }
+
+    private fun findTagCloseGt(text: String, fromOffset: Int): Int {
+        var inSingle = false
+        var inDouble = false
+        var i = fromOffset.coerceAtLeast(0)
+        while (i < text.length) {
+            val c = text[i]
+            if (!inDouble && c == '\'') inSingle = !inSingle
+            else if (!inSingle && c == '"') inDouble = !inDouble
+            else if (!inSingle && !inDouble && c == '>') return i
+            i++
+        }
+        return -1
+    }
+
+    private fun computeHeadInsertion(text: String, elementHtml: String): Pair<Int, String> {
+        val headMatch = PAT_HEAD_TAG.find(text)
+        if (headMatch != null) {
+            val gt = findTagCloseGt(text, headMatch.range.first)
+            if (gt >= 0) return (gt + 1) to "\n    $elementHtml"
+        }
+        val htmlMatch = PAT_HTML_TAG.find(text)
+        if (htmlMatch != null) {
+            val gt = findTagCloseGt(text, htmlMatch.range.first)
+            if (gt >= 0) return (gt + 1) to "\n<head>\n    $elementHtml\n</head>"
+        }
+        val doctypeMatch = PAT_DOCTYPE_TAG.find(text)
+        if (doctypeMatch != null) {
+            val gt = findTagCloseGt(text, doctypeMatch.range.first)
+            if (gt >= 0) {
+                val ins = if (gt + 1 < text.length && text[gt + 1] == '\n') gt + 2 else gt + 1
+                val prefix = if (gt + 1 < text.length && text[gt + 1] == '\n') "" else "\n"
+                return ins to "$prefix$elementHtml\n"
+            }
+        }
+        return 0 to "$elementHtml\n"
+    }
+
     private fun extractTagNameFromMsg(msg: String?): String {
         if (msg == null) return ""
         val start = msg.indexOf('\'')
@@ -545,6 +703,13 @@ class HtmlQuickFixProvider(
         return ""
     }
 
-    private fun indexOfIgnoreCase(text: String, needle: String): Int =
-        text.lowercase(Locale.ROOT).indexOf(needle.lowercase(Locale.ROOT))
+    companion object {
+        private val PAT_HEAD_TAG = Regex("(?is)<head\\b")
+        private val PAT_HTML_TAG = Regex("(?is)<html\\b")
+        private val PAT_DOCTYPE_TAG = Regex("(?is)<!doctype\\b")
+        private val VOID_TAGS = setOf(
+            "area", "base", "br", "col", "embed", "hr", "img", "input",
+            "link", "meta", "param", "source", "track", "wbr"
+        )
+    }
 }

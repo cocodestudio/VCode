@@ -120,10 +120,12 @@ class MarkdownQuickFixProvider : LanguageQuickFixProvider {
                 }
             }
 
-            // 3. Close unclosed code block
+            // 3. Close unclosed code block with matching opening fence
             if (msg.contains("Unclosed code block")) {
+                val fence = extractOpeningFence(text, diag, snapshot)
                 val eof = snapshot.toPosition(text.length)
-                val edit = TextEdit(LspRange(eof, eof), "\n```\n")
+                val prefix = if (text.endsWith("\n")) "" else "\n"
+                val edit = TextEdit(LspRange(eof, eof), "$prefix$fence\n")
                 val wsEdit = WorkspaceEdit(mapOf(uri to listOf(edit)))
                 actions.add(
                     CodeAction(
@@ -278,6 +280,20 @@ class MarkdownQuickFixProvider : LanguageQuickFixProvider {
             }
         }
         return actions
+    }
+
+    private fun extractOpeningFence(text: String, diag: Diagnostic, snapshot: TextSnapshot): String {
+        val startOff = diag.range?.start?.let { snapshot.toOffset(it) }?.coerceIn(0, text.length) ?: 0
+        val lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', startOff).let { if (it < 0) text.length else it }
+        val trimmed = text.substring(lineStart, lineEnd).trimStart()
+        if (trimmed.startsWith("~~~")) {
+            return "~".repeat(trimmed.takeWhile { it == '~' }.length.coerceAtLeast(3))
+        }
+        if (trimmed.startsWith("```")) {
+            return "`".repeat(trimmed.takeWhile { it == '`' }.length.coerceAtLeast(3))
+        }
+        return "```"
     }
 
     private fun resolveRelativeTargetUri(baseUri: String, relativePath: String): String {

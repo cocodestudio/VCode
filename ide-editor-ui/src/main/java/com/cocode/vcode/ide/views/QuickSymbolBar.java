@@ -51,6 +51,14 @@ public class QuickSymbolBar extends LinearLayout {
     private final Runnable cursorChangeListener = this::checkQuickFixAvailable;
     private final Runnable diagnosticsChangeListener = this::checkQuickFixAvailable;
     private IntConsumer quickFixCountListener;
+    private OnQuickFixActionListener quickFixActionListener;
+
+    /**
+     * Optional host callback to apply quick fixes with workspace resource execution and ViewModel sync.
+     */
+    public interface OnQuickFixActionListener {
+        void onApplyQuickFix(@NonNull CodeAction action, @Nullable Problem problem, @NonNull CodeEditText editor);
+    }
 
     public QuickSymbolBar(@NonNull Context context) {
         this(context, null);
@@ -244,6 +252,10 @@ public class QuickSymbolBar extends LinearLayout {
         this.quickFixCountListener = listener;
     }
 
+    public void setOnQuickFixActionListener(@Nullable OnQuickFixActionListener listener) {
+        this.quickFixActionListener = listener;
+    }
+
     /**
      * Re-checks whether quick fixes are available at the editor's cursor position.
      */
@@ -317,13 +329,17 @@ public class QuickSymbolBar extends LinearLayout {
             totalFixes++;
             final Problem finalProb = problemByAction.get(fix);
             popup.addItem(R.drawable.ic_lightbulb, R.color.vcode_accent_warning, fix.title, () -> {
-                if (fix.edit != null) {
-                    editor.applyWorkspaceEdit(fix.edit);
+                if (quickFixActionListener != null) {
+                    quickFixActionListener.onApplyQuickFix(fix, finalProb, editor);
+                } else {
+                    if (fix.edit != null) {
+                        editor.applyWorkspaceEdit(fix.edit);
+                    }
+                    if (finalProb != null) {
+                        editor.removeProblem(finalProb);
+                    }
+                    checkQuickFixAvailable();
                 }
-                if (finalProb != null) {
-                    editor.removeProblem(finalProb);
-                }
-                checkQuickFixAvailable();
             });
         }
 

@@ -308,15 +308,17 @@ final class WorkspaceDialogRouter {
         popup.show();
     }
 
-    private void applyQuickFixAction(CodeAction action, Problem problem, CodeEditText editor) {
+    void applyQuickFixAction(CodeAction action, Problem problem, CodeEditText editor) {
         editor.setWorkspaceResourceExecutor(operations ->
                 WorkspaceResourceExecutor.executeSafely(
                         operations,
                         viewModel.getProjectRoot(),
                         viewModel::refreshFileTree));
         if (action.edit != null) editor.applyWorkspaceEdit(action.edit);
-        editor.removeProblem(problem);
-        viewModel.removeProblem(problem);
+        if (problem != null) {
+            editor.removeProblem(problem);
+            viewModel.removeProblem(problem);
+        }
         binding.quickSymbolBar.checkQuickFixAvailable();
     }
 

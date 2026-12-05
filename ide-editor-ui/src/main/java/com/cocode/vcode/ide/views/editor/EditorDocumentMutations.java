@@ -604,18 +604,28 @@ public final class EditorDocumentMutations {
         int oldScrollY = host.getScrollYPx();
         host.beginAtomicUndoGroup();
         try {
-            String currentDocText = docTotal > 0 ? content.getText() : "";
-            boolean docHadTrailingNl = currentDocText.endsWith("\n");
+            int lastAppliedStartLine = Integer.MAX_VALUE;
+            int lastAppliedStartCol = Integer.MAX_VALUE;
 
             for (TextEdit edit : sorted) {
                 if (edit.range == null || edit.range.start == null || edit.range.end == null) continue;
+                // Skip overlapping edits whose end extends past the previously applied start
+                if (edit.range.end.line > lastAppliedStartLine ||
+                        (edit.range.end.line == lastAppliedStartLine && edit.range.end.character > lastAppliedStartCol)) {
+                    continue;
+                }
                 String newText = edit.newText != null ? edit.newText : "";
+                int curTotal = content.totalLength();
+                String curText = curTotal > 0 ? content.getText() : "";
+                boolean docHadTrailingNl = curText.endsWith("\n");
                 int editEndOffset = toOffset(edit.range.end);
-                if (editEndOffset >= docTotal && !docHadTrailingNl && newText.endsWith("\n")) {
+                if (editEndOffset >= curTotal && !docHadTrailingNl && newText.endsWith("\n")) {
                     newText = newText.substring(0, newText.length() - 1);
                 }
                 replaceRange(edit.range.start.line, edit.range.start.character,
                         edit.range.end.line, edit.range.end.character, newText);
+                lastAppliedStartLine = edit.range.start.line;
+                lastAppliedStartCol = edit.range.start.character;
             }
         } finally {
             host.endAtomicUndoGroup();

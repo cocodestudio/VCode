@@ -147,7 +147,7 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
 
         if (token != null && token.isCancelled) return emptyList()
         checkUnusedImportsAndMissingModules(snapshot, text, sourceName, out, token)
-        checkUnusedLocalDeclarations(snapshot, text, sourceName, index, graphInfo, out, token)
+        UnusedSymbolAnalyzer.analyze(snapshot, text, sourceName, index, graphInfo, out, token)
         checkLooseEquality(text, sourceName, out, token)
         checkUnreachableAndDuplicateKeys(text, sourceName, out, token)
 
@@ -270,7 +270,7 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                         Diagnostic(
                             specRange,
                             DiagnosticSeverity.WARNING,
-                            "JS_UNUSED_IMPORT",
+                            ProblemCode.JS_UNUSED_IMPORT.name,
                             sourceName,
                             "'$localName' is imported but never used",
                             listOf(DiagnosticTag.UNNECESSARY),
@@ -278,65 +278,6 @@ class JsTsDiagnosticAnalyzer : LanguageDiagnosticAnalyzer {
                         )
                     )
                 }
-            }
-        }
-    }
-
-    private fun checkUnusedLocalDeclarations(
-        snapshot: TextSnapshot,
-        text: String,
-        sourceName: String,
-        index: WorkspaceIndex?,
-        graphInfo: JsCrossFileGraphExtractor.Result,
-        out: MutableList<Diagnostic>,
-        token: CancellationToken?
-    ) {
-        val tree = JsParser.parseFull(text, JsLexer.tokenize(text)) ?: return
-        val hostUri = snapshot.hostUri
-        for (i in 1 until tree.nodeCount) {
-            if (token != null && token.isCancelled) return
-            val type = tree.nodeType[i]
-            if (type != JsSyntaxTree.N_VAR_DECL && type != JsSyntaxTree.N_FUNC_DECL) continue
-            val parent = tree.nodeParent[i]
-            if (parent in 1 until tree.nodeCount && tree.nodeType[parent] == JsSyntaxTree.N_IMPORT) continue
-
-            val name = tree.nodeName[i]
-            if (name.isNullOrBlank() || name.startsWith("_") || !isIdent(name)) continue
-
-            val isExported = (parent in 1 until tree.nodeCount && tree.nodeType[parent] == JsSyntaxTree.N_EXPORT) ||
-                graphInfo.exports.namedExports.contains(name) ||
-                graphInfo.exports.commonJsExports.contains(name) ||
-                graphInfo.exports.classicGlobals.contains(name) ||
-                graphInfo.exports.defaultExportLocalName == name
-            val isDefault = graphInfo.exports.defaultExportLocalName == name
-            if (isExported && index != null &&
-                (index.isExportedSymbolConsumedExternally(hostUri, name, isDefault) ||
-                    (graphInfo.exports.classicGlobals.contains(name) &&
-                        index is WorkspaceIndexService &&
-                        index.crossFileUsageGraph.isClassicGlobalReferencedExternally(hostUri, name)))
-            ) {
-                continue
-            }
-
-            val declStart = tree.nodeStart[i].coerceIn(0, text.length)
-            val declEnd = tree.nodeEnd[i].coerceIn(declStart, text.length)
-            val nameIdx = text.indexOf(name, declStart)
-            if (nameIdx < 0 || nameIdx >= declEnd) continue
-
-            val nameSpan = nameIdx until (nameIdx + name.length)
-            if (!isIdentifierUsedOutsideRanges(text, name, listOf(nameSpan))) {
-                val range = DiagnosticAnalyzerHelpers.toRange(text, nameIdx, nameIdx + name.length)
-                out.add(
-                    Diagnostic(
-                        range,
-                        DiagnosticSeverity.WARNING,
-                        "JS_UNUSED_VARIABLE",
-                        sourceName,
-                        "'$name' is declared but never used",
-                        listOf(DiagnosticTag.UNNECESSARY),
-                        mapOf("name" to name, "isParameter" to false)
-                    )
-                )
             }
         }
     }

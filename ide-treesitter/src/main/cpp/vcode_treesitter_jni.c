@@ -4194,7 +4194,9 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             if (!ts_node_is_null(ret_node)) {
                 j_type_ann = extract_node_string(env, source, source_len, ret_node);
             }
-        } else if (strcmp(type_name, "class_declaration") == 0 || strcmp(type_name, "class") == 0) {
+        } else if (strcmp(type_name, "class_declaration") == 0 ||
+                   strcmp(type_name, "abstract_class_declaration") == 0 ||
+                   strcmp(type_name, "class") == 0) {
             target_type = N_CLASS_DECL;
             TSNode name_node = ts_node_child_by_field_name(node, "name", 4);
             if (!ts_node_is_null(name_node)) {
@@ -4274,7 +4276,8 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                 TSNode val_node = ts_node_child_by_field_name(node, "value", 5);
                 j_type_ann = infer_js_value_type_hint(env, source, source_len, val_node);
             }
-        } else if (strcmp(type_name, "method_signature") == 0) {
+        } else if (strcmp(type_name, "method_signature") == 0 ||
+                   strcmp(type_name, "abstract_method_signature") == 0) {
             target_type = N_METHOD;
             TSNode name_node = ts_node_child_by_field_name(node, "name", 4);
             if (!ts_node_is_null(name_node)) {
@@ -5214,6 +5217,7 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
                     strcmp(ptype, "generator_function") == 0 ||
                     strcmp(ptype, "function_signature") == 0 ||
                     strcmp(ptype, "class_declaration") == 0 ||
+                    strcmp(ptype, "abstract_class_declaration") == 0 ||
                     strcmp(ptype, "method_definition") == 0 ||
                     strcmp(ptype, "interface_declaration") == 0 ||
                     strcmp(ptype, "type_alias_declaration") == 0 ||

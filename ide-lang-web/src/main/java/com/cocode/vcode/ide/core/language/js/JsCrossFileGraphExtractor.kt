@@ -25,13 +25,13 @@ object JsCrossFileGraphExtractor {
         """export\s*\*(?:\s+as\s+([a-zA-Z_$][a-zA-Z0-9_$]*))?\s+from\s*['"]([^'"]+)['"]"""
     )
     private val PAT_EXPORT_DECL = Pattern.compile(
-        """export\s+(?:declare\s+)?(?:async\s+)?(?:const|let|var|function\*?|class|interface|type|enum)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"""
+        """export\s+(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:const|let|var|function\*?|class|interface|type|enum)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"""
     )
     private val PAT_EXPORT_LIST = Pattern.compile(
         """export\s*\{([^}]*)\}(?!\s*from)"""
     )
     private val PAT_EXPORT_DEFAULT_NAMED = Pattern.compile(
-        """export\s+default\s+(?:async\s+)?(?:function\*?|class)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"""
+        """export\s+default\s+(?:abstract\s+)?(?:async\s+)?(?:function\*?|class)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)"""
     )
     private val PAT_EXPORT_DEFAULT_IDENT = Pattern.compile(
         """export\s+default\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?:;|$)"""
@@ -331,6 +331,9 @@ object JsCrossFileGraphExtractor {
             emptySet()
         }
 
+        val tokens = classicTokens ?: JsLexer.tokenize(text)
+        val accessedMembers = extractAccessedMembers(text, tokens)
+
         return Result(
             exports = FileExports(
                 uri = uri,
@@ -342,8 +345,128 @@ object JsCrossFileGraphExtractor {
                 classicGlobals = classicGlobals,
                 classicGlobalReferences = classicGlobalReferences
             ),
-            imports = FileImports(uri = uri, edges = importEdges)
+            imports = FileImports(
+                uri = uri,
+                edges = importEdges,
+                accessedMembers = accessedMembers
+            )
         )
+    }
+
+    /**
+     * Extracts member names read via `.member`, `?.member`, `['member']`, or object destructuring
+     * (`const { a } = obj`), while excluding plain `this.prop = val` write-only assignments and
+     * `import`/`export` specifier braces.
+     */
+    private fun extractAccessedMembers(text: String, tokens: TokenStream?): Set<String> {
+        if (tokens == null) return emptySet()
+        val len = minOf(text.length, tokens.length)
+        if (len == 0) return emptySet()
+
+        // Collect start indices of non-whitespace/non-comment tokens for lookahead/lookbehind
+        val tokStarts = IntArray(len)
+        val tokEnds = IntArray(len)
+        val tokTypes = ByteArray(len)
+        var count = 0
+        var i = 0
+        while (i < len) {
+            val tp = tokens.types[i]
+            if (tp == TokenStream.TK_WHITESPACE || tp == TokenStream.TK_COMMENT) {
+                i++
+                continue
+            }
+            val start = tokens.tokenStart[i].coerceIn(0, len)
+            var end = i + 1
+            while (end < len && tokens.types[end] == tp && tokens.tokenStart[end] == start) {
+                end++
+            }
+            tokStarts[count] = start
+            tokEnds[count] = end.coerceAtMost(len)
+            tokTypes[count] = tp
+            count++
+            i = end
+        }
+
+        val members = LinkedHashSet<String>()
+        for (idx in 0 until count) {
+            val tp = tokTypes[idx]
+            val s = tokStarts[idx]
+            val e = tokEnds[idx]
+            val slice = text.substring(s, e)
+
+            // 1. Dot / optional-chaining member access: `.member` or `?.member`
+            if (tp == TokenStream.TK_PUNCT && slice == "." && idx + 1 < count) {
+                val nextTp = tokTypes[idx + 1]
+                if (nextTp == TokenStream.TK_IDENTIFIER || nextTp == TokenStream.TK_KEYWORD) {
+                    val member = text.substring(tokStarts[idx + 1], tokEnds[idx + 1])
+                    if (isSimpleIdent(member) && !isThisPlainWrite(text, tokStarts, tokEnds, tokTypes, count, idx)) {
+                        members.add(member)
+                    }
+                }
+            } else if (tp == TokenStream.TK_PUNCT && slice == "[" && idx + 2 < count) {
+                // 2. Bracket string literal access: `['member']` or `["member"]`
+                if (tokTypes[idx + 1] == TokenStream.TK_STRING &&
+                    tokTypes[idx + 2] == TokenStream.TK_PUNCT &&
+                    text.substring(tokStarts[idx + 2], tokEnds[idx + 2]) == "]"
+                ) {
+                    val raw = text.substring(tokStarts[idx + 1], tokEnds[idx + 1])
+                    if (raw.length >= 3 && (raw[0] == '\'' || raw[0] == '"') && raw[raw.length - 1] == raw[0]) {
+                        val member = raw.substring(1, raw.length - 1)
+                        if (isSimpleIdent(member)) {
+                            members.add(member)
+                        }
+                    }
+                }
+            } else if (tp == TokenStream.TK_KEYWORD && (slice == "const" || slice == "let" || slice == "var")) {
+                // 3. Object destructuring reads: `const { a, b: alias } = expr`
+                if (idx + 1 < count && tokTypes[idx + 1] == TokenStream.TK_PUNCT &&
+                    text.substring(tokStarts[idx + 1], tokEnds[idx + 1]) == "{"
+                ) {
+                    var j = idx + 2
+                    var depth = 1
+                    var expectKey = true
+                    while (j < count && depth > 0) {
+                        val js = text.substring(tokStarts[j], tokEnds[j])
+                        val jtp = tokTypes[j]
+                        if (jtp == TokenStream.TK_PUNCT && js == "{") {
+                            depth++
+                        } else if (jtp == TokenStream.TK_PUNCT && js == "}") {
+                            depth--
+                        } else if (depth == 1) {
+                            if (jtp == TokenStream.TK_PUNCT && js == ",") {
+                                expectKey = true
+                            } else if (jtp == TokenStream.TK_PUNCT && js == ":") {
+                                expectKey = false
+                            } else if (expectKey && (jtp == TokenStream.TK_IDENTIFIER || jtp == TokenStream.TK_KEYWORD)) {
+                                if (isSimpleIdent(js)) {
+                                    members.add(js)
+                                }
+                                expectKey = false
+                            }
+                        }
+                        j++
+                    }
+                }
+            }
+        }
+        return members
+    }
+
+    private fun isThisPlainWrite(
+        text: String,
+        tokStarts: IntArray,
+        tokEnds: IntArray,
+        tokTypes: ByteArray,
+        count: Int,
+        dotIdx: Int
+    ): Boolean {
+        if (dotIdx - 1 < 0) return false
+        val prev = text.substring(tokStarts[dotIdx - 1], tokEnds[dotIdx - 1])
+        if (prev != "this") return false
+        if (dotIdx + 2 >= count) return false
+        if (tokTypes[dotIdx + 2] != TokenStream.TK_OPERATOR) return false
+        val op = text.substring(tokStarts[dotIdx + 2], tokEnds[dotIdx + 2])
+        return op == "="
     }
 
     private fun collectIdentifierTokens(text: String, tokens: TokenStream): Set<String> {

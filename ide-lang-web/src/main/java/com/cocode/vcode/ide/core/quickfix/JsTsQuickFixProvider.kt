@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.quickfix
 
 import com.cocode.vcode.ide.core.diagnostic.ProblemCode
+import com.cocode.vcode.ide.core.diagnostic.util.TokenStream
 import com.cocode.vcode.ide.core.language.js.JsLexer
 import com.cocode.vcode.ide.core.language.js.JsParser
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree
@@ -62,8 +63,10 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                             missingSymbol,
                             suggestedModule
                         )
+                        val insertOffset = findImportInsertOffset(text)
+                        val pos = snapshot.toPosition(insertOffset)
                         val edit = TextEdit(
-                            LspRange(LspPosition(0, 0), LspPosition(0, 0)),
+                            LspRange(pos, pos),
                             "import { $missingSymbol } from '$suggestedModule';\n"
                         )
                         actions.add(
@@ -131,40 +134,57 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                     )
                 }
 
-                // 4. Unused variable -> Delete declaration OR Replace with '_' prefix
-                (code == "JS_UNUSED_VARIABLE" || msg.contains("is declared but never used")) &&
-                    diag.range != null -> {
-                    val delEdit = computeUnusedVariableRemovalEdit(snapshot, diag.range)
-                    actions.add(
-                        CodeAction(
-                            "Remove unused variable",
-                            CodeActionKind.QUICKFIX,
-                            listOf(diag),
-                            false,
-                            WorkspaceEdit(mapOf(uri to listOf(delEdit))),
-                            null,
-                            null
-                        )
-                    )
-                    val varName = (data?.get("name") as? String)?.takeIf { it.isNotEmpty() }
-                        ?: extractQuotedName(msg)
-                    if (!varName.isNullOrEmpty() && !varName.startsWith("_")) {
-                        val prefixEdit = TextEdit(diag.range, "_$varName")
+                // 4. Unused declarations (variable, function, class, method, property, TS type)
+                code == ProblemCode.JS_UNUSED_FUNCTION.name ||
+                    code == ProblemCode.JS_UNUSED_CLASS.name ||
+                    code == ProblemCode.JS_UNUSED_METHOD.name ||
+                    code == ProblemCode.JS_UNUSED_PROPERTY.name ||
+                    code == ProblemCode.TS_UNUSED_TYPE.name ||
+                    code == ProblemCode.JS_UNUSED_VARIABLE.name ||
+                    msg.contains("is declared but never used") -> {
+                    if (diag.range != null) {
+                        val symName = (data?.get("name") as? String)?.takeIf { it.isNotEmpty() }
+                            ?: extractQuotedName(msg) ?: ""
+                        val symKind = data?.get("symbolKind") as? String
+                        val isExported = (data?.get("isExported") as? Boolean) == true
+                        val isDestructured = (data?.get("isDestructured") as? Boolean) == true
+                        val removeTitle = buildUnusedRemovalTitle(code, symKind, symName)
+                        val delEdit = computeUnusedDeclRemovalEdit(snapshot, diag, data)
                         actions.add(
                             CodeAction(
-                                "Prefix '$varName' with '_'",
+                                removeTitle,
                                 CodeActionKind.QUICKFIX,
                                 listOf(diag),
                                 false,
-                                WorkspaceEdit(mapOf(uri to listOf(prefixEdit))),
+                                WorkspaceEdit(mapOf(uri to listOf(delEdit))),
                                 null,
                                 null
                             )
                         )
+                        if (symName.isNotEmpty() && !symName.startsWith("_") && !symName.startsWith("#_") && !isExported &&
+                            (code == ProblemCode.JS_UNUSED_VARIABLE.name || code == ProblemCode.JS_UNUSED_FUNCTION.name || msg.contains("is declared but never used"))
+                        ) {
+                            val replacement = if (isDestructured && isShorthandDestructure(text, snapshot.toOffset(diag.range.start))) {
+                                "$symName: _$symName"
+                            } else {
+                                "_$symName"
+                            }
+                            actions.add(
+                                CodeAction(
+                                    "Prefix '$symName' with '_'",
+                                    CodeActionKind.QUICKFIX,
+                                    listOf(diag),
+                                    false,
+                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, replacement)))),
+                                    null,
+                                    null
+                                )
+                            )
+                        }
                     }
                 }
 
-                // 5. Duplicate object key -> Delete
+                // 5. Duplicate object key -> Delete key + comma cleanly
                 code == "JS_DUPLICATE_KEY" && diag.range != null -> {
                     val key = data?.get("key") as? String ?: ""
                     val title = if (key.isNotEmpty()) {
@@ -176,28 +196,36 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                     } else {
                         "Remove duplicate key"
                     }
+                    val edit = computeCommaSeparatedRemovalEdit(snapshot, diag.range)
                     actions.add(
                         CodeAction(
                             title,
                             CodeActionKind.QUICKFIX,
                             listOf(diag),
                             true,
-                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "")))),
+                            WorkspaceEdit(mapOf(uri to listOf(edit))),
                             null,
                             null
                         )
                     )
                 }
 
-                // 6. Unreachable code -> Delete
+                // 6. Unreachable code -> Delete (and clean whole line if alone on line)
                 code == "JS_UNREACHABLE_CODE" && diag.range != null -> {
+                    val s = snapshot.toOffset(diag.range.start)
+                    val e = snapshot.toOffset(diag.range.end)
+                    val delEdit = if (s in 0..e && e <= text.length) {
+                        expandFullLineIfAlone(snapshot, s, e)
+                    } else {
+                        TextEdit(diag.range, "")
+                    }
                     actions.add(
                         CodeAction(
                             "Remove unreachable code",
                             CodeActionKind.QUICKFIX,
                             listOf(diag),
                             true,
-                            WorkspaceEdit(mapOf(uri to listOf(TextEdit(diag.range, "")))),
+                            WorkspaceEdit(mapOf(uri to listOf(delEdit))),
                             null,
                             null
                         )
@@ -225,7 +253,7 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                     }
                 }
 
-                // 8. Reassignment to const -> change declaration keyword 'const' to 'let'
+                // 8. Reassignment to const -> change declaration keyword 'const' to 'let' via lexer tokens
                 code == "JS_CONST_REASSIGNMENT" && diag.range != null -> {
                     val startOff = snapshot.toOffset(diag.range.start)
                     val endOff = snapshot.toOffset(diag.range.end)
@@ -235,22 +263,15 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                         ""
                     }
                     if (varName.isNotEmpty() && varName.all { it.isLetterOrDigit() || it == '_' || it == '$' }) {
-                        val declPattern = Pattern.compile("\\bconst\\b(?=\\s+" + Pattern.quote(varName) + "\\b)")
-                        val m = declPattern.matcher(text.substring(0, startOff.coerceIn(0, text.length)))
-                        var lastMatchStart = -1
-                        var lastMatchEnd = -1
-                        while (m.find()) {
-                            lastMatchStart = m.start()
-                            lastMatchEnd = m.end()
-                        }
-                        if (lastMatchStart >= 0) {
+                        val constRange = findConstKeywordRangeForVar(snapshot, varName, startOff)
+                        if (constRange != null) {
                             actions.add(
                                 CodeAction(
                                     "Change 'const' to 'let' for '$varName'",
                                     CodeActionKind.QUICKFIX,
                                     listOf(diag),
                                     true,
-                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(snapshot.toRange(lastMatchStart, lastMatchEnd), "let")))),
+                                    WorkspaceEdit(mapOf(uri to listOf(TextEdit(constRange, "let")))),
                                     null,
                                     null
                                 )
@@ -259,30 +280,20 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                     }
                 }
 
-                // 9. Console statement -> remove statement/line
+                // 9. Console statement -> remove full multi-line statement/line
                 code == "JS_CONSOLE_STATEMENT" && diag.range != null -> {
                     val startOff = snapshot.toOffset(diag.range.start)
                     val endOff = snapshot.toOffset(diag.range.end)
                     if (startOff in 0..endOff && endOff <= text.length) {
-                        var lineStart = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0))
-                        lineStart = if (startOff == 0 || lineStart < 0) 0 else lineStart + 1
-                        var lineEnd = text.indexOf('\n', endOff)
-                        val lineEndWithNl = if (lineEnd < 0) text.length else lineEnd + 1
-                        val lineText = text.substring(lineStart, if (lineEnd < 0) text.length else lineEnd).trim()
-                        val editRange = if (lineText.startsWith("console.") && lineText.endsWith(";")) {
-                            snapshot.toRange(lineStart, lineEndWithNl)
-                        } else if (lineText.startsWith("console.") && lineText.endsWith(")")) {
-                            snapshot.toRange(lineStart, lineEndWithNl)
-                        } else {
-                            diag.range
-                        }
+                        val stmtEnd = findBalancedCallStatementEnd(text, startOff, endOff)
+                        val delEdit = expandFullLineIfAlone(snapshot, startOff, stmtEnd)
                         actions.add(
                             CodeAction(
                                 "Remove console statement",
                                 CodeActionKind.QUICKFIX,
                                 listOf(diag),
                                 true,
-                                WorkspaceEdit(mapOf(uri to listOf(TextEdit(editRange, "")))),
+                                WorkspaceEdit(mapOf(uri to listOf(delEdit))),
                                 null,
                                 null
                             )
@@ -392,11 +403,14 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
                                     ch = tree.nodeSibling[ch]
                                 }
                                 if (bodyStart > tree.nodeStart[k]) {
+                                    val header = text.substring(tree.nodeStart[k], bodyStart)
                                     val parenOpen = text.indexOf('(', tree.nodeStart[k])
-                                    if (parenOpen in 1 until bodyStart) {
-                                        val paramsText = text.substring(parenOpen, bodyStart).trim()
+                                    if (parenOpen in 1 until bodyStart && !header.contains("function*")) {
+                                        val isAsync = Regex("""\basync\b""").containsMatchIn(text.substring(tree.nodeStart[k], parenOpen))
+                                        val paramsAndRet = text.substring(parenOpen, bodyStart).trim()
                                         val bodyText = text.substring(bodyStart, tree.nodeEnd[k])
-                                        val replacement = "const $fnName = $paramsText => $bodyText"
+                                        val asyncPrefix = if (isAsync) "async " else ""
+                                        val replacement = "const $fnName = $asyncPrefix$paramsAndRet => $bodyText"
                                         val fnRange = snapshot.toRange(tree.nodeStart[k], tree.nodeEnd[k])
                                         actions.add(
                                             CodeAction(
@@ -444,13 +458,10 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
             val eLine = (data["stmtEndLine"] as? Number)?.toInt()
             val eCol = (data["stmtEndCol"] as? Number)?.toInt()
             if (sLine != null && sCol != null && eLine != null && eCol != null) {
-                var startOff = doc.toOffset(LspPosition(sLine, sCol))
-                var endOff = doc.toOffset(LspPosition(eLine, eCol))
+                val startOff = doc.toOffset(LspPosition(sLine, sCol))
+                val endOff = doc.toOffset(LspPosition(eLine, eCol))
                 if (startOff >= 0 && endOff >= startOff) {
-                    while (startOff > 0 && text[startOff - 1] != '\n') startOff--
-                    if (endOff < text.length && text[endOff] == '\r') endOff++
-                    if (endOff < text.length && text[endOff] == '\n') endOff++
-                    return TextEdit(doc.toRange(startOff, endOff), "")
+                    return expandFullLineIfAlone(doc, startOff, endOff)
                 }
             }
         }
@@ -458,90 +469,239 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
         val startOff = doc.toOffset(diag.range.start)
         val endOff = doc.toOffset(diag.range.end)
         if (startOff in 0 until endOff && endOff <= text.length) {
-            // Check for trailing comma after specifier
-            var after = endOff
-            while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
-            if (after < text.length && text[after] == ',') {
-                after++
-                while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
-                return TextEdit(doc.toRange(startOff, after), "")
+            // Check if this is the sole named import inside `{ unused }` with a default import before it:
+            // e.g. `import def, { unused } from './x'` -> `import def from './x'`
+            var braceL = startOff - 1
+            while (braceL >= 0 && text[braceL].isWhitespace()) braceL--
+            var braceR = endOff
+            while (braceR < text.length && text[braceR].isWhitespace()) braceR++
+            if (braceL >= 0 && text[braceL] == '{' && braceR < text.length && text[braceR] == '}') {
+                var commaBeforeBrace = braceL - 1
+                while (commaBeforeBrace >= 0 && text[commaBeforeBrace].isWhitespace()) commaBeforeBrace--
+                if (commaBeforeBrace >= 0 && text[commaBeforeBrace] == ',') {
+                    return TextEdit(doc.toRange(commaBeforeBrace, braceR + 1), "")
+                }
             }
-            // Check for leading comma before specifier
-            var before = startOff - 1
-            while (before >= 0 && (text[before] == ' ' || text[before] == '\t')) before--
-            if (before >= 0 && text[before] == ',') {
-                return TextEdit(doc.toRange(before, endOff), "")
-            }
+            return computeCommaSeparatedRemovalEdit(doc, diag.range)
         }
         return TextEdit(diag.range, "")
     }
 
-    private fun computeUnusedVariableRemovalEdit(doc: TextSnapshot, range: LspRange): TextEdit {
+    private fun buildUnusedRemovalTitle(code: String, symKind: String?, symName: String): String {
+        val suffix = if (symName.isNotEmpty()) " '$symName'" else ""
+        return when (code) {
+            ProblemCode.JS_UNUSED_FUNCTION.name -> "Remove unused function$suffix"
+            ProblemCode.JS_UNUSED_CLASS.name -> "Remove unused class$suffix"
+            ProblemCode.JS_UNUSED_METHOD.name -> when (symKind) {
+                "static_method" -> "Remove unused static method$suffix"
+                "getter" -> "Remove unused getter$suffix"
+                "setter" -> "Remove unused setter$suffix"
+                else -> "Remove unused method$suffix"
+            }
+            ProblemCode.JS_UNUSED_PROPERTY.name -> when (symKind) {
+                "static_property" -> "Remove unused static property$suffix"
+                "this_property" -> "Remove unused property assignment 'this.$symName'"
+                else -> "Remove unused property$suffix"
+            }
+            ProblemCode.TS_UNUSED_TYPE.name -> when (symKind) {
+                "interface" -> "Remove unused interface$suffix"
+                "enum" -> "Remove unused enum$suffix"
+                else -> "Remove unused type$suffix"
+            }
+            else -> "Remove unused variable$suffix"
+        }
+    }
+
+    private fun computeUnusedDeclRemovalEdit(
+        doc: TextSnapshot,
+        diag: Diagnostic,
+        data: Map<*, *>?
+    ): TextEdit {
+        val text = doc.text
+        val isDestructured = (data?.get("isDestructured") as? Boolean) == true
+        val isParameter = (data?.get("isParameter") as? Boolean) == true
+        val isMultiDecl = (data?.get("isMultiDeclarator") as? Boolean) == true
+        val declStart = (data?.get("declStartOffset") as? Number)?.toInt()
+        val declEnd = (data?.get("declEndOffset") as? Number)?.toInt()
+
+        if (isDestructured || isParameter) {
+            val baseRange = if (declStart != null && declEnd != null && declStart in 0..declEnd && declEnd <= text.length) {
+                doc.toRange(declStart, declEnd)
+            } else {
+                diag.range
+            }
+            return computeCommaSeparatedRemovalEdit(doc, baseRange)
+        }
+
+        if (isMultiDecl && declStart != null && declEnd != null && declStart in 0..declEnd && declEnd <= text.length) {
+            return computeCommaSeparatedRemovalEdit(doc, doc.toRange(declStart, declEnd))
+        }
+
+        if (declStart != null && declEnd != null && declStart in 0..declEnd && declEnd <= text.length) {
+            return expandFullLineIfAlone(doc, declStart, declEnd)
+        }
+
+        return computeCommaSeparatedRemovalEdit(doc, diag.range)
+    }
+
+    private fun computeCommaSeparatedRemovalEdit(doc: TextSnapshot, range: LspRange): TextEdit {
         val text = doc.text
         val startOff = doc.toOffset(range.start)
         val endOff = doc.toOffset(range.end)
-        if (startOff < 0 || endOff < startOff || startOff >= text.length) {
-            return TextEdit(range, "")
-        }
-        var lineStart = startOff
-        while (lineStart > 0 && text[lineStart - 1] != '\n') lineStart--
-        var lineEnd = endOff
-        while (lineEnd < text.length && text[lineEnd] != '\n') lineEnd++
-        val lineEndWithNewline = if (lineEnd < text.length && text[lineEnd] == '\n') lineEnd + 1 else lineEnd
+        if (startOff !in 0 until endOff || endOff > text.length) return TextEdit(range, "")
 
-        val trimmedBefore = text.substring(lineStart, startOff).trim()
-        var initEnd = endOff
-        var p = endOff
-        while (p < lineEnd && Character.isWhitespace(text[p])) p++
-        if (p < lineEnd && text[p] == '=') {
-            p++
-            var parenDepth = 0
-            var braceDepth = 0
-            var bracketDepth = 0
-            while (p < lineEnd) {
-                val c = text[p]
-                if (c == '(') parenDepth++
-                else if (c == ')' && parenDepth > 0) parenDepth--
-                else if (c == '{') braceDepth++
-                else if (c == '}' && braceDepth > 0) braceDepth--
-                else if (c == '[') bracketDepth++
-                else if (c == ']' && bracketDepth > 0) bracketDepth--
-                else if (parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 && (c == ',' || c == ';')) {
-                    break
+        var after = endOff
+        while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
+        if (after < text.length && text[after] == ',') {
+            after++
+            while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
+            if (after < text.length && text[after] == '\n') {
+                val ls = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+                if (text.substring(ls, startOff).isBlank()) {
+                    return TextEdit(doc.toRange(ls, after + 1), "")
                 }
-                p++
             }
-            initEnd = p
+            return TextEdit(doc.toRange(startOff, after), "")
         }
 
-        var afterInit = initEnd
-        while (afterInit < lineEnd && Character.isWhitespace(text[afterInit])) afterInit++
-        val hasTrailingComma = afterInit < lineEnd && text[afterInit] == ','
-        var commaBefore = -1
-        var b = startOff - 1
-        while (b >= lineStart) {
-            val c = text[b]
-            if (c == ',') {
-                commaBefore = b
-                break
-            } else if (!Character.isWhitespace(c)) {
+        var before = startOff - 1
+        while (before >= 0 && (text[before] == ' ' || text[before] == '\t' || text[before] == '\n' || text[before] == '\r')) before--
+        if (before >= 0 && text[before] == ',') {
+            return TextEdit(doc.toRange(before, endOff), "")
+        }
+
+        return expandFullLineIfAlone(doc, startOff, endOff)
+    }
+
+    private fun expandFullLineIfAlone(doc: TextSnapshot, startOff: Int, endOff: Int): TextEdit {
+        val text = doc.text
+        val ls = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+        val le = text.indexOf('\n', endOff).let { if (it < 0) text.length else it }
+        val beforeBlank = text.substring(ls, startOff).isBlank()
+        val afterBlank = text.substring(endOff, le).isBlank()
+        if (beforeBlank && afterBlank) {
+            val endWithNl = if (le < text.length && text[le] == '\n') le + 1 else le
+            return TextEdit(doc.toRange(ls, endWithNl), "")
+        }
+        var delEnd = endOff
+        while (delEnd < text.length && (text[delEnd] == ' ' || text[delEnd] == '\t')) delEnd++
+        return TextEdit(doc.toRange(startOff, delEnd), "")
+    }
+
+    private fun isShorthandDestructure(text: String, nameStart: Int): Boolean {
+        if (nameStart <= 0 || nameStart > text.length) return false
+        var b = nameStart - 1
+        while (b >= 0 && text[b].isWhitespace()) b--
+        return b >= 0 && text[b] != ':'
+    }
+
+    private fun findImportInsertOffset(text: String): Int {
+        var pos = 0
+        val len = text.length
+        if (text.startsWith("#!")) {
+            val nl = text.indexOf('\n')
+            pos = if (nl >= 0) nl + 1 else len
+        }
+        while (pos < len) {
+            while (pos < len && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r' || text[pos] == '\n')) pos++
+            if (text.startsWith("//", pos)) {
+                val nl = text.indexOf('\n', pos)
+                pos = if (nl >= 0) nl + 1 else len
+            } else if (text.startsWith("/*", pos)) {
+                val end = text.indexOf("*/", pos + 2)
+                pos = if (end >= 0) end + 2 else len
+            } else if (text.startsWith("'use strict'", pos) || text.startsWith("\"use strict\"", pos)) {
+                val nl = text.indexOf('\n', pos)
+                pos = if (nl >= 0) nl + 1 else len
+            } else if (text.startsWith("import", pos) && pos + 6 < len && (text[pos + 6].isWhitespace() || text[pos + 6] == '{' || text[pos + 6] == '*')) {
+                val nl = text.indexOf('\n', pos)
+                pos = if (nl >= 0) nl + 1 else len
+            } else {
                 break
             }
-            b--
         }
+        return pos.coerceIn(0, len)
+    }
 
-        if (hasTrailingComma) {
-            var removeEnd = afterInit + 1
-            while (removeEnd < lineEnd && Character.isWhitespace(text[removeEnd])) removeEnd++
-            return TextEdit(doc.toRange(startOff, removeEnd), "")
-        } else if (commaBefore >= 0) {
-            return TextEdit(doc.toRange(commaBefore, initEnd), "")
+    private fun findConstKeywordRangeForVar(doc: TextSnapshot, varName: String, beforeOffset: Int): LspRange? {
+        val text = doc.text
+        val stream = JsLexer.tokenize(text) ?: return null
+        val len = minOf(text.length, stream.length, beforeOffset.coerceIn(0, text.length))
+        val starts = ArrayList<Int>()
+        val ends = ArrayList<Int>()
+        val types = ArrayList<Byte>()
+        var i = 0
+        while (i < len) {
+            val tp = stream.types[i]
+            if (tp == TokenStream.TK_WHITESPACE || tp == TokenStream.TK_COMMENT) {
+                i++
+                continue
+            }
+            val s = stream.tokenStart[i].coerceIn(0, len)
+            var e = i + 1
+            while (e < len && stream.types[e] == tp && stream.tokenStart[e] == s) e++
+            starts.add(s)
+            ends.add(e.coerceAtMost(len))
+            types.add(tp)
+            i = e
         }
+        var lastConstIdx = -1
+        for (idx in starts.indices) {
+            if (types[idx] == TokenStream.TK_KEYWORD && text.substring(starts[idx], ends[idx]) == "const") {
+                if (idx + 1 < starts.size && text.substring(starts[idx + 1], ends[idx + 1]) == varName) {
+                    lastConstIdx = idx
+                } else if (idx + 1 < starts.size && text.substring(starts[idx + 1], ends[idx + 1]) == "{") {
+                    var j = idx + 2
+                    var depth = 1
+                    while (j < starts.size && depth > 0) {
+                        val js = text.substring(starts[j], ends[j])
+                        if (js == "{") depth++
+                        else if (js == "}") depth--
+                        else if (js == varName) {
+                            lastConstIdx = idx
+                            break
+                        }
+                        j++
+                    }
+                }
+            }
+        }
+        if (lastConstIdx < 0) return null
+        return doc.toRange(starts[lastConstIdx], ends[lastConstIdx])
+    }
 
-        if (trimmedBefore == "const" || trimmedBefore == "let" || trimmedBefore == "var" || trimmedBefore.isEmpty()) {
-            return TextEdit(doc.toRange(lineStart, lineEndWithNewline), "")
+    private fun findBalancedCallStatementEnd(text: String, startOff: Int, fallbackEnd: Int): Int {
+        val openParen = text.indexOf('(', startOff)
+        if (openParen < 0) return fallbackEnd
+        var depth = 0
+        var inSingle = false
+        var inDouble = false
+        var inBacktick = false
+        var i = openParen
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '\\') {
+                i += 2
+                continue
+            }
+            if (!inDouble && !inBacktick && c == '\'') inSingle = !inSingle
+            else if (!inSingle && !inBacktick && c == '"') inDouble = !inDouble
+            else if (!inSingle && !inDouble && c == '`') inBacktick = !inBacktick
+            else if (!inSingle && !inDouble && !inBacktick) {
+                if (c == '(') depth++
+                else if (c == ')') {
+                    depth--
+                    if (depth == 0) {
+                        var end = i + 1
+                        while (end < text.length && (text[end] == ' ' || text[end] == '\t')) end++
+                        if (end < text.length && text[end] == ';') end++
+                        return end
+                    }
+                }
+            }
+            i++
         }
-        return TextEdit(range, "")
+        return fallbackEnd
     }
 
     private fun createImplementInterfaceAction(doc: TextSnapshot, diag: Diagnostic): CodeAction? {
@@ -592,8 +752,10 @@ class JsTsQuickFixProvider : LanguageQuickFixProvider {
         val missingProp = m.group(1) ?: return null
         val text = doc.text
         val startOff = doc.toOffset(diag.range.start)
-        val lineEnd = text.indexOf('\n', maxOf(0, startOff)).let { if (it == -1) text.length else it }
-        val openBrace = text.indexOf('{', maxOf(0, startOff))
+        val eqIdx = text.indexOf('=', maxOf(0, startOff))
+        val searchFrom = if (eqIdx >= 0) eqIdx + 1 else maxOf(0, startOff)
+        val lineEnd = text.indexOf('\n', searchFrom).let { if (it == -1) text.length else it }
+        val openBrace = text.indexOf('{', searchFrom)
         if (openBrace < 0 || openBrace > lineEnd + 200) return null
 
         val insertPos = doc.toPosition(openBrace + 1)

@@ -39,10 +39,14 @@ class JsonQuickFixProvider : LanguageQuickFixProvider {
                 val propName = extractQuotedName(msg)
                 val braceIdx = text.indexOf('{')
                 if (braceIdx >= 0) {
+                    var nextNonWs = braceIdx + 1
+                    while (nextNonWs < text.length && text[nextNonWs].isWhitespace()) nextNonWs++
+                    val isEmptyObj = nextNonWs < text.length && text[nextNonWs] == '}'
+                    val comma = if (isEmptyObj) "" else ","
                     val insertText = when (propName) {
-                        "name" -> "\n  \"name\": \"my-package\","
-                        "version" -> "\n  \"version\": \"1.0.0\","
-                        else -> "\n  \"$propName\": \"\","
+                        "name" -> "\n  \"name\": \"my-package\"$comma"
+                        "version" -> "\n  \"version\": \"1.0.0\"$comma"
+                        else -> "\n  \"$propName\": \"\"$comma"
                     }
                     val insPos = snapshot.toPosition(braceIdx + 1)
                     val wsEdit = WorkspaceEdit(mapOf(uri to listOf(TextEdit(LspRange(insPos, insPos), insertText))))
@@ -157,17 +161,8 @@ class JsonQuickFixProvider : LanguageQuickFixProvider {
                 } else {
                     "Remove duplicate key"
                 }
-                val startOffset = snapshot.toOffset(diag.range.start)
-                val editRange = if (startOffset >= 0 && msg.contains("Duplicate object key")) {
-                    var lineStart = text.lastIndexOf('\n', startOffset)
-                    lineStart = if (lineStart == -1) 0 else lineStart + 1
-                    var lineEnd = text.indexOf('\n', startOffset)
-                    lineEnd = if (lineEnd == -1) text.length else lineEnd + 1
-                    snapshot.toRange(lineStart, lineEnd)
-                } else {
-                    diag.range
-                }
-                val wsEdit = WorkspaceEdit(mapOf(uri to listOf(TextEdit(editRange, ""))))
+                val edit = computeJsonDuplicateKeyRemovalEdit(snapshot, text, diag)
+                val wsEdit = WorkspaceEdit(mapOf(uri to listOf(edit)))
                 actions.add(
                     CodeAction(
                         title,
@@ -212,6 +207,73 @@ class JsonQuickFixProvider : LanguageQuickFixProvider {
             }
         }
         return actions
+    }
+
+    private fun computeJsonDuplicateKeyRemovalEdit(
+        doc: TextSnapshot,
+        text: String,
+        diag: Diagnostic
+    ): TextEdit {
+        val startOff = doc.toOffset(diag.range.start).coerceIn(0, text.length)
+        val endOff = doc.toOffset(diag.range.end).coerceIn(startOff, text.length)
+        // Expand endOff across the property's value if diag.range only covers the key
+        var propEnd = endOff
+        var p = endOff
+        while (p < text.length && text[p].isWhitespace()) p++
+        if (p < text.length && text[p] == ':') {
+            p++
+            var brace = 0
+            var bracket = 0
+            var inStr = false
+            while (p < text.length) {
+                val c = text[p]
+                if (c == '\\' && inStr) {
+                    p += 2
+                    continue
+                }
+                if (c == '"') inStr = !inStr
+                else if (!inStr) {
+                    if (c == '{') brace++
+                    else if (c == '}') {
+                        if (brace == 0 && bracket == 0) break
+                        brace--
+                    } else if (c == '[') bracket++
+                    else if (c == ']') {
+                        if (bracket == 0 && brace == 0) break
+                        bracket--
+                    } else if (c == ',' && brace == 0 && bracket == 0) {
+                        break
+                    }
+                }
+                p++
+            }
+            while (p > endOff && text[p - 1].isWhitespace()) p--
+            propEnd = p
+        }
+
+        // Check for trailing comma after this property
+        var after = propEnd
+        while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
+        if (after < text.length && text[after] == ',') {
+            after++
+            while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
+            val ls = text.lastIndexOf('\n', (startOff - 1).coerceAtLeast(0)).let { if (startOff == 0 || it < 0) 0 else it + 1 }
+            if (text.substring(ls, startOff).isBlank() && after < text.length && text[after] == '\n') {
+                return TextEdit(doc.toRange(ls, after + 1), "")
+            }
+            return TextEdit(doc.toRange(startOff, after), "")
+        }
+
+        // No trailing comma (last property in object): remove preceding comma too
+        var before = startOff - 1
+        while (before >= 0 && (text[before] == ' ' || text[before] == '\t' || text[before] == '\n' || text[before] == '\r')) {
+            before--
+        }
+        if (before >= 0 && text[before] == ',') {
+            return TextEdit(doc.toRange(before, propEnd), "")
+        }
+
+        return TextEdit(doc.toRange(startOff, propEnd), "")
     }
 
     private fun extractQuotedName(msg: String): String {

@@ -42,7 +42,8 @@ data class ImportEdge @JvmOverloads constructor(
  */
 data class FileImports @JvmOverloads constructor(
     val uri: String,
-    val edges: List<ImportEdge> = emptyList()
+    val edges: List<ImportEdge> = emptyList(),
+    val accessedMembers: Set<String> = emptySet()
 )
 
 /**

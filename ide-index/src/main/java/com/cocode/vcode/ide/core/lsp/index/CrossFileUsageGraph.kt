@@ -3,16 +3,18 @@ package com.cocode.vcode.ide.core.lsp.index
 import com.cocode.vcode.ide.core.lsp.UriNormalizer
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Thread-safe live dependency graph tracking ES6 named/default exports, barrel re-exports,
- * CommonJS exports/requires, classic `<script>` globals, and reverse file-to-importer edges.
+ * CommonJS exports/requires, classic `<script>` globals, accessed member names, and reverse file-to-importer edges.
  */
 class CrossFileUsageGraph {
 
     private val lock = Any()
     private val exportsByUri = HashMap<String, FileExports>()
     private val importsByUri = HashMap<String, FileImports>()
+    private val accessedMembersByUri = ConcurrentHashMap<String, Set<String>>()
     private val importersByTargetUri = HashMap<String, MutableSet<String>>()
 
     fun updateFile(
@@ -28,7 +30,7 @@ class CrossFileUsageGraph {
                     ?: resolveTarget(canonUri, edge.rawSpecifier)?.let(::canonicalize)
                 edge.copy(importerUri = canonUri, resolvedTargetUri = target)
             }
-            FileImports(canonUri, resolvedEdges)
+            imp.copy(uri = canonUri, edges = resolvedEdges)
         }
 
         val resolvedExports = exports?.let { exp ->
@@ -43,14 +45,18 @@ class CrossFileUsageGraph {
         synchronized(lock) {
             val prevImports = importsByUri[canonUri]
             val prevExports = exportsByUri[canonUri]
+            val prevAccessed = accessedMembersByUri[canonUri] ?: emptySet()
 
             val prevTargets = collectTargets(prevImports, prevExports)
             removeReverseEdgesLocked(canonUri, prevTargets)
 
+            val currAccessed = resolvedImports?.accessedMembers ?: emptySet()
             if (resolvedImports != null) {
                 importsByUri[canonUri] = resolvedImports
+                accessedMembersByUri[canonUri] = currAccessed
             } else {
                 importsByUri.remove(canonUri)
+                accessedMembersByUri.remove(canonUri)
             }
 
             if (resolvedExports != null) {
@@ -63,7 +69,7 @@ class CrossFileUsageGraph {
             addReverseEdgesLocked(canonUri, currTargets)
 
             val affected = LinkedHashSet<String>()
-            if (prevImports != resolvedImports) {
+            if (prevImports != resolvedImports || prevAccessed != currAccessed) {
                 affected.addAll(prevTargets)
                 affected.addAll(currTargets)
             }
@@ -80,6 +86,7 @@ class CrossFileUsageGraph {
         synchronized(lock) {
             val prevImports = importsByUri.remove(canonUri)
             val prevExports = exportsByUri.remove(canonUri)
+            accessedMembersByUri.remove(canonUri)
             val prevTargets = collectTargets(prevImports, prevExports)
             removeReverseEdgesLocked(canonUri, prevTargets)
 
@@ -126,6 +133,37 @@ class CrossFileUsageGraph {
         }
     }
 
+    fun isMemberAccessedExternally(
+        originUri: String?,
+        ownerSymbolName: String?,
+        ownerIsDefault: Boolean,
+        memberName: String?
+    ): Boolean {
+        val canonOrigin = canonicalize(originUri) ?: return false
+        val member = memberName?.takeIf { it.isNotBlank() } ?: return false
+        val sym = ownerSymbolName?.takeIf { it.isNotBlank() } ?: if (ownerIsDefault) "default" else return false
+
+        synchronized(lock) {
+            val originExports = exportsByUri[canonOrigin]
+            if (originExports != null && originExports.classicGlobals.contains(sym)) {
+                val hasSiblingMemberRef = exportsByUri.any { (otherUri, otherExp) ->
+                    otherUri != canonOrigin &&
+                        otherExp.classicGlobalReferences.contains(sym) &&
+                        (accessedMembersByUri[otherUri]?.contains(member) == true)
+                }
+                if (hasSiblingMemberRef) return true
+            }
+
+            return isMemberAccessedRecursiveLocked(
+                originUri = canonOrigin,
+                symbolName = sym,
+                isDefault = ownerIsDefault,
+                memberName = member,
+                visited = HashSet()
+            )
+        }
+    }
+
     fun getFileExports(uri: String?): FileExports? {
         val canon = canonicalize(uri) ?: return null
         synchronized(lock) { return exportsByUri[canon] }
@@ -148,8 +186,70 @@ class CrossFileUsageGraph {
         synchronized(lock) {
             exportsByUri.clear()
             importsByUri.clear()
+            accessedMembersByUri.clear()
             importersByTargetUri.clear()
         }
+    }
+
+    private fun isMemberAccessedRecursiveLocked(
+        originUri: String,
+        symbolName: String,
+        isDefault: Boolean,
+        memberName: String,
+        visited: MutableSet<String>
+    ): Boolean {
+        if (!visited.add(originUri)) return false
+        val importers = importersByTargetUri[originUri] ?: return false
+
+        for (importerUri in importers) {
+            if (importerUri == originUri) continue
+            val imp = importsByUri[importerUri]
+            if (imp != null) {
+                var importsOwner = false
+                for (edge in imp.edges) {
+                    if (edge.resolvedTargetUri != originUri) continue
+                    if (edge.isNamespaceImport ||
+                        (isDefault && edge.isDefaultImport) ||
+                        edge.importedNames.contains(symbolName) ||
+                        (edge.isCommonJsRequire &&
+                            (edge.importedNames.isEmpty() || edge.importedNames.contains(symbolName)))
+                    ) {
+                        importsOwner = true
+                        break
+                    }
+                }
+                if (importsOwner && (accessedMembersByUri[importerUri]?.contains(memberName) == true)) {
+                    return true
+                }
+            }
+
+            val barrelExports = exportsByUri[importerUri]
+            if (barrelExports != null) {
+                for (re in barrelExports.reExports) {
+                    if (re.resolvedTargetUri != originUri) continue
+                    if (re.isWildcard) {
+                        if (isMemberAccessedRecursiveLocked(importerUri, symbolName, isDefault, memberName, visited)) {
+                            return true
+                        }
+                    } else {
+                        for ((exportedAs, originalName) in re.exportedNames) {
+                            val matchesOriginal = if (isDefault) {
+                                originalName == "default" || originalName == symbolName
+                            } else {
+                                originalName == symbolName
+                            }
+                            if (matchesOriginal) {
+                                val nextIsDefault = exportedAs == "default"
+                                if (isMemberAccessedRecursiveLocked(importerUri, exportedAs, nextIsDefault, memberName, visited)) {
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false
     }
 
     private fun isConsumedRecursiveLocked(

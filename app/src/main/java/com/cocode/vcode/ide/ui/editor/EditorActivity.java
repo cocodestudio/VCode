@@ -267,6 +267,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         binding.diagnosticBar.setOnQuickFixClickListener(dialogRouter::triggerQuickFixAtCursor);
         binding.diagnosticBar.setOnJumpToNextProblemListener(dialogRouter::jumpToNextProblem);
         binding.quickSymbolBar.setOnQuickFixCountListener(binding.diagnosticBar::updateCursorQuickFixes);
+        binding.quickSymbolBar.setOnQuickFixActionListener(dialogRouter::applyQuickFixAction);
         binding.btnOverflow.setOnClickListener(v -> dialogRouter.showOverflowMenu());
         binding.tabBar.setOnTabClickListener(viewerCoordinator::switchToTab);
         binding.tabBar.setOnTabCloseListener(index -> {
