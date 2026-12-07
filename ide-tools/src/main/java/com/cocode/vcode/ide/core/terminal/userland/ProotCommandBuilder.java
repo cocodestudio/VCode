@@ -190,8 +190,7 @@ final class ProotCommandBuilder {
                 ? projectName.trim() : "vcode";
         prootEnv.put("VCODE_PROJECT_NAME", resolvedProjectName);
         prootEnv.put("PYTHONUNBUFFERED", "1");
-        prootEnv.put("COLUMNS", "1000");
-        prootEnv.put("PS1", "\u0001\u001B[01;32m\u0002" + resolvedProjectName + ":~\u0001\u001B[00m\u0002$ ");
+        prootEnv.put("PS1", resolvedProjectName + ":~$ ");
         prootEnv.put("ENV", "/etc/profile.d/vcode.sh");
         prootEnv.put("XDG_CACHE_HOME", "/root/.cache");
         prootEnv.put("XDG_CONFIG_HOME", "/root/.config");

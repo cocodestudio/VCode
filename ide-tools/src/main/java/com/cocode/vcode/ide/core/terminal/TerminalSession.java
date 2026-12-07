@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Manages the authentic desktop-grade pseudo-terminal (PTY) session, stream lifecycle,
@@ -36,6 +38,7 @@ public class TerminalSession {
     public interface TerminalSessionListener {
         void onOutput();
         void onProcessTerminated(int exitCode);
+        default void onSessionStarted(boolean running) {}
         default void onCommandExecuted(String command) {}
         default void onCommandFinished(String command, int exitCode) {}
     }
@@ -84,7 +87,10 @@ public class TerminalSession {
     private Runnable modifierResetListener = null;
     private final java.util.List<TerminalSessionListener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private TerminalSessionListener legacyListener = null;
-    private final java.util.concurrent.atomic.AtomicInteger sessionGeneration = new java.util.concurrent.atomic.AtomicInteger(0);
+    private final AtomicInteger sessionGeneration = new AtomicInteger(0);
+    private final AtomicBoolean isStarting = new AtomicBoolean(false);
+    private final AtomicBoolean outputNotifyPending = new AtomicBoolean(false);
+    private volatile boolean destroyRequested = false;
     private volatile boolean isUserlandSession = false;
 
     public void setModifierResetListener(@Nullable Runnable listener) {
@@ -213,14 +219,15 @@ public class TerminalSession {
     }
 
     public void setWindowSize(int cols, int rows) {
-        this.initialCols = cols;
-        this.initialRows = rows;
+        int safeCols = Math.max(20, cols);
+        int safeRows = Math.max(4, rows);
+        this.initialCols = safeCols;
+        this.initialRows = safeRows;
         if (emulator != null) {
-            emulator.resize(cols, rows);
+            emulator.resize(safeCols, safeRows);
         }
         if (ptyProcess != null) {
-            int ptyCols = 1000;
-            ptyProcess.setWindowSize(rows, ptyCols);
+            ptyProcess.setWindowSize(safeRows, safeCols);
         }
     }
 
@@ -234,7 +241,6 @@ public class TerminalSession {
             try (java.io.FileOutputStream fos = new java.io.FileOutputStream(hostScript);
                  java.io.OutputStreamWriter osw = new java.io.OutputStreamWriter(fos, StandardCharsets.UTF_8);
                  java.io.BufferedWriter writer = new java.io.BufferedWriter(osw)) {
-                writer.write("export COLUMNS=1000\n");
                 writer.write("export VCODE_PROJECT_NAME=\"" + projectName.replace("\"", "\\\"") + "\"\n");
                 writer.write("export HOME=\"" + projectRoot.getAbsolutePath() + "\"\n");
                 writer.write("export HISTFILE=\"" + histFile.getAbsolutePath().replace("\"", "\\\"") + "\"\n");
@@ -242,14 +248,20 @@ public class TerminalSession {
                 writer.write("export HISTFILESIZE=1000\n");
                 writer.write("export GIT_DISCOVERY_ACROSS_FILESYSTEM=1\n");
                 writer.write("export GIT_CONFIG_PARAMETERS=\"'safe.directory=*'\"\n\n");
+                writer.write("_vcode_root=\"$(command cd \"$HOME\" 2>/dev/null && pwd -P)\"\n");
+                writer.write("[ -n \"$_vcode_root\" ] || _vcode_root=\"$HOME\"\n\n");
                 writer.write("_vcode_prompt_dir() {\n");
                 writer.write("    pname=\"${VCODE_PROJECT_NAME:-vcode}\"\n");
                 writer.write("    case \"$PWD\" in\n");
-                writer.write("        \"$HOME\")\n");
+                writer.write("        \"$HOME\"|\"$_vcode_root\")\n");
                 writer.write("            printf \"%s:~\" \"$pname\"\n");
                 writer.write("            ;;\n");
                 writer.write("        \"$HOME\"/*)\n");
                 writer.write("            sub=\"${PWD#$HOME/}\"\n");
+                writer.write("            printf \"%s/%s:~\" \"$pname\" \"$sub\"\n");
+                writer.write("            ;;\n");
+                writer.write("        \"$_vcode_root\"/*)\n");
+                writer.write("            sub=\"${PWD#$_vcode_root/}\"\n");
                 writer.write("            printf \"%s/%s:~\" \"$pname\" \"$sub\"\n");
                 writer.write("            ;;\n");
                 writer.write("        *)\n");
@@ -260,28 +272,51 @@ public class TerminalSession {
                 writer.write("_vcode_update_prompt() {\n");
                 writer.write("    if [ -n \"$BASH_VERSION\" ]; then\n");
                 writer.write("        PS1='\\[\\033[01;32m\\]$(_vcode_prompt_dir)\\[\\033[00m\\]$ '\n");
+                writer.write("    elif [ -n \"$KSH_VERSION\" ]; then\n");
+                writer.write("        PS1=$(printf '\\001\\r\\001\\033[01;32m\\001%s\\001\\033[00m\\001$ ' \"$(_vcode_prompt_dir)\")\n");
                 writer.write("    else\n");
-                writer.write("        export COLUMNS=1000\n");
-                writer.write("        PS1='$(printf \"\\001\\033[01;32m\\002$(_vcode_prompt_dir)\\001\\033[00m\\002$ \")'\n");
+                writer.write("        PS1=$(printf '\\\\[\\033[01;32m\\\\]%s\\\\[\\033[00m\\\\]$ ' \"$(_vcode_prompt_dir)\")\n");
                 writer.write("    fi\n");
                 writer.write("    export PS1\n");
                 writer.write("}\n");
                 writer.write("_vcode_update_prompt\n\n");
                 writer.write("cd() {\n");
-                writer.write("    target=\"${1:-$HOME}\"\n");
-                writer.write("    newdir=\"$(builtin cd \"$target\" 2>/dev/null && pwd -P)\"\n");
+                writer.write("    while [ $# -gt 0 ]; do\n");
+                writer.write("        case \"$1\" in\n");
+                writer.write("            -P|-L) shift ;;\n");
+                writer.write("            --) shift; break ;;\n");
+                writer.write("            *) break ;;\n");
+                writer.write("        esac\n");
+                writer.write("    done\n");
+                writer.write("    target=\"${1:-$_vcode_root}\"\n");
+                writer.write("    if [ \"$target\" = \"-\" ]; then\n");
+                writer.write("        if [ -z \"$OLDPWD\" ]; then\n");
+                writer.write("            echo \"cd: OLDPWD not set\" >&2\n");
+                writer.write("            return 1\n");
+                writer.write("        fi\n");
+                writer.write("        target=\"$OLDPWD\"\n");
+                writer.write("    fi\n");
+                writer.write("    if [ ! -e \"$target\" ]; then\n");
+                writer.write("        echo \"cd: $target: No such file or directory\" >&2\n");
+                writer.write("        return 1\n");
+                writer.write("    fi\n");
+                writer.write("    if [ ! -d \"$target\" ]; then\n");
+                writer.write("        echo \"cd: $target: Not a directory\" >&2\n");
+                writer.write("        return 1\n");
+                writer.write("    fi\n");
+                writer.write("    newdir=\"$(command cd -- \"$target\" 2>/dev/null && pwd -P)\"\n");
                 writer.write("    if [ -z \"$newdir\" ]; then\n");
                 writer.write("        echo \"cd: $target: No such file or directory\" >&2\n");
                 writer.write("        return 1\n");
                 writer.write("    fi\n");
                 writer.write("    case \"$newdir\" in\n");
-                writer.write("        \"$HOME\"|\"$HOME\"/*)\n");
-                writer.write("            builtin cd \"$newdir\"\n");
+                writer.write("        \"$_vcode_root\"|\"$_vcode_root\"/*)\n");
+                writer.write("            command cd -- \"$newdir\" || return 1\n");
                 writer.write("            _vcode_update_prompt\n");
                 writer.write("            ;;\n");
                 writer.write("        *)\n");
                 writer.write("            echo \"cd: permission denied: directory navigation is restricted to project workspace\" >&2\n");
-                writer.write("            builtin cd \"$HOME\"\n");
+                writer.write("            command cd -- \"$_vcode_root\" 2>/dev/null\n");
                 writer.write("            _vcode_update_prompt\n");
                 writer.write("            return 1\n");
                 writer.write("            ;;\n");
@@ -320,17 +355,42 @@ public class TerminalSession {
     }
 
     /**
-     * Spawns an authentic POSIX shell process inside a master/slave PTY.
+     * Spawns an authentic POSIX shell process inside a master/slave PTY synchronously.
      */
     public synchronized void start() {
         if (isRunning) return;
+        destroyRequested = false;
+        startInternal();
+    }
 
+    /**
+     * Runs profile setup, PRoot resolution, and PTY spawn on the I/O lane so the Main Thread
+     * never blocks on disk I/O or process creation.
+     */
+    public void startAsync() {
+        if (isRunning || !isStarting.compareAndSet(false, true)) {
+            return;
+        }
+        destroyRequested = false;
+        IdeScheduler.getInstance().runOnIo(() -> {
+            try {
+                startInternal();
+            } finally {
+                isStarting.set(false);
+            }
+        });
+    }
+
+    private void startInternal() {
         try {
+            if (destroyRequested) return;
             if (currentDir == null || !currentDir.exists() || !currentDir.isDirectory()) {
                 currentDir = projectRoot;
             }
-            currentInput.setLength(0);
-            inputCursorPos = 0;
+            synchronized (this) {
+                currentInput.setLength(0);
+                inputCursorPos = 0;
+            }
 
             UserlandBootstrapManager userlandManager = UserlandBootstrapManager.getInstance();
             boolean isUserland = userlandManager.isInstalled();
@@ -359,15 +419,22 @@ public class TerminalSession {
             env.put("PYTHONUNBUFFERED", "1");
             env.put("GIT_DISCOVERY_ACROSS_FILESYSTEM", "1");
             env.put("GIT_CONFIG_PARAMETERS", "'safe.directory=*'");
-            env.put("PS1", "\u0001\u001B[01;32m\u0002" + resolvedProjectName + ":~\u0001\u001B[00m\u0002$ ");
+            env.put("PS1", resolvedProjectName + ":~$ ");
             ensureHostProfile(resolvedProjectName, projectRoot, hostHistFile, env);
 
             PtySessionProcess p = null;
             Process fallbackProc = null;
 
-            int rows = initialRows > 0 ? initialRows : 24;
-            int cols = initialCols > 0 ? initialCols : 80;
+            int rows = initialRows >= 4 ? initialRows : 24;
+            int cols = initialCols >= 20 ? initialCols : 80;
 
+            if (isUserland) {
+                userlandManager.refreshShellProfiles();
+            }
+
+            if (destroyRequested) return;
+
+            boolean userlandActive = false;
             // Option A: Rootless Linux PRoot container execution inside PTY
             if (isUserland && userlandManager.isProotAvailable()) {
                 try {
@@ -393,10 +460,10 @@ public class TerminalSession {
                             currentDir.getAbsolutePath(),
                             envArr,
                             rows,
-                            1000
+                            cols
                     );
                     if (p != null) {
-                        isUserlandSession = true;
+                        userlandActive = true;
                     }
                 } catch (Throwable t) {
                     p = null;
@@ -406,8 +473,8 @@ public class TerminalSession {
             // Option B: Packaged/linker-routed userland shell or native system shell inside PTY
             List<String> hostCmdList = null;
             Map<String, String> hostEnv = null;
-            if (p == null) {
-                isUserlandSession = false;
+            if (p == null && !destroyRequested) {
+                userlandActive = false;
                 if (isUserland) {
                     File prefixDir = userlandManager.getPrefixDir();
                     if (!UserlandBootstrapManager.hasPermissionsStamp(prefixDir)) {
@@ -416,8 +483,6 @@ public class TerminalSession {
                 }
                 hostCmdList = userlandManager.buildHostShellCommand(currentDir);
                 hostEnv = userlandManager.buildExecutionEnvironment(env);
-                hostEnv.put("COLUMNS", "1000");
-                hostEnv.put("LINES", String.valueOf(rows));
 
                 String[] envArr = new String[hostEnv.size()];
                 int idx = 0;
@@ -425,21 +490,23 @@ public class TerminalSession {
                     envArr[idx++] = entry.getKey() + "=" + entry.getValue();
                 }
 
-                // Pass 1000 virtual columns to host mksh to prevent single-line horizontal scrolling and '<' overflow indicator
                 p = PtyTransport.Global.get().createSubprocess(
                         hostCmdList.toArray(new String[0]),
                         currentDir.getAbsolutePath(),
                         envArr,
                         rows,
-                        1000
+                        cols
                 );
             }
 
-            if (p != null) {
-                ptyProcess = p;
-                inputStream = ptyProcess.getInputStream();
-                outputStream = ptyProcess.getOutputStream();
-            } else {
+            if (destroyRequested) {
+                if (p != null) {
+                    try { p.destroy(); } catch (Exception ignored) {}
+                }
+                return;
+            }
+
+            if (p == null) {
                 // Secondary fallback if native PTY fails
                 List<String> fallbackCmd = new ArrayList<>();
                 if (hostCmdList != null && !hostCmdList.isEmpty() && new File(hostCmdList.get(0)).exists()) {
@@ -462,21 +529,47 @@ public class TerminalSession {
                 shPb.redirectErrorStream(true);
                 shPb.environment().putAll(hostEnv != null ? hostEnv : env);
                 fallbackProc = shPb.start();
-                fallbackProcess = fallbackProc;
-                inputStream = fallbackProc.getInputStream();
-                outputStream = fallbackProc.getOutputStream();
             }
 
-            isRunning = true;
-            final int currentGen = sessionGeneration.incrementAndGet();
+            final int currentGen;
+            synchronized (this) {
+                if (destroyRequested) {
+                    if (p != null) {
+                        try { p.destroy(); } catch (Exception ignored) {}
+                    }
+                    if (fallbackProc != null) {
+                        try { fallbackProc.destroyForcibly(); } catch (Exception ignored) {}
+                    }
+                    return;
+                }
+                isUserlandSession = userlandActive;
+                if (p != null) {
+                    ptyProcess = p;
+                    inputStream = ptyProcess.getInputStream();
+                    outputStream = ptyProcess.getOutputStream();
+                    // Re-apply latest viewport dimensions in case onSizeChanged fired while startup was in flight
+                    int latestRows = initialRows >= 4 ? initialRows : 24;
+                    int latestCols = initialCols >= 20 ? initialCols : 80;
+                    if (latestRows != rows || latestCols != cols) {
+                        ptyProcess.setWindowSize(latestRows, latestCols);
+                    }
+                } else {
+                    fallbackProcess = fallbackProc;
+                    inputStream = fallbackProc.getInputStream();
+                    outputStream = fallbackProc.getOutputStream();
+                }
+
+                isRunning = true;
+                currentGen = sessionGeneration.incrementAndGet();
+            }
 
             // Start background stream reader thread on a dedicated daemon thread
-            Thread readerThread = com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.newDaemonThread(
+            Thread readerThread = IdeScheduler.newDaemonThread(
                     "vcode-terminal-reader", () -> readProcessOutput(currentGen));
             readerThread.start();
 
             // Wait for exit on a dedicated daemon thread
-            Thread exitThread = com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler.newDaemonThread(
+            Thread exitThread = IdeScheduler.newDaemonThread(
                     "vcode-terminal-exit", () -> waitForExit(currentGen));
             exitThread.start();
 
@@ -490,10 +583,12 @@ public class TerminalSession {
                 }
             }
 
+            notifySessionStarted(true);
             notifyOutput();
         } catch (Exception e) {
             isRunning = false;
             emulator.appendOutput("\r\n\033[31mFailed to start terminal: " + e.getMessage() + "\033[0m\r\n");
+            notifySessionStarted(false);
             notifyOutput();
         }
     }
@@ -718,9 +813,20 @@ public class TerminalSession {
     }
 
     private void notifyOutput() {
+        if (outputNotifyPending.compareAndSet(false, true)) {
+            IdeScheduler.getInstance().runOnUi(() -> {
+                outputNotifyPending.set(false);
+                for (TerminalSessionListener l : listeners) {
+                    l.onOutput();
+                }
+            });
+        }
+    }
+
+    private void notifySessionStarted(boolean running) {
         IdeScheduler.getInstance().runOnUi(() -> {
             for (TerminalSessionListener l : listeners) {
-                l.onOutput();
+                l.onSessionStarted(running);
             }
         });
     }
@@ -789,7 +895,7 @@ public class TerminalSession {
                 }
                 if (!line.isEmpty()) {
                     TerminalSecurityPolicy.ValidationResult securityResult =
-                            TerminalSecurityPolicy.validateCommand(line, projectRoot, currentDir);
+                            TerminalSecurityPolicy.validateCommand(line, projectRoot, currentDir, isUserlandSession);
                     if (!securityResult.isAllowed()) {
                         emulator.appendOutput("\r\n" + securityResult.getErrorMessage() + "\r\n");
                         notifyOutput();
@@ -980,11 +1086,15 @@ public class TerminalSession {
                     currentInput.setLength(0);
                     inputCursorPos = 0;
                     lastExecutedCommand = null;
-                    if (ptyProcess != null) {
-                        ptyProcess.sendSignal(2); // SIGINT
+                    try {
+                        outputStream.write(new byte[]{ 0x03 });
+                        outputStream.flush();
+                    } catch (Exception writeErr) {
+                        if (ptyProcess != null) {
+                            ptyProcess.sendSignal(2); // SIGINT fallback
+                        }
+                        throw writeErr;
                     }
-                    outputStream.write(new byte[]{ 0x03 });
-                    outputStream.flush();
                     break;
                 case SPECIAL_KEY_CTRL_D:
                     outputStream.write(new byte[]{ 0x04 });
@@ -994,11 +1104,15 @@ public class TerminalSession {
                     currentInput.setLength(0);
                     inputCursorPos = 0;
                     lastExecutedCommand = null;
-                    if (ptyProcess != null) {
-                        ptyProcess.sendSignal(20); // SIGTSTP
+                    try {
+                        outputStream.write(new byte[]{ 0x1A });
+                        outputStream.flush();
+                    } catch (Exception writeErr) {
+                        if (ptyProcess != null) {
+                            ptyProcess.sendSignal(20); // SIGTSTP fallback
+                        }
+                        throw writeErr;
                     }
-                    outputStream.write(new byte[]{ 0x1A });
-                    outputStream.flush();
                     break;
                 case SPECIAL_KEY_CTRL_L:
                     currentInput.setLength(0);
@@ -1027,7 +1141,7 @@ public class TerminalSession {
 
         // Validate command security
         TerminalSecurityPolicy.ValidationResult securityResult =
-                TerminalSecurityPolicy.validateCommand(cmd, projectRoot, currentDir);
+                TerminalSecurityPolicy.validateCommand(cmd, projectRoot, currentDir, isUserlandSession);
         if (!securityResult.isAllowed()) {
             emulator.appendOutput(securityResult.getErrorMessage() + "\r\n");
             notifyOutput();
@@ -1172,41 +1286,57 @@ public class TerminalSession {
             initialBuffer = null;
             emulator.clear();
         }
-        start();
+        startAsync();
     }
 
-    public synchronized void destroy() {
-        sessionGeneration.incrementAndGet();
-        isRunning = false;
-        try {
-            if (ptyProcess != null) {
-                ptyProcess.destroy();
-                ptyProcess = null;
-            }
-        } catch (Exception ignored) {
+    public void destroy() {
+        final PtySessionProcess ptyToDestroy;
+        final Process fallbackToDestroy;
+        final InputStream inToClose;
+        final OutputStream outToClose;
+        synchronized (this) {
+            destroyRequested = true;
+            sessionGeneration.incrementAndGet();
+            isRunning = false;
+            ptyToDestroy = ptyProcess;
+            ptyProcess = null;
+            fallbackToDestroy = fallbackProcess;
+            fallbackProcess = null;
+            inToClose = inputStream;
+            inputStream = null;
+            outToClose = outputStream;
+            outputStream = null;
         }
-        try {
-            if (fallbackProcess != null) {
-                fallbackProcess.destroy();
-                fallbackProcess.destroyForcibly();
-                fallbackProcess = null;
-            }
-        } catch (Exception ignored) {
+        if (ptyToDestroy == null && fallbackToDestroy == null && inToClose == null && outToClose == null) {
+            return;
         }
-        try {
-            if (inputStream != null) {
-                inputStream.close();
-                inputStream = null;
+        IdeScheduler.getInstance().runOnIo(() -> {
+            try {
+                if (ptyToDestroy != null) {
+                    ptyToDestroy.destroy();
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
-        }
-        try {
-            if (outputStream != null) {
-                outputStream.close();
-                outputStream = null;
+            try {
+                if (fallbackToDestroy != null) {
+                    fallbackToDestroy.destroy();
+                    fallbackToDestroy.destroyForcibly();
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
-        }
+            try {
+                if (inToClose != null) {
+                    inToClose.close();
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                if (outToClose != null) {
+                    outToClose.close();
+                }
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     private boolean isUserlandCommand(@NonNull String cmd) {

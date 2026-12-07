@@ -151,14 +151,14 @@ public class TerminalView extends View {
         }
         if (charWidth > 0 && width > 0) {
             float horizontalPadding = getPaddingLeft() + getPaddingRight() + 24f;
-            int cols = (int) ((width - horizontalPadding) / charWidth);
+            int cols = (int) Math.floor((width - horizontalPadding) / charWidth);
             float verticalPadding = getPaddingTop() + getPaddingBottom() + 16f;
-            int rows = (lineHeight > 0 && height > 0) ? (int) ((height - verticalPadding) / lineHeight) : 24;
-            if (cols < 10) cols = TerminalEmulator.DEFAULT_COLUMNS;
-            if (rows < 2) rows = 24;
+            int rows = (lineHeight > 0 && height > 0)
+                    ? (int) Math.floor((height - verticalPadding) / lineHeight)
+                    : 24;
+            if (cols < 20) cols = 20;
+            if (rows < 4) rows = 4;
             if (session != null) {
-                session.getEmulator().setColumns(cols);
-                session.getEmulator().setRows(rows);
                 session.setWindowSize(cols, rows);
             }
         }
@@ -258,9 +258,22 @@ public class TerminalView extends View {
         testPaint.setTextSize(13 * context.getResources().getDisplayMetrics().scaledDensity);
         float charW = testPaint.measureText("M");
         if (charW <= 0) return TerminalEmulator.DEFAULT_COLUMNS;
-        float padding = 48f;
-        int cols = (int) ((screenWidth - padding) / charW);
+        float padding = 32f;
+        int cols = (int) Math.floor((screenWidth - padding) / charW);
         return Math.max(20, cols);
+    }
+
+    public static int calculateRowsForDisplay(Context context) {
+        if (context == null) return TerminalEmulator.DEFAULT_ROWS;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        Paint testPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        testPaint.setTypeface(FontManager.getInstance().getCodeFont(context));
+        testPaint.setTextSize(13 * context.getResources().getDisplayMetrics().scaledDensity);
+        Paint.FontMetrics fm = testPaint.getFontMetrics();
+        float lh = fm.bottom - fm.top + 2;
+        if (lh <= 0) return TerminalEmulator.DEFAULT_ROWS;
+        int rows = (int) Math.floor((screenHeight - 28f) / lh);
+        return Math.max(4, rows);
     }
 
     private int getMaxScrollX() {
@@ -314,9 +327,8 @@ public class TerminalView extends View {
 
         if (session == null) return;
 
-        TerminalBuffer buffer = session.getBuffer();
         TerminalEmulator emulator = session.getEmulator();
-        if (buffer == null || emulator == null) return;
+        if (emulator == null) return;
 
         int maxScrollY = getMaxScrollY();
         if (getScrollY() > maxScrollY) {
@@ -325,29 +337,18 @@ public class TerminalView extends View {
 
         int scrollY = getScrollY();
         int viewHeight = getHeight();
-        int firstVisibleLine;
-        int lastVisibleLine;
-        int cursorRow;
-        int cursorCol;
-        TerminalLine.LineSnapshot[] visibleSnapshots;
+        int firstVisibleLine = Math.max(0, (int) (scrollY / lineHeight));
+        int lastVisibleLineEstimate = Math.max(firstVisibleLine, (int) ((scrollY + viewHeight) / lineHeight) + 1);
+        int maxVisibleRows = lastVisibleLineEstimate - firstVisibleLine + 1;
 
-        // Atomically snapshot visible buffer lines under the buffer lock to eliminate race
-        // conditions with daemon output streaming without holding locks across drawing calls
-        synchronized (buffer) {
-            int lineCount = buffer.getLineCount();
-            if (lineCount == 0) return;
+        TerminalEmulator.RenderSnapshot renderSnapshot = emulator.createRenderSnapshot(firstVisibleLine, maxVisibleRows);
+        if (renderSnapshot.totalLines == 0 || renderSnapshot.lines.length == 0) return;
 
-            firstVisibleLine = Math.max(0, (int) (scrollY / lineHeight));
-            lastVisibleLine = Math.min(lineCount - 1, (int) ((scrollY + viewHeight) / lineHeight) + 1);
-
-            int count = lastVisibleLine - firstVisibleLine + 1;
-            visibleSnapshots = new TerminalLine.LineSnapshot[count];
-            for (int i = 0; i < count; i++) {
-                visibleSnapshots[i] = buffer.getLine(firstVisibleLine + i).getSnapshot();
-            }
-            cursorRow = emulator.getCursorRow();
-            cursorCol = emulator.getCursorCol();
-        }
+        firstVisibleLine = renderSnapshot.firstVisibleRow;
+        int cursorRow = renderSnapshot.cursorRow;
+        int cursorCol = renderSnapshot.cursorCol;
+        boolean cursorVisible = renderSnapshot.cursorVisible;
+        TerminalLine.LineSnapshot[] visibleSnapshots = renderSnapshot.lines;
 
         float paddingLeft = getPaddingLeft() + 12f;
         float y = (firstVisibleLine * lineHeight) + fontAscent;
@@ -411,8 +412,8 @@ public class TerminalView extends View {
                 }
             }
 
-            // Draw cursor on active line
-            if (lineIndex == cursorRow) {
+            // Draw cursor on active line when DECTCEM cursor visibility is enabled
+            if (lineIndex == cursorRow && cursorVisible) {
                 float cursorX = paddingLeft + (cursorCol * charWidth);
                 float cursorYTop = y - fontAscent + 2;
                 cursorPaint.setAlpha(isFocused() ? 255 : 120);
@@ -593,7 +594,7 @@ public class TerminalView extends View {
                         if ("\n".equals(str) || "\r\n".equals(str)) {
                             session.sendSpecialKey(TerminalSession.SPECIAL_KEY_ENTER);
                         } else {
-                            session.handleInput(str);
+                            session.handleInput(str.replace("\r\n", "\r").replace("\n", "\r"));
                         }
                         editable.clear();
                     } else if (text != null && text.length() > 0) {
@@ -601,7 +602,7 @@ public class TerminalView extends View {
                         if ("\n".equals(str) || "\r\n".equals(str)) {
                             session.sendSpecialKey(TerminalSession.SPECIAL_KEY_ENTER);
                         } else {
-                            session.handleInput(str);
+                            session.handleInput(str.replace("\r\n", "\r").replace("\n", "\r"));
                         }
                     }
                 }
@@ -610,11 +611,23 @@ public class TerminalView extends View {
 
             @Override
             public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                if (session != null && beforeLength > 0 && afterLength == 0) {
+                    for (int i = 0; i < beforeLength; i++) {
+                        session.sendSpecialKey(TerminalSession.SPECIAL_KEY_BACKSPACE);
+                    }
+                    return true;
+                }
                 return super.deleteSurroundingText(beforeLength, afterLength);
             }
 
             @Override
             public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+                if (session != null && beforeLength > 0 && afterLength == 0) {
+                    for (int i = 0; i < beforeLength; i++) {
+                        session.sendSpecialKey(TerminalSession.SPECIAL_KEY_BACKSPACE);
+                    }
+                    return true;
+                }
                 return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength);
             }
 

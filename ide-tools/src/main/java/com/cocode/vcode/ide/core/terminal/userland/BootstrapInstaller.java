@@ -231,6 +231,15 @@ final class BootstrapInstaller {
         }
     }
 
+    void refreshShellProfiles(@NonNull UserlandEnvironment env) {
+        File prefixDir = env.getPrefixDir();
+        File etcDir = env.getEtcDir();
+        if (!etcDir.exists()) etcDir.mkdirs();
+        File homeDir = env.getHomeDir();
+        if (!homeDir.exists()) homeDir.mkdirs();
+        writeShellProfiles(prefixDir, etcDir, homeDir);
+    }
+
     private void writeShellProfiles(@NonNull File prefixDir,
                                     @NonNull File etcDir,
                                     @NonNull File homeDir) {
@@ -256,27 +265,53 @@ final class BootstrapInstaller {
             writer.write("export PIP_CACHE_DIR=\"/root/.cache/pip\"\n");
             writer.write("export GIT_DISCOVERY_ACROSS_FILESYSTEM=1\n");
             writer.write("export GIT_CONFIG_PARAMETERS=\"'safe.directory=*'\"\n\n");
+            writer.write("_vcode_root=\"$(command cd \"$HOME\" 2>/dev/null && pwd -P)\"\n");
+            writer.write("[ -n \"$_vcode_root\" ] || _vcode_root=\"$HOME\"\n\n");
             writer.write("_vcode_prompt_dir() {\n");
             writer.write("    pname=\"${VCODE_PROJECT_NAME:-vcode}\"\n");
             writer.write("    case \"$PWD\" in\n");
-            writer.write("        \"$HOME\") printf \"%s:~\" \"$pname\" ;;\n");
+            writer.write("        \"$HOME\"|\"$_vcode_root\") printf \"%s:~\" \"$pname\" ;;\n");
             writer.write("        \"$HOME\"/*) printf \"%s/%s:~\" \"$pname\" \"${PWD#$HOME/}\" ;;\n");
+            writer.write("        \"$_vcode_root\"/*) printf \"%s/%s:~\" \"$pname\" \"${PWD#$_vcode_root/}\" ;;\n");
             writer.write("        *) printf \"%s:%s\" \"$pname\" \"$PWD\" ;;\n");
             writer.write("    esac\n}\n\n");
             writer.write("_vcode_update_prompt() {\n");
             writer.write("    if [ -n \"$BASH_VERSION\" ]; then\n");
             writer.write("        PS1='\\[\\033[01;32m\\]$(_vcode_prompt_dir)\\[\\033[00m\\]$ '\n");
+            writer.write("    elif [ -n \"$KSH_VERSION\" ]; then\n");
+            writer.write("        PS1=$(printf '\\001\\r\\001\\033[01;32m\\001%s\\001\\033[00m\\001$ ' \"$(_vcode_prompt_dir)\")\n");
             writer.write("    else\n");
-            writer.write("        export COLUMNS=1000\n");
-            writer.write("        PS1='$(printf \"\\001\\033[01;32m\\002$(_vcode_prompt_dir)\\001\\033[00m\\002$ \")'\n");
+            writer.write("        PS1=$(printf '\\\\[\\033[01;32m\\\\]%s\\\\[\\033[00m\\\\]$ ' \"$(_vcode_prompt_dir)\")\n");
             writer.write("    fi\n    export PS1\n}\n_vcode_update_prompt\n\n");
             writer.write("cd() {\n");
-            writer.write("    target=\"${1:-$HOME}\"\n");
-            writer.write("    newdir=\"$(builtin cd \"$target\" 2>/dev/null && pwd -P)\"\n");
+            writer.write("    while [ $# -gt 0 ]; do\n");
+            writer.write("        case \"$1\" in\n");
+            writer.write("            -P|-L) shift ;;\n");
+            writer.write("            --) shift; break ;;\n");
+            writer.write("            *) break ;;\n");
+            writer.write("        esac\n");
+            writer.write("    done\n");
+            writer.write("    target=\"${1:-$_vcode_root}\"\n");
+            writer.write("    if [ \"$target\" = \"-\" ]; then\n");
+            writer.write("        if [ -z \"$OLDPWD\" ]; then\n");
+            writer.write("            echo \"cd: OLDPWD not set\" >&2\n");
+            writer.write("            return 1\n");
+            writer.write("        fi\n");
+            writer.write("        target=\"$OLDPWD\"\n");
+            writer.write("    fi\n");
+            writer.write("    if [ ! -e \"$target\" ]; then\n");
+            writer.write("        echo \"cd: $target: No such file or directory\" >&2\n");
+            writer.write("        return 1\n");
+            writer.write("    fi\n");
+            writer.write("    if [ ! -d \"$target\" ]; then\n");
+            writer.write("        echo \"cd: $target: Not a directory\" >&2\n");
+            writer.write("        return 1\n");
+            writer.write("    fi\n");
+            writer.write("    newdir=\"$(command cd -- \"$target\" 2>/dev/null && pwd -P)\"\n");
             writer.write("    if [ -z \"$newdir\" ]; then echo \"cd: $target: No such file or directory\" >&2; return 1; fi\n");
             writer.write("    case \"$newdir\" in\n");
-            writer.write("        \"$HOME\"|\"$HOME\"/*) builtin cd \"$newdir\"; _vcode_update_prompt ;;\n");
-            writer.write("        *) echo \"cd: permission denied: directory navigation is restricted to project workspace\" >&2; builtin cd \"$HOME\"; _vcode_update_prompt; return 1 ;;\n");
+            writer.write("        \"$_vcode_root\"|\"$_vcode_root\"/*) command cd -- \"$newdir\" || return 1; _vcode_update_prompt ;;\n");
+            writer.write("        *) echo \"cd: permission denied: directory navigation is restricted to project workspace\" >&2; command cd -- \"$_vcode_root\" 2>/dev/null; _vcode_update_prompt; return 1 ;;\n");
             writer.write("    esac\n}\n\n");
             writer.write("alias python='python3 2>/dev/null || python'\n");
             writer.write("alias pip='pip3 2>/dev/null || pip'\n");

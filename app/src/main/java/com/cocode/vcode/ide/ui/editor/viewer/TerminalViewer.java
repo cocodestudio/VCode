@@ -120,7 +120,8 @@ public class TerminalViewer implements IFileViewer {
         if (session == null && projectRoot != null) {
             session = new TerminalSession(context, projectRoot);
             int initialCols = TerminalView.calculateColumnsForDisplay(context);
-            session.getEmulator().setColumns(initialCols);
+            int initialRows = TerminalView.calculateRowsForDisplay(context);
+            session.setWindowSize(initialCols, initialRows);
             session.setModifierResetListener(() -> {
                 if (binding != null) {
                     binding.terminalKeyBar.consumeCtrl();
@@ -131,8 +132,13 @@ public class TerminalViewer implements IFileViewer {
             session.addListener(new TerminalSession.TerminalSessionListener() {
                 @Override
                 public void onOutput() {
+                    // TerminalView handles scrollToBottom + invalidate via its own session listener
+                }
+
+                @Override
+                public void onSessionStarted(boolean running) {
                     if (binding != null) {
-                        binding.terminalView.invalidate();
+                        updateStatusIndicator(running);
                     }
                 }
 
@@ -159,7 +165,7 @@ public class TerminalViewer implements IFileViewer {
                     }
                 }
             });
-            session.start();
+            session.startAsync();
         }
 
         if (session != null && binding != null) {

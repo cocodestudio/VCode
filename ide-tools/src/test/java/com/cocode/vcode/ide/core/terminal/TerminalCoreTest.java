@@ -506,8 +506,8 @@ public class TerminalCoreTest {
         emulator.appendOutput("Long text line here\r\033[KShort\n");
         assertEquals("Short", buffer.getLine(0).getText());
 
-        // \033[2K clears entire line
-        emulator.appendOutput("Another text line\033[2KCleared\n");
+        // \033[2K clears entire line without moving cursor; \r returns to column 0
+        emulator.appendOutput("Another text line\033[2K\rCleared\n");
         assertEquals("Cleared", buffer.getLine(1).getText());
     }
 
@@ -891,9 +891,9 @@ public class TerminalCoreTest {
         emulator.appendOutput("\033[6D\033[1K"); // Move cursor to col 5 (' ') and clear to cursor
         assertEquals("      World", buffer.getLine(0).getText());
 
-        // Mode 2: clear entire line
+        // Mode 2: clear entire line (cursor stays at current col per ECMA-48; \r homes to col 0)
         emulator.clear();
-        emulator.appendOutput("Pending Text\033[2KReplaced");
+        emulator.appendOutput("Pending Text\033[2K\rReplaced");
         assertEquals("Replaced", buffer.getLine(0).getText());
     }
 

@@ -2,6 +2,9 @@ package com.cocode.vcode.ide.core.terminal;
 
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * High-performance state-machine parser for terminal data and ANSI escape sequences.
  * Handles text streaming, carriage returns, newlines, and SGR color formatting.
@@ -83,12 +86,15 @@ public class TerminalEmulator {
     }
 
     private volatile CprListener cprListener = null;
+    private List<String> pendingCprReplies = null;
 
     public static final int DEFAULT_COLUMNS = 80;
     public static final int DEFAULT_ROWS = 24;
     private volatile int columns = DEFAULT_COLUMNS;
     private volatile int rows = DEFAULT_ROWS;
     private boolean wrapPending = false;
+    private boolean pendingCrRewind = false;
+    private volatile boolean cursorVisible = true;
 
     public TerminalEmulator(@NonNull TerminalBuffer buffer) {
         this.buffer = buffer;
@@ -123,11 +129,83 @@ public class TerminalEmulator {
         return rows;
     }
 
+    public static final class RenderSnapshot {
+        public final int totalLines;
+        public final int firstVisibleRow;
+        @NonNull
+        public final TerminalLine.LineSnapshot[] lines;
+        public final int cursorRow;
+        public final int cursorCol;
+        public final boolean cursorVisible;
+        public final int columns;
+        public final int rows;
+
+        public RenderSnapshot(int totalLines,
+                              int firstVisibleRow,
+                              @NonNull TerminalLine.LineSnapshot[] lines,
+                              int cursorRow,
+                              int cursorCol,
+                              boolean cursorVisible,
+                              int columns,
+                              int rows) {
+            this.totalLines = totalLines;
+            this.firstVisibleRow = firstVisibleRow;
+            this.lines = lines;
+            this.cursorRow = cursorRow;
+            this.cursorCol = cursorCol;
+            this.cursorVisible = cursorVisible;
+            this.columns = columns;
+            this.rows = rows;
+        }
+    }
+
+    /**
+     * Captures a consistent frame snapshot under the strict lock order
+     * TerminalEmulator -> active TerminalBuffer -> TerminalLine so UI drawing
+     * never acquires locks in reverse order against appendOutput.
+     */
+    @NonNull
+    public synchronized RenderSnapshot createRenderSnapshot(int firstVisibleRow, int maxVisibleRows) {
+        TerminalBuffer active = getActiveBuffer();
+        synchronized (active) {
+            int lineCount = active.getLineCount();
+            if (lineCount <= 0) {
+                return new RenderSnapshot(0, 0, new TerminalLine.LineSnapshot[0],
+                        cursorRow, cursorCol, cursorVisible, columns, rows);
+            }
+            int safeFirst = Math.max(0, Math.min(firstVisibleRow, lineCount - 1));
+            int safeMax = Math.max(1, maxVisibleRows);
+            int last = Math.min(lineCount - 1, safeFirst + safeMax - 1);
+            int count = last - safeFirst + 1;
+            TerminalLine.LineSnapshot[] snapshots = new TerminalLine.LineSnapshot[count];
+            for (int i = 0; i < count; i++) {
+                snapshots[i] = active.getLine(safeFirst + i).getSnapshot();
+            }
+            return new RenderSnapshot(lineCount, safeFirst, snapshots,
+                    cursorRow, cursorCol, cursorVisible, columns, rows);
+        }
+    }
+
     public synchronized void resize(int columns, int rows) {
-        synchronized (buffer) {
+        TerminalBuffer active = getActiveBuffer();
+        synchronized (active) {
             setColumns(columns);
             setRows(rows);
+            int maxCol = this.columns > 0 ? this.columns - 1 : MAX_CURSOR_COL;
+            if (cursorCol > maxCol) {
+                cursorCol = maxCol;
+            }
+            int lineCount = active.getLineCount();
+            if (cursorRow >= lineCount) {
+                cursorRow = Math.max(0, lineCount - 1);
+            }
+            wrapPending = false;
+            pendingCrRewind = false;
         }
+    }
+
+    public boolean isCursorVisible() {
+        return cursorVisible;
     }
 
     public void setDarkTheme(boolean darkTheme) {
@@ -189,13 +267,28 @@ public class TerminalEmulator {
         return 49;
     }
 
-    public synchronized void appendOutput(String text) {
+    public void appendOutput(String text) {
         if (text == null || text.isEmpty()) return;
 
-        synchronized (buffer) {
-            for (int i = 0; i < text.length(); i++) {
-                char c = text.charAt(i);
-                processChar(c);
+        List<String> cprToSend = null;
+        synchronized (this) {
+            TerminalBuffer active = getActiveBuffer();
+            synchronized (active) {
+                for (int i = 0; i < text.length(); i++) {
+                    char c = text.charAt(i);
+                    processChar(c);
+                }
+            }
+            if (pendingCprReplies != null && !pendingCprReplies.isEmpty()) {
+                cprToSend = pendingCprReplies;
+                pendingCprReplies = null;
+            }
+        }
+        // Dispatch CPR replies after releasing all emulator/buffer locks to avoid lock-order inversion
+        CprListener listener = cprListener;
+        if (cprToSend != null && listener != null) {
+            for (int i = 0; i < cprToSend.size(); i++) {
+                listener.onCursorPositionReport(cprToSend.get(i));
             }
         }
     }
@@ -320,10 +413,14 @@ public class TerminalEmulator {
         } else if (c == '\r') {
             cursorCol = 0;
             wrapPending = false;
+            pendingCrRewind = !isAlternateBuffer && cursorRow > 0
+                    && getActiveBuffer().getLine(cursorRow - 1).isWrapped();
         } else if (c == '\n') {
+            pendingCrRewind = false;
             advanceLine();
             wrapPending = false;
         } else if (c == '\b') {
+            pendingCrRewind = false;
             if (wrapPending) {
                 wrapPending = false;
             } else if (cursorCol > 0) {
@@ -348,6 +445,10 @@ public class TerminalEmulator {
                 }
             }
         } else if (c == '\t') {
+            if (pendingCrRewind) {
+                rewindWrappedContinuation();
+                pendingCrRewind = false;
+            }
             int spaces = 4 - (cursorCol % 4);
             for (int i = 0; i < spaces; i++) {
                 if (wrapPending) {
@@ -363,6 +464,10 @@ public class TerminalEmulator {
                 }
             }
         } else if (c >= 32) {
+            if (pendingCrRewind) {
+                rewindWrappedContinuation();
+                pendingCrRewind = false;
+            }
             if (wrapPending) {
                 getActiveLine().setWrapped(true);
                 advanceLine();
@@ -381,15 +486,24 @@ public class TerminalEmulator {
     public static final int MAX_CSI_BUFFER = 64;
 
     private void handleCsiChar(char c) {
-        if ((c >= '0' && c <= '9') || c == ';' || c == '?' || c == ' ') {
+        // Accept ECMA-48 parameter bytes (0x30..0x3F) and intermediate bytes (0x20..0x2F)
+        if (c >= 0x20 && c <= 0x3F) {
             if (csiBuffer.length() < MAX_CSI_BUFFER) {
                 csiBuffer.append(c);
             } else {
                 state = STATE_CSI_IGNORE;
                 csiBuffer.setLength(0);
             }
-        } else {
+        } else if (c >= 0x40 && c <= 0x7E) {
             executeCsi(c, csiBuffer.toString());
+            state = STATE_NORMAL;
+            csiBuffer.setLength(0);
+        } else if (c == '\033') {
+            state = STATE_ESCAPE;
+            csiBuffer.setLength(0);
+        } else if (c == '\r' || c == '\n' || c == '\b' || c == '\t') {
+            handleNormalChar(c);
+        } else {
             state = STATE_NORMAL;
             csiBuffer.setLength(0);
         }
@@ -445,19 +559,28 @@ public class TerminalEmulator {
                 cursorRow = 0;
             }
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'K') {
             // Clear line
             if ("".equals(params) || "0".equals(params)) {
+                if (pendingCrRewind) {
+                    rewindWrappedContinuation();
+                    pendingCrRewind = false;
+                }
                 getActiveLine().clearFrom(cursorCol);
                 if (columns > 0 && getActiveLine().length() < columns) {
                     getActiveLine().setWrapped(false);
                 }
             } else if ("1".equals(params)) {
+                pendingCrRewind = false;
                 getActiveLine().clearTo(cursorCol + 1);
             } else if ("2".equals(params)) {
+                if (pendingCrRewind) {
+                    rewindWrappedContinuation();
+                    pendingCrRewind = false;
+                }
                 getActiveLine().clear();
                 getActiveLine().setWrapped(false);
-                cursorCol = 0;
             }
             wrapPending = false;
         } else if (command == 'A') {
@@ -465,12 +588,14 @@ public class TerminalEmulator {
             int count = parseCount(params);
             cursorRow = Math.max(0, cursorRow - count);
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'B') {
             // Cursor Down
             int count = parseCount(params);
             cursorRow = Math.min(Math.max(0, getActiveBuffer().getLineCount() - 1), cursorRow + count);
             cursorRow = Math.min(cursorRow, getActiveBuffer().getMaxLines() - 1);
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'C') {
             // Cursor Forward
             int count = parseCount(params);
@@ -481,6 +606,7 @@ public class TerminalEmulator {
                 cursorCol = Math.min(cursorCol + count, MAX_CURSOR_COL);
             }
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'D') {
             // Cursor Backward
             int count = parseCount(params);
@@ -499,6 +625,7 @@ public class TerminalEmulator {
                 }
             }
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'E') {
             // Cursor Next Line (CNL: moves cursor to beginning of line n lines down)
             int count = parseCount(params);
@@ -507,16 +634,23 @@ public class TerminalEmulator {
             getActiveBuffer().ensureLineCapacity(cursorRow);
             cursorCol = 0;
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'F') {
             // Cursor Previous Line (CPL: moves cursor to beginning of line n lines up)
             int count = parseCount(params);
             cursorRow = Math.max(0, cursorRow - count);
             cursorCol = 0;
             wrapPending = false;
-        } else if (command == 'G') {
-            // Cursor Horizontal Absolute (column n, 1-indexed)
+            pendingCrRewind = false;
+        } else if (command == 'G' || command == '`') {
+            // CHA / HPA: Cursor Horizontal Absolute (column n, 1-indexed)
             int col = parseCount(params);
-            cursorCol = Math.max(0, col - 1);
+            if (pendingCrRewind && col <= 1) {
+                rewindWrappedContinuation();
+            }
+            pendingCrRewind = false;
+            int maxCol = columns > 0 ? columns - 1 : MAX_CURSOR_COL;
+            cursorCol = Math.max(0, Math.min(col - 1, maxCol));
             wrapPending = false;
         } else if (command == 'H' || command == 'f') {
             // Cursor Position (CUP: row;col, 1-indexed)
@@ -536,6 +670,7 @@ public class TerminalEmulator {
             }
             getActiveBuffer().ensureLineCapacity(cursorRow);
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'n' && "6".equals(params)) {
             // CPR: Cursor Position Report (\033[6n)
             int screenBase = isAlternateBuffer ? 0 : Math.max(0, getActiveBuffer().getLineCount() - rows);
@@ -543,7 +678,10 @@ public class TerminalEmulator {
             int reportCol = Math.max(1, cursorCol + 1);
             String response = "\033[" + reportRow + ";" + reportCol + "R";
             if (cprListener != null) {
-                cprListener.onCursorPositionReport(response);
+                if (pendingCprReplies == null) {
+                    pendingCprReplies = new ArrayList<>(1);
+                }
+                pendingCprReplies.add(response);
             }
         } else if (command == 's') {
             // Save cursor position (ANSI SCP)
@@ -555,6 +693,7 @@ public class TerminalEmulator {
             cursorCol = Math.min(savedCursorCol, MAX_CURSOR_COL);
             getActiveBuffer().ensureLineCapacity(cursorRow);
             wrapPending = false;
+            pendingCrRewind = false;
         } else if (command == 'X') {
             // Erase Character (ECH)
             int count = parseCount(params);
@@ -569,20 +708,26 @@ public class TerminalEmulator {
             for (int i = 0; i < count && cursorCol < line.length(); i++) {
                 line.deleteCharAt(cursorCol);
             }
+        } else if (command == 'h' && "?25".equals(params)) {
+            cursorVisible = true;
+        } else if (command == 'l' && "?25".equals(params)) {
+            cursorVisible = false;
         } else if (command == 'h' && ("?1049".equals(params) || "?47".equals(params))) {
             // Switch to alternate screen buffer
             if (!isAlternateBuffer) {
                 isAlternateBuffer = true;
                 savedCol = cursorCol;
                 savedRow = cursorRow;
-                if (alternateBuffer == null) {
-                    alternateBuffer = new TerminalBuffer(200);
+                int altRows = Math.max(24, rows);
+                if (alternateBuffer == null || alternateBuffer.getMaxLines() < altRows) {
+                    alternateBuffer = new TerminalBuffer(altRows);
                 } else {
                     alternateBuffer.clear();
                 }
                 cursorCol = 0;
                 cursorRow = 0;
                 wrapPending = false;
+                pendingCrRewind = false;
             }
         } else if (command == 'l' && ("?1049".equals(params) || "?47".equals(params))) {
             // Switch back to primary screen buffer
@@ -591,6 +736,7 @@ public class TerminalEmulator {
                 cursorCol = savedCol;
                 cursorRow = Math.min(savedRow, Math.max(0, buffer.getLineCount() - 1));
                 wrapPending = false;
+                pendingCrRewind = false;
             }
         }
     }
@@ -670,10 +816,13 @@ public class TerminalEmulator {
     }
 
     public synchronized void resetCursor() {
-        synchronized (buffer) {
+        TerminalBuffer active = getActiveBuffer();
+        synchronized (active) {
             cursorCol = 0;
-            cursorRow = Math.max(0, getActiveBuffer().getLineCount() - 1);
+            cursorRow = Math.max(0, active.getLineCount() - 1);
             wrapPending = false;
+            pendingCrRewind = false;
+            cursorVisible = true;
             state = STATE_NORMAL;
             csiBuffer.setLength(0);
             oscBuffer.setLength(0);
@@ -682,11 +831,14 @@ public class TerminalEmulator {
     }
 
     public synchronized void clear() {
-        synchronized (buffer) {
-            getActiveBuffer().clear();
+        TerminalBuffer active = getActiveBuffer();
+        synchronized (active) {
+            active.clear();
             cursorCol = 0;
             cursorRow = 0;
             wrapPending = false;
+            pendingCrRewind = false;
+            cursorVisible = true;
             state = STATE_NORMAL;
             csiBuffer.setLength(0);
             oscBuffer.setLength(0);

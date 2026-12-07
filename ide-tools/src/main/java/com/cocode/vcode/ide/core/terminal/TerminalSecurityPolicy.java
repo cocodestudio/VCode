@@ -243,6 +243,16 @@ public final class TerminalSecurityPolicy {
             @NonNull File projectRoot,
             @NonNull File currentDir
     ) {
+        return validateCommand(commandLine, projectRoot, currentDir, false);
+    }
+
+    @NonNull
+    public static ValidationResult validateCommand(
+            @Nullable String commandLine,
+            @NonNull File projectRoot,
+            @NonNull File currentDir,
+            boolean isUserlandProot
+    ) {
         if (commandLine == null || commandLine.trim().isEmpty()) {
             return ValidationResult.allow();
         }
@@ -254,7 +264,7 @@ public final class TerminalSecurityPolicy {
         // Validate command substitutions: $(cmd), `cmd`, <(cmd), >(cmd)
         List<String> substitutions = extractCommandSubstitutions(commandLine);
         for (String sub : substitutions) {
-            ValidationResult subResult = validateCommand(sub, projectRoot, currentDir);
+            ValidationResult subResult = validateCommand(sub, projectRoot, currentDir, isUserlandProot);
             if (!subResult.isAllowed()) {
                 return subResult;
             }
@@ -262,7 +272,7 @@ public final class TerminalSecurityPolicy {
 
         List<String> subCommands = splitCompoundCommands(commandLine);
         for (String subCommand : subCommands) {
-            ValidationResult result = validateSingleCommand(subCommand, projectRoot, currentDir);
+            ValidationResult result = validateSingleCommand(subCommand, projectRoot, currentDir, isUserlandProot);
             if (!result.isAllowed()) {
                 return result;
             }
@@ -306,7 +316,8 @@ public final class TerminalSecurityPolicy {
     private static ValidationResult validateSingleCommand(
             String cmdString,
             File projectRoot,
-            File currentDir
+            File currentDir,
+            boolean isUserlandProot
     ) {
         String trimmed = cmdString.trim();
         if (trimmed.isEmpty()) {
@@ -434,7 +445,7 @@ public final class TerminalSecurityPolicy {
 
         // cd inspection
         if ("cd".equals(baseCmd)) {
-            return validateCdCommand(tokens, cmdIndex, projectRoot, currentDir);
+            return validateCdCommand(tokens, cmdIndex, projectRoot, currentDir, isUserlandProot);
         }
 
         // Delete commands inspection (rm, rmdir, unlink, shred, etc.)
@@ -504,14 +515,35 @@ public final class TerminalSecurityPolicy {
             List<String> tokens,
             int cmdIndex,
             File projectRoot,
-            File currentDir
+            File currentDir,
+            boolean isUserlandProot
     ) {
-        String target = cmdIndex + 1 < tokens.size() ? tokens.get(cmdIndex + 1) : "";
-        if (target.isEmpty() || "~".equals(target)) {
+        int argIdx = cmdIndex + 1;
+        while (argIdx < tokens.size()) {
+            String opt = tokens.get(argIdx);
+            if ("-P".equals(opt) || "-L".equals(opt)) {
+                argIdx++;
+            } else if ("--".equals(opt)) {
+                argIdx++;
+                break;
+            } else {
+                break;
+            }
+        }
+        String target = argIdx < tokens.size() ? unquote(tokens.get(argIdx)) : "";
+        if (target.isEmpty() || "~".equals(target) || "-".equals(target)) {
             return ValidationResult.allow();
         }
 
-        File targetFile = resolveFile(target, projectRoot, currentDir);
+        File targetFile;
+        if (isUserlandProot && ("/workspace".equals(target) || target.startsWith("/workspace/"))) {
+            String relative = "/workspace".equals(target) ? "" : target.substring("/workspace/".length());
+            targetFile = relative.isEmpty()
+                    ? projectRoot
+                    : new File(projectRoot, relative.replace('/', File.separatorChar));
+        } else {
+            targetFile = resolveFile(target, projectRoot, currentDir);
+        }
         if (isVCodePath(targetFile, projectRoot)) {
             return ValidationResult.deny("cd: permission denied: .vcode directory is restricted");
         }

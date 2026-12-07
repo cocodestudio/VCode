@@ -140,6 +140,14 @@ public final class UserlandBootstrapManager {
         ensureBaseEnvironment();
     }
 
+    /**
+     * Rewrites shell profile hooks so existing userland installs receive updated
+     * prompt and workspace navigation wrappers without reinstalling the bootstrap.
+     */
+    public void refreshShellProfiles() {
+        installer.refreshShellProfiles(environment());
+    }
+
     public static boolean hasPermissionsStamp(@NonNull File prefixDir) {
         return getInstance().executionGate.hasPermissionsStamp(prefixDir);
     }
