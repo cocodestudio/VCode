@@ -87,6 +87,7 @@ public final class SettingsJsonSerializer {
         JSONObject git = new JSONObject();
         git.put("defaultBranch", s.gitDefaultBranch != null ? s.gitDefaultBranch : "main");
         git.put("confirmHardReset", s.gitConfirmHardReset);
+        git.put("showFileTreeStatus", s.gitShowFileTreeStatus);
         git.put("authorName", s.gitAuthorName != null ? s.gitAuthorName : "");
         git.put("authorEmail", s.gitAuthorEmail != null ? s.gitAuthorEmail : "");
         root.put("git", git);
@@ -95,7 +96,8 @@ public final class SettingsJsonSerializer {
         JSONObject general = new JSONObject();
         general.put("openPreviewInApp", s.openPreviewInApp);
         general.put("autoSave", s.autoSave);
-        general.put("desktopTerminalEnabled", s.desktopTerminalEnabled);
+        general.put("autoSaveDelay", clampAutoSaveDelay(s.autoSaveDelay));
+        general.put("confirmOnTabClose", s.confirmOnTabClose);
         root.put("general", general);
 
         // Formatter settings
@@ -152,10 +154,8 @@ public final class SettingsJsonSerializer {
                     s.rainbowBrackets = ed.optBoolean("rainbowBrackets", s.rainbowBrackets);
                 if (ed.has("bracketHighlighting")) {
                     s.bracketHighlighting = ed.optBoolean("bracketHighlighting", s.bracketHighlighting);
-                    s.matchBrackets = s.bracketHighlighting;
                 } else if (ed.has("matchBrackets")) {
                     s.bracketHighlighting = ed.optBoolean("matchBrackets", s.bracketHighlighting);
-                    s.matchBrackets = s.bracketHighlighting;
                 }
                 if (ed.has("enableDiagnostics"))
                     s.enableDiagnostics = ed.optBoolean("enableDiagnostics", s.enableDiagnostics);
@@ -196,6 +196,8 @@ public final class SettingsJsonSerializer {
                     s.gitDefaultBranch = git.optString("defaultBranch", s.gitDefaultBranch);
                 if (git.has("confirmHardReset"))
                     s.gitConfirmHardReset = git.optBoolean("confirmHardReset", s.gitConfirmHardReset);
+                if (git.has("showFileTreeStatus"))
+                    s.gitShowFileTreeStatus = git.optBoolean("showFileTreeStatus", s.gitShowFileTreeStatus);
                 if (git.has("authorName"))
                     s.gitAuthorName = git.optString("authorName", s.gitAuthorName);
                 if (git.has("authorEmail"))
@@ -210,8 +212,10 @@ public final class SettingsJsonSerializer {
                 if (gen.has("openPreviewInApp"))
                     s.openPreviewInApp = gen.optBoolean("openPreviewInApp", s.openPreviewInApp);
                 if (gen.has("autoSave")) s.autoSave = gen.optBoolean("autoSave", s.autoSave);
-                if (gen.has("desktopTerminalEnabled"))
-                    s.desktopTerminalEnabled = gen.optBoolean("desktopTerminalEnabled", s.desktopTerminalEnabled);
+                if (gen.has("autoSaveDelay"))
+                    s.autoSaveDelay = clampAutoSaveDelay(gen.optInt("autoSaveDelay", s.autoSaveDelay));
+                if (gen.has("confirmOnTabClose"))
+                    s.confirmOnTabClose = gen.optBoolean("confirmOnTabClose", s.confirmOnTabClose);
             }
         }
 
@@ -289,10 +293,8 @@ public final class SettingsJsonSerializer {
             s.rainbowBrackets = root.optBoolean("editor.rainbowBrackets", s.rainbowBrackets);
         if (root.has("editor.bracketHighlighting")) {
             s.bracketHighlighting = root.optBoolean("editor.bracketHighlighting", s.bracketHighlighting);
-            s.matchBrackets = s.bracketHighlighting;
         } else if (root.has("editor.matchBrackets")) {
             s.bracketHighlighting = root.optBoolean("editor.matchBrackets", s.bracketHighlighting);
-            s.matchBrackets = s.bracketHighlighting;
         }
         if (root.has("editor.enableDiagnostics"))
             s.enableDiagnostics = root.optBoolean("editor.enableDiagnostics", s.enableDiagnostics);
@@ -322,6 +324,8 @@ public final class SettingsJsonSerializer {
             s.gitDefaultBranch = root.optString("git.defaultBranch", s.gitDefaultBranch);
         if (root.has("git.confirmHardReset"))
             s.gitConfirmHardReset = root.optBoolean("git.confirmHardReset", s.gitConfirmHardReset);
+        if (root.has("git.showFileTreeStatus"))
+            s.gitShowFileTreeStatus = root.optBoolean("git.showFileTreeStatus", s.gitShowFileTreeStatus);
         if (root.has("git.authorName"))
             s.gitAuthorName = root.optString("git.authorName", s.gitAuthorName);
         if (root.has("git.authorEmail"))
@@ -331,16 +335,20 @@ public final class SettingsJsonSerializer {
             s.openPreviewInApp = root.optBoolean("general.openPreviewInApp", s.openPreviewInApp);
         if (root.has("general.autoSave"))
             s.autoSave = root.optBoolean("general.autoSave", s.autoSave);
-        if (root.has("general.desktopTerminalEnabled"))
-            s.desktopTerminalEnabled = root.optBoolean("general.desktopTerminalEnabled", s.desktopTerminalEnabled);
-        if (root.has("desktopTerminalEnabled"))
-            s.desktopTerminalEnabled = root.optBoolean("desktopTerminalEnabled", s.desktopTerminalEnabled);
+        if (root.has("general.autoSaveDelay"))
+            s.autoSaveDelay = clampAutoSaveDelay(root.optInt("general.autoSaveDelay", s.autoSaveDelay));
+        if (root.has("general.confirmOnTabClose"))
+            s.confirmOnTabClose = root.optBoolean("general.confirmOnTabClose", s.confirmOnTabClose);
 
         if (!s.enableDiagnostics) {
             s.showSquigglyLines = false;
         }
 
         return s;
+    }
+
+    private static int clampAutoSaveDelay(int delaySeconds) {
+        return Math.max(1, Math.min(30, delaySeconds));
     }
 
     private static void parseTheme(String themeStr, AppSettings s) {

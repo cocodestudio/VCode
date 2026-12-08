@@ -235,23 +235,9 @@ public class SettingsViewModel extends ViewModel {
         AppSettings current = settingsLiveData.getValue();
         if (current != null) {
             current.bracketHighlighting = value;
-            current.matchBrackets = value;
             saveSettings(current);
         }
     }
-
-    /**
-     * Toggles rootless desktop terminal environment.
-     */
-    public void updateDesktopTerminalEnabled(boolean value) {
-        AppSettings current = settingsLiveData.getValue();
-        if (current != null) {
-            current.desktopTerminalEnabled = value;
-            saveSettings(current);
-        }
-    }
-
-
 
     /**
      * Updates the global application theme (Light, Dark, or System).
@@ -316,6 +302,61 @@ public class SettingsViewModel extends ViewModel {
         AppSettings current = settingsLiveData.getValue();
         if (current != null) {
             current.autoSave = value;
+            saveSettings(current);
+        }
+    }
+
+    /**
+     * Updates the auto-save debounce interval in seconds (clamped to 1..30s).
+     */
+    public void updateAutoSaveDelay(int seconds) {
+        AppSettings current = settingsLiveData.getValue();
+        if (current != null) {
+            current.autoSaveDelay = Math.max(1, Math.min(30, seconds));
+            saveSettings(current);
+        }
+    }
+
+    /**
+     * Toggles whether Git status badges appear in the file tree.
+     */
+    public void updateGitShowFileTreeStatus(boolean value) {
+        AppSettings current = settingsLiveData.getValue();
+        if (current != null) {
+            current.gitShowFileTreeStatus = value;
+            saveSettings(current);
+        }
+    }
+
+    /**
+     * Toggles confirmation before closing tabs with unsaved changes.
+     */
+    public void updateConfirmOnTabClose(boolean value) {
+        AppSettings current = settingsLiveData.getValue();
+        if (current != null) {
+            current.confirmOnTabClose = value;
+            saveSettings(current);
+        }
+    }
+
+    /**
+     * Updates editor/formatter indentation width (clamped to 1..16 spaces).
+     */
+    public void updateTabSize(int size) {
+        AppSettings current = settingsLiveData.getValue();
+        if (current != null) {
+            current.tabSize = Math.max(1, Math.min(16, size));
+            saveSettings(current);
+        }
+    }
+
+    /**
+     * Toggles inserting spaces vs. tab characters on indentation.
+     */
+    public void updateInsertSpaces(boolean value) {
+        AppSettings current = settingsLiveData.getValue();
+        if (current != null) {
+            current.insertSpaces = value;
             saveSettings(current);
         }
     }

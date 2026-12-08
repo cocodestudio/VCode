@@ -245,13 +245,10 @@ public class SettingsService {
         s.autoCloseHtmlTags = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_HTML_TAGS, s.autoCloseHtmlTags);
         s.autoCloseQuotes = prefs.getBoolean(PreferenceKeys.AUTO_CLOSE_QUOTES, s.autoCloseQuotes);
         s.wordWrap = prefs.getBoolean(PreferenceKeys.WORD_WRAP, s.wordWrap);
-        s.highlightCurrentLine = prefs.getBoolean(PreferenceKeys.HIGHLIGHT_CURRENT_LINE, s.highlightCurrentLine);
         s.autoIndent = prefs.getBoolean(PreferenceKeys.AUTO_INDENT, s.autoIndent);
-        s.matchBrackets = prefs.getBoolean(PreferenceKeys.MATCH_BRACKETS, s.matchBrackets);
         s.rainbowBrackets = prefs.getBoolean(PreferenceKeys.RAINBOW_BRACKETS, s.rainbowBrackets);
         s.bracketHighlighting = prefs.getBoolean(PreferenceKeys.BRACKET_HIGHLIGHTING,
                 prefs.getBoolean(PreferenceKeys.MATCH_BRACKETS, s.bracketHighlighting));
-        s.matchBrackets = s.bracketHighlighting;
         s.enableDiagnostics = prefs.getBoolean(PreferenceKeys.ENABLE_DIAGNOSTICS, s.enableDiagnostics);
         s.showSquigglyLines = prefs.getBoolean(PreferenceKeys.SHOW_SQUIGGLY_LINES, s.showSquigglyLines);
         if (!s.enableDiagnostics) s.showSquigglyLines = false;
@@ -300,9 +297,13 @@ public class SettingsService {
         s.formatSingleAttributePerLine = prefs.getBoolean(
                 PreferenceKeys.FORMAT_SINGLE_ATTRIBUTE_PER_LINE, s.formatSingleAttributePerLine);
 
+        String storeAuthorName = null;
+        String storeAuthorEmail = null;
         if (channel.authorStore != null) {
-            s.gitAuthorName = channel.authorStore.getAuthorName();
-            s.gitAuthorEmail = channel.authorStore.getAuthorEmail();
+            storeAuthorName = channel.authorStore.getAuthorName();
+            storeAuthorEmail = channel.authorStore.getAuthorEmail();
+            s.gitAuthorName = storeAuthorName;
+            s.gitAuthorEmail = storeAuthorEmail;
         }
         if (s.gitAuthorName == null || s.gitAuthorName.isEmpty()) {
             s.gitAuthorName = prefs.getString(PreferenceKeys.GIT_AUTHOR_NAME, "");
@@ -312,11 +313,8 @@ public class SettingsService {
         }
 
         s.gitDefaultBranch = prefs.getString(PreferenceKeys.GIT_DEFAULT_BRANCH, s.gitDefaultBranch);
-        s.gitAutoFetch = prefs.getBoolean(PreferenceKeys.GIT_AUTO_FETCH, s.gitAutoFetch);
-        s.gitConfirmPush = prefs.getBoolean(PreferenceKeys.GIT_CONFIRM_PUSH, s.gitConfirmPush);
         s.gitConfirmHardReset = prefs.getBoolean(PreferenceKeys.GIT_CONFIRM_HARD_RESET, s.gitConfirmHardReset);
         s.gitShowFileTreeStatus = prefs.getBoolean(PreferenceKeys.GIT_SHOW_FILE_STATUS, s.gitShowFileTreeStatus);
-        s.gitDefaultRemote = prefs.getString(PreferenceKeys.GIT_DEFAULT_REMOTE, s.gitDefaultRemote);
 
         String themeStr = prefs.getString(PreferenceKeys.THEME, s.theme.name());
         try {
@@ -326,11 +324,9 @@ public class SettingsService {
         }
 
         s.openPreviewInApp = prefs.getBoolean(PreferenceKeys.OPEN_PREVIEW_IN_APP, s.openPreviewInApp);
-        s.autoRefreshPreview = prefs.getBoolean(PreferenceKeys.AUTO_REFRESH_PREVIEW, s.autoRefreshPreview);
         s.autoSave = prefs.getBoolean(PreferenceKeys.AUTO_SAVE, s.autoSave);
-        s.autoSaveDelay = prefs.getInt(PreferenceKeys.AUTO_SAVE_INTERVAL, s.autoSaveDelay);
+        s.autoSaveDelay = Math.max(1, Math.min(30, prefs.getInt(PreferenceKeys.AUTO_SAVE_INTERVAL, s.autoSaveDelay)));
         s.confirmOnTabClose = prefs.getBoolean(PreferenceKeys.CONFIRM_ON_TAB_CLOSE, s.confirmOnTabClose);
-        s.confirmOnProjectDelete = prefs.getBoolean(PreferenceKeys.CONFIRM_ON_PROJECT_DEL, s.confirmOnProjectDelete);
 
         if (extFile != null) {
             if (extFile.exists() && extFile.length() > 0) {
@@ -338,6 +334,14 @@ public class SettingsService {
                         SettingsJsonSerializer.readAndValidateFromFile(extFile, s);
                 if (result.isValid && result.settings != null) {
                     s = result.settings;
+                    // AuthorProfileStore is the source of truth when non-empty so direct Git commits/dialogs
+                    // aren't overwritten by a stale settings.json snapshot.
+                    if (storeAuthorName != null && !storeAuthorName.isEmpty()) {
+                        s.gitAuthorName = storeAuthorName;
+                    }
+                    if (storeAuthorEmail != null && !storeAuthorEmail.isEmpty()) {
+                        s.gitAuthorEmail = storeAuthorEmail;
+                    }
                 }
             } else {
                 try {
@@ -524,6 +528,8 @@ public class SettingsService {
             overrides.put("formatOnSave", s.formatOnSave);
             overrides.put("autoCloseBrackets", s.autoCloseBrackets);
             overrides.put("autoCloseHtmlTags", s.autoCloseHtmlTags);
+            overrides.put("fontSize", s.fontSize);
+            overrides.put("wordWrap", s.wordWrap);
         } catch (JSONException ignored) {
         }
         saveProjectSettings(projectDir, overrides);
@@ -723,9 +729,7 @@ public class SettingsService {
             ed.putBoolean(PreferenceKeys.AUTO_CLOSE_HTML_TAGS, s.autoCloseHtmlTags);
             ed.putBoolean(PreferenceKeys.AUTO_CLOSE_QUOTES, s.autoCloseQuotes);
             ed.putBoolean(PreferenceKeys.WORD_WRAP, s.wordWrap);
-            ed.putBoolean(PreferenceKeys.HIGHLIGHT_CURRENT_LINE, s.highlightCurrentLine);
             ed.putBoolean(PreferenceKeys.AUTO_INDENT, s.autoIndent);
-            ed.putBoolean(PreferenceKeys.MATCH_BRACKETS, s.bracketHighlighting);
             ed.putBoolean(PreferenceKeys.RAINBOW_BRACKETS, s.rainbowBrackets);
             ed.putBoolean(PreferenceKeys.BRACKET_HIGHLIGHTING, s.bracketHighlighting);
             if (!s.enableDiagnostics) s.showSquigglyLines = false;
@@ -759,21 +763,14 @@ public class SettingsService {
             ed.putString(PreferenceKeys.FORMAT_END_OF_LINE, s.formatEndOfLine.name());
             ed.putString(PreferenceKeys.FORMAT_EMBEDDED_LANGUAGE_FORMATTING, s.formatEmbeddedLanguageFormatting.name());
             ed.putBoolean(PreferenceKeys.FORMAT_SINGLE_ATTRIBUTE_PER_LINE, s.formatSingleAttributePerLine);
-            ed.putString(PreferenceKeys.GIT_AUTHOR_NAME, s.gitAuthorName != null ? s.gitAuthorName : "");
-            ed.putString(PreferenceKeys.GIT_AUTHOR_EMAIL, s.gitAuthorEmail != null ? s.gitAuthorEmail : "");
             ed.putString(PreferenceKeys.GIT_DEFAULT_BRANCH, s.gitDefaultBranch != null ? s.gitDefaultBranch : "main");
-            ed.putBoolean(PreferenceKeys.GIT_AUTO_FETCH, s.gitAutoFetch);
-            ed.putBoolean(PreferenceKeys.GIT_CONFIRM_PUSH, s.gitConfirmPush);
             ed.putBoolean(PreferenceKeys.GIT_CONFIRM_HARD_RESET, s.gitConfirmHardReset);
             ed.putBoolean(PreferenceKeys.GIT_SHOW_FILE_STATUS, s.gitShowFileTreeStatus);
-            ed.putString(PreferenceKeys.GIT_DEFAULT_REMOTE, s.gitDefaultRemote != null ? s.gitDefaultRemote : "origin");
             ed.putString(PreferenceKeys.THEME, s.theme != null ? s.theme.name() : AppSettings.Theme.SYSTEM.name());
             ed.putBoolean(PreferenceKeys.OPEN_PREVIEW_IN_APP, s.openPreviewInApp);
-            ed.putBoolean(PreferenceKeys.AUTO_REFRESH_PREVIEW, s.autoRefreshPreview);
             ed.putBoolean(PreferenceKeys.AUTO_SAVE, s.autoSave);
-            ed.putInt(PreferenceKeys.AUTO_SAVE_INTERVAL, s.autoSaveDelay);
+            ed.putInt(PreferenceKeys.AUTO_SAVE_INTERVAL, Math.max(1, Math.min(30, s.autoSaveDelay)));
             ed.putBoolean(PreferenceKeys.CONFIRM_ON_TAB_CLOSE, s.confirmOnTabClose);
-            ed.putBoolean(PreferenceKeys.CONFIRM_ON_PROJECT_DEL, s.confirmOnProjectDelete);
             ed.apply();
         }
         if (authorStore != null) {

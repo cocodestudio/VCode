@@ -1,0 +1,276 @@
+package com.cocode.vcode.ide.ui.settings
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.view.OneShotPreDrawListener
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.ViewModelProvider
+import com.cocode.vcode.ide.R
+import com.cocode.vcode.ide.data.model.AppSettings
+import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer
+import com.cocode.vcode.ide.editor.ui.R as EditorUiR
+import com.cocode.vcode.ide.ui.editor.EditorActivity
+import com.cocode.vcode.ide.ui.settings.components.SettingsNavigationRow
+import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
+import com.cocode.vcode.ide.ui.settings.components.SettingsSection
+import com.cocode.vcode.ide.ui.sheets.settings.SettingsOptionsBottomSheet
+import com.cocode.vcode.ide.utils.FileUtils
+import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Top-level settings hub displaying grouped category cards and JSON import/export actions.
+ */
+class SettingsHomeFragment : Fragment() {
+
+    private lateinit var viewModel: SettingsViewModel
+    private val settingsState = mutableStateOf(AppSettings())
+
+    private val pickSettingsFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            handleImportSettings(uri)
+        }
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        postponeEnterTransition(300, TimeUnit.MILLISECONDS)
+        viewModel = ViewModelProvider(requireActivity())[SettingsViewModel::class.java]
+        viewModel.settingsLiveData.value?.let { settingsState.value = AppSettings(it) }
+
+        return ComposeView(requireContext()).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                val current = settingsState.value
+                val darkTheme = when (current.theme) {
+                    AppSettings.Theme.DARK -> true
+                    AppSettings.Theme.LIGHT -> false
+                    else -> isSystemInDarkTheme()
+                }
+                VCodeTheme(darkTheme = darkTheme) {
+                    val colors = VCodeTheme.colors
+                    SettingsScreenScaffold(
+                        title = stringResource(R.string.settings),
+                        onNavigateBack = { requireActivity().finish() },
+                        actions = {
+                            IconButton(
+                                onClick = { showSettingsOptionsMenu() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
+                                    contentDescription = stringResource(R.string.vcode_settings_menu),
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    ) {
+                        SettingsSection(title = stringResource(R.string.vcode_settings_section_workspace)) {
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_editor),
+                                description = stringResource(R.string.vcode_settings_category_editor_desc),
+                                iconRes = EditorUiR.drawable.ic_code,
+                                onClick = { navigateTo(EditorSettingsFragment.newInstance()) }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_appearance),
+                                description = stringResource(R.string.vcode_settings_category_appearance_desc),
+                                iconRes = R.drawable.ic_wand_magic,
+                                onClick = { navigateTo(AppearanceSettingsFragment.newInstance()) }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_keyboard),
+                                description = stringResource(R.string.vcode_settings_category_keyboard_desc),
+                                iconRes = R.drawable.ic_keyboard,
+                                onClick = { navigateTo(KeyboardSettingsFragment.newInstance()) }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_templates),
+                                description = stringResource(R.string.vcode_settings_category_templates_desc),
+                                iconRes = EditorUiR.drawable.ic_file_lines,
+                                onClick = { navigateTo(TemplatesSettingsFragment.newInstance()) }
+                            )
+                        }
+
+                        SettingsSection(title = stringResource(R.string.vcode_settings_section_integrations)) {
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_git),
+                                description = stringResource(R.string.vcode_settings_category_git_desc),
+                                iconRes = EditorUiR.drawable.ic_git,
+                                onClick = { navigateTo(GitSettingsFragment.newInstance()) }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_general),
+                                description = stringResource(R.string.vcode_settings_category_general_desc),
+                                iconRes = EditorUiR.drawable.ic_gear,
+                                onClick = { navigateTo(GeneralSettingsFragment.newInstance()) }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_category_extensions),
+                                description = stringResource(R.string.vcode_settings_category_extensions_desc),
+                                iconRes = R.drawable.ic_box,
+                                onClick = { navigateTo(ExtensionSettingsFragment.newInstance()) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        OneShotPreDrawListener.add(view) { startPostponedEnterTransition() }
+        viewModel.settingsLiveData.observe(viewLifecycleOwner) { updated ->
+            if (updated != null) {
+                settingsState.value = AppSettings(updated)
+            }
+        }
+    }
+
+    private fun showSettingsOptionsMenu() {
+        val sheet = SettingsOptionsBottomSheet.newInstance(
+            object : SettingsOptionsBottomSheet.SettingsOptionListener {
+                override fun onImportSettings() {
+                    pickSettingsFileLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                }
+
+                override fun onExportSettings() {
+                    handleExportSettings()
+                }
+
+                override fun onEditSettingsInEditor() {
+                    openSettingsInEditor()
+                }
+            }
+        )
+        sheet.show(childFragmentManager, "SettingsOptionsBottomSheet")
+    }
+
+    private fun handleImportSettings(uri: Uri) {
+        viewModel.importSettings(uri) { result ->
+            if (!isAdded) return@importSettings
+            if (result.isValid && result.settings != null) {
+                when (result.settings.theme) {
+                    AppSettings.Theme.LIGHT ->
+                        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+                    AppSettings.Theme.DARK ->
+                        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+                    else ->
+                        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                }
+                Toast.makeText(
+                    requireContext(),
+                    R.string.vcode_settings_import_success,
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                showImportErrorDialog(result.errorMessage)
+            }
+        }
+    }
+
+    private fun showImportErrorDialog(errorMessage: String?) {
+        if (!isAdded) return
+        val message = errorMessage?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.vcode_settings_import_error_msg)
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.vcode_settings_import_error_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun handleExportSettings() {
+        viewModel.exportSettings(object : SettingsViewModel.ExportCallback {
+            override fun onSuccess(exportedFile: File) {
+                if (!isAdded) return
+                val message = getString(R.string.vcode_settings_export_success, exportedFile.absolutePath)
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            }
+
+            override fun onError(error: Exception?) {
+                if (!isAdded) return
+                val detail = error?.localizedMessage ?: "Unknown error"
+                Toast.makeText(
+                    requireContext(),
+                    getString(R.string.vcode_settings_export_error, detail),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
+    }
+
+    private fun openSettingsInEditor() {
+        val projectsDir = FileUtils.getProjectsDirectory()
+        if (!projectsDir.exists()) {
+            projectsDir.mkdirs()
+        }
+        val settingsFile = SettingsJsonSerializer.getProjectsExportFile()
+        if (!settingsFile.exists()) {
+            viewModel.exportSettings(object : SettingsViewModel.ExportCallback {
+                override fun onSuccess(exportedFile: File) {
+                    launchEditorWithFile(projectsDir, exportedFile)
+                }
+
+                override fun onError(error: Exception?) {
+                    if (!isAdded) return
+                    val detail = error?.localizedMessage ?: "Unknown error"
+                    Toast.makeText(
+                        requireContext(),
+                        getString(R.string.vcode_settings_export_error, detail),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            })
+            return
+        }
+        launchEditorWithFile(projectsDir, settingsFile)
+    }
+
+    private fun launchEditorWithFile(projectsDir: File, file: File) {
+        if (!isAdded) return
+        val intent = Intent(requireContext(), EditorActivity::class.java).apply {
+            putExtra(EditorActivity.EXTRA_PROJECT_PATH, projectsDir.absolutePath)
+            putExtra(EditorActivity.EXTRA_PROJECT_NAME, "VCodeProjects")
+            putExtra(EditorActivity.EXTRA_OPEN_FILE_PATH, file.absolutePath)
+        }
+        startActivity(intent)
+    }
+
+    private fun navigateTo(fragment: Fragment) {
+        (activity as? SettingsActivity)?.navigateToCategory(fragment)
+    }
+
+    companion object {
+        @JvmStatic
+        fun newInstance(): SettingsHomeFragment = SettingsHomeFragment()
+    }
+}

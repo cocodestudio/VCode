@@ -13,6 +13,8 @@ import androidx.preference.PreferenceManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.event.WorkspaceEventManager;
+import com.cocode.vcode.ide.data.model.AppSettings;
+import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
 import com.cocode.vcode.ide.git.core.GitWorkspaceSyncHelper;
@@ -247,6 +249,11 @@ public class GitViewModel extends AndroidViewModel {
      */
     public void saveLocalAuthor(String name, String email) {
         credentialStore.saveLocalAuthor(getApplication(), name, email);
+        SettingsRepository settingsRepo = new SettingsRepository(getApplication());
+        AppSettings current = settingsRepo.loadSettings();
+        current.gitAuthorName = name != null ? name.trim() : "";
+        current.gitAuthorEmail = email != null ? email.trim() : "";
+        settingsRepo.saveSettings(current);
         syncAuthorConfig();
     }
 

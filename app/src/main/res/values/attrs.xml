@@ -10,7 +10,6 @@
         </attr>
         <attr name="vcode_cet_fontSize" format="dimension"/>
         <attr name="vcode_cet_showLineNumbers" format="boolean"/>
-        <attr name="vcode_cet_highlightCurrentLine" format="boolean"/>
         <attr name="vcode_cet_autoCloseBrackets" format="boolean"/>
         <attr name="vcode_cet_autoCloseHtmlTags" format="boolean"/>
         <attr name="vcode_cet_tabSize" format="integer"/>

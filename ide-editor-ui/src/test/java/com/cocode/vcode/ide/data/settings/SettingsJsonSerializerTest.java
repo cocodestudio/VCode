@@ -78,20 +78,22 @@ public class SettingsJsonSerializerTest {
         assertEquals("Appearance must have 1 field", 1, appearance.length());
         assertEquals("DARK", appearance.getString("theme"));
 
-        // Git: 4 fields
+        // Git: 5 fields
         JSONObject git = root.getJSONObject("git");
-        assertEquals("Git must have 4 fields", 4, git.length());
+        assertEquals("Git must have 5 fields", 5, git.length());
         assertEquals("main", git.getString("defaultBranch"));
         assertTrue(git.getBoolean("confirmHardReset"));
+        assertTrue(git.getBoolean("showFileTreeStatus"));
         assertEquals("Dev User", git.getString("authorName"));
         assertEquals("dev@example.com", git.getString("authorEmail"));
 
-        // General: 3 fields
+        // General: 4 fields
         JSONObject general = root.getJSONObject("general");
-        assertEquals("General must have 3 fields", 3, general.length());
+        assertEquals("General must have 4 fields", 4, general.length());
         assertTrue(general.getBoolean("openPreviewInApp"));
         assertFalse(general.getBoolean("autoSave"));
-        assertFalse(general.getBoolean("desktopTerminalEnabled"));
+        assertEquals(2, general.getInt("autoSaveDelay"));
+        assertTrue(general.getBoolean("confirmOnTabClose"));
     }
 
     @Test
@@ -127,7 +129,6 @@ public class SettingsJsonSerializerTest {
         assertFalse(result.settings.wordWrap);
         assertFalse(result.settings.rainbowBrackets);
         assertFalse(result.settings.bracketHighlighting);
-        assertFalse(result.settings.matchBrackets);
         assertFalse(result.settings.enableDiagnostics);
         assertFalse(result.settings.showSquigglyLines);
         assertFalse(result.settings.deleteMatchingPairs);
@@ -160,7 +161,6 @@ public class SettingsJsonSerializerTest {
         assertEquals(22, result.settings.fontSize);
         assertFalse(result.settings.rainbowBrackets);
         assertFalse(result.settings.bracketHighlighting);
-        assertFalse(result.settings.matchBrackets);
         assertFalse(result.settings.enableDiagnostics);
         assertFalse(result.settings.showSquigglyLines);
         assertFalse(result.settings.deleteMatchingPairs);
@@ -181,7 +181,6 @@ public class SettingsJsonSerializerTest {
                 SettingsJsonSerializer.validateAndParse(hierarchical, new AppSettings());
         assertTrue(result1.isValid);
         assertFalse(result1.settings.bracketHighlighting);
-        assertFalse(result1.settings.matchBrackets);
 
         String flat = "{\n" +
                 "  \"editor.matchBrackets\": false\n" +
@@ -190,7 +189,6 @@ public class SettingsJsonSerializerTest {
                 SettingsJsonSerializer.validateAndParse(flat, new AppSettings());
         assertTrue(result2.isValid);
         assertFalse(result2.settings.bracketHighlighting);
-        assertFalse(result2.settings.matchBrackets);
     }
 
     @Test

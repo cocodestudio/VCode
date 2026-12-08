@@ -36,9 +36,7 @@ public class AppSettings {
     public boolean autoCloseHtmlTags = true;
     public boolean autoCloseQuotes = true;
     public boolean wordWrap = false;
-    public boolean highlightCurrentLine = true;
     public boolean autoIndent = true;
-    public boolean matchBrackets = true;
     public boolean rainbowBrackets = true;
     public boolean bracketHighlighting = true;
     public boolean enableDiagnostics = true;
@@ -85,29 +83,21 @@ public class AppSettings {
     public String gitAuthorName = "";
     public String gitAuthorEmail = "";
     public String gitDefaultBranch = "main";
-    public boolean gitAutoFetch = false;
-    public boolean gitConfirmPush = true;
     public boolean gitConfirmHardReset = true;
     public boolean gitShowFileTreeStatus = true;
-    public String gitDefaultRemote = "origin";
 
     // Appearance Settings
     public Theme theme = Theme.SYSTEM;
 
     // Live Preview Preferences
     public boolean openPreviewInApp = true;
-    public boolean autoRefreshPreview = false;
 
     // Auto-Save Settings
     public boolean autoSave = false;
     public int autoSaveDelay = 2; // seconds
 
-    // Desktop Terminal & Rootless Userland
-    public boolean desktopTerminalEnabled = false;
-
     // Safety and Confirmation Dialogs
     public boolean confirmOnTabClose = true;
-    public boolean confirmOnProjectDelete = true;
 
     public AppSettings() {
     }
@@ -127,9 +117,7 @@ public class AppSettings {
         this.autoCloseHtmlTags = other.autoCloseHtmlTags;
         this.autoCloseQuotes = other.autoCloseQuotes;
         this.wordWrap = other.wordWrap;
-        this.highlightCurrentLine = other.highlightCurrentLine;
         this.autoIndent = other.autoIndent;
-        this.matchBrackets = other.matchBrackets;
         this.rainbowBrackets = other.rainbowBrackets;
         this.bracketHighlighting = other.bracketHighlighting;
         this.enableDiagnostics = other.enableDiagnostics;
@@ -161,24 +149,17 @@ public class AppSettings {
         this.gitAuthorName = other.gitAuthorName;
         this.gitAuthorEmail = other.gitAuthorEmail;
         this.gitDefaultBranch = other.gitDefaultBranch;
-        this.gitAutoFetch = other.gitAutoFetch;
-        this.gitConfirmPush = other.gitConfirmPush;
         this.gitConfirmHardReset = other.gitConfirmHardReset;
         this.gitShowFileTreeStatus = other.gitShowFileTreeStatus;
-        this.gitDefaultRemote = other.gitDefaultRemote;
 
         this.theme = other.theme;
 
         this.openPreviewInApp = other.openPreviewInApp;
-        this.autoRefreshPreview = other.autoRefreshPreview;
 
         this.autoSave = other.autoSave;
         this.autoSaveDelay = other.autoSaveDelay;
 
-        this.desktopTerminalEnabled = other.desktopTerminalEnabled;
-
         this.confirmOnTabClose = other.confirmOnTabClose;
-        this.confirmOnProjectDelete = other.confirmOnProjectDelete;
 
         if (other.projectOverrideKeys != null) {
             this.projectOverrideKeys.addAll(other.projectOverrideKeys);
@@ -226,14 +207,6 @@ public class AppSettings {
     @NonNull
     public Set<String> getProjectOverrideKeys() {
         return Collections.unmodifiableSet(projectOverrideKeys);
-    }
-
-    public boolean isDesktopTerminalEnabled() {
-        return desktopTerminalEnabled;
-    }
-
-    public void setDesktopTerminalEnabled(boolean enabled) {
-        this.desktopTerminalEnabled = enabled;
     }
 
     public int getFontSize() {
@@ -344,7 +317,6 @@ public class AppSettings {
 
     public void setBracketHighlighting(boolean bracketHighlighting) {
         this.bracketHighlighting = bracketHighlighting;
-        this.matchBrackets = bracketHighlighting;
     }
 
     public Theme getTheme() {
