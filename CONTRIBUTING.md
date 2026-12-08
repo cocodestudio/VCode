@@ -1,184 +1,139 @@
 # Contributing to VCode
 
-Thank you for your interest in contributing to VCode! We welcome bug reports, feature requests, documentation improvements, and code contributions. Please take a moment to read these guidelines before getting started.
+Thanks for contributing to VCode. This guide covers how the repository is structured, the architectural boundaries we enforce, and how to submit changes.
 
 ---
 
-## 📋 Table of Contents
+## Table of Contents
 
-- [Code of Conduct](#code-of-conduct)
-- [How to Contribute](#how-to-contribute)
+- [Repository Layout & Module Boundaries](#repository-layout--module-boundaries)
 - [Development Setup](#development-setup)
-- [Coding Standards](#coding-standards)
-- [Pull Request Process](#pull-request-process)
-- [Reporting Bugs](#reporting-bugs)
-- [Requesting Features](#requesting-features)
+- [Engineering & Coding Standards](#engineering--coding-standards)
+- [Workflow & Pull Requests](#workflow--pull-requests)
+- [Reporting Bugs & Requesting Features](#reporting-bugs--requesting-features)
 
 ---
 
-## 📜 Code of Conduct
+## Repository Layout & Module Boundaries
 
-By participating in this project, you agree to maintain a respectful and collaborative environment. Be kind, constructive, and considerate in all interactions.
+VCode is organized into 11 Gradle modules. Respecting dependency direction is critical—pure-JVM modules must never take on Android framework dependencies (`android.*`, `androidx.*`).
 
----
+| Module | Type | Purpose |
+|---|---|---|
+| `:ide-platform` | `java-library` | Pure-Java platform port interfaces, `IdeScheduler`, `DebouncedJob`, `IdeEventBus` |
+| `:ide-text` | `java-library` | `Content`, `ContentLine`, `UndoStack`, `TextTransaction`, `DocumentStore`, `FileType` |
+| `:ide-vfs` | `java-library` | `VirtualFile`, `IVirtualFileSystem`, `DefaultVirtualFileSystem` |
+| `:ide-lsp-api` | `java-library` | `LanguageHub`, `LanguageServiceFacade`, `LspEditorBridge`, diagnostics, quick fixes, snippets |
+| `:ide-index` | `java-library` | `WorkspaceIndexService`, `CrossFileUsageGraph`, `LiveOverlayIndex`, `SegmentedDiskIndex` |
+| `:ide-lang-web` | `java-library` | JS/TS/HTML/CSS/JSON/Markdown language servers, analyzers, quick-fixes, completion engines |
+| `:ide-tools` | `java-library` | JGit engine, `LocalWebServer`, `SettingsService`, `KeybindingManager`, `TerminalSession` |
+| `:ide-pty` | Android library | JNI PTY bridge (`libvcode-pty.so`) |
+| `:ide-treesitter` | Android library | Tree-sitter CST manager & JNI bridge (`libvcode-treesitter.so`) |
+| `:ide-editor-ui` | Android library | `CodeEditText` + Canvas editor controllers, XML views, and Jetpack Compose overlays/toolbars |
+| `:app` | Android app | `IdeAppGraph` DI root, `Android*` platform adapters, Activities, Fragments, ViewModels |
 
-## 🤝 How to Contribute
-
-1. **Fork** the repository on GitHub.
-2. **Clone** your fork locally:
-   ```bash
-   git clone https://github.com/YOUR_USERNAME/VCode.git
-   cd VCode
-   ```
-3. **Create a branch** for your work:
-   ```bash
-   git checkout -b feature/your-feature-name
-   # or
-   git checkout -b fix/your-bug-fix
-   ```
-4. **Implement** your changes following the [Coding Standards](#coding-standards) below.
-5. **Verify** the build compiles cleanly:
-   ```bash
-   ./gradlew compileDebugJavaWithJavac
-   ```
-6. **Commit** your changes with a clear, descriptive message:
-   ```bash
-   git commit -m "feat: add file search in file tree"
-   ```
-7. **Push** your branch and open a Pull Request.
+If you are adding core logic (parsing, indexing, LSP, Git, file/server utilities), place it in the appropriate `ide-*` module and access Android capabilities through `:ide-platform` ports rather than importing `Context` or `Handler` directly.
 
 ---
 
-## 🛠️ Development Setup
+## Development Setup
 
 ### Prerequisites
-- Android Studio Hedgehog or later
-- JDK 11 or higher
-- Android SDK with API level 36
+- Android Studio with AGP 9.1+ support
+- JDK 11+
+- Android SDK with API 36
+- Android NDK `28.2.13676358` & CMake (needed for `:ide-pty` and `:ide-treesitter` native builds)
 
-### Build
+### Common Commands
 
 ```bash
+# Verify Java compilation quickly
+./gradlew compileDebugJavaWithJavac
+
+# Run unit tests (pure-JVM + Robolectric)
+./gradlew testDebugUnitTest
+
+# Build debug APK
 ./gradlew assembleDebug
-```
 
-### Install directly to a connected device
-
-```bash
+# Install directly on a connected device/emulator
 ./gradlew installDebug
 ```
 
 ---
 
-## 📐 Coding Standards
+## Engineering & Coding Standards
 
-VCode has **strict technical constraints** that must be followed to maintain consistency and performance. Please read these carefully before writing any code.
+### 1. Java & Kotlin (with Jetpack Compose)
+- **Where Kotlin & Compose belong**: Kotlin and Jetpack Compose are used for modern UI components (such as overlays, popups, and toolbars in `:ide-editor-ui` and `:app`) as well as newer language/index components in `:ide-lsp-api`, `:ide-index`, and `:ide-lang-web`.
+- **Keep pure-Java modules clean**: `:ide-platform`, `:ide-text`, and `:ide-vfs` are pure Java—keep them that way unless there is an explicit migration effort. Avoid unnecessary mixed-language churn in existing Java files.
+- **Java compatibility**: All modules target Java 11 source/target compatibility (`coreLibraryDesugaring` is enabled in Android modules).
 
-### 1. Java Only — No Kotlin
-All source files must be written in **pure Java**. Kotlin is not used anywhere in this project and must not be introduced.
+### 2. UI: Jetpack Compose & ViewBinding
+- **No `findViewById`**: Use Jetpack Compose for Compose-based components and ViewBinding for XML-based Activities, Fragments, and Views.
+- **Fragment view lifecycle**: Inflate binding in `onCreateView()` and clear `binding = null` in `onDestroyView()`.
+- **Canvas & custom views**: Never allocate objects (`Paint`, `Rect`, `Path`, etc.) inside `onDraw()`, `onMeasure()`, or `onLayout()` in `CodeEditText` or other custom views. Pre-allocate in constructors or `init`.
 
-### 2. No Heavy Third-Party Libraries
-We intentionally keep the dependency footprint minimal:
+### 3. Architecture & Dependency Injection
+- **MVVM + Manual DI**: Wire dependencies explicitly via constructors or `IdeAppGraph` (`IdeAppGraph.createAndroid(context)` in production, `IdeAppGraph.createForTest(rootDir)` in pure-JVM tests).
+- Do not introduce Dagger, Hilt, Koin, or reflection-based DI.
+- Never retain `Activity`, `Fragment`, `View`, or UI `Context` references inside ViewModels, repositories, or static caches. Use `ApplicationContext` or `:ide-platform` ports when needed.
+- **No speculative abstractions**: Don't add interfaces, manager wrappers, or factories for a single implementation.
 
-| ❌ Do NOT use | ✅ Use instead |
+### 4. Lean Dependencies
+Keep the dependency footprint small:
+
+| Avoid | Use Instead |
 |---|---|
 | Retrofit | `HttpURLConnection` |
 | Gson / Moshi | `org.json` |
-| Room | Direct SQLite or file-based I/O |
-| RxJava / Coroutines | `ExecutorProvider` + `Handler` / LiveData |
-| Hilt / Dagger | Manual dependency injection |
+| Room | File-based or direct storage |
+| RxJava | `IdeScheduler` / `DebouncedJob` / `LiveData` |
+| Hilt / Dagger / Koin | Manual constructor DI (`IdeAppGraph`) |
 
-### 3. Resource Naming Convention
-All Android resources (colors, strings, drawables) **must** use the `vcode_` prefix:
-```xml
-<!-- ✅ Correct -->
-<color name="vcode_accent_primary">#FF6B6B</color>
-<string name="vcode_commit_btn">Commit</string>
+### 5. Threading & Concurrency
+VCode edits large files and runs background indexing, LSP, and Git operations. **Never** run disk I/O, parsing, regex scans, network calls, or Git commands on the main thread.
 
-<!-- ❌ Wrong -->
-<color name="accent_primary">#FF6B6B</color>
-```
-> **Note:** Layout file names are excluded from this rule.
+- **Use `IdeScheduler` and `DebouncedJob`** (`com.cocode.vcode.ide.core.platform.concurrency`) for background work across its 5 daemon lanes (`UI`, `COMPUTE`, `IO`, `INDEX`, `NETWORK`).
+- Note that `ExecutorProvider` in `:app` is a `@Deprecated` forwarder to `IdeScheduler`—use `IdeScheduler` directly in all new code.
+- Always capture an immutable text snapshot (`TextSnapshot` or `String`) before dispatching editor buffer work to a background lane.
+- Guard `CodeEditText` / `TextWatcher` mutations with existing state flags (e.g., `isApplyingHighlight`, `isAutoClosing`, `isSettingText`) to prevent recursive edit loops.
 
-### 4. Threading Rules
-VCode is an IDE that processes large files. **Never** perform I/O, parsing, or Git operations on the main thread:
-
-```java
-// ✅ Correct — run I/O on background thread
-ExecutorProvider.getInstance().runOnIo(() -> {
-    String content = FileUtils.readFile(file);
-    ExecutorProvider.getInstance().runOnMain(() -> {
-        // Update UI here
-    });
-});
-
-// ❌ Wrong — blocks the main thread
-String content = FileUtils.readFile(file); // on main thread
-```
-
-Always capture a `String` snapshot of editor text before dispatching to a background thread to prevent `IndexOutOfBoundsException` from concurrent UI modifications.
-
-### 5. TextWatcher / Editor Lifecycle
-When modifying `CodeEditText` or related viewers, guard against recursive `TextWatcher` loops using state flags like `isApplyingHighlight`, `isAutoClosing`, or `isSettingText`.
-
-### 6. Commit Message Format
-Follow [Conventional Commits](https://www.conventionalcommits.org/):
-```
-feat: add branch rename functionality
-fix: cursor not visible after tap during blink off-phase
-style: remove gear button from file tree header
-refactor: extract file read logic into FileUtils
-docs: update README with screenshots
-```
+### 6. Resources & Naming
+- **No hardcoded strings or colors** in Java, Kotlin, or XML. Route user-facing strings through `res/values/strings.xml` and colors through `res/values/colors.xml` (or existing Material/theme tokens in Compose).
+- Check existing sections and tokens in `strings.xml`, `colors.xml`, `dimens.xml`, and `styles.xml` before adding new entries.
+- New app resources (strings, colors, drawables) should follow the `vcode_` naming prefix (layout filenames excluded).
+- Avoid wildcard imports (`import java.util.*;`) and clean up unused imports or dead code adjacent to your changes.
 
 ---
 
-## 🔄 Pull Request Process
+## Workflow & Pull Requests
 
-1. Ensure your branch is **up to date** with `master` before opening a PR.
-2. **Verify the build** compiles without errors:
+1. **Fork & branch** from the latest `master`:
    ```bash
-   ./gradlew compileDebugJavaWithJavac
+   git checkout -b feat/short-description
+   # or
+   git checkout -b fix/short-description
    ```
-3. Make sure your PR description clearly explains:
-   - **What** the change does
-   - **Why** it is needed
-   - **How** you tested it
-4. Keep PRs **focused** — one feature or fix per PR.
-5. A maintainer will review your PR and may request changes. Please be responsive to feedback.
+2. **Follow Conventional Commits**:
+   ```text
+   feat(editor): add sticky scroll header for nested blocks
+   fix(lsp): guard against stale document version on hover
+   refactor(index): extract disk segment reader
+   docs: update module map in README
+   ```
+3. **Verify before opening a PR**:
+   - `./gradlew compileDebugJavaWithJavac` passes cleanly.
+   - `./gradlew testDebugUnitTest` passes for affected modules.
+   - PRs are focused on a single feature or fix, with a clear description of **what** changed, **why**, and **how** it was tested.
 
 ---
 
-## 🐛 Reporting Bugs
+## Reporting Bugs & Requesting Features
 
-Before opening a bug report, please search [existing issues](https://github.com/cocodestudio/VCode/issues) to avoid duplicates.
+Search [existing issues](https://github.com/cocodestudio/VCode/issues) before opening a new one.
 
-When reporting a bug, please include:
-- **Device** model and Android version
-- **Steps to reproduce** the issue
-- **Expected behavior** vs **actual behavior**
-- **Logcat output** if available (filter by `VCode`)
-- A **screenshot or screen recording** if helpful
+- **Bug reports** should include device model, Android version, steps to reproduce, expected vs. actual behavior, and `Logcat` output (filtered by `VCode`) if available.
+- **Feature requests** should describe the concrete use case and problem being solved before proposing an implementation.
 
-[**→ Open a Bug Report**](https://github.com/cocodestudio/VCode/issues/new?labels=bug)
-
----
-
-## 💡 Requesting Features
-
-Feature requests are welcome! Please describe:
-- The **use case** — what problem does this solve?
-- Your **proposed solution** (optional)
-- Any **alternatives** you have considered
-
-[**→ Open a Feature Request**](https://github.com/cocodestudio/VCode/issues/new?labels=enhancement)
-
----
-
-## 📬 Questions?
-
-If you have questions about contributing, feel free to open a [GitHub Discussion](https://github.com/cocodestudio/VCode/discussions) or file an issue with the `question` label.
-
----
-
-Thank you for helping make VCode better! 🚀
+Thanks for helping build VCode.
