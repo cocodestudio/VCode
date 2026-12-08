@@ -137,6 +137,10 @@ public class JsStandardLibrary {
             String container = funcName.substring(0, dotIdx);
             String method = funcName.substring(dotIdx + 1);
 
+            if ("this".equals(container) || "super".equals(container)) {
+                return null;
+            }
+
             // Look up direct container object (e.g. console, Math, document, JSON, URL)
             Map<String, SignatureInfo> cMap = SIGNATURES_BY_CONTAINER.get(container);
             if (cMap != null && cMap.containsKey(method)) {
@@ -144,14 +148,17 @@ public class JsStandardLibrary {
             }
 
             // Look up inferred receiver type
-            if (receiverType != null) {
+            if (receiverType != null && !receiverType.isEmpty()) {
                 String protoContainer = mapTypeToContainer(receiverType);
                 if (protoContainer != null) {
                     Map<String, SignatureInfo> pMap = SIGNATURES_BY_CONTAINER.get(protoContainer);
                     if (pMap != null && pMap.containsKey(method)) {
                         return pMap.get(method);
                     }
+                    return null;
                 }
+                // Known non-builtin type (user class, interface, type alias): never collide with built-in prototypes
+                return null;
             }
 
             // Fallback to standard prototype method by name (e.g. push, slice, replace, addEventListener)

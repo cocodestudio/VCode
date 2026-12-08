@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
 import com.cocode.vcode.ide.core.language.css.CssDefinitions;
+import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
@@ -54,7 +55,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 9;
+    private static final int BINARY_CACHE_VERSION = 10;
     private static volatile File customCacheDirForTest;
     private static final Object lock = new Object();
 
@@ -1387,6 +1388,9 @@ public final class StaticCompletionLoader {
         Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName = new LinkedHashMap<>();
         Map<String, String> builtinTypes = new LinkedHashMap<>();
         List<StreamingCompletionReader.JsBuiltinEntry> builtins = new ArrayList<>();
+        Map<String, JsDocumentationProvider.JsDocItem> keywordDocs = new LinkedHashMap<>();
+        Map<String, JsDocumentationProvider.JsDocItem> globalDocs = new LinkedHashMap<>();
+        Map<String, JsDocumentationProvider.JsDocItem> memberDocs = new LinkedHashMap<>();
 
         try {
             JSONObject root = new JSONObject(json);
@@ -1595,6 +1599,14 @@ public final class StaticCompletionLoader {
                 }
             }
 
+            // Documentation (keywords, globals, members)
+            JSONObject docRoot = root.optJSONObject("documentation");
+            if (docRoot != null) {
+                readDocMap(docRoot.optJSONObject("keywords"), keywordDocs);
+                readDocMap(docRoot.optJSONObject("globals"), globalDocs);
+                readDocMap(docRoot.optJSONObject("members"), memberDocs);
+            }
+
         } catch (Exception ignored) {
         }
 
@@ -1614,7 +1626,10 @@ public final class StaticCompletionLoader {
                 globalSignatures,
                 prototypeSignaturesByName,
                 builtinTypes,
-                builtins
+                builtins,
+                keywordDocs,
+                globalDocs,
+                memberDocs
         );
     }
 
@@ -2273,9 +2288,14 @@ public final class StaticCompletionLoader {
                 builtins.add(new StreamingCompletionReader.JsBuiltinEntry(name, kind, detail, doc, sm, im, cn));
             }
 
+            Map<String, JsDocumentationProvider.JsDocItem> keywordDocs = readDocMapBinary(dis);
+            Map<String, JsDocumentationProvider.JsDocItem> globalDocs = readDocMapBinary(dis);
+            Map<String, JsDocumentationProvider.JsDocItem> memberDocs = readDocMapBinary(dis);
+
             return new JsSpecification(keywords, keywordSet, globals, nodeGlobals, asyncApis,
                     dotMethods, eventNames, prototypeMethods, chainReturnTypes, promiseFunctions,
-                    signaturesByContainer, globalSignatures, prototypeSignaturesByName, builtinTypes, builtins);
+                    signaturesByContainer, globalSignatures, prototypeSignaturesByName, builtinTypes, builtins,
+                    keywordDocs, globalDocs, memberDocs);
         } catch (Exception e) {
             return null;
         }
@@ -2368,6 +2388,10 @@ public final class StaticCompletionLoader {
                 for (String c : be.constants) writeSafeUtf(dos, c);
             }
 
+            writeDocMapBinary(dos, spec.keywordDocs);
+            writeDocMapBinary(dos, spec.globalDocs);
+            writeDocMapBinary(dos, spec.memberDocs);
+
             dos.flush();
             }
             if (file.exists()) file.delete();
@@ -2387,6 +2411,55 @@ public final class StaticCompletionLoader {
             out.add(arr.optString(i, ""));
         }
         return out.toArray(new String[0]);
+    }
+
+    private static void readDocMap(JSONObject obj, Map<String, JsDocumentationProvider.JsDocItem> out) {
+        if (obj == null) return;
+        Iterator<String> keys = obj.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            JSONObject entry = obj.optJSONObject(key);
+            if (entry == null) continue;
+            String signature = entry.optString("signature", "");
+            String description = entry.optString("description", "");
+            String[] params = readStringArray(entry, "params");
+            String returns = entry.optString("returns", "");
+            String mdnUrl = entry.optString("mdnUrl", "");
+            out.put(key, new JsDocumentationProvider.JsDocItem(
+                    signature, description, params, returns.isEmpty() ? null : returns, mdnUrl));
+        }
+    }
+
+    private static Map<String, JsDocumentationProvider.JsDocItem> readDocMapBinary(DataInputStream dis) throws IOException {
+        int count = dis.readShort();
+        Map<String, JsDocumentationProvider.JsDocItem> map = new LinkedHashMap<>(count);
+        for (int i = 0; i < count; i++) {
+            String key = dis.readUTF();
+            String signature = dis.readUTF();
+            String description = dis.readUTF();
+            int pCount = dis.readShort();
+            String[] params = new String[pCount];
+            for (int j = 0; j < pCount; j++) params[j] = dis.readUTF();
+            String returns = dis.readUTF();
+            String mdnUrl = dis.readUTF();
+            map.put(key, new JsDocumentationProvider.JsDocItem(
+                    signature, description, params, returns.isEmpty() ? null : returns, mdnUrl));
+        }
+        return map;
+    }
+
+    private static void writeDocMapBinary(DataOutputStream dos, Map<String, JsDocumentationProvider.JsDocItem> map) throws IOException {
+        dos.writeShort(map.size());
+        for (Map.Entry<String, JsDocumentationProvider.JsDocItem> e : map.entrySet()) {
+            JsDocumentationProvider.JsDocItem item = e.getValue();
+            writeSafeUtf(dos, e.getKey());
+            writeSafeUtf(dos, item.signature != null ? item.signature : "");
+            writeSafeUtf(dos, item.description != null ? item.description : "");
+            dos.writeShort(item.params.length);
+            for (String p : item.params) writeSafeUtf(dos, p != null ? p : "");
+            writeSafeUtf(dos, item.returns != null ? item.returns : "");
+            writeSafeUtf(dos, item.mdnUrl != null ? item.mdnUrl : "");
+        }
     }
 
     private static Map<String, StaticCompletionItem> indexCssProperties(StaticCompletionItem[] items) {

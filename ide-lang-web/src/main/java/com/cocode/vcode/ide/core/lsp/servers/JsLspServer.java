@@ -15,6 +15,7 @@ import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.DocCommentParser;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
+import com.cocode.vcode.ide.core.language.js.JsSemanticLinter;
 import com.cocode.vcode.ide.core.language.js.JsExportTable;
 import com.cocode.vcode.ide.core.language.js.OverloadResolver;
 import com.cocode.vcode.ide.core.language.js.JsFormatter;
@@ -1193,6 +1194,103 @@ public final class JsLspServer implements LspServer {
                 }
             }
 
+            String hoverReceiverType = null;
+            boolean isUserReceiver = false;
+            if (receiver != null && tree != null) {
+                ScopeTree localScope = ScopeTree.build(tree);
+                int scopeId = localScope.findScopeAt(s, tree);
+                if ("this".equals(receiver) || "super".equals(receiver)) {
+                    isUserReceiver = true;
+                    int enclosingClass = JsSignatureParser.findEnclosingClassNode(tree, s);
+                    if (enclosingClass > 0) {
+                        JsSyntaxTree targetTree = tree;
+                        String targetSource = text;
+                        int startClass = enclosingClass;
+                        if ("super".equals(receiver)) {
+                            String superName = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[enclosingClass] : null;
+                            startClass = -1;
+                            if (superName != null && !superName.isEmpty()) {
+                                int[] sr = localScope.lookupSymbol(superName, scopeId);
+                                if (sr != null && sr[1] > 0 && sr[1] < tree.nodeCount && tree.nodeType[sr[1]] == JsSyntaxTree.N_CLASS_DECL) {
+                                    startClass = sr[1];
+                                } else if (uri != null) {
+                                    JsSignatureParser.ClassMethodHit imp = JsSignatureParser.resolveImportedClassNode(superName, tree, uri);
+                                    if (imp != null) {
+                                        targetTree = imp.tree;
+                                        startClass = imp.methodNode;
+                                        targetSource = imp.source;
+                                    }
+                                }
+                            }
+                        }
+                        if (startClass > 0) {
+                            JsSignatureParser.ClassMethodHit hit = JsSignatureParser.resolveMethodInClassChain(
+                                    targetTree, startClass, word, localScope, scopeId, uri, targetSource);
+                            if (hit != null && hit.tree != null && hit.methodNode > 0) {
+                                ParseResult hitPr = new ParseResult(null, hit.source, tokens, hit.tree, null, ParseResult.MODE_FULL);
+                                Hover memberHover = buildHoverInfoFromNode(doc, s, e, hitPr, hit.methodNode, word);
+                                if (memberHover != null) return memberHover;
+                            }
+                        }
+                    }
+                } else {
+                    WorkspaceIndex pIndex = projectIndex != null ? projectIndex : WorkspaceIndex.getInstance();
+                    File curFile = (uri != null && !uri.isEmpty()) ? new File(uri) : null;
+                    int[] recResolved = localScope.lookupSymbol(receiver, scopeId);
+                    if (recResolved != null && recResolved[1] > 0 && recResolved[1] < tree.nodeCount) {
+                        int rNode = recResolved[1];
+                        if (tree.nodeType[rNode] == JsSyntaxTree.N_CLASS_DECL) {
+                            JsSignatureParser.ClassMethodHit hit = JsSignatureParser.resolveMethodInClassChain(
+                                    tree, rNode, word, localScope, scopeId, uri, text);
+                            if (hit != null && hit.tree != null && hit.methodNode > 0) {
+                                ParseResult hitPr = new ParseResult(null, hit.source, tokens, hit.tree, null, ParseResult.MODE_FULL);
+                                Hover memberHover = buildHoverInfoFromNode(doc, s, e, hitPr, hit.methodNode, word);
+                                if (memberHover != null) return memberHover;
+                            }
+                        } else if (uri != null) {
+                            JsSignatureParser.ClassMethodHit imp = JsSignatureParser.resolveImportedClassNode(receiver, tree, uri);
+                            if (imp != null) {
+                                JsSignatureParser.ClassMethodHit hit = JsSignatureParser.resolveMethodInClassChain(
+                                        imp.tree, imp.methodNode, word, null, 0, uri, imp.source);
+                                if (hit != null && hit.tree != null && hit.methodNode > 0) {
+                                    ParseResult hitPr = new ParseResult(null, hit.source, tokens, hit.tree, null, ParseResult.MODE_FULL);
+                                    Hover memberHover = buildHoverInfoFromNode(doc, s, e, hitPr, hit.methodNode, word);
+                                    if (memberHover != null) return memberHover;
+                                }
+                            }
+                        }
+                    }
+                    JsSemanticLinter.ResolvedMethod rm = JsSemanticLinter.resolveInstanceMethod(
+                            receiver, word, s, curFile, text, tree, localScope, pIndex);
+                    if (rm != null && rm.tree != null && rm.methodNode > 0) {
+                        String rmSource = text;
+                        if (rm.isCrossFile && recResolved != null && recResolved[1] > 0 && recResolved[1] < tree.nodeCount) {
+                            String rAnn = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[recResolved[1]] : null;
+                            if (rAnn != null && !rAnn.isEmpty() && !rAnn.startsWith("@") && uri != null) {
+                                JsSignatureParser.ClassMethodHit imp = JsSignatureParser.resolveImportedClassNode(rAnn, tree, uri);
+                                if (imp != null) rmSource = imp.source;
+                            }
+                        }
+                        ParseResult rmPr = new ParseResult(null, rmSource, tokens, rm.tree, null, ParseResult.MODE_FULL);
+                        Hover memberHover = buildHoverInfoFromNode(doc, s, e, rmPr, rm.methodNode, word);
+                        if (memberHover != null) return memberHover;
+                    }
+                    if (recResolved != null && recResolved[1] > 0 && recResolved[1] < tree.nodeCount) {
+                        int rNode = recResolved[1];
+                        hoverReceiverType = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[rNode] : null;
+                        if (tree.nodeType[rNode] == JsSyntaxTree.N_CLASS_DECL
+                                || tree.nodeType[rNode] == JsSyntaxTree.N_OBJECT_LITERAL
+                                || (hoverReceiverType != null && !hoverReceiverType.isEmpty() && !hoverReceiverType.startsWith("@"))) {
+                            isUserReceiver = true;
+                        }
+                    }
+                }
+            }
+
+            if (isUserReceiver) {
+                return null;
+            }
+
             String richDoc = receiver != null
                     ? JsDocumentationProvider.resolveMemberDoc(receiver, word, langId)
                     : JsDocumentationProvider.resolveIdentifierDoc(word, langId);
@@ -1202,16 +1300,15 @@ public final class JsLspServer implements LspServer {
 
             JsStandardLibrary.SignatureInfo builtin = null;
             if (receiver != null) {
-                builtin = JsStandardLibrary.getBuiltinSignature(receiver + "." + word, null);
-            }
-            if (builtin == null) {
+                builtin = JsStandardLibrary.getBuiltinSignature(receiver + "." + word, hoverReceiverType);
+            } else {
                 builtin = JsStandardLibrary.getBuiltinSignature(word, null);
-            }
-            if (builtin == null) {
-                for (Map<String, JsStandardLibrary.SignatureInfo> cMap : JsStandardLibrary.SIGNATURES_BY_CONTAINER.values()) {
-                    if (cMap != null && cMap.containsKey(word)) {
-                        builtin = cMap.get(word);
-                        break;
+                if (builtin == null) {
+                    for (Map<String, JsStandardLibrary.SignatureInfo> cMap : JsStandardLibrary.SIGNATURES_BY_CONTAINER.values()) {
+                        if (cMap != null && cMap.containsKey(word)) {
+                            builtin = cMap.get(word);
+                            break;
+                        }
                     }
                 }
             }

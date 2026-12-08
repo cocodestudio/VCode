@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.lsp.servers;
 
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.language.js.JsCstSupport;
+import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
@@ -798,6 +799,15 @@ public final class TsLspServer implements LspServer {
         int offset = doc.toOffset(pos);
         if (offset < 0 || offset > text.length()) return null;
 
+        String word = extractWord(text, offset);
+        boolean isDotMember = isPrecededByDot(text, offset);
+        if (!word.isEmpty() && !isDotMember) {
+            String kwDoc = JsDocumentationProvider.resolveKeywordDoc(word, "typescript");
+            if (kwDoc != null) {
+                return new Hover(MarkupContent.markdown(kwDoc), null);
+            }
+        }
+
         JsSyntaxTree tree = getOrComputeSyntaxTree(doc, token);
         if (tree != null) {
             for (int i = 1; i < tree.nodeCount; i++) {
@@ -805,15 +815,17 @@ public final class TsLspServer implements LspServer {
                     int t = tree.nodeType[i];
                     String name = tree.nodeName[i];
                     if (t == JsSyntaxTree.N_INTERFACE || t == JsSyntaxTree.N_TYPE_ALIAS || t == JsSyntaxTree.N_ENUM) {
-                        String snippet = TsParser.extractTypeSnippet(text, tree, i);
-                        if (snippet != null) {
-                            return new Hover(
-                                    MarkupContent.markdown("```typescript\n" + snippet + "\n```"),
-                                    toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
+                        if (name != null && name.equals(word)) {
+                            String snippet = TsParser.extractTypeSnippet(text, tree, i);
+                            if (snippet != null) {
+                                return new Hover(
+                                        MarkupContent.markdown("```typescript\n" + snippet + "\n```"),
+                                        toModelRange(doc, tree.nodeStart[i], tree.nodeEnd[i]));
+                            }
                         }
                     } else if (t == JsSyntaxTree.N_VAR_DECL || t == JsSyntaxTree.N_PARAM) {
                         String ann = tree.nodeTypeAnn[i];
-                        if (ann != null && !ann.isEmpty() && !ann.startsWith("@") && name != null) {
+                        if (ann != null && !ann.isEmpty() && !ann.startsWith("@") && name != null && name.equals(word)) {
                             String displayType = JsTypeInference.toDisplayType(ann);
                             return new Hover(
                                     MarkupContent.markdown("```typescript\n(variable) " + name + ": " + displayType + "\n```"),
@@ -824,12 +836,12 @@ public final class TsLspServer implements LspServer {
             }
         }
 
-        String word = extractWord(text, offset);
-        if (!word.isEmpty()) {
+        if (!word.isEmpty() && !isDotMember) {
             WorkspaceIndex psi = WorkspaceIndex.getInstance();
-            if (psi != null) {
+            if (psi != null && tree != null) {
                 Map<String, List<CompletionItem>> depExports = psi.getDependencyExports();
                 for (Map.Entry<String, List<CompletionItem>> entry : depExports.entrySet()) {
+                    if (!isPackageImported(tree, entry.getKey())) continue;
                     for (CompletionItem ci : entry.getValue()) {
                         if (word.equals(ci.getLabel())) {
                             String docSig = ci.getDocumentation();
@@ -1089,6 +1101,32 @@ public final class TsLspServer implements LspServer {
 
     private static boolean isWordChar(char c) {
         return LspServerSupport.isWordChar(c);
+    }
+
+    private static boolean isPrecededByDot(String text, int offset) {
+        if (text == null || offset <= 0) return false;
+        int s = Math.min(offset, text.length());
+        while (s > 0 && isWordChar(text.charAt(s - 1))) {
+            s--;
+        }
+        while (s > 0 && Character.isWhitespace(text.charAt(s - 1))) {
+            s--;
+        }
+        return s > 0 && text.charAt(s - 1) == '.';
+    }
+
+    private static boolean isPackageImported(JsSyntaxTree tree, String pkgName) {
+        if (tree == null || pkgName == null || pkgName.isEmpty() || tree.nodeTypeAnn == null) return false;
+        for (int i = 1; i < tree.nodeCount; i++) {
+            String ann = tree.nodeTypeAnn[i];
+            if (ann == null) continue;
+            if (ann.startsWith("@IMPORT:" + pkgName + ":")
+                    || ann.equals("@REQUIRE:" + pkgName)
+                    || ann.startsWith("@REQUIRE_PROP:" + pkgName + ":")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static DiagnosticSeverity mapSeverity(Problem.Severity severity) {

@@ -107,11 +107,12 @@ fun DocMarkdownContent(
                 is DocMarkdownParser.Block.JsDocTag -> {
                     val annotated = remember(block, colors, typography, linkListener) {
                         buildAnnotatedString {
+                            val isDeprecated = block.tag.equals("@deprecated", ignoreCase = true)
                             val tagStart = length
                             append(block.tag)
                             addStyle(
                                 SpanStyle(
-                                    color = colors.accentSecondary,
+                                    color = if (isDeprecated) colors.accentWarning else colors.accentSecondary,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 tagStart,

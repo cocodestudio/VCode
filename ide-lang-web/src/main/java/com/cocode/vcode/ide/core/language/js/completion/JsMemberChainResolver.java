@@ -167,13 +167,26 @@ public final class JsMemberChainResolver {
                 continue;
             }
 
-            if (state.inferredType != null && !state.inferredType.startsWith("@") && state.activeTree != null) {
+            if (isVoidLikeType(state.inferredType)) {
+                state.exactMissingProperty = true;
+                return;
+            }
+
+            if (isUserAstType(state.inferredType) && state.activeTree != null) {
                 String activeText = state.activeTree == cachedTree ? text : state.activeSource;
                 String memberType = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(state.activeTree, state.inferredType, memberName, currentFile, activeText);
                 if (memberType != null) {
-                    state.inferredType = JsTypeGuardAndAstResolver.normalizeTypeScriptType(memberType);
+                    String norm = JsTypeGuardAndAstResolver.normalizeTypeScriptType(memberType);
+                    state.inferredType = norm;
+                    if (isVoidLikeType(norm)) {
+                        state.exactMissingProperty = true;
+                        return;
+                    }
                     continue;
                 }
+                state.inferredType = "@VOID";
+                state.exactMissingProperty = true;
+                return;
             }
 
             stepViaBuiltinOrChainTable(state, memberName, isMethod);
@@ -947,6 +960,9 @@ public final class JsMemberChainResolver {
         }
 
         String inferredType = state.inferredType;
+        if (isVoidLikeType(inferredType)) {
+            return Collections.emptyList();
+        }
         if (inferredType != null) {
             List<CompletionItem> dynItems = collectDynamicPropItems(baseToken, word, analysis.getVarTypeMap());
             String activeText = state.activeTree == analysis.getSyntaxTree() ? text : state.activeSource;
@@ -999,8 +1015,7 @@ public final class JsMemberChainResolver {
                 String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(typeName);
                 if (methods != null) return JsBuiltinMemberCatalog.buildMemberList(typeName, methods, word, CompletionItem.Type.FUNCTION);
 
-                if ("any".equals(typeName) || "unknown".equals(typeName) || "undefined".equals(typeName)
-                        || "null".equals(typeName) || "never".equals(typeName) || "void".equals(typeName) || "object".equals(typeName)) {
+                if ("any".equals(typeName) || "unknown".equals(typeName) || "object".equals(typeName)) {
                     int nodeId = state.activeNodeId;
                     if (nodeId == 0 && cachedTree != null) {
                         for (int i = 1; i < cachedTree.nodeCount; i++) {
@@ -1085,5 +1100,21 @@ public final class JsMemberChainResolver {
             }
         }
         return null;
+    }
+
+    private static boolean isUserAstType(@Nullable String type) {
+        if (type == null || type.isEmpty() || type.startsWith("@")) return false;
+        String lower = type.toLowerCase();
+        return !("array".equals(lower) || "string".equals(lower) || "number".equals(lower)
+                || "boolean".equals(lower) || "promise".equals(lower) || "object".equals(lower)
+                || "function".equals(lower) || "regexp".equals(lower) || "date".equals(lower)
+                || "map".equals(lower) || "set".equals(lower) || "any".equals(lower)
+                || "unknown".equals(lower));
+    }
+
+    private static boolean isVoidLikeType(@Nullable String type) {
+        if (type == null || type.isEmpty()) return false;
+        String lower = type.startsWith("@") ? type.substring(1).toLowerCase() : type.toLowerCase();
+        return "void".equals(lower) || "undefined".equals(lower) || "never".equals(lower) || "null".equals(lower);
     }
 }

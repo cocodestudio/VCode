@@ -313,32 +313,39 @@ public class JsSignatureParser {
             }
         }
 
-        // 2b. Check 'this.' method inside class
-        if (signature == null && dotIdx >= 0 && funcName.startsWith("this.")) {
+        // 2b. Check 'this.' and 'super.' method inside class
+        if (signature == null && dotIdx >= 0 && (funcName.startsWith("this.") || funcName.startsWith("super."))) {
             int enclosingClass = findEnclosingClassNode(tree, activeOpenParen);
             if (enclosingClass > 0) {
-                int methodNode = findMethodInClassNode(tree, enclosingClass, baseIdentifier);
-                if (methodNode > 0) {
-                    parsedParamNames = extractParamNames(tree, methodNode);
-                    signature = String.join(", ", parsedParamNames);
-                    sourceLabel = "Method";
-                    docInfo = DocCommentParser.extractDoc(text, tree.nodeStart[methodNode]);
-                } else {
-                    String superName = tree.nodeTypeAnn[enclosingClass];
-                    if (superName != null && !superName.isEmpty()) {
-                        int[] superResolved = scopeTree.lookupSymbol(superName, scopeId);
-                        if (superResolved != null && superResolved[1] > 0 && superResolved[1] < tree.nodeCount) {
-                            int superNode = superResolved[1];
-                            if (tree.nodeType[superNode] == JsSyntaxTree.N_CLASS_DECL) {
-                                int sMethod = findMethodInClassNode(tree, superNode, baseIdentifier);
-                                if (sMethod > 0) {
-                                    parsedParamNames = extractParamNames(tree, sMethod);
-                                    signature = String.join(", ", parsedParamNames);
-                                    sourceLabel = "Method";
-                                    docInfo = DocCommentParser.extractDoc(text, tree.nodeStart[sMethod]);
-                                }
-                            }
+                JsSyntaxTree targetTree = tree;
+                String targetSource = text;
+                String targetUri = doc != null ? doc.getUri() : null;
+                boolean crossFileStart = false;
+                int startClass = enclosingClass;
+                if (funcName.startsWith("super.")) {
+                    String superName = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[enclosingClass] : null;
+                    startClass = (superName != null && !superName.isEmpty())
+                            ? resolveClassNodeByName(superName, tree, scopeTree, scopeId, targetUri)
+                            : -1;
+                    if (startClass <= 0 && superName != null && !superName.isEmpty() && targetUri != null) {
+                        ClassMethodHit impClass = resolveImportedClassNode(superName, tree, targetUri);
+                        if (impClass != null) {
+                            targetTree = impClass.tree;
+                            startClass = impClass.methodNode;
+                            targetSource = impClass.source;
+                            crossFileStart = true;
                         }
+                    }
+                }
+                if (startClass > 0) {
+                    ClassMethodHit hit = resolveMethodInClassChain(
+                            targetTree, startClass, baseIdentifier, scopeTree, scopeId,
+                            targetUri, targetSource);
+                    if (hit != null) {
+                        parsedParamNames = extractParamNames(hit.tree, hit.methodNode);
+                        signature = String.join(", ", parsedParamNames);
+                        sourceLabel = (hit.isCrossFile || crossFileStart) ? "Cross-file method" : "Method";
+                        docInfo = DocCommentParser.extractDoc(hit.source, hit.tree.nodeStart[hit.methodNode]);
                     }
                 }
             }
@@ -384,17 +391,47 @@ public class JsSignatureParser {
             }
         }
 
-        // Check class instance method (e.g. p.getName(|))
-        if (signature == null && dotIdx >= 0 && !funcName.startsWith("this.")) {
+        // Check static/instance class method (e.g. Utils.replace(|), p.getName(|))
+        if (signature == null && dotIdx >= 0 && !funcName.startsWith("this.") && !funcName.startsWith("super.")) {
             String receiver = funcName.substring(0, dotIdx);
-            File currentFile = new File(doc.getUri());
-            JsSemanticLinter.ResolvedMethod rm =
-                    JsSemanticLinter.resolveInstanceMethod(
-                            receiver, baseIdentifier, activeOpenParen, currentFile, text, tree, scopeTree, WorkspaceIndex.getInstance());
-            if (rm != null) {
-                parsedParamNames = extractParamNames(rm.tree, rm.methodNode);
-                signature = String.join(", ", parsedParamNames);
-                sourceLabel = rm.isCrossFile ? "Cross-file method" : "Method";
+            int[] recResolved = scopeTree.lookupSymbol(receiver, scopeId);
+            if (recResolved != null && recResolved[1] > 0 && recResolved[1] < tree.nodeCount) {
+                int rNode = recResolved[1];
+                if (tree.nodeType[rNode] == JsSyntaxTree.N_CLASS_DECL) {
+                    ClassMethodHit hit = resolveMethodInClassChain(
+                            tree, rNode, baseIdentifier, scopeTree, scopeId,
+                            doc != null ? doc.getUri() : null, text);
+                    if (hit != null) {
+                        parsedParamNames = extractParamNames(hit.tree, hit.methodNode);
+                        signature = String.join(", ", parsedParamNames);
+                        sourceLabel = hit.isCrossFile ? "Cross-file method" : "Method";
+                        docInfo = DocCommentParser.extractDoc(hit.source, hit.tree.nodeStart[hit.methodNode]);
+                    }
+                } else if (doc != null && doc.getUri() != null) {
+                    ClassMethodHit impClass = resolveImportedClassNode(receiver, tree, doc.getUri());
+                    if (impClass != null) {
+                        ClassMethodHit hit = resolveMethodInClassChain(
+                                impClass.tree, impClass.methodNode, baseIdentifier, null, 0,
+                                doc.getUri(), impClass.source);
+                        if (hit != null) {
+                            parsedParamNames = extractParamNames(hit.tree, hit.methodNode);
+                            signature = String.join(", ", parsedParamNames);
+                            sourceLabel = "Cross-file method";
+                            docInfo = DocCommentParser.extractDoc(hit.source, hit.tree.nodeStart[hit.methodNode]);
+                        }
+                    }
+                }
+            }
+            if (signature == null) {
+                File currentFile = new File(doc.getUri());
+                JsSemanticLinter.ResolvedMethod rm =
+                        JsSemanticLinter.resolveInstanceMethod(
+                                receiver, baseIdentifier, activeOpenParen, currentFile, text, tree, scopeTree, WorkspaceIndex.getInstance());
+                if (rm != null) {
+                    parsedParamNames = extractParamNames(rm.tree, rm.methodNode);
+                    signature = String.join(", ", parsedParamNames);
+                    sourceLabel = rm.isCrossFile ? "Cross-file method" : "Method";
+                }
             }
         }
 
@@ -454,9 +491,15 @@ public class JsSignatureParser {
                 String receiver = funcName.substring(0, dotIdx);
                 int[] recResolved = scopeTree.lookupSymbol(receiver, scopeId);
                 if (recResolved != null && recResolved[1] > 0 && recResolved[1] < tree.nodeCount) {
-                    receiverType = tree.nodeTypeAnn[recResolved[1]];
-                }
-                if (receiverType == null) {
+                    int recNode = recResolved[1];
+                    receiverType = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[recNode] : null;
+                    if ((receiverType == null || receiverType.isEmpty())
+                            && (tree.nodeType[recNode] == JsSyntaxTree.N_CLASS_DECL
+                            || tree.nodeType[recNode] == JsSyntaxTree.N_OBJECT_LITERAL
+                            || tree.nodeType[recNode] == JsSyntaxTree.N_FUNC_DECL)) {
+                        receiverType = "__USER_TYPE__";
+                    }
+                } else {
                     if ("str".equalsIgnoreCase(receiver) || receiver.endsWith("Str") || receiver.endsWith("String") || receiver.startsWith("str")) {
                         receiverType = "String";
                     } else if ("arr".equalsIgnoreCase(receiver) || receiver.endsWith("Arr") || receiver.endsWith("Array") || receiver.startsWith("arr")) {
@@ -542,39 +585,6 @@ public class JsSignatureParser {
                             }
                         }
                     }
-                }
-            }
-        }
-
-        // Fallback: search across all indexed npm dependency symbols
-        if (signature == null) {
-            WorkspaceIndex symIndex = WorkspaceIndex.getInstance();
-            for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyExports().entrySet()) {
-                for (CompletionItem item : entry.getValue()) {
-                    if (baseIdentifier.equals(item.getLabel())) {
-                        String sig = resolveDependencySignature(item);
-                        if (sig != null) {
-                            signature = sig;
-                            sourceLabel = entry.getKey() + " (npm)";
-                            break;
-                        }
-                    }
-                }
-                if (signature != null) break;
-            }
-            if (signature == null) {
-                for (java.util.Map.Entry<String, List<CompletionItem>> entry : symIndex.getDependencyMembers().entrySet()) {
-                    for (CompletionItem item : entry.getValue()) {
-                        if (baseIdentifier.equals(item.getLabel())) {
-                            String sig = resolveDependencySignature(item);
-                            if (sig != null) {
-                                signature = sig;
-                                sourceLabel = entry.getKey() + "." + baseIdentifier + " (npm)";
-                                break;
-                            }
-                        }
-                    }
-                    if (signature != null) break;
                 }
             }
         }
@@ -815,7 +825,7 @@ public class JsSignatureParser {
         return Collections.emptyList();
     }
 
-    private static int findEnclosingClassNode(JsSyntaxTree tree, int offset) {
+    static int findEnclosingClassNode(JsSyntaxTree tree, int offset) {
         if (tree == null || tree.nodeCount <= 1) return 0;
         int bestClass = 0;
         int minLen = Integer.MAX_VALUE;
@@ -1976,5 +1986,157 @@ public class JsSignatureParser {
             child = tree.nodeSibling[child];
         }
         return 0;
+    }
+
+    static final class ClassMethodHit {
+        final JsSyntaxTree tree;
+        final int methodNode;
+        final String source;
+        final boolean isCrossFile;
+
+        ClassMethodHit(JsSyntaxTree tree, int methodNode, String source, boolean isCrossFile) {
+            this.tree = tree;
+            this.methodNode = methodNode;
+            this.source = source;
+            this.isCrossFile = isCrossFile;
+        }
+    }
+
+    private static int resolveClassNodeByName(
+            String className, JsSyntaxTree tree, ScopeTree scopeTree, int scopeId, String docUri) {
+        if (className == null || className.isEmpty() || tree == null) return 0;
+        if (scopeTree != null) {
+            int[] resolved = scopeTree.lookupSymbol(className, scopeId);
+            if (resolved != null && resolved[1] > 0 && resolved[1] < tree.nodeCount
+                    && tree.nodeType[resolved[1]] == JsSyntaxTree.N_CLASS_DECL) {
+                return resolved[1];
+            }
+        }
+        for (int i = 1; i < tree.nodeCount; i++) {
+            if (tree.nodeType[i] == JsSyntaxTree.N_CLASS_DECL && className.equals(tree.nodeName[i])) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    static ClassMethodHit resolveImportedClassNode(String className, JsSyntaxTree curTree, String docUri) {
+        if (className == null || className.isEmpty() || curTree == null || docUri == null || docUri.isEmpty()) {
+            return null;
+        }
+        WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
+        if (pIndex == null) return null;
+        String modPath = null;
+        String expName = className;
+        for (int i = 1; i < curTree.nodeCount; i++) {
+            if (className.equals(curTree.nodeName[i])) {
+                String ann = curTree.nodeTypeAnn != null ? curTree.nodeTypeAnn[i] : null;
+                if (ann != null && ann.startsWith("@IMPORT:")) {
+                    int colon = ann.indexOf(':', 8);
+                    if (colon != -1) {
+                        modPath = ann.substring(8, colon);
+                        expName = ann.substring(colon + 1);
+                    }
+                } else if (ann != null && ann.startsWith("@REQUIRE:")) {
+                    modPath = ann.substring(9);
+                    expName = "default";
+                } else if (ann != null && ann.startsWith("@REQUIRE_PROP:")) {
+                    int colon = ann.indexOf(':', 14);
+                    if (colon != -1) {
+                        modPath = ann.substring(14, colon);
+                        expName = ann.substring(colon + 1);
+                    }
+                }
+                if (modPath != null) break;
+            }
+        }
+        if (modPath == null) return null;
+        LspLocation loc = ModuleResolver.resolveModulePath(docUri, modPath);
+        if (loc == null || loc.uri == null) return null;
+        ParseResult targetPr = JsCstSupport.getOrParseJsFile(pIndex, new File(loc.uri));
+        if (targetPr == null || targetPr.tree == null) return null;
+        int expNode = JsExportTable.findExportNode(targetPr.tree, expName);
+        if (expNode <= 0) expNode = JsExportTable.findTopLevelDecl(targetPr.tree, expName);
+        if (expNode > 0 && targetPr.tree.nodeType[expNode] == JsSyntaxTree.N_CLASS_DECL) {
+            return new ClassMethodHit(targetPr.tree, expNode, targetPr.source != null ? targetPr.source : "", true);
+        }
+        return null;
+    }
+
+    static ClassMethodHit resolveMethodInClassChain(
+            JsSyntaxTree startTree,
+            int startClassNode,
+            String methodName,
+            ScopeTree scopeTree,
+            int scopeId,
+            String docUri,
+            String startSource) {
+        JsSyntaxTree curTree = startTree;
+        int curClass = startClassNode;
+        String curSource = startSource;
+        boolean crossFile = false;
+        java.util.HashSet<String> visited = new java.util.HashSet<>();
+
+        for (int depth = 0; depth < 8 && curTree != null && curClass > 0 && curClass < curTree.nodeCount; depth++) {
+            String cName = curTree.nodeName[curClass];
+            if (cName != null && !visited.add(cName)) break;
+
+            int mNode = findMethodInClassNode(curTree, curClass, methodName);
+            if (mNode > 0) {
+                return new ClassMethodHit(curTree, mNode, curSource != null ? curSource : "", crossFile);
+            }
+
+            String superName = curTree.nodeTypeAnn != null ? curTree.nodeTypeAnn[curClass] : null;
+            if (superName == null || superName.isEmpty()) break;
+
+            int nextLocal = resolveClassNodeByName(superName, curTree, depth == 0 ? scopeTree : null, scopeId, docUri);
+            if (nextLocal > 0) {
+                curClass = nextLocal;
+                continue;
+            }
+
+            // Cross-file superclass lookup via import/require in curTree
+            if (docUri != null && !docUri.isEmpty()) {
+                WorkspaceIndex pIndex = WorkspaceIndex.getInstance();
+                String modPath = null;
+                String expName = superName;
+                for (int i = 1; i < curTree.nodeCount; i++) {
+                    if (superName.equals(curTree.nodeName[i])) {
+                        String ann = curTree.nodeTypeAnn != null ? curTree.nodeTypeAnn[i] : null;
+                        if (ann != null && ann.startsWith("@IMPORT:")) {
+                            int colon = ann.indexOf(':', 8);
+                            if (colon != -1) {
+                                modPath = ann.substring(8, colon);
+                                expName = ann.substring(colon + 1);
+                            }
+                        } else if (ann != null && ann.startsWith("@REQUIRE:")) {
+                            modPath = ann.substring(9);
+                            expName = "default";
+                        }
+                        if (modPath != null) break;
+                    }
+                }
+                if (modPath != null && pIndex != null) {
+                    LspLocation loc = ModuleResolver.resolveModulePath(docUri, modPath);
+                    if (loc != null && loc.uri != null) {
+                        ParseResult targetPr = JsCstSupport.getOrParseJsFile(pIndex, new File(loc.uri));
+                        if (targetPr != null && targetPr.tree != null) {
+                            int expNode = JsExportTable.findExportNode(targetPr.tree, expName);
+                            if (expNode <= 0) expNode = JsExportTable.findTopLevelDecl(targetPr.tree, expName);
+                            if (expNode > 0 && targetPr.tree.nodeType[expNode] == JsSyntaxTree.N_CLASS_DECL) {
+                                curTree = targetPr.tree;
+                                curClass = expNode;
+                                curSource = targetPr.source;
+                                docUri = loc.uri;
+                                crossFile = true;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            break;
+        }
+        return null;
     }
 }

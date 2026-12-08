@@ -8680,5 +8680,1690 @@
       ],
       "constants": []
     }
-  ]
+  ],
+  "documentation": {
+    "keywords": {
+      "function": {
+        "signature": "keyword function\nfunction name([param[, item]]) { [statements] }",
+        "description": "Declares a function with the specified parameters and body statements.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/function"
+      },
+      "class": {
+        "signature": "keyword class\nclass name [extends otherName] { [classBody] }",
+        "description": "Declares a class, creating a blueprint for creating objects with shared prototype and methods.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/class"
+      },
+      "const": {
+        "signature": "keyword const\nconst name1 = value1 [, name2 = value2 [, ... [, nameN = valueN]]];",
+        "description": "Declares block-scoped, read-only named constants. The value of a constant can't be changed through reassignment.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/const"
+      },
+      "let": {
+        "signature": "keyword let\nlet name1 [= value1] [, name2 [= value2]] [, ..., nameN [= valueN]];",
+        "description": "Declares a block-scoped local variable, optionally initializing it to a value.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/let"
+      },
+      "var": {
+        "signature": "keyword var\nvar varname1 [= value1] [, varname2 [= value2 ... [, varnameN [= valueN]]];",
+        "description": "Declares a function-scoped or globally-scoped variable, optionally initializing it to a value.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/var"
+      },
+      "return": {
+        "signature": "keyword return\nreturn [expression];",
+        "description": "Ends function execution and specifies a value to be returned to the function caller.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/return"
+      },
+      "if": {
+        "signature": "keyword if\nif (condition) statement1 [else statement2]",
+        "description": "Executes a statement if a specified condition is truthy. If the condition is falsy, another statement in the optional else clause will be executed.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/if...else"
+      },
+      "else": {
+        "signature": "keyword else\nif (condition) statement1 else statement2",
+        "description": "Executes the following statement when the corresponding if condition evaluates to falsy.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/if...else"
+      },
+      "for": {
+        "signature": "keyword for\nfor ([initialization]; [condition]; [afterthought]) statement",
+        "description": "Creates a loop that consists of three optional expressions, enclosed in parentheses and separated by semicolons, followed by a statement.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/for"
+      },
+      "while": {
+        "signature": "keyword while\nwhile (condition) statement",
+        "description": "Creates a loop that executes a specified statement as long as the test condition evaluates to true.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/while"
+      },
+      "async": {
+        "signature": "keyword async\nasync function name([param[, item]]) { [statements] }",
+        "description": "Defines an asynchronous function which returns an AsyncFunction object. Async functions operate asynchronously via the event loop, using an implicit Promise.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/async_function"
+      },
+      "await": {
+        "signature": "keyword await\nlet response = await promiseOrAsyncFunction();",
+        "description": "Causes async function execution to pause until a Promise is settled (that is, fulfilled or rejected), and to resume execution of the async function after fulfillment.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/await"
+      },
+      "try": {
+        "signature": "keyword try\ntry { tryStatements } catch (exceptionVar) { catchStatements } [finally { finallyStatements }]",
+        "description": "Marks a block of statements to try, and specifies a response, should an exception be thrown.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/try...catch"
+      },
+      "catch": {
+        "signature": "keyword catch\ncatch (exceptionVar) { catchStatements }",
+        "description": "Contains statements that specify what to do if an exception is thrown in the try block.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/try...catch"
+      },
+      "finally": {
+        "signature": "keyword finally\nfinally { finallyStatements }",
+        "description": "Statements that execute after the try block and catch clause(s) execute. It executes regardless of whether an exception was thrown or caught.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/try...catch"
+      },
+      "throw": {
+        "signature": "keyword throw\nthrow expression;",
+        "description": "Throws a user-defined exception. Execution of the current function will stop, and control will be passed to the first catch block in the call stack.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/throw"
+      },
+      "new": {
+        "signature": "keyword new\nnew constructor[([arguments])]",
+        "description": "Creates an instance of a user-defined object type or of one of the built-in object types that has a constructor function.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/new"
+      },
+      "this": {
+        "signature": "keyword this\nthis",
+        "description": "A property of an execution context (global, function or eval) that, in non–strict mode, is always a reference to an object and in strict mode can be any value.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/this"
+      },
+      "import": {
+        "signature": "keyword import\nimport defaultExport from \"module-name\";",
+        "description": "Used to import read-only live bindings which are exported by another module.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/import"
+      },
+      "export": {
+        "signature": "keyword export\nexport { name1, name2, ..., nameN };",
+        "description": "Used when creating JavaScript modules to export functions, objects, or primitive values from the module so they can be used by other programs with the import statement.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/export"
+      },
+      "interface": {
+        "signature": "keyword interface\ninterface InterfaceName { property: Type; }",
+        "description": "TypeScript language construct used to define contracts within your code and contracts with code outside of your project.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/interfaces.html"
+      },
+      "type": {
+        "signature": "keyword type\ntype TypeAliasName = TypeDefinition;",
+        "description": "TypeScript type alias creates a new name for a type. Type aliases are sometimes similar to interfaces, but can name primitives, unions, tuples, and any other types.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/advanced-types.html#type-aliases"
+      },
+      "enum": {
+        "signature": "keyword enum\nenum Direction { Up = 1, Down, Left, Right }",
+        "description": "Allows a developer to define a set of named constants. Using enums can make it easier to document intent, or create a set of distinct cases.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/enums.html"
+      },
+      "extends": {
+        "signature": "keyword extends\nclass Child extends Parent {}",
+        "description": "Creates a class that is a child of another class, inheriting its properties and methods.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Classes/extends"
+      },
+      "super": {
+        "signature": "keyword super\nsuper([arguments]);\nsuper.method([arguments]);",
+        "description": "Accesses and calls functions on a parent class constructor or prototype methods.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/super"
+      },
+      "yield": {
+        "signature": "keyword yield\nyield [expression];",
+        "description": "Pauses and resumes a generator function, returning the yielded value to the caller.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/yield"
+      },
+      "default": {
+        "signature": "keyword default\nexport default expression;\ndefault: statements",
+        "description": "Specifies the default export of a module or the fallback branch in a switch statement.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/default"
+      },
+      "from": {
+        "signature": "keyword from\nimport { name } from \"module\";",
+        "description": "Specifies the module specifier from which bindings are imported or re-exported.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/import"
+      },
+      "typeof": {
+        "signature": "keyword typeof\ntypeof operand",
+        "description": "Returns a string indicating the type of the operand value (e.g., \"string\", \"number\", \"object\").",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/typeof"
+      },
+      "instanceof": {
+        "signature": "keyword instanceof\nobject instanceof Constructor",
+        "description": "Tests whether the prototype property of a constructor appears anywhere in the prototype chain of an object.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/instanceof"
+      },
+      "in": {
+        "signature": "keyword in\nprop in object",
+        "description": "Returns true if the specified property is in the specified object or its prototype chain.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/in"
+      },
+      "of": {
+        "signature": "keyword of\nfor (const item of iterable) {}",
+        "description": "Iterates over values of an iterable object (Array, Map, Set, String, etc.) in a for...of loop.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/for...of"
+      },
+      "delete": {
+        "signature": "keyword delete\ndelete object.property;",
+        "description": "Removes a property from an object; returns true if the property was deleted or did not exist.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/delete"
+      },
+      "void": {
+        "signature": "keyword void\nvoid expression",
+        "description": "Evaluates the given expression and then returns undefined.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/void"
+      },
+      "switch": {
+        "signature": "keyword switch\nswitch (expr) { case val: break; default: break; }",
+        "description": "Evaluates an expression and matches its value against case clauses, executing statements from the matching case.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/switch"
+      },
+      "case": {
+        "signature": "keyword case\ncase value:\n  statements",
+        "description": "Defines a branch inside a switch statement that executes when the switch expression strictly equals value.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/switch"
+      },
+      "break": {
+        "signature": "keyword break\nbreak [label];",
+        "description": "Terminates the current loop or switch statement and transfers control to the following statement.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/break"
+      },
+      "continue": {
+        "signature": "keyword continue\ncontinue [label];",
+        "description": "Terminates execution of the statements in the current iteration of a loop and continues with the next iteration.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/continue"
+      },
+      "do": {
+        "signature": "keyword do\ndo { statement } while (condition);",
+        "description": "Creates a loop that executes a specified statement until the test condition evaluates to false.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/do...while"
+      },
+      "static": {
+        "signature": "keyword static\nclass C { static method() {} }",
+        "description": "Defines a static method or field on a class, accessed on the class itself rather than instances.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Classes/static"
+      },
+      "get": {
+        "signature": "keyword get\nget prop() { return value; }",
+        "description": "Binds an object property to a function that will be called when that property is looked up.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Functions/get"
+      },
+      "set": {
+        "signature": "keyword set\nset prop(val) { this._val = val; }",
+        "description": "Binds an object property to a function to be called when there is an attempt to set that property.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Functions/set"
+      },
+      "implements": {
+        "signature": "keyword implements\nclass Impl implements Interface {}",
+        "description": "Checks that a class satisfies a particular TypeScript interface or type contract.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#implements-clauses"
+      },
+      "readonly": {
+        "signature": "keyword readonly\nreadonly prop: Type;",
+        "description": "Marks a TypeScript property, array, or tuple as immutable after initialization.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/objects.html#readonly-properties"
+      },
+      "keyof": {
+        "signature": "keyword keyof\ntype Keys = keyof T;",
+        "description": "Produces a union type of the string or numeric literal keys of an object type.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/keyof-types.html"
+      },
+      "infer": {
+        "signature": "keyword infer\nT extends Promise<infer U> ? U : T",
+        "description": "Declares a type variable to be inferred within a TypeScript conditional type extends clause.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/conditional-types.html#inferring-within-conditional-types"
+      },
+      "is": {
+        "signature": "keyword is\nfunction isString(x: unknown): x is string",
+        "description": "Defines a TypeScript type predicate that narrows a parameter type in the truthy branch.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates"
+      },
+      "as": {
+        "signature": "keyword as\nvalue as TargetType",
+        "description": "TypeScript type assertion (or const assertion) that tells the compiler to treat a value as a specific type.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#type-assertions"
+      },
+      "satisfies": {
+        "signature": "keyword satisfies\nconst cfg = { ... } satisfies Config;",
+        "description": "Validates that an expression matches a TypeScript type without widening or losing its inferred literal type.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-9.html#the-satisfies-operator"
+      },
+      "abstract": {
+        "signature": "keyword abstract\nabstract class Base { abstract run(): void; }",
+        "description": "Declares a base class that cannot be instantiated directly or a method that subclasses must implement.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#abstract-classes-and-members"
+      },
+      "declare": {
+        "signature": "keyword declare\ndeclare const API_URL: string;",
+        "description": "Informs TypeScript that a symbol exists at runtime (ambient declaration) without emitting JavaScript.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/declaration-files/by-example.html"
+      },
+      "namespace": {
+        "signature": "keyword namespace\nnamespace Utils { export function log() {} }",
+        "description": "Groups related TypeScript types and values under a named internal module scope.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/namespaces.html"
+      },
+      "override": {
+        "signature": "keyword override\noverride method() {}",
+        "description": "Ensures a subclass method explicitly overrides a method with the same name on its base class.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-3.html#override-and-the-noimplicitoverride-flag"
+      },
+      "private": {
+        "signature": "keyword private\nprivate secret: string;",
+        "description": "Restricts access to a class member so it is only visible within the declaring class at compile time.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#private"
+      },
+      "protected": {
+        "signature": "keyword protected\nprotected helper(): void {}",
+        "description": "Restricts access to a class member so it is visible within the declaring class and its subclasses.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#protected"
+      },
+      "public": {
+        "signature": "keyword public\npublic name: string;",
+        "description": "Explicitly marks a class member as accessible from anywhere (the default visibility in TypeScript).",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/classes.html#public"
+      },
+      "unknown": {
+        "signature": "keyword unknown\nlet value: unknown;",
+        "description": "Type-safe counterpart of any: requires type narrowing or assertion before performing operations.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown"
+      },
+      "never": {
+        "signature": "keyword never\nfunction fail(): never { throw new Error(); }",
+        "description": "Represents values that never occur (e.g., functions that always throw or exhaustive switch defaults).",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/functions.html#never"
+      },
+      "any": {
+        "signature": "keyword any\nlet value: any;",
+        "description": "Disables TypeScript type checking for a value, allowing arbitrary property access and assignments.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#any"
+      },
+      "Partial": {
+        "signature": "type Partial<T> = { [P in keyof T]?: T[P]; };",
+        "description": "Constructs a type with all properties of T set to optional.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#partialtype"
+      },
+      "Required": {
+        "signature": "type Required<T> = { [P in keyof T]-?: T[P]; };",
+        "description": "Constructs a type consisting of all properties of T set to required.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#requiredtype"
+      },
+      "Readonly": {
+        "signature": "type Readonly<T> = { readonly [P in keyof T]: T[P]; };",
+        "description": "Constructs a type with all properties of T set to readonly, preventing reassignment.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#readonlytype"
+      },
+      "Pick": {
+        "signature": "type Pick<T, K extends keyof T> = { [P in K]: T[P]; };",
+        "description": "Constructs a type by picking the set of properties K from T.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#picktype-keys"
+      },
+      "Omit": {
+        "signature": "type Omit<T, K extends keyof any> = Pick<T, Exclude<keyof T, K>>;",
+        "description": "Constructs a type by picking all properties from T and then removing K.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#omittype-keys"
+      },
+      "Record": {
+        "signature": "type Record<K extends keyof any, T> = { [P in K]: T; };",
+        "description": "Constructs an object type whose property keys are K and whose property values are T.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#recordkeys-type"
+      },
+      "ReturnType": {
+        "signature": "type ReturnType<T extends (...args: any) => any>",
+        "description": "Constructs a type consisting of the return type of function type T.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#returntypetype"
+      },
+      "Awaited": {
+        "signature": "type Awaited<T>",
+        "description": "Recursively unwraps Promise-like types to model await expressions and Promise.then.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#awaitedtype"
+      }
+    },
+    "globals": {
+      "window": {
+        "signature": "const window: Window & typeof globalThis",
+        "description": "Represents a window containing a DOM document; the document property points to the DOM document loaded in that window.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window"
+      },
+      "document": {
+        "signature": "const document: Document",
+        "description": "Serves as the entry point into the web page's content, which is the DOM tree. It provides global access to create elements and query selectors.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document"
+      },
+      "console": {
+        "signature": "const console: Console",
+        "description": "Provides access to the browser's debugging console. The methods available include logging, info, warnings, errors, and profiling.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console"
+      },
+      "Math": {
+        "signature": "const Math: Math",
+        "description": "An intrinsic object that provides basic mathematics functionality and constants like PI and E.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math"
+      },
+      "JSON": {
+        "signature": "const JSON: JSON",
+        "description": "An intrinsic object that provides functions to convert JavaScript values to and from the JavaScript Object Notation (JSON) format.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON"
+      },
+      "localStorage": {
+        "signature": "const localStorage: Storage",
+        "description": "Allows accessing a Storage object for the Document's origin; the stored data is saved across browser sessions with no expiration date.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/localStorage"
+      },
+      "sessionStorage": {
+        "signature": "const sessionStorage: Storage",
+        "description": "Allows accessing a Storage object for the Document's origin; the data stored persists only for the duration of the page session (until tab is closed).",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/sessionStorage"
+      },
+      "navigator": {
+        "signature": "const navigator: Navigator",
+        "description": "Represents the state and the identity of the user agent. It allows scripts to query it and to register themselves to carry on certain activities.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Navigator"
+      },
+      "location": {
+        "signature": "const location: Location",
+        "description": "Represents the location (URL) of the object it is linked to. Changes done on it are reflected on the object it relates to.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Location"
+      },
+      "history": {
+        "signature": "const history: History",
+        "description": "Allows manipulation of the browser session history, that is the pages visited in the tab or frame that the current page is loaded in.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/History"
+      },
+      "fetch": {
+        "signature": "function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>",
+        "description": "Starts the process of fetching a resource from the network, returning a promise which is fulfilled once the response is available.",
+        "params": [
+          "input: The resource that you wish to fetch",
+          "init: An object containing any custom settings that you want to apply to the request"
+        ],
+        "returns": "A Promise that resolves to a Response object.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/fetch"
+      },
+      "setTimeout": {
+        "signature": "function setTimeout(handler: TimerHandler, timeout?: number, ...arguments: any[]): number",
+        "description": "Sets a timer which executes a function or specified piece of code once the timer expires.",
+        "params": [
+          "handler: A function to be executed after the timer expires",
+          "timeout: The time, in milliseconds that the timer should wait before the specified function or code is executed"
+        ],
+        "returns": "The returned timeoutID is a positive integer value which identifies the timer created by the call to setTimeout().",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/setTimeout"
+      },
+      "clearTimeout": {
+        "signature": "function clearTimeout(id: number | undefined): void",
+        "description": "Cancels a timeout previously established by calling setTimeout().",
+        "params": [
+          "id: The identifier of the timeout you want to cancel"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/clearTimeout"
+      },
+      "setInterval": {
+        "signature": "function setInterval(handler: TimerHandler, timeout?: number, ...arguments: any[]): number",
+        "description": "Repeatedly calls a function or executes a code snippet, with a fixed time delay between each call.",
+        "params": [
+          "handler: A function to be executed every timeout milliseconds",
+          "timeout: The time, in milliseconds, the timer should delay in between executions of the specified function or code"
+        ],
+        "returns": "A unique intervalID which can be passed to clearInterval().",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/setInterval"
+      },
+      "clearInterval": {
+        "signature": "function clearInterval(id: number | undefined): void",
+        "description": "Cancels a timed, repeating action which was previously established by a call to setInterval().",
+        "params": [
+          "id: The identifier of the repeated action you want to cancel"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/clearInterval"
+      },
+      "requestAnimationFrame": {
+        "signature": "function requestAnimationFrame(callback: FrameRequestCallback): number",
+        "description": "Tells the browser that you wish to perform an animation and requests that the browser calls a specified function to update an animation before the next repaint.",
+        "params": [
+          "callback: The function to call when it's time to update your animation for the next repaint"
+        ],
+        "returns": "A long integer value, the request id, that uniquely identifies the entry in the callback list.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/window/requestAnimationFrame"
+      },
+      "cancelAnimationFrame": {
+        "signature": "function cancelAnimationFrame(handle: number): void",
+        "description": "Cancels an animation frame request previously scheduled through a call to requestAnimationFrame().",
+        "params": [
+          "handle: The ID value returned by the call to requestAnimationFrame() that requested the callback"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/window/cancelAnimationFrame"
+      },
+      "queueMicrotask": {
+        "signature": "function queueMicrotask(callback: VoidFunction): void",
+        "description": "Queues a microtask to be executed at a safe time prior to control returning to the browser's event loop.",
+        "params": [
+          "callback: A function to be executed when the browser runtime is idle"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/queueMicrotask"
+      },
+      "structuredClone": {
+        "signature": "function structuredClone<T>(value: T, options?: StructuredSerializeOptions): T",
+        "description": "Creates a deep clone of a given value using the structured clone algorithm.",
+        "params": [
+          "value: The object to be cloned",
+          "options: An object with a transfer property containing an array of transferable objects"
+        ],
+        "returns": "A deep copy of the original value.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/structuredClone"
+      },
+      "parseInt": {
+        "signature": "function parseInt(string: string, radix?: number): number",
+        "description": "Converts a string to an integer.",
+        "params": [
+          "string: A string to convert into a number",
+          "radix: An integer between 2 and 36 that represents the radix (the base in mathematical numeral systems)"
+        ],
+        "returns": "An integer parsed from the given string, or NaN if the first non-whitespace character cannot be converted to a number.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/parseInt"
+      },
+      "parseFloat": {
+        "signature": "function parseFloat(string: string): number",
+        "description": "Converts a string to a floating-point number.",
+        "params": [
+          "string: A string that represents the value you want to parse"
+        ],
+        "returns": "A floating point number parsed from the given string, or NaN.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/parseFloat"
+      },
+      "alert": {
+        "signature": "function alert(message?: any): void",
+        "description": "Instructs the browser to display a dialog with an optional message, and to wait until the user dismisses the dialog.",
+        "params": [
+          "message: A string or object to be displayed in the alert dialog"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/alert"
+      },
+      "confirm": {
+        "signature": "function confirm(message?: string): boolean",
+        "description": "Instructs the browser to display a dialog with an optional message, and to wait until the user either confirms or cancels the dialog.",
+        "params": [
+          "message: A string to be displayed in the confirmation dialog"
+        ],
+        "returns": "true if the user clicked OK; otherwise false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/confirm"
+      },
+      "prompt": {
+        "signature": "function prompt(message?: string, _default?: string): string | null",
+        "description": "Instructs the browser to display a dialog with an optional message prompting the user to input some text, and to wait until the user either submits the text or cancels the dialog.",
+        "params": [
+          "message: A string of text to display to the user",
+          "_default: A string containing the default value displayed in the text input field"
+        ],
+        "returns": "A string containing the text entered by the user, or null.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/prompt"
+      },
+      "Array": {
+        "signature": "interface ArrayConstructor\nnew (arrayLength?: number): any[]",
+        "description": "The JavaScript Array class is a global object that is used in the construction of arrays; which are high-level, list-like objects.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array"
+      },
+      "String": {
+        "signature": "interface StringConstructor\nnew (value?: any): String",
+        "description": "The String object is used to represent and manipulate a sequence of characters.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String"
+      },
+      "Object": {
+        "signature": "interface ObjectConstructor\nnew (value?: any): Object",
+        "description": "The Object class represents one of JavaScript's data types. It is used to store various keyed collections and more complex entities.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object"
+      },
+      "Promise": {
+        "signature": "interface PromiseConstructor\nnew <T>(executor: (resolve: (value: T) => void, reject: (reason?: any) => void) => void): Promise<T>",
+        "description": "The Promise object represents the eventual completion (or failure) of an asynchronous operation and its resulting value.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise"
+      },
+      "Map": {
+        "signature": "interface MapConstructor\nnew <K, V>(entries?: readonly (readonly [K, V])[] | null): Map<K, V>",
+        "description": "The Map object holds key-value pairs and remembers the original insertion order of the keys. Any value (both objects and primitive values) may be used as either a key or a value.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Map"
+      },
+      "Set": {
+        "signature": "interface SetConstructor\nnew <T>(values?: readonly T[] | null): Set<T>",
+        "description": "The Set object lets you store unique values of any type, whether primitive values or object references.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Set"
+      },
+      "Date": {
+        "signature": "interface DateConstructor\nnew (): Date",
+        "description": "JavaScript Date objects represent a single moment in time in a platform-independent format. Date objects encapsulate an integral number that represents milliseconds since the midnight at the beginning of January 1, 1970, UTC.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date"
+      },
+      "RegExp": {
+        "signature": "interface RegExpConstructor\nnew (pattern: RegExp | string, flags?: string): RegExp",
+        "description": "The RegExp object is used for matching text with a pattern.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/RegExp"
+      },
+      "Error": {
+        "signature": "interface ErrorConstructor\nnew (message?: string): Error",
+        "description": "Error objects are thrown when runtime errors occur. The Error object can also be used as a base object for user-defined exceptions.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Error"
+      },
+      "URL": {
+        "signature": "interface URL\nnew (url: string | URL, base?: string | URL): URL",
+        "description": "The URL interface is used to parse, construct, normalize, and encode URLs.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/URL"
+      },
+      "FormData": {
+        "signature": "interface FormData\nnew (form?: HTMLFormElement): FormData",
+        "description": "The FormData interface provides a way to construct a set of key/value pairs representing form fields and their values, which can be sent using fetch() or XMLHttpRequest.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/FormData"
+      }
+    },
+    "members": {
+      "console.log": {
+        "signature": "(method) Console.log(...data: any[]): void",
+        "description": "Outputs a message to the console. The message may be a single string (with optional substitution values), or it may be any one or more JavaScript objects.",
+        "params": [
+          "...data: The JavaScript objects with which to output"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/log"
+      },
+      "console.warn": {
+        "signature": "(method) Console.warn(...data: any[]): void",
+        "description": "Outputs a warning message to the console with yellow warning styling and an exclamation point icon.",
+        "params": [
+          "...data: The JavaScript objects with which to output"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/warn"
+      },
+      "console.error": {
+        "signature": "(method) Console.error(...data: any[]): void",
+        "description": "Outputs an error message to the console with red error styling and an error icon.",
+        "params": [
+          "...data: The JavaScript objects with which to output"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/error"
+      },
+      "console.info": {
+        "signature": "(method) Console.info(...data: any[]): void",
+        "description": "Outputs an informational message to the console.",
+        "params": [
+          "...data: The JavaScript objects with which to output"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/info"
+      },
+      "console.debug": {
+        "signature": "(method) Console.debug(...data: any[]): void",
+        "description": "Outputs a message to the console with the log level debug.",
+        "params": [
+          "...data: The JavaScript objects with which to output"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/debug"
+      },
+      "console.table": {
+        "signature": "(method) Console.table(tabularData?: any, properties?: string[]): void",
+        "description": "Displays tabular data as a table in the console.",
+        "params": [
+          "tabularData: The data to display as a table",
+          "properties: An array of property names to include in the table"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/table"
+      },
+      "console.clear": {
+        "signature": "(method) Console.clear(): void",
+        "description": "Clears the console if the console allows it.",
+        "params": [],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/clear"
+      },
+      "console.time": {
+        "signature": "(method) Console.time(label?: string): void",
+        "description": "Starts a timer you can use to track how long an operation takes. You give each timer a unique name.",
+        "params": [
+          "label: The name to give the new timer. Defaults to 'default'."
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/time"
+      },
+      "console.timeEnd": {
+        "signature": "(method) Console.timeEnd(label?: string): void",
+        "description": "Stops a timer that was previously started by calling console.time() and prints the elapsed time in milliseconds.",
+        "params": [
+          "label: The name of the timer to stop. Defaults to 'default'."
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/console/timeEnd"
+      },
+      "document.getElementById": {
+        "signature": "(method) Document.getElementById(elementId: string): HTMLElement | null",
+        "description": "Returns a reference to the first object with the specified value of the ID attribute.",
+        "params": [
+          "elementId: String that specifies the ID value"
+        ],
+        "returns": "An Element object representing the element whose id property matches the specified string, or null.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/getElementById"
+      },
+      "document.querySelector": {
+        "signature": "(method) Document.querySelector<E extends Element = Element>(selectors: string): E | null",
+        "description": "Returns the first Element within the document that matches the specified selector, or group of selectors. If no matches are found, null is returned.",
+        "params": [
+          "selectors: A string containing one or more selectors to match"
+        ],
+        "returns": "An Element object representing the first element in the document that matches the specified set of CSS selectors, or null.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/querySelector"
+      },
+      "document.querySelectorAll": {
+        "signature": "(method) Document.querySelectorAll<E extends Element = Element>(selectors: string): NodeListOf<E>",
+        "description": "Returns a static (not live) NodeList representing a list of the document's elements that match the specified group of selectors.",
+        "params": [
+          "selectors: A string containing one or more selectors to match"
+        ],
+        "returns": "A non-live NodeList containing one Element object for each element that matches at least one of the specified selectors.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/querySelectorAll"
+      },
+      "document.createElement": {
+        "signature": "(method) Document.createElement<K extends keyof HTMLElementTagNameMap>(tagName: K, options?: ElementCreationOptions): HTMLElementTagNameMap[K]",
+        "description": "Creates an instance of the element for the specified tag.",
+        "params": [
+          "tagName: The name of an element",
+          "options: An optional ElementCreationOptions object containing a single property named 'is'"
+        ],
+        "returns": "The new Element.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/createElement"
+      },
+      "document.createTextNode": {
+        "signature": "(method) Document.createTextNode(data: string): Text",
+        "description": "Creates a new Text node with the specified string.",
+        "params": [
+          "data: A string containing the data to be put in the text node"
+        ],
+        "returns": "A Text node.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/createTextNode"
+      },
+      "document.addEventListener": {
+        "signature": "(method) EventTarget.addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void",
+        "description": "Appends an event listener for events whose type attribute value is type. The callback argument sets the callback that will be invoked when the event is dispatched.",
+        "params": [
+          "type: A case-sensitive string representing the event type to listen for",
+          "listener: The object that receives a notification when an event of the specified type occurs"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/EventTarget/addEventListener"
+      },
+      "document.body": {
+        "signature": "(property) Document.body: HTMLElement",
+        "description": "The <body> or <frameset> node of the current document, or null if no such element exists.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/body"
+      },
+      "document.head": {
+        "signature": "(property) Document.head: HTMLHeadElement",
+        "description": "Returns the <head> element of the current document. If there are more than one <head> elements, the first one is returned.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/head"
+      },
+      "document.title": {
+        "signature": "(property) Document.title: string",
+        "description": "Gets or sets the title of the current document.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/title"
+      },
+      "document.cookie": {
+        "signature": "(property) Document.cookie: string",
+        "description": "Gets and sets the cookies associated with the current document.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Document/cookie"
+      },
+      "window.addEventListener": {
+        "signature": "(method) EventTarget.addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void",
+        "description": "Sets up a function that will be called whenever the specified event is delivered to the target.",
+        "params": [
+          "type: A case-sensitive string representing the event type to listen for",
+          "listener: The callback function to be called"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/EventTarget/addEventListener"
+      },
+      "window.removeEventListener": {
+        "signature": "(method) EventTarget.removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void",
+        "description": "Removes the event listener in target's event listener list with the same type, callback, and options.",
+        "params": [
+          "type: A string which specifies the type of event for which to remove an event listener",
+          "listener: The EventListener function to remove from the event target"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/EventTarget/removeEventListener"
+      },
+      "window.scrollTo": {
+        "signature": "(method) Window.scrollTo(options?: ScrollToOptions): void\nWindow.scrollTo(x: number, y: number): void",
+        "description": "Scrolls to a particular set of coordinates in the document.",
+        "params": [
+          "x: The pixel along the horizontal axis",
+          "y: The pixel along the vertical axis"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/scrollTo"
+      },
+      "window.scrollBy": {
+        "signature": "(method) Window.scrollBy(options?: ScrollToOptions): void\nWindow.scrollBy(x: number, y: number): void",
+        "description": "Scrolls the document in the window by the given amount.",
+        "params": [
+          "x: The pixel along the horizontal axis to scroll by",
+          "y: The pixel along the vertical axis to scroll by"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/scrollBy"
+      },
+      "window.getComputedStyle": {
+        "signature": "(method) Window.getComputedStyle(elt: Element, pseudoElt?: string | null): CSSStyleDeclaration",
+        "description": "Returns an object that reports the values of all CSS properties of an element after applying the active stylesheets and resolving any basic computation that may contain.",
+        "params": [
+          "elt: The Element for which to get the computed style",
+          "pseudoElt: A string specifying the pseudo-element to match. Omit or null for normal elements."
+        ],
+        "returns": "A CSSStyleDeclaration containing the computed styles.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/getComputedStyle"
+      },
+      "window.matchMedia": {
+        "signature": "(method) Window.matchMedia(query: string): MediaQueryList",
+        "description": "Returns a new MediaQueryList object that can then be used to determine if the document matches the media query string, as well as to monitor the document to detect when it matches (or stops matching) that media query.",
+        "params": [
+          "query: A string representing the media query for which to return a new MediaQueryList object"
+        ],
+        "returns": "A new MediaQueryList object for the media query.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Window/matchMedia"
+      },
+      "Storage.getItem": {
+        "signature": "(method) Storage.getItem(key: string): string | null",
+        "description": "Returns the current value associated with the given key, or null if the given key does not exist.",
+        "params": [
+          "key: A string containing the name of the key you want to retrieve the value of"
+        ],
+        "returns": "A string containing the value of the key, or null.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Storage/getItem"
+      },
+      "Storage.setItem": {
+        "signature": "(method) Storage.setItem(key: string, value: string): void",
+        "description": "Sets the value of the pair identified by key to value, creating a new key/value pair if none existed for key previously.",
+        "params": [
+          "key: A string containing the name of the key you want to create/update",
+          "value: A string containing the value you want to give the key"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Storage/setItem"
+      },
+      "Storage.removeItem": {
+        "signature": "(method) Storage.removeItem(key: string): void",
+        "description": "Removes the key/value pair with the given key, if a key/value pair with the given key exists.",
+        "params": [
+          "key: A string containing the name of the key you want to remove"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Storage/removeItem"
+      },
+      "Storage.clear": {
+        "signature": "(method) Storage.clear(): void",
+        "description": "Removes all key/value pairs, if there are any.",
+        "params": [],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Storage/clear"
+      },
+      "Storage.key": {
+        "signature": "(method) Storage.key(index: number): string | null",
+        "description": "Returns the name of the nth key in the storage, or null if n is greater than or equal to the number of key/value pairs in the storage.",
+        "params": [
+          "index: An integer representing the number of the key you want to get the name of"
+        ],
+        "returns": "A string containing the name of the key, or null.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Storage/key"
+      },
+      "Array.map": {
+        "signature": "(method) Array<T>.map<U>(callbackfn: (value: T, index: number, array: T[]) => U, thisArg?: any): U[]",
+        "description": "Calls a defined callback function on each element of an array, and returns an array that contains the results.",
+        "params": [
+          "callbackfn: A function that accepts up to three arguments. The map method calls the callbackfn function one time for each element in the array.",
+          "thisArg: An object to which the this keyword can refer in the callbackfn function."
+        ],
+        "returns": "A new array with each element being the result of the callback function.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/map"
+      },
+      "Array.filter": {
+        "signature": "(method) Array<T>.filter(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: any): T[]",
+        "description": "Returns the elements of an array that meet the condition specified in a callback function.",
+        "params": [
+          "predicate: A function that accepts up to three arguments. The filter method calls the predicate function one time for each element in the array.",
+          "thisArg: An object to which the this keyword can refer in the predicate function."
+        ],
+        "returns": "A shallow copy of a portion of the given array, filtered down to just the elements from the given array that pass the test.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/filter"
+      },
+      "Array.reduce": {
+        "signature": "(method) Array<T>.reduce(callbackfn: (previousValue: T, currentValue: T, currentIndex: number, array: T[]) => T, initialValue?: T): T",
+        "description": "Calls the specified callback function for all the elements in an array. The return value of the callback function is the accumulated result, and is provided as an argument in the next call to the callback function.",
+        "params": [
+          "callbackfn: A function that accepts up to four arguments",
+          "initialValue: If specified, used as the initial value to start the accumulation"
+        ],
+        "returns": "The value that results from the reduction.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/reduce"
+      },
+      "Array.forEach": {
+        "signature": "(method) Array<T>.forEach(callbackfn: (value: T, index: number, array: T[]) => void, thisArg?: any): void",
+        "description": "Performs the specified action for each element in an array.",
+        "params": [
+          "callbackfn: A function that accepts up to three arguments. forEach calls the callbackfn function one time for each element in the array.",
+          "thisArg: An object to which the this keyword can refer in the callbackfn function."
+        ],
+        "returns": "undefined",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/forEach"
+      },
+      "Array.find": {
+        "signature": "(method) Array<T>.find(predicate: (value: T, index: number, obj: T[]) => unknown, thisArg?: any): T | undefined",
+        "description": "Returns the value of the first element in the array where predicate is true, and undefined otherwise.",
+        "params": [
+          "predicate: find calls predicate once for each element of the array, in ascending order, until it finds one where predicate returns true.",
+          "thisArg: An object to which the this keyword can refer in the predicate function."
+        ],
+        "returns": "The first element in the array that satisfies the provided testing function. Otherwise, undefined is returned.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/find"
+      },
+      "Array.findIndex": {
+        "signature": "(method) Array<T>.findIndex(predicate: (value: T, index: number, obj: T[]) => unknown, thisArg?: any): number",
+        "description": "Returns the index of the first element in the array where predicate is true, and -1 otherwise.",
+        "params": [
+          "predicate: findIndex calls predicate once for each element of the array, in ascending order, until it finds one where predicate returns true.",
+          "thisArg: An object to which the this keyword can refer in the predicate function."
+        ],
+        "returns": "The index of the first element in the array that passes the test. Otherwise, -1.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/findIndex"
+      },
+      "Array.includes": {
+        "signature": "(method) Array<T>.includes(searchElement: T, fromIndex?: number): boolean",
+        "description": "Determines whether an array includes a certain element, returning true or false as appropriate.",
+        "params": [
+          "searchElement: The element to search for",
+          "fromIndex: The position in this array at which to begin searching for searchElement"
+        ],
+        "returns": "A boolean value which is true if the value searchElement is found within the array.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/includes"
+      },
+      "Array.push": {
+        "signature": "(method) Array<T>.push(...items: T[]): number",
+        "description": "Appends new elements to the end of an array, and returns the new length of the array.",
+        "params": [
+          "...items: New elements to add to the array"
+        ],
+        "returns": "The new length property of the object upon which the method was called.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/push"
+      },
+      "Array.pop": {
+        "signature": "(method) Array<T>.pop(): T | undefined",
+        "description": "Removes the last element from an array and returns it. If the array is empty, undefined is returned and the array is not modified.",
+        "params": [],
+        "returns": "The removed element from the array; undefined if the array is empty.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/pop"
+      },
+      "Array.shift": {
+        "signature": "(method) Array<T>.shift(): T | undefined",
+        "description": "Removes the first element from an array and returns it. If the array is empty, undefined is returned and the array is not modified.",
+        "params": [],
+        "returns": "The removed element from the array; undefined if the array is empty.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/shift"
+      },
+      "Array.unshift": {
+        "signature": "(method) Array<T>.unshift(...items: T[]): number",
+        "description": "Inserts new elements at the start of an array, and returns the new length of the array.",
+        "params": [
+          "...items: Elements to insert at the start of the array"
+        ],
+        "returns": "The new length of the array.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/unshift"
+      },
+      "Array.slice": {
+        "signature": "(method) Array<T>.slice(start?: number, end?: number): T[]",
+        "description": "Returns a copy of a section of an array. For both start and end, a negative index can be used to indicate an offset from the end of the array.",
+        "params": [
+          "start: The beginning index of the specified portion of the array",
+          "end: The end index of the specified portion of the array"
+        ],
+        "returns": "A new array containing the extracted elements.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/slice"
+      },
+      "Array.splice": {
+        "signature": "(method) Array<T>.splice(start: number, deleteCount?: number, ...items: T[]): T[]",
+        "description": "Removes elements from an array and, if necessary, inserts new elements in their place, returning the deleted elements.",
+        "params": [
+          "start: The zero-based location in the array from which to start removing elements",
+          "deleteCount: The number of elements to remove",
+          "...items: Elements to insert into the array in place of the deleted elements"
+        ],
+        "returns": "An array containing the elements that were deleted.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/splice"
+      },
+      "Array.join": {
+        "signature": "(method) Array<T>.join(separator?: string): string",
+        "description": "Adds all the elements of an array into a string, separated by the specified separator string.",
+        "params": [
+          "separator: A string used to separate one element of the array from the next in the resulting string. If omitted, the array elements are separated with a comma."
+        ],
+        "returns": "A string with all array elements joined.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/join"
+      },
+      "Array.concat": {
+        "signature": "(method) Array<T>.concat(...items: ConcatArray<T>[]): T[]",
+        "description": "Combines two or more arrays. This method returns a new array without modifying any existing arrays.",
+        "params": [
+          "...items: Additional arrays and/or items to add to the end of the array"
+        ],
+        "returns": "A new Array instance.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/concat"
+      },
+      "Array.indexOf": {
+        "signature": "(method) Array<T>.indexOf(searchElement: T, fromIndex?: number): number",
+        "description": "Returns the index of the first occurrence of a value in an array, or -1 if it is not present.",
+        "params": [
+          "searchElement: The value to locate in the array",
+          "fromIndex: The array index at which to begin the search"
+        ],
+        "returns": "The first index of the element in the array; -1 if not found.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/indexOf"
+      },
+      "Array.isArray": {
+        "signature": "(method) ArrayConstructor.isArray(arg: any): arg is any[]",
+        "description": "Determines whether the passed value is an Array.",
+        "params": [
+          "arg: The value to be checked"
+        ],
+        "returns": "true if the value is an Array; otherwise, false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Array/isArray"
+      },
+      "String.slice": {
+        "signature": "(method) String.slice(start?: number, end?: number): string",
+        "description": "Returns a section of a string. The slice() method extracts a part of a string and returns it as a new string, without modifying the original string.",
+        "params": [
+          "start: The index to the beginning of the specified portion of stringObj",
+          "end: The index to the end of the specified portion of stringObj"
+        ],
+        "returns": "A new string containing the extracted section of the string.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/slice"
+      },
+      "String.split": {
+        "signature": "(method) String.split(separator: string | RegExp, limit?: number): string[]",
+        "description": "Splits a String object into an array of strings by separating the string into substrings, using a specified separator string to determine where to make each split.",
+        "params": [
+          "separator: Specifies the character or regular expression to use for splitting the string",
+          "limit: An integer that limits the number of splits to be found"
+        ],
+        "returns": "An Array of strings, split at each point where the separator occurs in the given string.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/split"
+      },
+      "String.replace": {
+        "signature": "(method) String.replace(searchValue: string | RegExp, replaceValue: string): string",
+        "description": "Replaces text in a string, using a regular expression or search string.",
+        "params": [
+          "searchValue: A string or regular expression to search for",
+          "replaceValue: A string containing the text to replace for every successful match"
+        ],
+        "returns": "A new string, with one, some, or all matches of the pattern replaced by the specified replacement.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/replace"
+      },
+      "String.replaceAll": {
+        "signature": "(method) String.replaceAll(searchValue: string | RegExp, replaceValue: string): string",
+        "description": "Replace all instances of a substring in a string, using a regular expression or search string.",
+        "params": [
+          "searchValue: A string or regular expression to search for",
+          "replaceValue: A string containing the text to replace for every successful match"
+        ],
+        "returns": "A new string, with all matches of a pattern replaced by a replacement.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/replaceAll"
+      },
+      "String.trim": {
+        "signature": "(method) String.trim(): string",
+        "description": "Removes the leading and trailing white space and line terminator characters from a string.",
+        "params": [],
+        "returns": "A new string representing the calling string stripped of whitespace from both ends.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/trim"
+      },
+      "String.toLowerCase": {
+        "signature": "(method) String.toLowerCase(): string",
+        "description": "Converts all the alphabetic characters in a string to lowercase.",
+        "params": [],
+        "returns": "A new string representing the calling string converted to lower case.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/toLowerCase"
+      },
+      "String.toUpperCase": {
+        "signature": "(method) String.toUpperCase(): string",
+        "description": "Converts all the alphabetic characters in a string to uppercase.",
+        "params": [],
+        "returns": "A new string representing the calling string converted to upper case.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/toUpperCase"
+      },
+      "String.includes": {
+        "signature": "(method) String.includes(searchString: string, position?: number): boolean",
+        "description": "Performs a case-sensitive search to determine whether one string may be found within another string, returning true or false as appropriate.",
+        "params": [
+          "searchString: The characters to be searched for within this string",
+          "position: The position within the string at which to begin searching for searchString. Defaults to 0."
+        ],
+        "returns": "true if the search string is found anywhere within the given string; otherwise, false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/includes"
+      },
+      "String.startsWith": {
+        "signature": "(method) String.startsWith(searchString: string, position?: number): boolean",
+        "description": "Determines whether the beginning of string instances match a search string.",
+        "params": [
+          "searchString: The characters to be searched for at the start of this string",
+          "position: The position in this string at which to begin searching for searchString. Defaults to 0."
+        ],
+        "returns": "true if the given characters are found at the beginning of the string; otherwise, false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/startsWith"
+      },
+      "String.endsWith": {
+        "signature": "(method) String.endsWith(searchString: string, endPosition?: number): boolean",
+        "description": "Determines whether a string ends with the characters of a specified string, returning true or false as appropriate.",
+        "params": [
+          "searchString: The characters to be searched for at the end of this string",
+          "endPosition: The end position at which the string is considered to end. Defaults to string.length."
+        ],
+        "returns": "true if the given characters are found at the end of the string; otherwise, false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String/endsWith"
+      },
+      "Object.keys": {
+        "signature": "(method) ObjectConstructor.keys(o: object): string[]",
+        "description": "Returns the names of the enumerable string properties and methods of an object.",
+        "params": [
+          "o: Object that contains the properties and methods. This can be an object that you created or an existing Document Object Model (DOM) object."
+        ],
+        "returns": "An array of strings representing the given object's own enumerable string-keyed property keys.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object/keys"
+      },
+      "Object.values": {
+        "signature": "(method) ObjectConstructor.values<T>(o: { [s: string]: T; } | ArrayLike<T>): T[]",
+        "description": "Returns an array of values of the enumerable properties of an object.",
+        "params": [
+          "o: Object that contains the properties and methods. This can be an object that you created or an existing Document Object Model (DOM) object."
+        ],
+        "returns": "An array containing the given object's own enumerable string-keyed property values.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object/values"
+      },
+      "Object.entries": {
+        "signature": "(method) ObjectConstructor.entries<T>(o: { [s: string]: T; } | ArrayLike<T>): [string, T][]",
+        "description": "Returns an array of key/values of the enumerable properties of an object.",
+        "params": [
+          "o: Object that contains the properties and methods."
+        ],
+        "returns": "An array of the given object's own enumerable string-keyed property key-value pairs.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object/entries"
+      },
+      "Object.assign": {
+        "signature": "(method) ObjectConstructor.assign<T extends {}, U>(target: T, source: U): T & U",
+        "description": "Copies the values of all enumerable own properties from one or more source objects to a target object. Returns the target object.",
+        "params": [
+          "target: The target object to copy to",
+          "source: The source object from which to copy properties"
+        ],
+        "returns": "The target object.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object/assign"
+      },
+      "Object.freeze": {
+        "signature": "(method) ObjectConstructor.freeze<T>(a: T): Readonly<T>",
+        "description": "Prevents the modification of existing property attributes and values, and prevents the addition of new properties.",
+        "params": [
+          "a: The object to freeze"
+        ],
+        "returns": "The object that was passed to the function.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object/freeze"
+      },
+      "Math.max": {
+        "signature": "(method) Math.max(...values: number[]): number",
+        "description": "Returns the larger of a set of supplied numeric expressions.",
+        "params": [
+          "...values: Numeric expressions to be evaluated"
+        ],
+        "returns": "The largest of the given numbers. If any argument is or converts to NaN, returns NaN.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/max"
+      },
+      "Math.min": {
+        "signature": "(method) Math.min(...values: number[]): number",
+        "description": "Returns the smaller of a set of supplied numeric expressions.",
+        "params": [
+          "...values: Numeric expressions to be evaluated"
+        ],
+        "returns": "The smallest of the given numbers. If any argument is or converts to NaN, returns NaN.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/min"
+      },
+      "Math.floor": {
+        "signature": "(method) Math.floor(x: number): number",
+        "description": "Returns the greatest integer less than or equal to its numeric argument.",
+        "params": [
+          "x: A numeric expression"
+        ],
+        "returns": "The smallest integer greater than or equal to the given number.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/floor"
+      },
+      "Math.ceil": {
+        "signature": "(method) Math.ceil(x: number): number",
+        "description": "Returns the smallest integer greater than or equal to its numeric argument.",
+        "params": [
+          "x: A numeric expression"
+        ],
+        "returns": "The smallest integer greater than or equal to the given number.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/ceil"
+      },
+      "Math.round": {
+        "signature": "(method) Math.round(x: number): number",
+        "description": "Returns a supplied numeric expression rounded to the nearest integer.",
+        "params": [
+          "x: The value to be rounded to the nearest integer"
+        ],
+        "returns": "The value of the given number rounded to the nearest integer.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/round"
+      },
+      "Math.abs": {
+        "signature": "(method) Math.abs(x: number): number",
+        "description": "Returns the absolute value of a number (the value without regard to whether it is positive or negative).",
+        "params": [
+          "x: A numeric expression for which the absolute value is needed"
+        ],
+        "returns": "The absolute value of the given number.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/abs"
+      },
+      "Math.random": {
+        "signature": "(method) Math.random(): number",
+        "description": "Returns a pseudorandom number between 0 and 1 (inclusive of 0, but not 1).",
+        "params": [],
+        "returns": "A floating-point, pseudo-random number between 0 (inclusive) and 1 (exclusive).",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Math/random"
+      },
+      "JSON.parse": {
+        "signature": "(method) JSON.parse(text: string, reviver?: (this: any, key: string, value: any) => any): any",
+        "description": "Converts a JavaScript Object Notation (JSON) string into an object.",
+        "params": [
+          "text: A valid JSON string",
+          "reviver: A function that transforms the results. This function is called for each member of the object."
+        ],
+        "returns": "The Object, Array, string, number, boolean, or null value corresponding to the given JSON text.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse"
+      },
+      "JSON.stringify": {
+        "signature": "(method) JSON.stringify(value: any, replacer?: (this: any, key: string, value: any) => any, space?: string | number): string",
+        "description": "Converts a JavaScript value to a JavaScript Object Notation (JSON) string.",
+        "params": [
+          "value: The value to convert to a JSON string",
+          "replacer: A function that alters the behavior of the stringification process, or an array of strings or numbers naming properties of value that should be included in the output",
+          "space: A String or Number object that's used to insert white space into the output JSON string for readability purposes"
+        ],
+        "returns": "A JSON string representing the given value.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify"
+      },
+      "JSON.rawJSON": {
+        "signature": "(method) JSON.rawJSON(text: string): { rawJSON: string }",
+        "description": "Creates a raw JSON text object that embeds verbatim text during JSON.stringify serialization.",
+        "params": [
+          "text: A primitive JSON string value"
+        ],
+        "returns": "An immutable raw JSON wrapper object.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON"
+      },
+      "JSON.isRawJSON": {
+        "signature": "(method) JSON.isRawJSON(value: unknown): boolean",
+        "description": "Determines whether a value is a raw JSON wrapper created by JSON.rawJSON().",
+        "params": [
+          "value: Any value to inspect"
+        ],
+        "returns": "True if value was created by JSON.rawJSON(), otherwise false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/JSON/isRawJSON"
+      },
+      "Promise.then": {
+        "signature": "(method) Promise<T>.then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null): Promise<TResult1 | TResult2>",
+        "description": "Attaches callbacks for the resolution and/or rejection of the Promise.",
+        "params": [
+          "onfulfilled: The callback to execute when the Promise is resolved",
+          "onrejected: The callback to execute when the Promise is rejected"
+        ],
+        "returns": "A new Promise immediately.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise/then"
+      },
+      "Promise.catch": {
+        "signature": "(method) Promise<T>.catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | null): Promise<T | TResult>",
+        "description": "Attaches a callback for only the rejection of the Promise.",
+        "params": [
+          "onrejected: The callback to execute when the Promise is rejected"
+        ],
+        "returns": "A new Promise immediately.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise/catch"
+      },
+      "Promise.finally": {
+        "signature": "(method) Promise<T>.finally(onfinally?: (() => void) | null): Promise<T>",
+        "description": "Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The resolved value cannot be modified from the callback.",
+        "params": [
+          "onfinally: The callback to execute when the Promise is settled (fulfilled or rejected)"
+        ],
+        "returns": "A new Promise immediately.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise/finally"
+      },
+      "Promise.all": {
+        "signature": "(method) PromiseConstructor.all<T>(values: Iterable<T | PromiseLike<T>>): Promise<T[]>",
+        "description": "Creates a Promise that is resolved with an array of results when all of the provided Promises resolve, or rejected when any Promise is rejected.",
+        "params": [
+          "values: An array of Promises"
+        ],
+        "returns": "A Promise that resolves to an array of the results of the input promises.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise/all"
+      },
+      "Promise.resolve": {
+        "signature": "(method) PromiseConstructor.resolve<T>(value: T | PromiseLike<T>): Promise<T>",
+        "description": "Creates a new resolved promise for the provided value.",
+        "params": [
+          "value: The value the promise was resolved with"
+        ],
+        "returns": "A Promise that is resolved with the given value.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise/resolve"
+      },
+      "Promise.reject": {
+        "signature": "(method) PromiseConstructor.reject<T = never>(reason?: any): Promise<T>",
+        "description": "Creates a new rejected promise for the provided reason.",
+        "params": [
+          "reason: The reason the promise was rejected"
+        ],
+        "returns": "A Promise that is rejected with the given reason.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise/reject"
+      },
+      "Element.getAttribute": {
+        "signature": "(method) Element.getAttribute(qualifiedName: string): string | null",
+        "description": "Returns the value of a specified attribute on the element. If the given attribute does not exist, the value returned will either be null or \"\" (the empty string).",
+        "params": [
+          "qualifiedName: The name of the attribute whose value you want to get"
+        ],
+        "returns": "The attribute's value, or null if the attribute does not exist.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/getAttribute"
+      },
+      "Element.setAttribute": {
+        "signature": "(method) Element.setAttribute(qualifiedName: string, value: string): void",
+        "description": "Sets the value of an attribute on the specified element. If the attribute already exists, the value is updated; otherwise a new attribute is added with the specified name and value.",
+        "params": [
+          "qualifiedName: A string specifying the name of the attribute whose value is to be set",
+          "value: A string containing the value to assign to the attribute"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/setAttribute"
+      },
+      "Element.removeAttribute": {
+        "signature": "(method) Element.removeAttribute(qualifiedName: string): void",
+        "description": "Removes the element's attribute with the specified name.",
+        "params": [
+          "qualifiedName: A string specifying the name of the attribute to remove from the element"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/removeAttribute"
+      },
+      "Element.hasAttribute": {
+        "signature": "(method) Element.hasAttribute(qualifiedName: string): boolean",
+        "description": "Returns a boolean value indicating whether the specified element has the specified attribute or not.",
+        "params": [
+          "qualifiedName: Is a string representing the name of the attribute"
+        ],
+        "returns": "true if the element has the specified attribute, otherwise false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/hasAttribute"
+      },
+      "Element.classList": {
+        "signature": "(property) Element.classList: DOMTokenList",
+        "description": "Returns a live DOMTokenList collection of the class attributes of the element. This can then be used to manipulate the class list.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/classList"
+      },
+      "Element.innerHTML": {
+        "signature": "(property) Element.innerHTML: string",
+        "description": "Gets or sets the HTML or XML markup contained within the element.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/innerHTML"
+      },
+      "Element.textContent": {
+        "signature": "(property) Node.textContent: string | null",
+        "description": "Gets or sets the text content of the node and its descendants.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Node/textContent"
+      },
+      "Element.appendChild": {
+        "signature": "(method) Node.appendChild<T extends Node>(node: T): T",
+        "description": "Adds a node to the end of the list of children of a specified parent node.",
+        "params": [
+          "node: The node to append to the given parent node"
+        ],
+        "returns": "The added child node.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Node/appendChild"
+      },
+      "Element.removeChild": {
+        "signature": "(method) Node.removeChild<T extends Node>(child: T): T",
+        "description": "Removes a child node from the DOM and returns the removed node.",
+        "params": [
+          "child: A Node that is the child node to be removed from the DOM"
+        ],
+        "returns": "The removed child node.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Node/removeChild"
+      },
+      "Element.closest": {
+        "signature": "(method) Element.closest<E extends Element = Element>(selectors: string): E | null",
+        "description": "Traverses the element and its parents (heading toward the document root) until it finds a node that matches the specified CSS selector.",
+        "params": [
+          "selectors: A string of valid CSS selector to match the Element and its ancestors against"
+        ],
+        "returns": "The closest ancestor Element or itself; null if no match found.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Element/closest"
+      },
+      "DOMTokenList.add": {
+        "signature": "(method) DOMTokenList.add(...tokens: string[]): void",
+        "description": "Adds the specified tokens to the list, omitting any that are already present.",
+        "params": [
+          "...tokens: A string representing a token (or list of tokens) to add to the DOMTokenList"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/DOMTokenList/add"
+      },
+      "DOMTokenList.remove": {
+        "signature": "(method) DOMTokenList.remove(...tokens: string[]): void",
+        "description": "Removes the specified tokens from the list.",
+        "params": [
+          "...tokens: A string representing a token (or list of tokens) to remove from the DOMTokenList"
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/DOMTokenList/remove"
+      },
+      "DOMTokenList.toggle": {
+        "signature": "(method) DOMTokenList.toggle(token: string, force?: boolean): boolean",
+        "description": "Removes token from list if it's present, or adds it if it's not present.",
+        "params": [
+          "token: A string representing the token you want to toggle",
+          "force: If included, turns the toggle into a one way-only operation. If set to false, then token will only be removed, but not added. If set to true, then token will only be added, but not removed."
+        ],
+        "returns": "true if token is now present in the list, and false otherwise.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/DOMTokenList/toggle"
+      },
+      "DOMTokenList.contains": {
+        "signature": "(method) DOMTokenList.contains(token: string): boolean",
+        "description": "Returns true if the list contains the given token, otherwise false.",
+        "params": [
+          "token: A string representing the token you want to check for the existence of in the list"
+        ],
+        "returns": "A boolean value, which is true if the calling list contains token, otherwise false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/DOMTokenList/contains"
+      },
+      "Event.preventDefault": {
+        "signature": "(method) Event.preventDefault(): void",
+        "description": "Tells the user agent that if the event does not get explicitly handled, its default action should not be taken as it normally would be.",
+        "params": [],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Event/preventDefault"
+      },
+      "Event.stopPropagation": {
+        "signature": "(method) Event.stopPropagation(): void",
+        "description": "Prevents further propagation of the current event in the capturing and bubbling phases.",
+        "params": [],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Event/stopPropagation"
+      },
+      "Event.target": {
+        "signature": "(property) Event.target: EventTarget | null",
+        "description": "A reference to the object onto which the event was dispatched.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/API/Event/target"
+      },
+      "Date.now": {
+        "signature": "(method) DateConstructor.now(): number",
+        "description": "Returns the number of milliseconds elapsed since midnight, January 1, 1970 Universal Coordinated Time (UTC).",
+        "params": [],
+        "returns": "A number representing the milliseconds elapsed since the UNIX epoch.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date/now"
+      },
+      "Date.getTime": {
+        "signature": "(method) Date.getTime(): number",
+        "description": "Returns the stored time value in milliseconds since midnight, January 1, 1970 UTC.",
+        "params": [],
+        "returns": "A number representing the milliseconds for this date since the UNIX epoch.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date/getTime"
+      },
+      "Date.toISOString": {
+        "signature": "(method) Date.toISOString(): string",
+        "description": "Returns a date as a string value in ISO format (YYYY-MM-DDTHH:mm:ss.sssZ).",
+        "params": [],
+        "returns": "A string representing the given date in the ISO 8601 format.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date/toISOString"
+      },
+      "Map.get": {
+        "signature": "(method) Map<K, V>.get(key: K): V | undefined",
+        "description": "Returns a specified element from a Map object.",
+        "params": [
+          "key: The key of the element to return from the Map object"
+        ],
+        "returns": "The element associated with the specified key, or undefined.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Map/get"
+      },
+      "Map.set": {
+        "signature": "(method) Map<K, V>.set(key: K, value: V): this",
+        "description": "Adds or updates an element with a specified key and a value to a Map object.",
+        "params": [
+          "key: The key of the element to add to the Map object",
+          "value: The value of the element to add to the Map object"
+        ],
+        "returns": "The Map object.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Map/set"
+      },
+      "Map.has": {
+        "signature": "(method) Map<K, V>.has(key: K): boolean",
+        "description": "Returns a boolean indicating whether an element with the specified key exists or not.",
+        "params": [
+          "key: The key of the element to test for presence in the Map object"
+        ],
+        "returns": "true if an element with the specified key exists in the Map object; otherwise false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Map/has"
+      },
+      "Set.add": {
+        "signature": "(method) Set<T>.add(value: T): this",
+        "description": "Inserts a new element with a specified value in to a Set object, if there isn't an element with the same value already in the Set.",
+        "params": [
+          "value: The value of the element to add to the Set object"
+        ],
+        "returns": "The Set object.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Set/add"
+      },
+      "Set.has": {
+        "signature": "(method) Set<T>.has(value: T): boolean",
+        "description": "Returns a boolean indicating whether an element with the specified value exists in a Set object or not.",
+        "params": [
+          "value: The value to test for presence in the Set object"
+        ],
+        "returns": "true if an element with the specified value exists in the Set object; otherwise false.",
+        "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Set/has"
+      }
+    }
+  }
 }

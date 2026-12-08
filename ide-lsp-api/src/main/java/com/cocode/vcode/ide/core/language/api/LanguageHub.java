@@ -27,6 +27,7 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionParams;
 import com.cocode.vcode.ide.core.lsp.model.DefinitionParams;
 import com.cocode.vcode.ide.core.lsp.model.Diagnostic;
 import com.cocode.vcode.ide.core.lsp.model.DocumentDiagnosticParams;
+import com.cocode.vcode.ide.core.lsp.model.Hover;
 import com.cocode.vcode.ide.core.lsp.model.HoverParams;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.ReferenceContext;
@@ -994,6 +995,8 @@ public final class LanguageHub {
             if (token != null && token.isCancelled()) return null;
             LspServer server = getOrStartServer(key);
             if (server == null || !server.isReady()) return null;
+            Hover direct = server.hover(snapshot, position);
+            if (direct != null) return direct;
             return server.hover(new HoverParams(new TextDocumentIdentifier(snapshot.getUri()), position), token);
         };
     }

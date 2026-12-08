@@ -572,6 +572,7 @@ public final class JsTypeGuardAndAstResolver {
                             if (inferredRet != null) return inferredRet;
                             String bodyRet = inferFunctionReturnTypeFromBody(searchTree, currentBufferText, childId, resolvedFile);
                             if (bodyRet != null) return bodyRet;
+                            return "@VOID";
                         }
                     }
                     childId = searchTree.nodeSibling[childId];

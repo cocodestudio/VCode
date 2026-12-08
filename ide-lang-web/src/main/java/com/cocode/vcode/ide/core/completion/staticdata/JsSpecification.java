@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.completion.staticdata;
 
+import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 
 import java.util.Collections;
@@ -29,6 +30,9 @@ public final class JsSpecification {
     public final Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName;
     public final Map<String, String> builtinTypes;
     public final List<StreamingCompletionReader.JsBuiltinEntry> builtins;
+    public final Map<String, JsDocumentationProvider.JsDocItem> keywordDocs;
+    public final Map<String, JsDocumentationProvider.JsDocItem> globalDocs;
+    public final Map<String, JsDocumentationProvider.JsDocItem> memberDocs;
 
     public JsSpecification(StaticCompletionItem[] keywords,
                            Set<String> keywordSet,
@@ -45,6 +49,30 @@ public final class JsSpecification {
                            Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName,
                            Map<String, String> builtinTypes,
                            List<StreamingCompletionReader.JsBuiltinEntry> builtins) {
+        this(keywords, keywordSet, globals, nodeGlobals, asyncApis, dotMethods, eventNames,
+                prototypeMethods, chainReturnTypes, promiseFunctions, signaturesByContainer,
+                globalSignatures, prototypeSignaturesByName, builtinTypes, builtins,
+                null, null, null);
+    }
+
+    public JsSpecification(StaticCompletionItem[] keywords,
+                           Set<String> keywordSet,
+                           Set<String> globals,
+                           Set<String> nodeGlobals,
+                           Set<String> asyncApis,
+                           String[][] dotMethods,
+                           String[] eventNames,
+                           Map<String, String[]> prototypeMethods,
+                           Map<String, String> chainReturnTypes,
+                           Set<String> promiseFunctions,
+                           Map<String, Map<String, JsStandardLibrary.SignatureInfo>> signaturesByContainer,
+                           Map<String, JsStandardLibrary.SignatureInfo> globalSignatures,
+                           Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName,
+                           Map<String, String> builtinTypes,
+                           List<StreamingCompletionReader.JsBuiltinEntry> builtins,
+                           Map<String, JsDocumentationProvider.JsDocItem> keywordDocs,
+                           Map<String, JsDocumentationProvider.JsDocItem> globalDocs,
+                           Map<String, JsDocumentationProvider.JsDocItem> memberDocs) {
         this.keywords = keywords != null ? keywords : new StaticCompletionItem[0];
         this.keywordSet = keywordSet != null ? Collections.unmodifiableSet(keywordSet) : Collections.emptySet();
         this.globals = globals != null ? Collections.unmodifiableSet(globals) : Collections.emptySet();
@@ -60,6 +88,9 @@ public final class JsSpecification {
         this.prototypeSignaturesByName = prototypeSignaturesByName != null ? Collections.unmodifiableMap(prototypeSignaturesByName) : Collections.emptyMap();
         this.builtinTypes = builtinTypes != null ? Collections.unmodifiableMap(builtinTypes) : Collections.emptyMap();
         this.builtins = builtins != null ? Collections.unmodifiableList(builtins) : Collections.emptyList();
+        this.keywordDocs = keywordDocs != null ? Collections.unmodifiableMap(keywordDocs) : Collections.emptyMap();
+        this.globalDocs = globalDocs != null ? Collections.unmodifiableMap(globalDocs) : Collections.emptyMap();
+        this.memberDocs = memberDocs != null ? Collections.unmodifiableMap(memberDocs) : Collections.emptyMap();
     }
 }
 
