@@ -18,16 +18,21 @@ public final class JsKeywords {
 
     public static final Set<String> JS_KEYWORDS = new HashSet<>();
     public static final Set<String> TS_KEYWORDS = new TreeSet<>(Arrays.asList(
-            "abstract", "any", "as", "asserts", "bigint", "boolean", "declare",
+            "abstract", "accessor", "any", "as", "asserts", "bigint", "boolean", "declare",
             "enum", "get", "implements", "infer", "interface", "is", "keyof",
-            "module", "namespace", "never", "number", "object", "override",
+            "module", "namespace", "never", "number", "object", "out", "override",
             "private", "protected", "public", "readonly", "satisfies", "set",
-            "string", "symbol", "type", "unknown"
+            "string", "symbol", "type", "unique", "unknown", "using"
+    ));
+    public static final Set<String> TS_UTILITY_TYPES = new HashSet<>(Arrays.asList(
+            "Partial", "Required", "Readonly", "Pick", "Omit", "Record",
+            "Exclude", "Extract", "NonNullable", "ReturnType", "Parameters", "Awaited"
     ));
     private static final String[] DEFAULT_BUILTINS = {
             "console", "window", "document", "Math", "JSON", "Promise",
             "Object", "Array", "String", "Number", "Boolean", "RegExp",
-            "Date", "Error", "Map", "Set", "Symbol", "globalThis"
+            "Date", "Error", "Map", "Set", "Symbol", "Proxy", "Reflect",
+            "globalThis", "NaN", "Infinity"
     };
     public static final Set<String> JS_BUILTINS = new HashSet<>(Arrays.asList(DEFAULT_BUILTINS));
     public static final Set<String> JS_BOOLEANS = new HashSet<>(Arrays.asList(

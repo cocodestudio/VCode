@@ -276,6 +276,10 @@ public final class LanguageHub {
         try {
             registerPlugin(new GitIgnoreLanguagePlugin());
             registerPlugin(new PlainTextLanguagePlugin());
+
+            // Built-in metadata-only defaults (registered before LanguagePackRegistrars so real plugins override them)
+            registerMetadataOnlyDefaults();
+
             for (LanguagePackRegistrar registrar : STATIC_REGISTRARS) {
                 try {
                     registrar.register(this);
@@ -296,8 +300,10 @@ public final class LanguageHub {
         } finally {
             registeringDefaults = false;
         }
+        defaultsInitialized = true;
+    }
 
-        // Built-in metadata-only languages (XML/SVG markup & shell/config comment rules)
+    private void registerMetadataOnlyDefaults() {
         registerDescriptor(LanguageDescriptor.builder("svg")
                 .displayName("SVG")
                 .addExtension("svg")
@@ -352,12 +358,24 @@ public final class LanguageHub {
                 .displayName("YAML")
                 .extensions("yaml", "yml")
                 .lineComment("#")
+                .fileType(FileType.YAML)
                 .build());
 
         registerDescriptor(LanguageDescriptor.builder("toml")
                 .displayName("TOML")
                 .addExtension("toml")
                 .lineComment("#")
+                .fileType(FileType.TOML)
+                .build());
+
+        registerDescriptor(LanguageDescriptor.builder("formatterrc")
+                .displayName("Formatter Config")
+                .addExtension("formatterrc")
+                .addExactFileName(".formatterrc")
+                .lineComment("#")
+                .blockComment("/*", "*/")
+                .defaultBracketPairs()
+                .fileType(FileType.FORMATTERRC)
                 .build());
 
         registerDescriptor(LanguageDescriptor.builder("xml")
@@ -375,8 +393,6 @@ public final class LanguageHub {
                 .extensions("sh", "bash")
                 .lineComment("#")
                 .build());
-
-        defaultsInitialized = true;
     }
 
     /**

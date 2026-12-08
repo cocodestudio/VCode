@@ -28,15 +28,25 @@ import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
 import com.cocode.vcode.ide.core.language.JavaSyntaxParser;
 import com.cocode.vcode.ide.core.language.SyntaxParser;
+import com.cocode.vcode.ide.core.language.api.GitPatternSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.api.LanguageDescriptor;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.language.api.LanguagePackRegistrar;
+import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.language.base.SyntaxColorPalette;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.css.CssLanguagePlugin;
 import com.cocode.vcode.ide.core.language.css.CssLinter;
+import com.cocode.vcode.ide.core.language.extra.CsvSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.extra.EnvSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.extra.FormatterRcSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.extra.GitConfigSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.extra.TomlSyntaxHighlighter;
+import com.cocode.vcode.ide.core.language.extra.YamlSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.html.HtmlLanguagePlugin;
 import com.cocode.vcode.ide.core.language.html.HtmlLinter;
 import com.cocode.vcode.ide.core.language.html.HtmlParser;
+import com.cocode.vcode.ide.core.language.html.HtmlSyntaxHighlighter;
 import com.cocode.vcode.ide.core.language.js.JsCstSupport;
 import com.cocode.vcode.ide.core.language.js.JsLanguagePlugin;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
@@ -100,11 +110,98 @@ public final class WebLanguagePack implements LanguagePackRegistrar {
         hub.registerPlugin(new TsLanguagePlugin());
         hub.registerPlugin(new JsonLanguagePlugin());
         hub.registerPlugin(new MarkdownLanguagePlugin());
+        registerExtraHighlightPlugins(hub);
 
         registerDiagnosticProviders();
         registerDiagnosticAnalyzers();
         registerQuickFixProviders();
         registerDiagnosticRules();
+    }
+
+    private static void registerExtraHighlightPlugins(@NonNull LanguageHub hub) {
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("svg")
+                .displayName("SVG")
+                .addExtension("svg")
+                .addMimeType("image/svg+xml")
+                .blockComment("<!--", "-->")
+                .identifierPartRegex("[a-zA-Z0-9_:-]")
+                .previewKind(LanguageDescriptor.PreviewKind.SVG)
+                .fileType(FileType.SVG)
+                .build(), HtmlSyntaxHighlighter::new);
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("yaml")
+                .displayName("YAML")
+                .extensions("yaml", "yml")
+                .lineComment("#")
+                .fileType(FileType.YAML)
+                .build(), YamlSyntaxHighlighter::new);
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("formatterrc")
+                .displayName("Formatter Config")
+                .addExtension("formatterrc")
+                .addExactFileName(".formatterrc")
+                .lineComment("#")
+                .blockComment("/*", "*/")
+                .defaultBracketPairs()
+                .fileType(FileType.FORMATTERRC)
+                .build(), FormatterRcSyntaxHighlighter::new);
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("toml")
+                .displayName("TOML")
+                .addExtension("toml")
+                .lineComment("#")
+                .fileType(FileType.TOML)
+                .build(), TomlSyntaxHighlighter::new);
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("env")
+                .displayName("Env")
+                .extensions("env", "local")
+                .addExactFileName(".env")
+                .lineComment("#")
+                .fileType(FileType.ENV)
+                .build(), EnvSyntaxHighlighter::new);
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("gitattributes")
+                .displayName("Git Attributes")
+                .addExtension("gitattributes")
+                .addExactFileName(".gitattributes")
+                .lineComment("#")
+                .fileType(FileType.GITATTRIBUTES)
+                .build(), p -> new GitPatternSyntaxHighlighter(p, true));
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("gitconfig")
+                .displayName("Git Config")
+                .addExtension("gitconfig")
+                .addExactFileName(".gitconfig")
+                .lineComment("#")
+                .fileType(FileType.GITCONFIG)
+                .build(), GitConfigSyntaxHighlighter::new);
+
+        registerHighlighterPlugin(hub, LanguageDescriptor.builder("csv")
+                .displayName("CSV")
+                .addExtension("csv")
+                .addMimeType("text/csv")
+                .previewKind(LanguageDescriptor.PreviewKind.CSV)
+                .fileType(FileType.CSV)
+                .build(), CsvSyntaxHighlighter::new);
+    }
+
+    private static void registerHighlighterPlugin(@NonNull LanguageHub hub,
+                                                @NonNull LanguageDescriptor descriptor,
+                                                @NonNull java.util.function.Function<SyntaxColorPalette, SyntaxHighlighter> factory) {
+        hub.registerPlugin(new LanguagePlugin() {
+            @NonNull
+            @Override
+            public LanguageDescriptor getDescriptor() {
+                return descriptor;
+            }
+
+            @NonNull
+            @Override
+            public SyntaxHighlighter createHighlighter(@Nullable SyntaxColorPalette palette) {
+                return factory.apply(palette);
+            }
+        });
     }
 
     private static void registerQuickFixProviders() {

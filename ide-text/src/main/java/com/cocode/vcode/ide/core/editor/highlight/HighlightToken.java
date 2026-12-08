@@ -21,6 +21,8 @@ public final class HighlightToken {
     public static final int TYPE_OPERATOR = 10;
     public static final int TYPE_PROPERTY = 11;
     public static final int TYPE_BOOLEAN = 12;
+    public static final int TYPE_COLON = 13;
+    public static final int TYPE_COMMA = 14;
 
     public final int line;
     public final int color;

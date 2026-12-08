@@ -21,6 +21,7 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
     protected final int colorValue;
     protected final int colorAtRule;
     protected final int colorBracket;
+    protected final int colorFunction;
 
     public CssSyntaxHighlighter() {
         this(SyntaxColorPalette.Global.get());
@@ -33,6 +34,8 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
         colorValue = getColor(SyntaxColorPalette.COLOR_CSS_VALUE);
         colorAtRule = getColor(SyntaxColorPalette.COLOR_CSS_AT_RULE);
         colorBracket = getColor(SyntaxColorPalette.COLOR_HTML_BRACKET);
+        int fn = getColor(SyntaxColorPalette.COLOR_JS_FUNCTION);
+        colorFunction = fn != 0 ? fn : colorValue;
     }
 
     CssSyntaxHighlighter(Void unusedForTest) {
@@ -42,6 +45,7 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
         this.colorValue = 0;
         this.colorAtRule = 0;
         this.colorBracket = 0;
+        this.colorFunction = 0;
     }
 
     CssSyntaxHighlighter(int comment, int selector, int property, int value, int atRule, int bracket) {
@@ -51,6 +55,7 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
         this.colorValue = value;
         this.colorAtRule = atRule;
         this.colorBracket = bracket;
+        this.colorFunction = value;
     }
 
     public static CssSyntaxHighlighter forTest() {
@@ -134,6 +139,39 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
                     tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
                     i = len;
                 }
+                continue;
+            }
+
+            if (quote == '/' && i + 1 < len && lineStr.charAt(i + 1) == '/') {
+                tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                i = len;
+                continue;
+            }
+
+            if (quote == '$') {
+                int j = i + 1;
+                while (j < len && isWordPart(lineStr.charAt(j))) {
+                    j++;
+                }
+                if (j > i + 1) {
+                    tokens.add(new HighlightToken(lineIndex, i, j, colorProperty, false));
+                    i = j;
+                    continue;
+                }
+            }
+
+            if (quote == '!' && lineStr.regionMatches(true, i, "!important", 0, 10)) {
+                int endImp = i + 10;
+                if (endImp >= len || !isWordPart(lineStr.charAt(endImp))) {
+                    tokens.add(new HighlightToken(lineIndex, i, endImp, colorAtRule, false));
+                    i = endImp;
+                    continue;
+                }
+            }
+
+            if (quote == '>' || quote == '+' || quote == '~' || quote == '&') {
+                tokens.add(new HighlightToken(lineIndex, i, i + 1, colorBracket, false));
+                i++;
                 continue;
             }
 
@@ -258,20 +296,20 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
                             if (CssGradientParser.isGradientFunction(word)) {
                                 GradientPreview grad = CssGradientParser.parse(fullExpr);
                                 if (grad != null) {
-                                    tokens.add(new HighlightToken(lineIndex, i, j, colorValue, false, true, grad.colors[0], grad));
+                                    tokens.add(new HighlightToken(lineIndex, i, j, colorFunction, false, true, grad.colors[0], grad));
                                     i = j;
                                     continue;
                                 }
                             } else if (CssGradientParser.isColorFunction(word)) {
                                 Integer fnColor = ColorParser.parse(fullExpr);
                                 if (fnColor != null) {
-                                    tokens.add(new HighlightToken(lineIndex, i, j, colorValue, false, true, fnColor));
+                                    tokens.add(new HighlightToken(lineIndex, i, j, colorFunction, false, true, fnColor));
                                     i = j;
                                     continue;
                                 }
                             }
                         }
-                        tokens.add(new HighlightToken(lineIndex, i, j, colorValue, false));
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorFunction, false));
                     } else {
                         Integer colorVal = ColorParser.parse(word);
                         if (colorVal != null) {
@@ -392,6 +430,11 @@ public class CssSyntaxHighlighter extends SyntaxHighlighter {
                 } else {
                     i = len;
                 }
+                continue;
+            }
+
+            if (quote == '/' && i + 1 < len && line.charAt(i + 1) == '/') {
+                i = len;
                 continue;
             }
 

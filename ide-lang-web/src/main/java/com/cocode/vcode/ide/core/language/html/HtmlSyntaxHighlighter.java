@@ -38,6 +38,10 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
     private static final int STATE_STRING_DOUBLE_EVENT = 13;
     private static final int STATE_STRING_SINGLE_EVENT = 14;
     private static final int STATE_TAG_PENDING_EVENT_VALUE = 15;
+    private static final int STATE_TAG_PENDING_STYLE_VALUE = 16;
+    private static final int STATE_STRING_DOUBLE_STYLE = 17;
+    private static final int STATE_STRING_SINGLE_STYLE = 18;
+    private static final int STATE_CDATA = 19;
     private final int colorTag;
     private final int colorAttribute;
     private final int colorValue;
@@ -116,15 +120,123 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
     }
 
     private static int outerState(int combined) {
-        return combined & 0xF;
+        return combined & 0x1F;
     }
 
     private static int innerState(int combined) {
-        return combined >>> 4;
+        return combined >>> 5;
     }
 
     private static int pack(int outer, int inner) {
-        return (inner << 4) | outer;
+        return (inner << 5) | (outer & 0x1F);
+    }
+
+    private static boolean isStyleAttribute(CharSequence s, int start, int end) {
+        return (end - start) == 5 && equalsIgnoreCaseSeq(s, start, "style");
+    }
+
+    private static boolean equalsIgnoreCaseSeq(CharSequence s, int start, String target) {
+        for (int k = 0; k < target.length(); k++) {
+            if (Character.toLowerCase(s.charAt(start + k)) != target.charAt(k)) return false;
+        }
+        return true;
+    }
+
+    private int findEmbeddedCloseTag(String lineStr, int from, String needle, boolean isStyle, int startInnerState) {
+        int searchFrom = from;
+        int len = lineStr.length();
+        while (searchFrom < len) {
+            int idx = indexOfIgnoreCase(lineStr, needle, searchFrom);
+            if (idx == -1) {
+                return -1;
+            }
+            if (isStyle) {
+                int endState = cssHighlighter.computeEndState(new ContentLine(lineStr.substring(from, idx)), startInnerState);
+                boolean inComment = (endState & 2) != 0;
+                boolean inString = (endState & ((1 << 13) | (1 << 14))) != 0;
+                if (!inComment && !inString) {
+                    return idx;
+                }
+            } else {
+                String prefix = lineStr.substring(from, idx);
+                if (!hasActiveLineCommentInJs(prefix, startInnerState)) {
+                    int endState = jsHighlighter.computeEndState(new ContentLine(prefix), startInnerState);
+                    int mode = JsSyntaxHighlighter.getMode(endState);
+                    if (mode != JsSyntaxHighlighter.STATE_BLOCK_COMMENT
+                            && mode != JsSyntaxHighlighter.STATE_STRING_DOUBLE
+                            && mode != JsSyntaxHighlighter.STATE_STRING_SINGLE
+                            && mode != JsSyntaxHighlighter.STATE_TEMPLATE_LITERAL) {
+                        return idx;
+                    }
+                }
+            }
+            searchFrom = idx + needle.length();
+        }
+        return -1;
+    }
+
+    private boolean hasActiveLineCommentInJs(String s, int startState) {
+        int mode = JsSyntaxHighlighter.getMode(startState);
+        int len = s.length();
+        int i = 0;
+        while (i < len) {
+            char c = s.charAt(i);
+            if (mode == JsSyntaxHighlighter.STATE_BLOCK_COMMENT) {
+                int end = s.indexOf("*/", i);
+                if (end == -1) return false;
+                mode = JsSyntaxHighlighter.STATE_NORMAL;
+                i = end + 2;
+                continue;
+            }
+            if (mode == JsSyntaxHighlighter.STATE_STRING_DOUBLE || mode == JsSyntaxHighlighter.STATE_STRING_SINGLE) {
+                char q = (mode == JsSyntaxHighlighter.STATE_STRING_DOUBLE) ? '"' : '\'';
+                if (c == '\\') { i += 2; continue; }
+                if (c == q) mode = JsSyntaxHighlighter.STATE_NORMAL;
+                i++;
+                continue;
+            }
+            if (mode == JsSyntaxHighlighter.STATE_TEMPLATE_LITERAL) {
+                if (c == '\\') { i += 2; continue; }
+                if (c == '`') mode = JsSyntaxHighlighter.STATE_NORMAL;
+                i++;
+                continue;
+            }
+            if (c == '/' && i + 1 < len) {
+                if (s.charAt(i + 1) == '/') return true;
+                if (s.charAt(i + 1) == '*') { mode = JsSyntaxHighlighter.STATE_BLOCK_COMMENT; i += 2; continue; }
+            } else if (c == '"') {
+                mode = JsSyntaxHighlighter.STATE_STRING_DOUBLE;
+            } else if (c == '\'') {
+                mode = JsSyntaxHighlighter.STATE_STRING_SINGLE;
+            } else if (c == '`') {
+                mode = JsSyntaxHighlighter.STATE_TEMPLATE_LITERAL;
+            }
+            i++;
+        }
+        return false;
+    }
+
+    private void emitEmbeddedAttrTokens(List<HighlightToken> tokens, String lineStr, int lineIndex,
+                                        int valStart, int valEnd, boolean isEvent, boolean isStyle) {
+        if (valEnd <= valStart) return;
+        if (isEvent) {
+            List<HighlightToken> jsTokens = jsHighlighter.tokenizeLine(lineStr.substring(valStart, valEnd), lineIndex, 0);
+            for (HighlightToken t : jsTokens) {
+                t.startCol += valStart;
+                t.endCol += valStart;
+                tokens.add(t);
+            }
+        } else if (isStyle) {
+            // bracketDepth = 1 (bits 0 and 5) puts CssSyntaxHighlighter in property: value declaration mode.
+            List<HighlightToken> cssTokens = cssHighlighter.tokenizeLine(lineStr.substring(valStart, valEnd), lineIndex, 1 | (1 << 5));
+            for (HighlightToken t : cssTokens) {
+                t.startCol += valStart;
+                t.endCol += valStart;
+                tokens.add(t);
+            }
+        } else {
+            tokens.add(new HighlightToken(lineIndex, valStart, valEnd, colorValue, false));
+        }
     }
 
     public static boolean isEventAttribute(String name) {
@@ -162,6 +274,8 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                 return STATE_TAG_PENDING_SCRIPT;
             case STATE_STRING_DOUBLE_EVENT:
             case STATE_STRING_SINGLE_EVENT:
+            case STATE_STRING_DOUBLE_STYLE:
+            case STATE_STRING_SINGLE_STYLE:
                 return STATE_TAG;
             default:
                 return STATE_TAG;
@@ -492,8 +606,10 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
         int outer = outerState(startState);
         int inner = innerState(startState);
         boolean isPendingEventAttr = false;
+        boolean isPendingStyleAttr = false;
         boolean isPendingEventValue = (outer == STATE_TAG_PENDING_EVENT_VALUE);
-        if (outer == STATE_TAG_PENDING_EVENT_VALUE) {
+        boolean isPendingStyleValue = (outer == STATE_TAG_PENDING_STYLE_VALUE);
+        if (outer == STATE_TAG_PENDING_EVENT_VALUE || outer == STATE_TAG_PENDING_STYLE_VALUE) {
             outer = STATE_TAG;
         }
         int i = 0;
@@ -503,11 +619,12 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
         while (i < len) {
 
             if (outer == STATE_STYLE_CONTENT || outer == STATE_SCRIPT_CONTENT) {
-                String needle = (outer == STATE_STYLE_CONTENT) ? "</style" : "</script";
-                int closeIdx = indexOfIgnoreCase(lineStr, needle, i);
+                boolean isStyle = (outer == STATE_STYLE_CONTENT);
+                String needle = isStyle ? "</style" : "</script";
+                int closeIdx = findEmbeddedCloseTag(lineStr, i, needle, isStyle, inner);
                 int contentEnd = (closeIdx == -1) ? len : closeIdx;
                 if (contentEnd > i) {
-                    SyntaxHighlighter embedded = (outer == STATE_STYLE_CONTENT) ? cssHighlighter : jsHighlighter;
+                    SyntaxHighlighter embedded = isStyle ? cssHighlighter : jsHighlighter;
                     List<HighlightToken> embeddedTokens = embedded.tokenizeLine(lineStr.substring(i, contentEnd), lineIndex, inner);
                     for (HighlightToken t : embeddedTokens) {
                         t.startCol += i;
@@ -528,6 +645,22 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
 
             char c = lineStr.charAt(i);
 
+            if (outer == STATE_CDATA) {
+                int cdataEnd = lineStr.indexOf("]]>", i);
+                if (cdataEnd != -1) {
+                    if (cdataEnd > i) {
+                        tokens.add(new HighlightToken(lineIndex, i, cdataEnd, colorValue, false));
+                    }
+                    tokens.add(new HighlightToken(lineIndex, cdataEnd, cdataEnd + 3, colorBracket, false));
+                    i = cdataEnd + 3;
+                    outer = STATE_NORMAL;
+                } else {
+                    tokens.add(new HighlightToken(lineIndex, i, len, colorValue, false));
+                    i = len;
+                }
+                continue;
+            }
+
             if (outer == STATE_COMMENT) {
                 int commentEnd = lineStr.indexOf("-->", i);
                 if (commentEnd != -1) {
@@ -544,10 +677,13 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             if (outer == STATE_STRING_DOUBLE || outer == STATE_STRING_SINGLE
                     || outer == STATE_STRING_DOUBLE_PENDING_STYLE || outer == STATE_STRING_SINGLE_PENDING_STYLE
                     || outer == STATE_STRING_DOUBLE_PENDING_SCRIPT || outer == STATE_STRING_SINGLE_PENDING_SCRIPT
-                    || outer == STATE_STRING_DOUBLE_EVENT || outer == STATE_STRING_SINGLE_EVENT) {
+                    || outer == STATE_STRING_DOUBLE_EVENT || outer == STATE_STRING_SINGLE_EVENT
+                    || outer == STATE_STRING_DOUBLE_STYLE || outer == STATE_STRING_SINGLE_STYLE) {
                 boolean isDouble = (outer == STATE_STRING_DOUBLE || outer == STATE_STRING_DOUBLE_PENDING_STYLE
-                        || outer == STATE_STRING_DOUBLE_PENDING_SCRIPT || outer == STATE_STRING_DOUBLE_EVENT);
+                        || outer == STATE_STRING_DOUBLE_PENDING_SCRIPT || outer == STATE_STRING_DOUBLE_EVENT
+                        || outer == STATE_STRING_DOUBLE_STYLE);
                 boolean isEvent = (outer == STATE_STRING_DOUBLE_EVENT || outer == STATE_STRING_SINGLE_EVENT);
+                boolean isStyleAttr = (outer == STATE_STRING_DOUBLE_STYLE || outer == STATE_STRING_SINGLE_STYLE);
                 char quote = isDouble ? '"' : '\'';
                 int j = i;
                 while (j < len) {
@@ -557,9 +693,20 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                     }
                     j++;
                 }
-                int valColor = isEvent ? colorJsIdentifier : colorValue;
-                tokens.add(new HighlightToken(lineIndex, i, j, valColor, false));
-                if (j > i && lineStr.charAt(j - 1) == quote) {
+                boolean closed = (j > i && lineStr.charAt(j - 1) == quote);
+                int bodyEnd = closed ? j - 1 : j;
+                if (isEvent) {
+                    tokens.add(new HighlightToken(lineIndex, i, j, colorJsIdentifier, false));
+                    emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, i, bodyEnd, true, false);
+                } else if (isStyleAttr) {
+                    emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, i, bodyEnd, false, true);
+                    if (closed) {
+                        tokens.add(new HighlightToken(lineIndex, bodyEnd, j, colorValue, false));
+                    }
+                } else {
+                    tokens.add(new HighlightToken(lineIndex, i, j, colorValue, false));
+                }
+                if (closed) {
                     outer = tagReturnState(outer);
                 }
                 i = j;
@@ -568,7 +715,24 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
 
             if (outer == STATE_NORMAL) {
                 if (c == '<') {
-                    if (i + 3 < len && lineStr.charAt(i + 1) == '!' && lineStr.charAt(i + 2) == '-' && lineStr.charAt(i + 3) == '-') {
+                    if (i + 9 <= len && lineStr.regionMatches(i, "<![CDATA[", 0, 9)) {
+                        tokens.add(new HighlightToken(lineIndex, i, i + 9, colorBracket, false));
+                        int cdataEnd = lineStr.indexOf("]]>", i + 9);
+                        if (cdataEnd != -1) {
+                            if (cdataEnd > i + 9) {
+                                tokens.add(new HighlightToken(lineIndex, i + 9, cdataEnd, colorValue, false));
+                            }
+                            tokens.add(new HighlightToken(lineIndex, cdataEnd, cdataEnd + 3, colorBracket, false));
+                            i = cdataEnd + 3;
+                            outer = STATE_NORMAL;
+                        } else {
+                            if (len > i + 9) {
+                                tokens.add(new HighlightToken(lineIndex, i + 9, len, colorValue, false));
+                            }
+                            i = len;
+                            outer = STATE_CDATA;
+                        }
+                    } else if (i + 3 < len && lineStr.charAt(i + 1) == '!' && lineStr.charAt(i + 2) == '-' && lineStr.charAt(i + 3) == '-') {
                         outer = STATE_COMMENT;
                         int commentEnd = lineStr.indexOf("-->", i + 4);
                         if (commentEnd != -1) {
@@ -600,7 +764,7 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                     }
                 } else if (c == '&') {
                     int semi = lineStr.indexOf(';', i + 1);
-                    if (semi != -1 && semi - i <= 10 && semi - i >= 2) {
+                    if (semi != -1 && semi - i <= 32 && semi - i >= 2) {
                         boolean validEntity = true;
                         for (int k = i + 1; k < semi; k++) {
                             char ec = lineStr.charAt(k);
@@ -663,12 +827,27 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                     while (j < len && lineStr.charAt(j) != '"') j++;
                     boolean closed = (j < len && lineStr.charAt(j) == '"');
                     if (closed) j++;
-                    int valColor = isPendingEventValue ? colorJsIdentifier : colorValue;
-                    tokens.add(new HighlightToken(lineIndex, i, j, valColor, false));
+                    if (isPendingEventValue) {
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorJsIdentifier, false));
+                        int bodyEnd = closed ? j - 1 : j;
+                        emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, i + 1, bodyEnd, true, false);
+                    } else if (isPendingStyleValue) {
+                        tokens.add(new HighlightToken(lineIndex, i, i + 1, colorValue, false));
+                        int bodyEnd = closed ? j - 1 : j;
+                        emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, i + 1, bodyEnd, false, true);
+                        if (closed) {
+                            tokens.add(new HighlightToken(lineIndex, bodyEnd, j, colorValue, false));
+                        }
+                    } else {
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorValue, false));
+                    }
                     if (!closed) {
-                        outer = isPendingEventValue ? STATE_STRING_DOUBLE_EVENT : stringState(outer, true);
+                        if (isPendingEventValue) outer = STATE_STRING_DOUBLE_EVENT;
+                        else if (isPendingStyleValue) outer = STATE_STRING_DOUBLE_STYLE;
+                        else outer = stringState(outer, true);
                     }
                     isPendingEventValue = false;
+                    isPendingStyleValue = false;
                     i = j;
                     continue;
                 }
@@ -677,19 +856,36 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                     while (j < len && lineStr.charAt(j) != '\'') j++;
                     boolean closed = (j < len && lineStr.charAt(j) == '\'');
                     if (closed) j++;
-                    int valColor = isPendingEventValue ? colorJsIdentifier : colorValue;
-                    tokens.add(new HighlightToken(lineIndex, i, j, valColor, false));
+                    if (isPendingEventValue) {
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorJsIdentifier, false));
+                        int bodyEnd = closed ? j - 1 : j;
+                        emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, i + 1, bodyEnd, true, false);
+                    } else if (isPendingStyleValue) {
+                        tokens.add(new HighlightToken(lineIndex, i, i + 1, colorValue, false));
+                        int bodyEnd = closed ? j - 1 : j;
+                        emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, i + 1, bodyEnd, false, true);
+                        if (closed) {
+                            tokens.add(new HighlightToken(lineIndex, bodyEnd, j, colorValue, false));
+                        }
+                    } else {
+                        tokens.add(new HighlightToken(lineIndex, i, j, colorValue, false));
+                    }
                     if (!closed) {
-                        outer = isPendingEventValue ? STATE_STRING_SINGLE_EVENT : stringState(outer, false);
+                        if (isPendingEventValue) outer = STATE_STRING_SINGLE_EVENT;
+                        else if (isPendingStyleValue) outer = STATE_STRING_SINGLE_STYLE;
+                        else outer = stringState(outer, false);
                     }
                     isPendingEventValue = false;
+                    isPendingStyleValue = false;
                     i = j;
                     continue;
                 }
                 if (c == '=') {
                     tokens.add(new HighlightToken(lineIndex, i, i + 1, colorBracket, false));
                     isPendingEventValue = isPendingEventAttr;
+                    isPendingStyleValue = isPendingStyleAttr;
                     isPendingEventAttr = false;
+                    isPendingStyleAttr = false;
                     i++;
                     // Check for unquoted attribute value
                     int nextNonWhite = i;
@@ -702,20 +898,25 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                             while (j < len && !Character.isWhitespace(lineStr.charAt(j)) && lineStr.charAt(j) != '>' && lineStr.charAt(j) != '/') {
                                 j++;
                             }
-                            int valColor = isPendingEventValue ? colorJsIdentifier : colorValue;
-                            tokens.add(new HighlightToken(lineIndex, nextNonWhite, j, valColor, false));
+                            if (isPendingEventValue) {
+                                tokens.add(new HighlightToken(lineIndex, nextNonWhite, j, colorJsIdentifier, false));
+                            }
+                            emitEmbeddedAttrTokens(tokens, lineStr, lineIndex, nextNonWhite, j, isPendingEventValue, isPendingStyleValue);
                             isPendingEventValue = false;
+                            isPendingStyleValue = false;
                             i = j;
                             continue;
                         }
                     }
                     continue;
                 }
-                if (Character.isLetter(c) || c == '!' || c == '-' || c == '_' || c == ':' || Character.isDigit(c)) {
+                if (Character.isLetter(c) || c == '!' || c == '-' || c == '_' || c == ':' || Character.isDigit(c)
+                        || c == '@' || c == '.' || c == '[' || c == ']' || c == '#') {
                     int j = i;
                     while (j < len) {
                         char ch = lineStr.charAt(j);
-                        if (Character.isLetter(ch) || Character.isDigit(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '!') {
+                        if (Character.isLetter(ch) || Character.isDigit(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '!'
+                                || ch == '@' || ch == '.' || ch == '[' || ch == ']' || ch == '#') {
                             j++;
                         } else {
                             break;
@@ -731,11 +932,15 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                                 outer = STATE_TAG_PENDING_SCRIPT;
                         }
                         isPendingEventAttr = false;
+                        isPendingStyleAttr = false;
                         isPendingEventValue = false;
+                        isPendingStyleValue = false;
                     } else {
                         tokens.add(new HighlightToken(lineIndex, i, j, colorAttribute, false));
                         isPendingEventAttr = isEventAttribute(lineStr, i, j);
+                        isPendingStyleAttr = !isPendingEventAttr && isStyleAttribute(lineStr, i, j);
                         isPendingEventValue = false;
+                        isPendingStyleValue = false;
                     }
                     i = j;
                     continue;
@@ -744,8 +949,9 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                 i++;
             }
         }
-        if (outer == STATE_TAG && isPendingEventValue) {
-            outer = STATE_TAG_PENDING_EVENT_VALUE;
+        if (outer == STATE_TAG) {
+            if (isPendingEventValue) outer = STATE_TAG_PENDING_EVENT_VALUE;
+            else if (isPendingStyleValue) outer = STATE_TAG_PENDING_STYLE_VALUE;
         }
         lastLineState = pack(outer, inner);
         return tokens;
@@ -757,8 +963,10 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
         int outer = outerState(startState);
         int inner = innerState(startState);
         boolean isPendingEventAttr = false;
+        boolean isPendingStyleAttr = false;
         boolean isPendingEventValue = (outer == STATE_TAG_PENDING_EVENT_VALUE);
-        if (outer == STATE_TAG_PENDING_EVENT_VALUE) {
+        boolean isPendingStyleValue = (outer == STATE_TAG_PENDING_STYLE_VALUE);
+        if (outer == STATE_TAG_PENDING_EVENT_VALUE || outer == STATE_TAG_PENDING_STYLE_VALUE) {
             outer = STATE_TAG;
         }
         int i = 0;
@@ -768,11 +976,12 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
         while (i < len) {
 
             if (outer == STATE_STYLE_CONTENT || outer == STATE_SCRIPT_CONTENT) {
-                String needle = (outer == STATE_STYLE_CONTENT) ? "</style" : "</script";
-                int closeIdx = indexOfIgnoreCase(line, needle, i, len);
+                boolean isStyle = (outer == STATE_STYLE_CONTENT);
+                String needle = isStyle ? "</style" : "</script";
+                int closeIdx = findEmbeddedCloseTag(line.toLineString(), i, needle, isStyle, inner);
                 int contentEnd = (closeIdx == -1) ? len : closeIdx;
                 if (contentEnd > i) {
-                    SyntaxHighlighter embedded = (outer == STATE_STYLE_CONTENT) ? cssHighlighter : jsHighlighter;
+                    SyntaxHighlighter embedded = isStyle ? cssHighlighter : jsHighlighter;
                     int count = contentEnd - i;
                     char[] buf = new char[count];
                     line.getChars(i, contentEnd, buf, 0);
@@ -790,6 +999,23 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             }
 
             char c = line.charAt(i);
+
+            if (outer == STATE_CDATA) {
+                int cdataEnd = -1;
+                for (int k = i; k <= len - 3; k++) {
+                    if (line.charAt(k) == ']' && line.charAt(k + 1) == ']' && line.charAt(k + 2) == '>') {
+                        cdataEnd = k;
+                        break;
+                    }
+                }
+                if (cdataEnd != -1) {
+                    i = cdataEnd + 3;
+                    outer = STATE_NORMAL;
+                } else {
+                    i = len;
+                }
+                continue;
+            }
 
             if (outer == STATE_COMMENT) {
                 int commentEnd = -1;
@@ -811,9 +1037,11 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
             if (outer == STATE_STRING_DOUBLE || outer == STATE_STRING_SINGLE
                     || outer == STATE_STRING_DOUBLE_PENDING_STYLE || outer == STATE_STRING_SINGLE_PENDING_STYLE
                     || outer == STATE_STRING_DOUBLE_PENDING_SCRIPT || outer == STATE_STRING_SINGLE_PENDING_SCRIPT
-                    || outer == STATE_STRING_DOUBLE_EVENT || outer == STATE_STRING_SINGLE_EVENT) {
+                    || outer == STATE_STRING_DOUBLE_EVENT || outer == STATE_STRING_SINGLE_EVENT
+                    || outer == STATE_STRING_DOUBLE_STYLE || outer == STATE_STRING_SINGLE_STYLE) {
                 boolean isDouble = (outer == STATE_STRING_DOUBLE || outer == STATE_STRING_DOUBLE_PENDING_STYLE
-                        || outer == STATE_STRING_DOUBLE_PENDING_SCRIPT || outer == STATE_STRING_DOUBLE_EVENT);
+                        || outer == STATE_STRING_DOUBLE_PENDING_SCRIPT || outer == STATE_STRING_DOUBLE_EVENT
+                        || outer == STATE_STRING_DOUBLE_STYLE);
                 char quote = isDouble ? '"' : '\'';
                 int j = i;
                 while (j < len) {
@@ -832,7 +1060,23 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
 
             if (outer == STATE_NORMAL) {
                 if (c == '<') {
-                    if (i + 3 < len && line.charAt(i + 1) == '!' && line.charAt(i + 2) == '-' && line.charAt(i + 3) == '-') {
+                    if (i + 9 <= len && equalsIgnoreCaseAt(line, i, "<![cdata[")) {
+                        int cdataEnd = -1;
+                        for (int k = i + 9; k <= len - 3; k++) {
+                            if (line.charAt(k) == ']' && line.charAt(k + 1) == ']' && line.charAt(k + 2) == '>') {
+                                cdataEnd = k;
+                                break;
+                            }
+                        }
+                        if (cdataEnd != -1) {
+                            i = cdataEnd + 3;
+                            outer = STATE_NORMAL;
+                        } else {
+                            i = len;
+                            outer = STATE_CDATA;
+                        }
+                        continue;
+                    } else if (i + 3 < len && line.charAt(i + 1) == '!' && line.charAt(i + 2) == '-' && line.charAt(i + 3) == '-') {
                         outer = STATE_COMMENT;
                         int commentEnd = -1;
                         for (int k = i + 4; k <= len - 3; k++) {
@@ -911,9 +1155,12 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                     boolean closed = (j < len && line.charAt(j) == '"');
                     if (closed) j++;
                     if (!closed) {
-                        outer = isPendingEventValue ? STATE_STRING_DOUBLE_EVENT : stringState(outer, true);
+                        if (isPendingEventValue) outer = STATE_STRING_DOUBLE_EVENT;
+                        else if (isPendingStyleValue) outer = STATE_STRING_DOUBLE_STYLE;
+                        else outer = stringState(outer, true);
                     }
                     isPendingEventValue = false;
+                    isPendingStyleValue = false;
                     i = j;
                     continue;
                 }
@@ -923,15 +1170,20 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                     boolean closed = (j < len && line.charAt(j) == '\'');
                     if (closed) j++;
                     if (!closed) {
-                        outer = isPendingEventValue ? STATE_STRING_SINGLE_EVENT : stringState(outer, false);
+                        if (isPendingEventValue) outer = STATE_STRING_SINGLE_EVENT;
+                        else if (isPendingStyleValue) outer = STATE_STRING_SINGLE_STYLE;
+                        else outer = stringState(outer, false);
                     }
                     isPendingEventValue = false;
+                    isPendingStyleValue = false;
                     i = j;
                     continue;
                 }
                 if (c == '=') {
                     isPendingEventValue = isPendingEventAttr;
+                    isPendingStyleValue = isPendingStyleAttr;
                     isPendingEventAttr = false;
+                    isPendingStyleAttr = false;
                     i++;
                     int nextNonWhite = i;
                     while (nextNonWhite < len && Character.isWhitespace(line.charAt(nextNonWhite)))
@@ -944,17 +1196,20 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                                 j++;
                             }
                             isPendingEventValue = false;
+                            isPendingStyleValue = false;
                             i = j;
                             continue;
                         }
                     }
                     continue;
                 }
-                if (Character.isLetter(c) || c == '!' || c == '-' || c == '_' || c == ':' || Character.isDigit(c)) {
+                if (Character.isLetter(c) || c == '!' || c == '-' || c == '_' || c == ':' || Character.isDigit(c)
+                        || c == '@' || c == '.' || c == '[' || c == ']' || c == '#') {
                     int j = i;
                     while (j < len) {
                         char ch = line.charAt(j);
-                        if (Character.isLetter(ch) || Character.isDigit(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '!') {
+                        if (Character.isLetter(ch) || Character.isDigit(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '!'
+                                || ch == '@' || ch == '.' || ch == '[' || ch == ']' || ch == '#') {
                             j++;
                         } else {
                             break;
@@ -970,10 +1225,14 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                                 outer = STATE_TAG_PENDING_SCRIPT;
                         }
                         isPendingEventAttr = false;
+                        isPendingStyleAttr = false;
                         isPendingEventValue = false;
+                        isPendingStyleValue = false;
                     } else {
                         isPendingEventAttr = isEventAttribute(line, i, j);
+                        isPendingStyleAttr = !isPendingEventAttr && isStyleAttribute(line, i, j);
                         isPendingEventValue = false;
+                        isPendingStyleValue = false;
                     }
                     i = j;
                     continue;
@@ -982,8 +1241,9 @@ public class HtmlSyntaxHighlighter extends SyntaxHighlighter {
                 i++;
             }
         }
-        if (outer == STATE_TAG && isPendingEventValue) {
-            outer = STATE_TAG_PENDING_EVENT_VALUE;
+        if (outer == STATE_TAG) {
+            if (isPendingEventValue) outer = STATE_TAG_PENDING_EVENT_VALUE;
+            else if (isPendingStyleValue) outer = STATE_TAG_PENDING_STYLE_VALUE;
         }
         return pack(outer, inner);
     }

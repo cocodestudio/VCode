@@ -4,6 +4,8 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
+import com.cocode.vcode.ide.core.language.base.SyntaxColorPalette;
+import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 
@@ -30,6 +32,12 @@ public final class GitIgnoreLanguagePlugin implements LanguagePlugin {
     @Override
     public LanguageDescriptor getDescriptor() {
         return DESCRIPTOR;
+    }
+
+    @NonNull
+    @Override
+    public SyntaxHighlighter createHighlighter(@Nullable SyntaxColorPalette palette) {
+        return new GitPatternSyntaxHighlighter(palette, false);
     }
 
     @Nullable

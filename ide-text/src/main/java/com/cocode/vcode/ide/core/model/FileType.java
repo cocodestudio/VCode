@@ -26,6 +26,9 @@ public enum FileType {
     MANIFEST("Manifest", true, "webmanifest"),
     ENV("Env", true, "env", "local"),
     FIREBASE("Firebase", true, "firebaserc", "rules"),
+    FORMATTERRC("Formatter Config", true, "formatterrc"),
+    YAML("YAML", true, "yaml", "yml"),
+    TOML("TOML", true, "toml"),
     LOG("Log", true, "log"),
     BAK("Backup", true, "bak"),
     GITIGNORE("Git Ignore", true, "gitignore"),
@@ -146,6 +149,13 @@ public enum FileType {
             case MARKDOWN: return "markdown";
             case GITIGNORE: return "gitignore";
             case SVG: return "svg";
+            case YAML: return "yaml";
+            case TOML: return "toml";
+            case FORMATTERRC: return "formatterrc";
+            case CSV: return "csv";
+            case ENV: return "env";
+            case GITCONFIG: return "gitconfig";
+            case GITATTRIBUTES: return "gitattributes";
             default: return "plaintext";
         }
     }

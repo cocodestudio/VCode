@@ -63,8 +63,8 @@ fun DocMarkdownContent(
         blocks.forEach { block ->
             when (block) {
                 is DocMarkdownParser.Block.CodeBlock -> {
-                    val highlighted = remember(block.code, colors) {
-                        DeclarationSyntaxHighlighter.highlightDeclaration(block.code, colors)
+                    val highlighted = remember(block.code, block.language, colors) {
+                        DeclarationSyntaxHighlighter.highlightCodeBlock(block.code, block.language, colors)
                     }
                     Box(
                         modifier = Modifier

@@ -198,6 +198,18 @@ object DeclarationSyntaxHighlighter {
         return sink.build()
     }
 
+    fun highlightCodeBlock(text: String?, language: String?, colors: VCodeColors): AnnotatedString {
+        if (text.isNullOrEmpty()) return buildAnnotatedString { }
+        val sink = ComposeTokenSink(colors)
+        when (language?.trim()?.lowercase()) {
+            "html", "htm", "svg" -> emitHtmlTokens(text, sink)
+            "css", "scss", "less" -> emitCssTokens(text, sink)
+            "json", "jsonc" -> emitJsonTokens(text, sink)
+            else -> emitDeclarationTokens(text, sink)
+        }
+        return sink.build()
+    }
+
     fun highlightDeclarationSpannable(text: String?, palette: IntPalette): SpannableStringBuilder {
         val sb = SpannableStringBuilder()
         if (text.isNullOrEmpty()) return sb
@@ -478,18 +490,82 @@ object DeclarationSyntaxHighlighter {
                 continue
             }
 
-            // Numeric literals
+            // Decorators (@dec)
+            if (c == '@' && i + 1 < len && Character.isJavaIdentifierStart(text[i + 1])) {
+                val dStart = sink.length
+                sink.append('@')
+                i++
+                while (i < len && Character.isJavaIdentifierPart(text[i])) {
+                    sink.append(text[i])
+                    i++
+                }
+                sink.addStyle(dStart, sink.length, TokenRole.KEYWORD)
+                continue
+            }
+
+            // Private fields/methods (#secret)
+            if (c == '#' && i + 1 < len && Character.isJavaIdentifierStart(text[i + 1])) {
+                val pStart = sink.length
+                sink.append('#')
+                i++
+                while (i < len && Character.isJavaIdentifierPart(text[i])) {
+                    sink.append(text[i])
+                    i++
+                }
+                sink.addStyle(pStart, sink.length, TokenRole.PARAM)
+                continue
+            }
+
+            // Numeric literals (hex, binary, octal, separators, BigInt)
             if (Character.isDigit(c)) {
                 val nStart = sink.length
-                while (i < len && (Character.isDigit(text[i]) || text[i] == '.')) {
+                if (c == '0' && i + 1 < len && (text[i + 1] == 'x' || text[i + 1] == 'X' || text[i + 1] == 'b' || text[i + 1] == 'B' || text[i + 1] == 'o' || text[i + 1] == 'O')) {
                     sink.append(text[i])
+                    sink.append(text[i + 1])
+                    i += 2
+                    while (i < len && (Character.isLetterOrDigit(text[i]) || text[i] == '_')) {
+                        sink.append(text[i])
+                        i++
+                    }
+                } else {
+                    while (i < len && (Character.isDigit(text[i]) || text[i] == '.' || text[i] == '_')) {
+                        sink.append(text[i])
+                        i++
+                    }
+                    if (i < len && (text[i] == 'e' || text[i] == 'E')) {
+                        sink.append(text[i])
+                        i++
+                        if (i < len && (text[i] == '+' || text[i] == '-')) {
+                            sink.append(text[i])
+                            i++
+                        }
+                        while (i < len && (Character.isDigit(text[i]) || text[i] == '_')) {
+                            sink.append(text[i])
+                            i++
+                        }
+                    }
+                }
+                if (i < len && text[i] == 'n') {
+                    sink.append('n')
                     i++
                 }
                 sink.addStyle(nStart, sink.length, TokenRole.NUMBER)
                 continue
             }
 
-            // Multi-character operators
+            // Multi-character operators (?. / ?? / ??= / => / ...)
+            if (c == '?' && i + 1 < len && (text[i + 1] == '.' || text[i + 1] == '?')) {
+                val oStart = sink.length
+                if (text[i + 1] == '?' && i + 2 < len && text[i + 2] == '=') {
+                    sink.append("??=")
+                    i += 3
+                } else {
+                    sink.append(text.subSequence(i, i + 2))
+                    i += 2
+                }
+                sink.addStyle(oStart, sink.length, TokenRole.OPERATOR)
+                continue
+            }
             if (c == '=' && i + 1 < len && text[i + 1] == '>') {
                 val oStart = sink.length
                 sink.append("=>")
@@ -702,7 +778,7 @@ object DeclarationSyntaxHighlighter {
 
     private val PRIMITIVE_TYPES = setOf(
         "number", "string", "boolean", "any", "void", "null", "undefined",
-        "symbol", "bigint", "never", "unknown", "true", "false"
+        "symbol", "bigint", "never", "unknown", "object", "true", "false"
     )
 
     private val DECLARATION_KEYWORDS = setOf(
@@ -710,6 +786,238 @@ object DeclarationSyntaxHighlighter {
         "const", "let", "var", "readonly", "static", "async", "await", "new",
         "import", "export", "default", "as", "from", "get", "set",
         "public", "private", "protected", "namespace", "declare", "return",
-        "throw", "typeof", "instanceof", "keyof", "in", "of"
+        "throw", "typeof", "instanceof", "keyof", "in", "of",
+        "abstract", "override", "satisfies", "infer", "is", "asserts",
+        "module", "unique", "out", "using", "accessor", "yield",
+        "debugger", "delete", "void"
     )
+
+    private fun emitHtmlTokens(text: String, sink: TokenSink) {
+        val len = text.length
+        var i = 0
+        var inTag = false
+        var expectTagName = false
+        while (i < len) {
+            val c = text[i]
+            if (!inTag && c == '<') {
+                if (text.startsWith("<!--", i)) {
+                    val end = text.indexOf("-->", i + 4).let { if (it < 0) len else it + 3 }
+                    val s = sink.length
+                    sink.append(text.subSequence(i, end))
+                    sink.addStyle(s, sink.length, TokenRole.COMMENT)
+                    i = end
+                    continue
+                }
+                val s = sink.length
+                if (i + 1 < len && text[i + 1] == '/') {
+                    sink.append("</")
+                    i += 2
+                } else {
+                    sink.append('<')
+                    i++
+                }
+                sink.addStyle(s, sink.length, TokenRole.OPERATOR)
+                inTag = true
+                expectTagName = true
+                continue
+            }
+            if (inTag) {
+                if (c == '/' && i + 1 < len && text[i + 1] == '>') {
+                    val s = sink.length
+                    sink.append("/>")
+                    sink.addStyle(s, sink.length, TokenRole.OPERATOR)
+                    inTag = false
+                    expectTagName = false
+                    i += 2
+                    continue
+                }
+                if (c == '>') {
+                    val s = sink.length
+                    sink.append('>')
+                    sink.addStyle(s, sink.length, TokenRole.OPERATOR)
+                    inTag = false
+                    expectTagName = false
+                    i++
+                    continue
+                }
+                if (c == '"' || c == '\'') {
+                    val s = sink.length
+                    i = appendQuotedLiteral(text, i, sink)
+                    sink.addStyle(s, sink.length, TokenRole.STRING)
+                    continue
+                }
+                if (c == '=') {
+                    val s = sink.length
+                    sink.append('=')
+                    sink.addStyle(s, sink.length, TokenRole.OPERATOR)
+                    i++
+                    continue
+                }
+                if (!c.isWhitespace()) {
+                    val start = i
+                    while (i < len && !text[i].isWhitespace() && text[i] != '>' && text[i] != '/' && text[i] != '=') {
+                        i++
+                    }
+                    val s = sink.length
+                    sink.append(text.subSequence(start, i))
+                    sink.addStyle(s, sink.length, if (expectTagName) TokenRole.KEYWORD else TokenRole.PARAM)
+                    expectTagName = false
+                    continue
+                }
+            }
+            sink.append(c)
+            i++
+        }
+    }
+
+    private fun emitCssTokens(text: String, sink: TokenSink) {
+        val len = text.length
+        var i = 0
+        var inValue = false
+        while (i < len) {
+            val c = text[i]
+            if (c == '/' && i + 1 < len && text[i + 1] == '*') {
+                val end = text.indexOf("*/", i + 2).let { if (it < 0) len else it + 2 }
+                val s = sink.length
+                sink.append(text.subSequence(i, end))
+                sink.addStyle(s, sink.length, TokenRole.COMMENT)
+                i = end
+                continue
+            }
+            if (c == '/' && i + 1 < len && text[i + 1] == '/') {
+                val end = text.indexOf('\n', i).let { if (it < 0) len else it }
+                val s = sink.length
+                sink.append(text.subSequence(i, end))
+                sink.addStyle(s, sink.length, TokenRole.COMMENT)
+                i = end
+                continue
+            }
+            if (c == '"' || c == '\'') {
+                val s = sink.length
+                i = appendQuotedLiteral(text, i, sink)
+                sink.addStyle(s, sink.length, TokenRole.STRING)
+                continue
+            }
+            if (c == '{' || c == '}' || c == ';') {
+                inValue = false
+                val s = sink.length
+                sink.append(c)
+                sink.addStyle(s, sink.length, TokenRole.PUNCTUATION)
+                i++
+                continue
+            }
+            if (c == ':') {
+                inValue = true
+                val s = sink.length
+                sink.append(c)
+                sink.addStyle(s, sink.length, TokenRole.PUNCTUATION)
+                i++
+                continue
+            }
+            if (c == '@') {
+                val start = i
+                i++
+                while (i < len && (text[i].isLetterOrDigit() || text[i] == '-')) i++
+                val s = sink.length
+                sink.append(text.subSequence(start, i))
+                sink.addStyle(s, sink.length, TokenRole.KEYWORD)
+                continue
+            }
+            if (c == '#') {
+                val start = i
+                i++
+                while (i < len && (text[i].isLetterOrDigit() || text[i] == '-' || text[i] == '_')) i++
+                val s = sink.length
+                sink.append(text.subSequence(start, i))
+                sink.addStyle(s, sink.length, if (inValue) TokenRole.NUMBER else TokenRole.TYPE)
+                continue
+            }
+            if (c.isDigit()) {
+                val start = i
+                while (i < len && (text[i].isLetterOrDigit() || text[i] == '.' || text[i] == '%')) i++
+                val s = sink.length
+                sink.append(text.subSequence(start, i))
+                sink.addStyle(s, sink.length, TokenRole.NUMBER)
+                continue
+            }
+            if (c.isLetter() || c == '-' || c == '_') {
+                val start = i
+                while (i < len && (text[i].isLetterOrDigit() || text[i] == '-' || text[i] == '_')) i++
+                val word = text.substring(start, i)
+                val s = sink.length
+                sink.append(word)
+                val role = when {
+                    inValue && i < len && text[i] == '(' -> TokenRole.FUNCTION
+                    inValue -> TokenRole.STRING
+                    else -> TokenRole.TYPE
+                }
+                sink.addStyle(s, sink.length, role)
+                continue
+            }
+            sink.append(c)
+            i++
+        }
+    }
+
+    private fun emitJsonTokens(text: String, sink: TokenSink) {
+        val len = text.length
+        var i = 0
+        while (i < len) {
+            val c = text[i]
+            if (c == '/' && i + 1 < len && text[i + 1] == '/') {
+                val end = text.indexOf('\n', i).let { if (it < 0) len else it }
+                val s = sink.length
+                sink.append(text.subSequence(i, end))
+                sink.addStyle(s, sink.length, TokenRole.COMMENT)
+                i = end
+                continue
+            }
+            if (c == '/' && i + 1 < len && text[i + 1] == '*') {
+                val end = text.indexOf("*/", i + 2).let { if (it < 0) len else it + 2 }
+                val s = sink.length
+                sink.append(text.subSequence(i, end))
+                sink.addStyle(s, sink.length, TokenRole.COMMENT)
+                i = end
+                continue
+            }
+            if (c == '"') {
+                val s = sink.length
+                i = appendQuotedLiteral(text, i, sink)
+                var k = i
+                while (k < len && text[k].isWhitespace()) k++
+                val isKey = k < len && text[k] == ':'
+                sink.addStyle(s, sink.length, if (isKey) TokenRole.FUNCTION else TokenRole.STRING)
+                continue
+            }
+            if (c == '{' || c == '}' || c == '[' || c == ']' || c == ':' || c == ',') {
+                val s = sink.length
+                sink.append(c)
+                sink.addStyle(s, sink.length, TokenRole.PUNCTUATION)
+                i++
+                continue
+            }
+            if (c == '-' || c.isDigit()) {
+                val start = i
+                i++
+                while (i < len && (text[i].isDigit() || text[i] == '.' || text[i] == 'e' || text[i] == 'E' || text[i] == '+' || text[i] == '-')) i++
+                val s = sink.length
+                sink.append(text.subSequence(start, i))
+                sink.addStyle(s, sink.length, TokenRole.NUMBER)
+                continue
+            }
+            if (c.isLetter()) {
+                val start = i
+                while (i < len && text[i].isLetter()) i++
+                val word = text.substring(start, i)
+                val s = sink.length
+                sink.append(word)
+                if (word == "true" || word == "false" || word == "null") {
+                    sink.addStyle(s, sink.length, TokenRole.KEYWORD)
+                }
+                continue
+            }
+            sink.append(c)
+            i++
+        }
+    }
 }

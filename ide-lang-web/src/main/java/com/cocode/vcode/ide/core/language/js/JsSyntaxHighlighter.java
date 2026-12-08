@@ -35,6 +35,10 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
 
     protected final int colorFunction;
     protected final int colorBoolean;
+    protected final int colorType;
+    protected final int colorTag;
+    protected final int colorAttribute;
+    protected final int colorProperty;
 
     public JsSyntaxHighlighter() {
         this(SyntaxColorPalette.Global.get());
@@ -44,6 +48,13 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         super(palette);
         colorFunction = getColor(SyntaxColorPalette.COLOR_JS_FUNCTION);
         colorBoolean = getColor(SyntaxColorPalette.COLOR_JS_BOOLEAN);
+        int typeCol = getColor(SyntaxColorPalette.COLOR_CSS_PROPERTY);
+        colorType = typeCol != 0 ? typeCol : colorKeyword;
+        int tagCol = getColor(SyntaxColorPalette.COLOR_HTML_TAG);
+        colorTag = tagCol != 0 ? tagCol : colorKeyword;
+        int attrCol = getColor(SyntaxColorPalette.COLOR_HTML_ATTRIBUTE);
+        colorAttribute = attrCol != 0 ? attrCol : colorFunction;
+        colorProperty = attrCol != 0 ? attrCol : colorFunction;
     }
 
     /**
@@ -56,12 +67,20 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         super((Void) null);
         this.colorFunction = 0;
         this.colorBoolean = 0;
+        this.colorType = 0;
+        this.colorTag = 0;
+        this.colorAttribute = 0;
+        this.colorProperty = 0;
     }
 
     protected JsSyntaxHighlighter(int comment, int string, int keyword, int number, int function, int booleanCol, int operator) {
         super(comment, string, keyword, number, operator);
         this.colorFunction = function;
         this.colorBoolean = booleanCol;
+        this.colorType = keyword;
+        this.colorTag = keyword;
+        this.colorAttribute = function;
+        this.colorProperty = function;
     }
 
     /**
@@ -91,11 +110,34 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
     }
 
     public static int getBraceDepth(int state) {
-        return (state >>> 6) & 0x3FF;
+        int depth = getTemplateDepth(state);
+        if (depth <= 1) {
+            return (state >>> 6) & 0x3F;
+        }
+        return (state >>> (6 + (Math.min(depth, 4) - 1) * 6)) & 0x3F;
     }
 
     public static int packState(int mode, int templateDepth, int braceDepth) {
-        return (mode & 0x7) | ((templateDepth & 0x7) << 3) | ((braceDepth & 0x3FF) << 6);
+        return (mode & 0x7) | ((templateDepth & 0x7) << 3) | ((braceDepth & 0x3F) << 6);
+    }
+
+    private static int getBraceDepthAt(int braceStack, int level) {
+        if (level <= 0 || level > 4) return 0;
+        return (braceStack >>> ((level - 1) * 6)) & 0x3F;
+    }
+
+    private static int setBraceDepthAt(int braceStack, int level, int depth) {
+        if (level <= 0 || level > 4) return braceStack;
+        int shift = (level - 1) * 6;
+        int mask = 0x3F << shift;
+        return (braceStack & ~mask) | ((Math.max(0, Math.min(depth, 63)) & 0x3F) << shift);
+    }
+
+    private static int packFullState(int mode, int templateDepth, int braceStack, boolean inJsDoc) {
+        return (mode & 0x7)
+                | ((Math.min(templateDepth, 7) & 0x7) << 3)
+                | ((braceStack & 0xFFFFFF) << 6)
+                | (inJsDoc ? (1 << 30) : 0);
     }
 
     private static boolean isRegexAllowedAfterKeyword(CharSequence cs, int start, int end) {
@@ -129,6 +171,10 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         char c1 = s.charAt(pos);
         char c2 = (pos + 1 < len) ? s.charAt(pos + 1) : '\0';
         char c3 = (pos + 2 < len) ? s.charAt(pos + 2) : '\0';
+        char c4 = (pos + 3 < len) ? s.charAt(pos + 3) : '\0';
+
+        // 4-char operators
+        if (c1 == '>' && c2 == '>' && c3 == '>' && c4 == '=') return 4;
 
         // 3-char operators
         if (c1 == '.' && c2 == '.' && c3 == '.') return 3;
@@ -191,7 +237,65 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
 
     @Override
     protected boolean isKeyword(String word) {
-        return JS_KEYWORDS.contains(word) || JS_BOOLEANS.contains(word);
+        return JS_KEYWORDS.contains(word) || JS_BOOLEANS.contains(word)
+                || "as".equals(word) || "using".equals(word) || "accessor".equals(word);
+    }
+
+    protected boolean isTypeIdentifier(CharSequence cs, int start, int end) {
+        return false;
+    }
+
+    private static boolean isControlParenKeyword(CharSequence cs, int start, int end) {
+        int len = end - start;
+        if (len == 2) return match(cs, start, end, "if");
+        if (len == 3) return match(cs, start, end, "for");
+        if (len == 4) return match(cs, start, end, "with");
+        if (len == 5) return match(cs, start, end, "while");
+        return false;
+    }
+
+    private void emitCommentWithJsDocTags(List<HighlightToken> tokens, String lineStr, int lineIndex, int start, int end, boolean isJsDoc) {
+        if (!isJsDoc || end <= start) {
+            tokens.add(new HighlightToken(lineIndex, start, end, colorComment, false));
+            return;
+        }
+        int cursor = start;
+        int k = start;
+        while (k < end) {
+            if (lineStr.charAt(k) == '@' && k + 1 < end && Character.isLetter(lineStr.charAt(k + 1))) {
+                int tagEnd = k + 1;
+                while (tagEnd < end && Character.isLetterOrDigit(lineStr.charAt(tagEnd))) {
+                    tagEnd++;
+                }
+                if (isJsDocTag(lineStr, k + 1, tagEnd)) {
+                    if (k > cursor) {
+                        tokens.add(new HighlightToken(lineIndex, cursor, k, colorComment, false));
+                    }
+                    tokens.add(new HighlightToken(lineIndex, k, tagEnd, colorKeyword, false));
+                    cursor = tagEnd;
+                    k = tagEnd;
+                    continue;
+                }
+            }
+            k++;
+        }
+        if (cursor < end) {
+            tokens.add(new HighlightToken(lineIndex, cursor, end, colorComment, false));
+        }
+    }
+
+    private static boolean isJsDocTag(String s, int start, int end) {
+        int len = end - start;
+        switch (len) {
+            case 3: return match(s, start, end, "see");
+            case 4: return match(s, start, end, "type");
+            case 5: return match(s, start, end, "param");
+            case 6: return match(s, start, end, "return") || match(s, start, end, "throws");
+            case 7: return match(s, start, end, "returns") || match(s, start, end, "typedef") || match(s, start, end, "example");
+            case 8: return match(s, start, end, "template") || match(s, start, end, "override") || match(s, start, end, "readonly");
+            case 10: return match(s, start, end, "deprecated");
+            default: return false;
+        }
     }
 
     protected boolean isBoolean(CharSequence cs, int start, int end) {
@@ -211,14 +315,19 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         int len = lineStr.length();
         int mode = getMode(startState);
         int templateDepth = getTemplateDepth(startState);
-        int braceDepth = getBraceDepth(startState);
+        int braceStack = (startState >>> 6) & 0xFFFFFF;
+        boolean inJsDoc = (startState & (1 << 30)) != 0;
 
         if (mode == STATE_TEMPLATE_LITERAL && templateDepth == 0) {
             templateDepth = 1;
         }
+        int braceDepth = getBraceDepthAt(braceStack, templateDepth);
 
         int i = 0;
         int lastTokenType = 0;
+        int parenDepth = 0;
+        int controlParenMask = 0;
+        boolean pendingControlParen = false;
 
         while (i < len) {
             char c = lineStr.charAt(i);
@@ -227,11 +336,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             if (mode == STATE_BLOCK_COMMENT) {
                 int commentEnd = lineStr.indexOf("*/", i);
                 if (commentEnd != -1) {
-                    tokens.add(new HighlightToken(lineIndex, i, commentEnd + 2, colorComment, false));
+                    emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, commentEnd + 2, inJsDoc);
                     i = commentEnd + 2;
+                    inJsDoc = false;
                     mode = (templateDepth > 0 && braceDepth > 0) ? STATE_TEMPLATE_EXPR : (templateDepth > 0 ? STATE_TEMPLATE_LITERAL : STATE_NORMAL);
                 } else {
-                    tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                    emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, len, inJsDoc);
                     i = len;
                 }
                 continue;
@@ -303,10 +413,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     templateDepth--;
                     if (templateDepth > 0) {
                         mode = STATE_TEMPLATE_EXPR;
+                        braceDepth = getBraceDepthAt(braceStack, templateDepth);
                     } else {
                         mode = STATE_NORMAL;
                         templateDepth = 0;
                         braceDepth = 0;
+                        braceStack = 0;
                     }
                     lastTokenType = 1;
                     continue;
@@ -320,13 +432,15 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             // Comments
             if (c == '/' && i + 1 < len) {
                 if (lineStr.charAt(i + 1) == '*') {
+                    boolean jsDoc = i + 2 < len && lineStr.charAt(i + 2) == '*';
                     int commentEnd = lineStr.indexOf("*/", i + 2);
                     if (commentEnd != -1) {
-                        tokens.add(new HighlightToken(lineIndex, i, commentEnd + 2, colorComment, false));
+                        emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, commentEnd + 2, jsDoc);
                         i = commentEnd + 2;
                     } else {
-                        tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                        emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, len, jsDoc);
                         mode = STATE_BLOCK_COMMENT;
+                        inJsDoc = jsDoc;
                         i = len;
                     }
                     continue;
@@ -339,7 +453,11 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
 
             // Opening template literal in code mode
             if (c == '`') {
+                if (templateDepth > 0) {
+                    braceStack = setBraceDepthAt(braceStack, templateDepth, braceDepth);
+                }
                 templateDepth++;
+                braceDepth = 0;
                 mode = STATE_TEMPLATE_LITERAL;
                 int j = i + 1;
                 int tokenEnd = -1;
@@ -379,10 +497,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     templateDepth--;
                     if (templateDepth > 0) {
                         mode = STATE_TEMPLATE_EXPR;
+                        braceDepth = getBraceDepthAt(braceStack, templateDepth);
                     } else {
                         mode = STATE_NORMAL;
                         templateDepth = 0;
                         braceDepth = 0;
+                        braceStack = 0;
                     }
                     lastTokenType = 1;
                     continue;
@@ -396,19 +516,21 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             // Regular strings
             if (c == '"' || c == '\'') {
                 int j = i + 1;
+                boolean closed = false;
                 while (j < len) {
                     if (lineStr.charAt(j) == '\\') {
                         j += 2;
                         continue;
                     }
                     if (lineStr.charAt(j) == c) {
+                        closed = true;
                         j++;
                         break;
                     }
                     j++;
                 }
                 tokens.add(new HighlightToken(lineIndex, i, Math.min(j, len), colorString, false));
-                if (j >= len && (len < 1 || lineStr.charAt(len - 1) != c || (len >= 2 && lineStr.charAt(len - 2) == '\\'))) {
+                if (!closed) {
                     mode = (c == '"') ? STATE_STRING_DOUBLE : STATE_STRING_SINGLE;
                 }
                 i = j;
@@ -442,11 +564,29 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                 }
             }
 
-            // Color hex #RGB, #RRGGBB
+            // Decorators (@dec)
+            if (c == '@' && i + 1 < len && (Character.isLetter(lineStr.charAt(i + 1)) || lineStr.charAt(i + 1) == '_' || lineStr.charAt(i + 1) == '$')) {
+                int j = i + 1;
+                while (j < len && (Character.isLetterOrDigit(lineStr.charAt(j)) || lineStr.charAt(j) == '_' || lineStr.charAt(j) == '$')) {
+                    j++;
+                }
+                tokens.add(new HighlightToken(lineIndex, i, j, colorKeyword, false));
+                i = j;
+                lastTokenType = 1;
+                continue;
+            }
+
+            // Private class fields/methods (#secret) and hex colors (#RGB, #RRGGBB, #RRGGBBAA)
             if (c == '#') {
                 int j = i + 1;
-                while (j < len && isHex(lineStr.charAt(j))) j++;
-                if (j - i == 4 || j - i == 7 || j - i == 9) {
+                boolean allHex = true;
+                while (j < len && (Character.isLetterOrDigit(lineStr.charAt(j)) || lineStr.charAt(j) == '_' || lineStr.charAt(j) == '$')) {
+                    if (!isHex(lineStr.charAt(j))) {
+                        allHex = false;
+                    }
+                    j++;
+                }
+                if (allHex && (j - i == 4 || j - i == 7 || j - i == 9)) {
                     Integer colorVal = ColorParser.parse(lineStr.substring(i, j));
                     if (colorVal != null) {
                         tokens.add(new HighlightToken(lineIndex, i, j, colorNumber, false, true, colorVal));
@@ -455,6 +595,86 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     }
                     i = j;
                     lastTokenType = 1;
+                    continue;
+                } else if (j > i + 1) {
+                    tokens.add(new HighlightToken(lineIndex, i, j, colorProperty, false));
+                    i = j;
+                    lastTokenType = 1;
+                    continue;
+                }
+            }
+
+            // JSX/TSX tag & attribute highlighting in expression position
+            if (c == '<' && lastTokenType == 0 && i + 1 < len) {
+                char nextC = lineStr.charAt(i + 1);
+                boolean isClosing = (nextC == '/');
+                int nameStart = isClosing ? i + 2 : i + 1;
+                if (nextC == '>' || (isClosing && nameStart < len && lineStr.charAt(nameStart) == '>')) {
+                    int endFrag = isClosing ? i + 3 : i + 2;
+                    tokens.add(new HighlightToken(lineIndex, i, endFrag, colorOperator, false));
+                    i = endFrag;
+                    lastTokenType = isClosing ? 1 : 0;
+                    continue;
+                }
+                if (nameStart < len && (Character.isLetter(lineStr.charAt(nameStart)) || lineStr.charAt(nameStart) == '_' || lineStr.charAt(nameStart) == '$')) {
+                    int tagEnd = nameStart;
+                    while (tagEnd < len && (Character.isLetterOrDigit(lineStr.charAt(tagEnd)) || lineStr.charAt(tagEnd) == '_' || lineStr.charAt(tagEnd) == '$' || lineStr.charAt(tagEnd) == '.' || lineStr.charAt(tagEnd) == '-')) {
+                        tagEnd++;
+                    }
+                    tokens.add(new HighlightToken(lineIndex, i, nameStart, colorOperator, false));
+                    tokens.add(new HighlightToken(lineIndex, nameStart, tagEnd, colorTag, false));
+                    int j = tagEnd;
+                    while (j < len) {
+                        char jc = lineStr.charAt(j);
+                        if (jc == '/' && j + 1 < len && lineStr.charAt(j + 1) == '>') {
+                            tokens.add(new HighlightToken(lineIndex, j, j + 2, colorOperator, false));
+                            j += 2;
+                            lastTokenType = 1;
+                            break;
+                        }
+                        if (jc == '>') {
+                            tokens.add(new HighlightToken(lineIndex, j, j + 1, colorOperator, false));
+                            j++;
+                            lastTokenType = isClosing ? 1 : 0;
+                            break;
+                        }
+                        if (jc == '"' || jc == '\'') {
+                            int sEnd = j + 1;
+                            while (sEnd < len) {
+                                if (lineStr.charAt(sEnd) == '\\') {
+                                    sEnd += 2;
+                                    continue;
+                                }
+                                if (lineStr.charAt(sEnd) == jc) {
+                                    sEnd++;
+                                    break;
+                                }
+                                sEnd++;
+                            }
+                            tokens.add(new HighlightToken(lineIndex, j, Math.min(sEnd, len), colorString, false));
+                            j = Math.min(sEnd, len);
+                            continue;
+                        }
+                        if (jc == '{') {
+                            tokens.add(new HighlightToken(lineIndex, j, j + 1, colorOperator, false));
+                            j++;
+                            break;
+                        }
+                        if (Character.isLetter(jc) || jc == '_' || jc == '$' || jc == '-') {
+                            int aEnd = j;
+                            while (aEnd < len && (Character.isLetterOrDigit(lineStr.charAt(aEnd)) || lineStr.charAt(aEnd) == '_' || lineStr.charAt(aEnd) == '$' || lineStr.charAt(aEnd) == '-')) {
+                                aEnd++;
+                            }
+                            tokens.add(new HighlightToken(lineIndex, j, aEnd, colorAttribute, false));
+                            j = aEnd;
+                            continue;
+                        }
+                        if (jc == '=') {
+                            tokens.add(new HighlightToken(lineIndex, j, j + 1, colorOperator, false));
+                        }
+                        j++;
+                    }
+                    i = j;
                     continue;
                 }
             }
@@ -552,7 +772,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     } else {
                         tokens.add(new HighlightToken(lineIndex, i, j, colorKeyword, HighlightToken.TYPE_KEYWORD, false, false, 0, null));
                     }
+                    pendingControlParen = isControlParenKeyword(lineStr, i, j);
                     lastTokenType = isRegexAllowedAfterKeyword(lineStr, i, j) ? 0 : 1;
+                } else if (isTypeIdentifier(lineStr, i, j)) {
+                    tokens.add(new HighlightToken(lineIndex, i, j, colorType, HighlightToken.TYPE_TYPE, false, false, 0, null));
+                    pendingControlParen = false;
+                    lastTokenType = 1;
                 } else {
                     int k = j;
                     while (k < len && Character.isWhitespace(lineStr.charAt(k))) {
@@ -586,28 +811,53 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             int opLen = matchOperator(lineStr, i, len);
             if (opLen > 0) {
                 tokens.add(new HighlightToken(lineIndex, i, i + opLen, colorOperator, false));
+                char firstOp = lineStr.charAt(i);
+                char secondOp = (opLen >= 2) ? lineStr.charAt(i + 1) : '\0';
+                boolean isIncDec = (opLen == 2) && ((firstOp == '+' && secondOp == '+') || (firstOp == '-' && secondOp == '-'));
                 i += opLen;
-                lastTokenType = 0;
+                lastTokenType = isIncDec ? 1 : 0;
+                pendingControlParen = false;
                 continue;
             }
 
             // Single punctuation
-            if (c == '(' || c == '[') {
+            if (c == '(') {
+                if (pendingControlParen && parenDepth < 30) {
+                    controlParenMask |= (1 << parenDepth);
+                }
+                pendingControlParen = false;
+                parenDepth++;
                 lastTokenType = 0;
-            } else if (c == ')' || c == ']') {
+            } else if (c == ')') {
+                if (parenDepth > 0) parenDepth--;
+                boolean wasControl = (parenDepth < 30) && ((controlParenMask & (1 << parenDepth)) != 0);
+                if (parenDepth < 30) {
+                    controlParenMask &= ~(1 << parenDepth);
+                }
+                lastTokenType = wasControl ? 0 : 1;
+                pendingControlParen = false;
+            } else if (c == '[') {
+                lastTokenType = 0;
+                pendingControlParen = false;
+            } else if (c == ']') {
                 lastTokenType = 1;
+                pendingControlParen = false;
             } else if (c == ',' || c == ';') {
                 lastTokenType = 0;
+                pendingControlParen = false;
             } else if (c == '{' && mode != STATE_TEMPLATE_EXPR) {
                 lastTokenType = 0;
+                pendingControlParen = false;
             } else if (c == '}' && mode != STATE_TEMPLATE_EXPR) {
                 lastTokenType = 1;
+                pendingControlParen = false;
             }
 
             i++;
         }
 
-        lastLineState = packState(mode, templateDepth, braceDepth);
+        braceStack = setBraceDepthAt(braceStack, templateDepth, braceDepth);
+        lastLineState = packFullState(mode, templateDepth, braceStack, inJsDoc);
         return tokens;
     }
 
@@ -616,11 +866,13 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         int len = line.length();
         int mode = getMode(startState);
         int templateDepth = getTemplateDepth(startState);
-        int braceDepth = getBraceDepth(startState);
+        int braceStack = (startState >>> 6) & 0xFFFFFF;
+        boolean inJsDoc = (startState & (1 << 30)) != 0;
 
         if (mode == STATE_TEMPLATE_LITERAL && templateDepth == 0) {
             templateDepth = 1;
         }
+        int braceDepth = getBraceDepthAt(braceStack, templateDepth);
 
         int i = 0;
         while (i < len) {
@@ -636,6 +888,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                 }
                 if (commentEnd != -1) {
                     i = commentEnd + 2;
+                    inJsDoc = false;
                     mode = (templateDepth > 0 && braceDepth > 0) ? STATE_TEMPLATE_EXPR : (templateDepth > 0 ? STATE_TEMPLATE_LITERAL : STATE_NORMAL);
                 } else {
                     i = len;
@@ -699,10 +952,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     templateDepth--;
                     if (templateDepth > 0) {
                         mode = STATE_TEMPLATE_EXPR;
+                        braceDepth = getBraceDepthAt(braceStack, templateDepth);
                     } else {
                         mode = STATE_NORMAL;
                         templateDepth = 0;
                         braceDepth = 0;
+                        braceStack = 0;
                     }
                     continue;
                 } else {
@@ -713,6 +968,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
 
             if (c == '/' && i + 1 < len) {
                 if (line.charAt(i + 1) == '*') {
+                    boolean jsDoc = i + 2 < len && line.charAt(i + 2) == '*';
                     int commentEnd = -1;
                     for (int k = i + 2; k < len - 1; k++) {
                         if (line.charAt(k) == '*' && line.charAt(k + 1) == '/') {
@@ -724,6 +980,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                         i = commentEnd + 2;
                     } else {
                         mode = STATE_BLOCK_COMMENT;
+                        inJsDoc = jsDoc;
                         i = len;
                     }
                     continue;
@@ -734,7 +991,11 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             }
 
             if (c == '`') {
+                if (templateDepth > 0) {
+                    braceStack = setBraceDepthAt(braceStack, templateDepth, braceDepth);
+                }
                 templateDepth++;
+                braceDepth = 0;
                 mode = STATE_TEMPLATE_LITERAL;
                 int j = i + 1;
                 int tokenEnd = -1;
@@ -770,10 +1031,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     templateDepth--;
                     if (templateDepth > 0) {
                         mode = STATE_TEMPLATE_EXPR;
+                        braceDepth = getBraceDepthAt(braceStack, templateDepth);
                     } else {
                         mode = STATE_NORMAL;
                         templateDepth = 0;
                         braceDepth = 0;
+                        braceStack = 0;
                     }
                     continue;
                 } else {
@@ -784,18 +1047,20 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
 
             if (c == '"' || c == '\'') {
                 int j = i + 1;
+                boolean closed = false;
                 while (j < len) {
                     if (line.charAt(j) == '\\') {
                         j += 2;
                         continue;
                     }
                     if (line.charAt(j) == c) {
+                        closed = true;
                         j++;
                         break;
                     }
                     j++;
                 }
-                if (j >= len && (len < 1 || line.charAt(len - 1) != c || (len >= 2 && line.charAt(len - 2) == '\\'))) {
+                if (!closed) {
                     mode = (c == '"') ? STATE_STRING_DOUBLE : STATE_STRING_SINGLE;
                 }
                 i = j;
@@ -821,7 +1086,8 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             i++;
         }
 
-        return packState(mode, templateDepth, braceDepth);
+        braceStack = setBraceDepthAt(braceStack, templateDepth, braceDepth);
+        return packFullState(mode, templateDepth, braceStack, inJsDoc);
     }
 
     // ---------------------------------------------------------------

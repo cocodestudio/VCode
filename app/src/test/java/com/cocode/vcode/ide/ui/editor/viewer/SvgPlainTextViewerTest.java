@@ -56,7 +56,7 @@ public class SvgPlainTextViewerTest {
 
         LanguagePlugin plugin = hub.getPluginForFileType(FileType.SVG);
         assertNotNull("SVG metadata plugin must be registered", plugin);
-        assertNull("SVG must not provide a SyntaxHighlighter", plugin.createHighlighter(null));
+        assertNotNull("SVG must provide a SyntaxHighlighter", plugin.createHighlighter(null));
         assertNull("SVG must not provide an AutoCompleteEngine", plugin.createAutoCompleteEngine());
 
         LanguageDescriptor def = hub.getDescriptorForExtension("svg");
@@ -69,7 +69,7 @@ public class SvgPlainTextViewerTest {
         CodeEditText editor = new CodeEditText(context);
         editor.setFileType(FileType.SVG);
 
-        assertNull("CodeEditText must have null SyntaxHighlighter for SVG files", editor.getSyntaxHighlighter());
+        assertNotNull("CodeEditText must have a SyntaxHighlighter for SVG files", editor.getSyntaxHighlighter());
     }
 
     @Test

@@ -3032,33 +3032,49 @@ cleanup:
 static const char *s_high_query_js_src =
         "(comment) @comment\n"
         "(string) @string\n"
-        "(template_string) @string\n"
+        "(template_string \"`\" @string)\n"
+        "(template_string (string_fragment) @string)\n"
+        "(template_substitution [\"${\" \"}\"] @operator)\n"
         "(regex) @string\n"
         "(number) @number\n"
         "(true) @boolean\n"
         "(false) @boolean\n"
         "(null) @boolean\n"
         "(undefined) @boolean\n"
-        "[ \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
+        "[ \"as\" \"async\" \"await\" \"break\" \"case\" \"catch\" \"class\" \"const\" \"continue\" "
         "\"debugger\" \"default\" \"delete\" \"do\" \"else\" \"export\" \"extends\" \"finally\" "
         "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
         "\"new\" \"of\" \"return\" \"set\" \"static\" \"switch\" \"throw\" "
         "\"try\" \"typeof\" \"var\" \"void\" \"while\" \"with\" \"yield\" ] @keyword\n"
         "(this) @keyword\n"
         "(super) @keyword\n"
+        "(decorator) @keyword\n"
         "(function_declaration name: (identifier) @function)\n"
         "(method_definition name: (property_identifier) @function)\n"
         "(call_expression function: (identifier) @function)\n"
         "(call_expression function: (member_expression property: (property_identifier) @function))\n"
         "(property_identifier) @property\n"
-        "[ \"+\" \"-\" \"*\" \"/\" \"%\" \"=\" \"==\" \"===\" \"!=\" \"!==\" "
-        "\"<\" \">\" \"<=\" \">=\" \"&&\" \"||\" \"!\" \"&\" \"|\" \"^\" \"~\" "
-        "\"<<\" \">>\" \">>>\" \"+=\" \"-=\" \"*=\" \"/=\" \"?\" \":\" \"=>\" ] @operator";
+        "(private_property_identifier) @property\n"
+        "(jsx_opening_element (identifier) @tag)\n"
+        "(jsx_closing_element (identifier) @tag)\n"
+        "(jsx_self_closing_element (identifier) @tag)\n"
+        "(jsx_attribute (property_identifier) @attribute)\n"
+        "(jsx_expression [\"{\" \"}\"] @operator)\n"
+        "(jsx_opening_element [\"<\" \">\"] @operator)\n"
+        "(jsx_closing_element [\"</\" \">\"] @operator)\n"
+        "(jsx_self_closing_element [\"<\" \"/>\"] @operator)\n"
+        "(optional_chain) @operator\n"
+        "[ \"+\" \"-\" \"*\" \"/\" \"%\" \"**\" \"=\" \"==\" \"===\" \"!=\" \"!==\" "
+        "\"<\" \">\" \"<=\" \">=\" \"&&\" \"||\" \"??\" \"!\" \"&\" \"|\" \"^\" \"~\" "
+        "\"<<\" \">>\" \">>>\" \"+=\" \"-=\" \"*=\" \"/=\" \"%=\" \"**=\" \"&=\" \"|=\" \"^=\" "
+        "\"<<=\" \">>=\" \">>>=\" \"&&=\" \"||=\" \"?\\?=\" \"++\" \"--\" \"...\" \"?\" \":\" \"=>\" ] @operator";
 
 static const char *s_high_query_ts_src =
         "(comment) @comment\n"
         "(string) @string\n"
-        "(template_string) @string\n"
+        "(template_string \"`\" @string)\n"
+        "(template_string (string_fragment) @string)\n"
+        "(template_substitution [\"${\" \"}\"] @operator)\n"
         "(regex) @string\n"
         "(number) @number\n"
         "(true) @boolean\n"
@@ -3070,9 +3086,12 @@ static const char *s_high_query_ts_src =
         "\"for\" \"from\" \"function\" \"get\" \"if\" \"import\" \"in\" \"instanceof\" \"let\" "
         "\"new\" \"of\" \"return\" \"set\" \"static\" \"switch\" \"throw\" "
         "\"try\" \"typeof\" \"var\" \"void\" \"while\" \"with\" \"yield\" "
-        "\"interface\" \"type\" \"enum\" \"implements\" \"declare\" \"namespace\" \"as\" ] @keyword\n"
+        "\"interface\" \"type\" \"enum\" \"implements\" \"declare\" \"namespace\" \"as\" "
+        "\"abstract\" \"readonly\" \"keyof\" \"infer\" \"is\" \"asserts\" \"satisfies\" "
+        "\"override\" \"public\" \"private\" \"protected\" \"module\" \"using\" \"accessor\" ] @keyword\n"
         "(this) @keyword\n"
         "(super) @keyword\n"
+        "(decorator) @keyword\n"
         "(function_declaration name: (identifier) @function)\n"
         "(method_definition name: (property_identifier) @function)\n"
         "(call_expression function: (identifier) @function)\n"
@@ -3080,9 +3099,11 @@ static const char *s_high_query_ts_src =
         "(type_identifier) @type\n"
         "(predefined_type) @type\n"
         "(property_identifier) @property\n"
-        "[ \"+\" \"-\" \"*\" \"/\" \"%\" \"=\" \"==\" \"===\" \"!=\" \"!==\" "
-        "\"<\" \">\" \"<=\" \">=\" \"&&\" \"||\" \"!\" \"&\" \"|\" \"^\" \"~\" "
-        "\"<<\" \">>\" \">>>\" \"+=\" \"-=\" \"*=\" \"/=\" \"?\" \":\" \"=>\" ] @operator";
+        "(private_property_identifier) @property\n"
+        "[ \"+\" \"-\" \"*\" \"/\" \"%\" \"**\" \"=\" \"==\" \"===\" \"!=\" \"!==\" "
+        "\"<\" \">\" \"<=\" \">=\" \"&&\" \"||\" \"??\" \"?.\" \"!\" \"&\" \"|\" \"^\" \"~\" "
+        "\"<<\" \">>\" \">>>\" \"+=\" \"-=\" \"*=\" \"/=\" \"%=\" \"**=\" \"&=\" \"|=\" \"^=\" "
+        "\"<<=\" \">>=\" \">>>=\" \"&&=\" \"||=\" \"?\\?=\" \"++\" \"--\" \"...\" \"?\" \":\" \"=>\" ] @operator";
 
 static const char *s_high_query_html_src =
         "(comment) @comment\n"
@@ -3096,9 +3117,13 @@ static const char *s_high_query_html_src =
 static const char *s_high_query_css_src =
         "(comment) @comment\n"
         "(tag_name) @tag\n"
-        "(class_name) @function\n"
-        "(id_name) @function\n"
+        "(class_name) @tag\n"
+        "(id_name) @tag\n"
+        "(pseudo_class_selector) @tag\n"
+        "(pseudo_element_selector) @tag\n"
+        "(attribute_selector (attribute_name) @attribute)\n"
         "(property_name) @property\n"
+        "(call_expression (function_name) @function)\n"
         "(plain_value) @string\n"
         "(unit) @number\n"
         "(color_value) @number\n"
@@ -3106,9 +3131,10 @@ static const char *s_high_query_css_src =
         "(float_value) @number\n"
         "(string_value) @string\n"
         "(at_keyword) @keyword\n"
-        "(pseudo_class_selector) @function\n"
-        "(pseudo_element_selector) @function\n"
-        "[ \"{\" \"}\" \":\" \";\" ] @operator";
+        "(important) @keyword\n"
+        "(universal_selector) @operator\n"
+        "(nesting_selector) @operator\n"
+        "[ \"{\" \"}\" \":\" \";\" \">\" \"+\" \"~\" ] @operator";
 
 static const char *s_high_query_json_src =
         "(comment) @comment\n"
@@ -3118,7 +3144,9 @@ static const char *s_high_query_json_src =
         "(true) @boolean\n"
         "(false) @boolean\n"
         "(null) @keyword\n"
-        "[ \"{\" \"}\" \"[\" \"]\" \":\" \",\" ] @operator";
+        "[ \"{\" \"}\" \"[\" \"]\" ] @operator\n"
+        "\":\" @colon\n"
+        "\",\" @comma";
 
 static const char *s_high_query_md_src =
         "(atx_heading) @keyword\n"
@@ -3339,6 +3367,8 @@ Java_com_cocode_vcode_ide_core_language_treesitter_NativeTreeSitterBridge_native
             else if (strcmp(cap_name, "operator") == 0) tokenType = 10;
             else if (strcmp(cap_name, "property") == 0) tokenType = 11;
             else if (strcmp(cap_name, "boolean") == 0) tokenType = 12;
+            else if (strcmp(cap_name, "colon") == 0) tokenType = 13;
+            else if (strcmp(cap_name, "comma") == 0) tokenType = 14;
 
             uint32_t n_sb = ts_node_start_byte(node);
             uint32_t n_eb = ts_node_end_byte(node);

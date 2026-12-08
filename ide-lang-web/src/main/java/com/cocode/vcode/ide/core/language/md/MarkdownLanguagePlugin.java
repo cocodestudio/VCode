@@ -73,7 +73,7 @@ public final class MarkdownLanguagePlugin implements LanguagePlugin {
     @NonNull
     @Override
     public SyntaxHighlighter createHighlighter(@Nullable SyntaxColorPalette palette) {
-        return wrapWithTreeSitter(palette, new MarkdownSyntaxHighlighter(palette));
+        return new MarkdownSyntaxHighlighter(palette);
     }
 
     @NonNull

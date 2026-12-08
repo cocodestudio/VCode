@@ -81,6 +81,19 @@ public class JsonSyntaxHighlighter extends SyntaxHighlighter {
         while (i < len) {
             char c = lineStr.charAt(i);
 
+            if (state == 2) { // Inside JSONC multiline block comment
+                int commentEnd = lineStr.indexOf("*/", i);
+                if (commentEnd != -1) {
+                    tokens.add(new HighlightToken(lineIndex, i, commentEnd + 2, colorComment, false));
+                    i = commentEnd + 2;
+                    state = 0;
+                } else {
+                    tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                    i = len;
+                }
+                continue;
+            }
+
             if (state == 1) { // Inside multiline string
                 int j = i;
                 while (j < len) {
@@ -111,6 +124,26 @@ public class JsonSyntaxHighlighter extends SyntaxHighlighter {
                 tokens.add(new HighlightToken(lineIndex, i, Math.min(j, len), color, false));
                 i = j;
                 continue;
+            }
+
+            if (c == '/' && i + 1 < len) {
+                char next = lineStr.charAt(i + 1);
+                if (next == '/') {
+                    tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                    i = len;
+                    continue;
+                } else if (next == '*') {
+                    int commentEnd = lineStr.indexOf("*/", i + 2);
+                    if (commentEnd != -1) {
+                        tokens.add(new HighlightToken(lineIndex, i, commentEnd + 2, colorComment, false));
+                        i = commentEnd + 2;
+                    } else {
+                        tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                        state = 2;
+                        i = len;
+                    }
+                    continue;
+                }
             }
 
             if (c == '"') {
@@ -210,6 +243,23 @@ public class JsonSyntaxHighlighter extends SyntaxHighlighter {
         while (i < len) {
             char c = line.charAt(i);
 
+            if (state == 2) { // Inside JSONC multiline block comment
+                int commentEnd = -1;
+                for (int k = i; k < len - 1; k++) {
+                    if (line.charAt(k) == '*' && line.charAt(k + 1) == '/') {
+                        commentEnd = k;
+                        break;
+                    }
+                }
+                if (commentEnd != -1) {
+                    i = commentEnd + 2;
+                    state = 0;
+                } else {
+                    i = len;
+                }
+                continue;
+            }
+
             if (state == 1) { // Inside multiline string
                 int j = i;
                 while (j < len) {
@@ -229,6 +279,29 @@ public class JsonSyntaxHighlighter extends SyntaxHighlighter {
                 }
                 i = j;
                 continue;
+            }
+
+            if (c == '/' && i + 1 < len) {
+                char next = line.charAt(i + 1);
+                if (next == '/') {
+                    i = len;
+                    continue;
+                } else if (next == '*') {
+                    int commentEnd = -1;
+                    for (int k = i + 2; k < len - 1; k++) {
+                        if (line.charAt(k) == '*' && line.charAt(k + 1) == '/') {
+                            commentEnd = k;
+                            break;
+                        }
+                    }
+                    if (commentEnd != -1) {
+                        i = commentEnd + 2;
+                    } else {
+                        state = 2;
+                        i = len;
+                    }
+                    continue;
+                }
             }
 
             if (c == '"') {
