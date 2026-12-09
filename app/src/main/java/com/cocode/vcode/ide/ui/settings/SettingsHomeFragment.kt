@@ -19,6 +19,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -31,9 +32,11 @@ import com.cocode.vcode.ide.data.model.AppSettings
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.editor.EditorActivity
+import com.cocode.vcode.ide.ui.settings.components.SettingsInfoTipCard
 import com.cocode.vcode.ide.ui.settings.components.SettingsNavigationRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
+import com.cocode.vcode.ide.ui.settings.components.openExternalUrl
 import com.cocode.vcode.ide.ui.sheets.settings.SettingsOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -95,6 +98,7 @@ class SettingsHomeFragment : Fragment() {
                 }
                 VCodeTheme(darkTheme = darkTheme) {
                     val colors = VCodeTheme.colors
+                    val context = LocalContext.current
                     SettingsScreenScaffold(
                         title = stringResource(R.string.settings),
                         onNavigateBack = { requireActivity().finish() },
@@ -159,6 +163,18 @@ class SettingsHomeFragment : Fragment() {
                                 onClick = { navigateTo(ExtensionSettingsFragment.newInstance()) }
                             )
                         }
+
+                        SettingsInfoTipCard(
+                            title = stringResource(R.string.vcode_settings_override_tip_title),
+                            description = stringResource(R.string.vcode_settings_override_tip_desc),
+                            actionLabel = stringResource(R.string.vcode_settings_override_tip_action),
+                            onActionClick = {
+                                openExternalUrl(
+                                    context,
+                                    PROJECT_SETTINGS_OVERRIDES_URL
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -323,6 +339,9 @@ class SettingsHomeFragment : Fragment() {
     }
 
     companion object {
+        private const val PROJECT_SETTINGS_OVERRIDES_URL =
+            "https://github.com/cocodestudio/VCode/blob/master/docs/PROJECT_SETTINGS_OVERRIDES.md"
+
         @JvmStatic
         fun newInstance(): SettingsHomeFragment = SettingsHomeFragment()
     }

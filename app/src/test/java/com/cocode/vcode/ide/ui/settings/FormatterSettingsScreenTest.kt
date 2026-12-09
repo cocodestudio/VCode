@@ -45,7 +45,6 @@ class FormatterSettingsScreenTest {
                     projectRoot = projectRoot,
                     onUpdateSettings = {},
                     onResetDefaults = {},
-                    onSaveProjectRc = {},
                     onBack = {}
                 )
             }
@@ -68,7 +67,6 @@ class FormatterSettingsScreenTest {
                     projectRoot = null,
                     onUpdateSettings = {},
                     onResetDefaults = {},
-                    onSaveProjectRc = {},
                     onBack = {}
                 )
             }

@@ -48,10 +48,10 @@
     <string name="vcode_setting_code_formatter">Code Formatter</string>
     <string name="vcode_setting_code_formatter_desc">Configure print width, quotes, trailing commas, prose wrap, and .formatterrc</string>
     <string name="vcode_formatter_reset_defaults">Reset to Defaults</string>
-    <string name="vcode_formatter_save_project_rc">Save to Project .formatterrc</string>
-    <string name="vcode_formatter_saved_project_rc">Saved .formatterrc to project root</string>
-    <string name="vcode_formatter_no_project_open">Open a project to save .formatterrc</string>
     <string name="vcode_formatter_project_rc_banner">Project .formatterrc override active — project files use .formatterrc rules</string>
+    <string name="vcode_formatter_tip_title">Per-project formatting</string>
+    <string name="vcode_formatter_tip_desc">Override formatting rules per project by adding a .formatterrc file in your project root</string>
+    <string name="vcode_formatter_tip_action">Read formatter guide</string>
     <string name="vcode_formatter_live_preview">Live Preview</string>
     <string name="vcode_formatter_section_general">General &amp; Automation</string>
     <string name="vcode_formatter_section_js_ts">JavaScript &amp; TypeScript</string>
@@ -195,6 +195,9 @@
     <string name="vcode_settings_export_permission_title">Storage Permission Required</string>
     <string name="vcode_settings_export_permission_required">Storage permission is required to save or edit settings.json in VCodeProjects.</string>
     <string name="vcode_settings_import_error_msg">The selected file could not be imported as settings.</string>
+    <string name="vcode_settings_override_tip_title">Per-project settings</string>
+    <string name="vcode_settings_override_tip_desc">Override editor and workspace preferences for individual projects using a project config file</string>
+    <string name="vcode_settings_override_tip_action">Read override guide</string>
 
     <!-- Customize Quick Symbols Sheet -->
     <string name="vcode_customize_symbols_title">Customize Quick Symbols</string>

@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -47,7 +47,6 @@ import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.core.formatting.ArrowParens
 import com.cocode.vcode.ide.core.formatting.EmbeddedLanguageFormatting
 import com.cocode.vcode.ide.core.formatting.EndOfLine
-import com.cocode.vcode.ide.core.formatting.FormatterConfigParser
 import com.cocode.vcode.ide.core.formatting.FormatterOptions
 import com.cocode.vcode.ide.core.formatting.HtmlWhitespaceSensitivity
 import com.cocode.vcode.ide.core.formatting.ProseWrap
@@ -59,16 +58,16 @@ import com.cocode.vcode.ide.core.language.js.JsFormatter
 import com.cocode.vcode.ide.core.language.json.JsonFormatter
 import com.cocode.vcode.ide.core.language.md.MarkdownFormatter
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex
-import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler
 import com.cocode.vcode.ide.data.model.AppSettings
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.settings.components.SettingsChoiceDialog
+import com.cocode.vcode.ide.ui.settings.components.SettingsInfoTipCard
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.SettingsSelectionRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsStepperRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsToggleRow
-import com.cocode.vcode.ide.utils.FileUtils
+import com.cocode.vcode.ide.ui.settings.components.openExternalUrl
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -141,31 +140,6 @@ class FormatterSettingsFragment : Fragment() {
                             }
                             updateAndSave(defaults)
                         },
-                        onSaveProjectRc = {
-                            if (projectRoot == null || !projectRoot.exists()) {
-                                Toast.makeText(
-                                    requireContext(),
-                                    R.string.vcode_formatter_no_project_open,
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else {
-                                val opts = current.toGlobalFormatterOverlay().mergeOnto(FormatterOptions.DEFAULT)
-                                val yaml = FormatterConfigParser.serializeToYaml(opts)
-                                val rcFile = File(projectRoot, ".formatterrc")
-                                IdeScheduler.getInstance().runOnIo {
-                                    FileUtils.writeFile(rcFile, yaml)
-                                    IdeScheduler.getInstance().runOnUi {
-                                        if (isAdded) {
-                                            Toast.makeText(
-                                                requireContext(),
-                                                R.string.vcode_formatter_saved_project_rc,
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
-                                }
-                            }
-                        },
                         onBack = { requireActivity().onBackPressedDispatcher.onBackPressed() }
                     )
                 }
@@ -225,11 +199,11 @@ fun FormatterSettingsScreen(
     projectRoot: File?,
     onUpdateSettings: (AppSettings) -> Unit,
     onResetDefaults: () -> Unit,
-    onSaveProjectRc: () -> Unit,
     onBack: () -> Unit
 ) {
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
+    val context = LocalContext.current
 
     var previewLang by remember { mutableStateOf(PreviewLanguage.JS) }
     var activeChoiceDialog by remember { mutableStateOf<ChoiceDialogState<Any>?>(null) }
@@ -601,37 +575,17 @@ fun FormatterSettingsScreen(
             ) { v -> onUpdateSettings(AppSettings(settings).apply { formatInsertPragma = v }) }
         }
 
-        if (projectRoot != null && projectRoot.exists()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.bgCard,
-                border = BorderStroke(1.dp, colors.divider),
-                shadowElevation = 0.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onSaveProjectRc)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.vcode_formatter_save_project_rc),
-                        color = colors.accentPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        painter = painterResource(id = EditorUiR.drawable.ic_chevron_right),
-                        contentDescription = null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+        SettingsInfoTipCard(
+            title = stringResource(R.string.vcode_formatter_tip_title),
+            description = stringResource(R.string.vcode_formatter_tip_desc),
+            actionLabel = stringResource(R.string.vcode_formatter_tip_action),
+            onActionClick = {
+                openExternalUrl(
+                    context,
+                    "https://github.com/cocodestudio/VCode/blob/master/docs/CODE_FORMATTER_GUIDE.md"
+                )
             }
-        }
+        )
     }
 
     activeChoiceDialog?.let { dialogState ->

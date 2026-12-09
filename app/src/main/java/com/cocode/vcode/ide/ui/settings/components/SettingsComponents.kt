@@ -1,5 +1,10 @@
 package com.cocode.vcode.ide.ui.settings.components
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -41,6 +46,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -800,5 +806,105 @@ fun <T> SettingsChoiceDialog(
                 }
             }
         }
+    }
+}
+
+/**
+ * Callout card shown at the bottom of settings screens to link users to project-override
+ * or configuration documentation without crowding the primary option groups.
+ */
+@Composable
+fun SettingsInfoTipCard(
+    title: String,
+    description: String,
+    actionLabel: String,
+    onActionClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    @DrawableRes iconRes: Int = EditorUiR.drawable.ic_lightbulb
+) {
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+    val shape = RoundedCornerShape(16.dp)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onActionClick),
+        shape = shape,
+        color = colors.bgCard,
+        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.25f)),
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accentPrimary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = colors.accentPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = colors.textPrimary,
+                    fontFamily = typography.uiFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = description,
+                    color = colors.textSecondary,
+                    fontFamily = typography.uiFontFamily,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = actionLabel,
+                        color = colors.accentPrimary,
+                        fontFamily = typography.uiFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        painter = painterResource(id = EditorUiR.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = colors.accentPrimary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Opens an external documentation URL in the user's browser, showing a short toast if none is available.
+ */
+fun openExternalUrl(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.vcode_no_browser_app_found_to, Toast.LENGTH_SHORT).show()
     }
 }
