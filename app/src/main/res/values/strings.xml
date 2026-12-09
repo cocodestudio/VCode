@@ -12,45 +12,42 @@
 
     <!--    Activity: Settings-->
     <string name="settings">Settings</string>
-    <string name="editor_settings">EDITOR SETTINGS</string>
     <string name="show_line_numbers">Show Line Numbers</string>
-    <string name="gutter_display_for_indices">Gutter display for indices</string>
-    <string name="font_size">FONT SIZE</string>
-    <string name="_14px">14px</string>
+    <string name="gutter_display_for_indices">Show line numbers in the left margin</string>
     <string name="auto_close_brackets">Auto-close Brackets</string>
     <string name="auto_close_quotes">Auto-close Quotes</string>
-    <string name="auto_close_quotes_desc">Automatically insert matching closing quotes</string>
+    <string name="auto_close_quotes_desc">Insert closing quotes automatically</string>
     <string name="auto_close_tags">Auto-close HTML Tags</string>
-    <string name="auto_close_tags_desc">Automatically insert matching closing HTML tags</string>
+    <string name="auto_close_tags_desc">Insert closing HTML tags automatically</string>
     <string name="word_wrap">Word Wrap</string>
     <string name="word_wrap_desc">Wrap lines that exceed the screen width</string>
-    <string name="automatically_insert_matching_closing_symbols">Automatically insert matching closing brackets</string>
+    <string name="automatically_insert_matching_closing_symbols">Insert closing brackets automatically</string>
     <string name="auto_indent">Auto-indent</string>
-    <string name="automatically_handle_indentation">Automatically handle indentation for respective files</string>
+    <string name="automatically_handle_indentation">Indent new lines automatically</string>
     <string name="vcode_setting_code_diagnostics">Code Diagnostics</string>
-    <string name="vcode_setting_code_diagnostics_desc">Analyze code for errors and show the diagnostic bar</string>
+    <string name="vcode_setting_code_diagnostics_desc">Check code for errors and warnings</string>
     <string name="vcode_setting_squiggly_lines">Squiggly Lines</string>
     <string name="vcode_setting_squiggly_lines_desc">Draw wavy underlines under syntax errors and warnings</string>
     <string name="vcode_setting_delete_matching_pairs">Delete Matching Pairs</string>
-    <string name="vcode_setting_delete_matching_pairs_desc">Delete matching bracket or quote pairs when pressing backspace between them</string>
+    <string name="vcode_setting_delete_matching_pairs_desc">Remove empty bracket or quote pairs on backspace</string>
     <string name="vcode_setting_force_large_file_highlighting">Force Syntax Highlighting</string>
-    <string name="vcode_setting_force_large_file_highlighting_desc">Enable syntax highlighting on files exceeding 10,000 lines (may impact performance)</string>
+    <string name="vcode_setting_force_large_file_highlighting_desc">Highlight files over 10,000 lines (may slow editor)</string>
     <string name="vcode_setting_rainbow_brackets">Rainbow Brackets</string>
-    <string name="vcode_setting_rainbow_brackets_desc">Colorize matching bracket pairs with distinct rainbow colors</string>
+    <string name="vcode_setting_rainbow_brackets_desc">Color-code nested bracket pairs</string>
     <string name="vcode_setting_bracket_highlighting">Bracket Highlighting</string>
-    <string name="vcode_setting_bracket_highlighting_desc">Highlight matching bracket pairs with a stroked boundary</string>
+    <string name="vcode_setting_bracket_highlighting_desc">Outline matching bracket pairs</string>
     <string name="vcode_setting_quick_symbol_bar">Quick Symbol Bar</string>
-    <string name="vcode_setting_quick_symbol_bar_desc">Show rapid symbol insertion bar above keyboard</string>
+    <string name="vcode_setting_quick_symbol_bar_desc">Show symbol bar above the keyboard</string>
     <string name="vcode_setting_customize_quick_symbols">Customize Symbols</string>
-    <string name="vcode_setting_customize_quick_symbols_desc">Configure, add, or remove quick symbol keys</string>
+    <string name="vcode_setting_customize_quick_symbols_desc">Add, remove, or reorder quick symbols</string>
     <string name="vcode_setting_desktop_terminal">Linux Environment</string>
-    <string name="vcode_setting_desktop_terminal_desc">Enable rootless Linux userland with bash, coreutils, and pkg manager</string>
+    <string name="vcode_setting_desktop_terminal_desc">Linux shell with bash, coreutils, and packages</string>
     <string name="vcode_setting_code_formatter">Code Formatter</string>
-    <string name="vcode_setting_code_formatter_desc">Configure print width, quotes, trailing commas, prose wrap, and .formatterrc</string>
+    <string name="vcode_setting_code_formatter_desc">Line width, quotes, commas, and .formatterrc</string>
     <string name="vcode_formatter_reset_defaults">Reset to Defaults</string>
-    <string name="vcode_formatter_project_rc_banner">Project .formatterrc override active — project files use .formatterrc rules</string>
+    <string name="vcode_formatter_project_rc_banner">Using project .formatterrc rules</string>
     <string name="vcode_formatter_tip_title">Per-project formatting</string>
-    <string name="vcode_formatter_tip_desc">Override formatting rules per project by adding a .formatterrc file in your project root</string>
+    <string name="vcode_formatter_tip_desc">Override formatting per project with a .formatterrc file</string>
     <string name="vcode_formatter_tip_action">Read formatter guide</string>
     <string name="vcode_formatter_live_preview">Live Preview</string>
     <string name="vcode_formatter_section_general">General &amp; Automation</string>
@@ -75,62 +72,53 @@
     <string name="vcode_formatter_opt_html_ws">HTML Whitespace Sensitivity</string>
     <string name="vcode_formatter_opt_vue_indent">Indent Script &amp; Style</string>
     <string name="vcode_formatter_opt_prose_wrap">Prose Wrap</string>
-    <string name="vcode_formatter_opt_require_pragma">Require Pragma</string>
-    <string name="vcode_formatter_opt_insert_pragma">Insert Pragma</string>
-    <string name="vcode_formatter_opt_format_on_save_desc">Automatically format supported files whenever you save</string>
+    <string name="vcode_formatter_opt_require_pragma">Require Format Comment</string>
+    <string name="vcode_formatter_opt_insert_pragma">Insert Format Comment</string>
+    <string name="vcode_formatter_opt_format_on_save_desc">Format supported files on save</string>
     <string name="vcode_formatter_opt_print_width_desc">Maximum line length before the formatter wraps code</string>
     <string name="vcode_formatter_opt_tab_width_desc">Number of spaces per indentation level</string>
     <string name="vcode_formatter_opt_use_tabs_desc">Indent lines with tab characters instead of spaces</string>
-    <string name="vcode_formatter_opt_end_of_line_desc">Line ending style used in formatted output</string>
-    <string name="vcode_formatter_opt_embedded_desc">Format CSS, JS, or JSON blocks inside HTML files</string>
-    <string name="vcode_formatter_opt_semi_desc">Print semicolons at the ends of statements</string>
+    <string name="vcode_formatter_opt_end_of_line_desc">Line ending style (LF or CRLF)</string>
+    <string name="vcode_formatter_opt_embedded_desc">Format CSS, JS, and JSON inside HTML</string>
+    <string name="vcode_formatter_opt_semi_desc">End statements with semicolons</string>
     <string name="vcode_formatter_opt_single_quote_desc">Use single quotes instead of double quotes</string>
     <string name="vcode_formatter_opt_quote_props_desc">Control when object property keys are quoted</string>
     <string name="vcode_formatter_opt_trailing_comma_desc">Print trailing commas in multi-line lists and objects</string>
-    <string name="vcode_formatter_opt_bracket_spacing_desc">Add spaces inside object literal curly braces</string>
-    <string name="vcode_formatter_opt_arrow_parens_desc">Include parentheses around single arrow function parameters</string>
+    <string name="vcode_formatter_opt_bracket_spacing_desc">Add spaces inside { } braces</string>
+    <string name="vcode_formatter_opt_arrow_parens_desc">Wrap single arrow parameters in ( )</string>
     <string name="vcode_formatter_opt_jsx_single_quote_desc">Use single quotes inside JSX attributes</string>
-    <string name="vcode_formatter_opt_bracket_same_line_desc">Keep closing angle bracket on the last attribute line</string>
+    <string name="vcode_formatter_opt_bracket_same_line_desc">Keep closing &gt; on the last attribute line</string>
     <string name="vcode_formatter_opt_single_attr_per_line_desc">Place each HTML or JSX attribute on its own line</string>
     <string name="vcode_formatter_opt_html_ws_desc">Control how whitespace affects HTML tag wrapping</string>
     <string name="vcode_formatter_opt_vue_indent_desc">Indent code inside Vue script and style blocks</string>
     <string name="vcode_formatter_opt_prose_wrap_desc">Wrap Markdown prose paragraphs at the print width</string>
-    <string name="vcode_formatter_opt_require_pragma_desc">Format only files containing a leading pragma comment</string>
-    <string name="vcode_formatter_opt_insert_pragma_desc">Insert a format pragma comment at top of files</string>
-    <string name="vcode_desktop_terminal_low_ram_warning">Your device has %1$s RAM. Running desktop runtimes (Python/Node/Git CLI) on devices with \u22642GB RAM may trigger Android background tab killing. Proceed with installation?</string>
+    <string name="vcode_formatter_opt_require_pragma_desc">Only format files with a @format comment</string>
+    <string name="vcode_formatter_opt_insert_pragma_desc">Add a @format comment at the top of files</string>
+    <string name="vcode_desktop_terminal_low_ram_warning">Your device has %1$s RAM. Devices with \u22642 GB RAM may close background tasks while running Python, Node, or Git. Install anyway?</string>
     <string name="vcode_desktop_terminal_installing">Initializing Linux environment\u2026</string>
     <string name="vcode_desktop_terminal_installed">Linux environment is active</string>
-    <string name="vcode_desktop_terminal_cancel">Cancel</string>
-    <string name="vcode_desktop_terminal_sheet_subtitle">Rootless container with bash, coreutils, and pkg manager</string>
-    <string name="vcode_desktop_terminal_hardware_caps">Hardware Capabilities</string>
     <string name="vcode_desktop_terminal_device_ram">Device Memory</string>
     <string name="vcode_desktop_terminal_available_storage">Available Storage</string>
     <string name="vcode_desktop_terminal_architecture">CPU Architecture</string>
     <string name="vcode_desktop_terminal_package_size">Download: ~45 MB | Installed: ~140 MB</string>
-    <string name="vcode_desktop_terminal_low_ram_badge">Low-RAM Device Advisory</string>
-    <string name="vcode_desktop_terminal_low_storage_warning">Low storage space may cause installation to fail. At least 300 MB free storage is recommended.</string>
+    <string name="vcode_desktop_terminal_low_ram_badge">Low-RAM Notice</string>
+    <string name="vcode_desktop_terminal_low_storage_warning">Low storage—at least 300 MB free is recommended.</string>
     <string name="vcode_desktop_terminal_install_action">Install Environment</string>
     <string name="vcode_desktop_terminal_abort_action">Cancel Download</string>
-    <string name="vcode_desktop_terminal_cancelled">Installation cancelled and cleaned up.</string>
-    <string name="vcode_desktop_terminal_removed">Linux environment removed and storage cleaned.</string>
-    <string name="vcode_desktop_terminal_not_installed_notice">Linux Environment is not installed.\nTo enable packages, runtimes, and the desktop shell,\ngo to Settings &gt; Editor &gt; Linux Environment.</string>
+    <string name="vcode_desktop_terminal_cancelled">Installation cancelled.</string>
+    <string name="vcode_desktop_terminal_removed">Linux environment removed.</string>
     <string name="vcode_remove_desktop_terminal_title">Remove Linux Environment?</string>
-    <string name="vcode_remove_desktop_terminal_desc">This will disable the rootless Linux terminal and permanently delete all installed Linux userland files, packages, and binaries (~140 MB) from your device to free up storage space. Your project workspace files will not be affected.</string>
+    <string name="vcode_remove_desktop_terminal_desc">Disables the Linux terminal and deletes its packages and files (~140 MB). Your projects won\'t be touched.</string>
     <string name="vcode_remove_desktop_terminal_confirm">Delete &amp; Disable</string>
-    <string name="auto_save">Auto save</string>
-    <string name="automatically_save_file">Automatically save the file as you stopped typing</string>
-    <string name="git_settings">GIT SETTINGS</string>
+    <string name="auto_save">Auto Save</string>
+    <string name="automatically_save_file">Save files automatically after you stop typing</string>
     <string name="in_app_preview">In-app Preview</string>
-    <string name="show_in_app_preview_directly_in_the_app">Preview the website directly inside the app\'s native preview section</string>
-    <string name="default_branch">DEFAULT BRANCH</string>
+    <string name="show_in_app_preview_directly_in_the_app">Open web previews inside VCode</string>
     <string name="main">main</string>
-    <string name="confirm_hard_reset">Confirm Hard Reset</string>
-    <string name="extra_safety_step_for_destructive_actions">Extra safety step for destructive actions</string>
-    <string name="theme_amp_appearance"><![CDATA[THEME & APPEARANCE]]></string>
+    <string name="extra_safety_step_for_destructive_actions">Ask before running a hard reset</string>
     <string name="use_system_theme">Use System Theme</string>
     <string name="dark_theme">Dark Theme</string>
     <string name="light_theme">Light Theme</string>
-    <string name="general">GENERAL</string>
     <string name="vcode_git_credentials">Git Credentials</string>
     <string name="vcode_not_configured">Not configured</string>
 
@@ -138,15 +126,14 @@
     <string name="vcode_settings_category_editor">Editor</string>
     <string name="vcode_settings_category_editor_desc">Font size, line numbers, word wrap, auto-closing &amp; indentation</string>
     <string name="vcode_settings_category_appearance"><![CDATA[Theme & Appearance]]></string>
-    <string name="vcode_settings_category_appearance_desc">Color themes, dark mode, and system display matching</string>
+    <string name="vcode_settings_category_appearance_desc">Dark mode, light mode, and system theme</string>
     <string name="vcode_settings_category_git">Git</string>
     <string name="vcode_settings_category_git_desc">Default branch, author credentials and reset safety</string>
-    <string name="vcode_settings_category_keyboard">Keyboard Shortcuts</string>
     <string name="vcode_settings_category_keyboard_desc">Custom keybindings, physical keyboard mappings</string>
     <string name="vcode_settings_category_general">General</string>
     <string name="vcode_settings_category_general_desc">In-app browser preview, background auto-save</string>
     <string name="vcode_settings_category_extensions">Plugins &amp; Extensions</string>
-    <string name="vcode_settings_category_extensions_desc">Manage third-party plugins and dynamic configuration</string>
+    <string name="vcode_settings_category_extensions_desc">Third-party plugins and extension options</string>
     <string name="vcode_no_extension_settings">No extension settings registered</string>
 
     <string name="vcode_settings_section_workspace">Workspace &amp; Editor</string>
@@ -157,51 +144,44 @@
     <string name="vcode_editor_section_tools">Tools &amp; Environment</string>
     <string name="vcode_setting_font_size">Font Size</string>
     <string name="vcode_setting_font_size_desc">Editor text size in pixels</string>
-    <string name="vcode_theme_system_desc">Follow your device light or dark mode setting</string>
-    <string name="vcode_theme_dark_desc">Low-glare dark workspace for low-light environments</string>
-    <string name="vcode_theme_light_desc">Crisp high-contrast light workspace</string>
+    <string name="vcode_theme_system_desc">Match your device theme</string>
+    <string name="vcode_theme_dark_desc">Dark theme for low-light coding</string>
+    <string name="vcode_theme_light_desc">Light theme for bright environments</string>
     <string name="vcode_git_section_repository">Repository</string>
     <string name="vcode_git_section_identity">Identity &amp; Security</string>
     <string name="vcode_setting_default_branch">Default Branch</string>
-    <string name="vcode_setting_default_branch_desc">Initial branch name used for new repositories</string>
+    <string name="vcode_setting_default_branch_desc">Default branch for new repositories</string>
     <string name="vcode_setting_git_file_tree_status">File Tree Git Status</string>
-    <string name="vcode_setting_git_file_tree_status_desc">Show modified, added, and untracked badges in file tree</string>
+    <string name="vcode_setting_git_file_tree_status_desc">Show Git status badges in the file tree</string>
     <string name="vcode_general_section_files">Files &amp; Saving</string>
     <string name="vcode_general_section_preview">Preview</string>
     <string name="vcode_setting_auto_save_delay">Auto Save Delay</string>
-    <string name="vcode_setting_auto_save_delay_desc">Idle delay in seconds before saving changes</string>
+    <string name="vcode_setting_auto_save_delay_desc">Seconds to wait before auto-saving</string>
     <string name="vcode_setting_confirm_tab_close">Confirm on Tab Close</string>
     <string name="vcode_setting_confirm_tab_close_desc">Prompt before closing tabs with unsaved changes</string>
-    <string name="vcode_keybinding_not_bound">Unbound</string>
-    <string name="vcode_keybinding_custom">Custom</string>
 
     <!-- Settings Import / Export -->
     <string name="vcode_settings_actions">Settings Actions</string>
-    <string name="vcode_settings_menu">More options</string>
     <string name="vcode_settings_import">Import Settings</string>
-    <string name="vcode_settings_import_desc">Load and apply configuration from a JSON file</string>
+    <string name="vcode_settings_import_desc">Load settings from a JSON file</string>
     <string name="vcode_settings_export">Export Settings</string>
-    <string name="vcode_settings_export_desc">Save settings.json to VCodeProjects folder</string>
+    <string name="vcode_settings_export_desc">Save settings.json to VCodeProjects</string>
     <string name="vcode_edit_settings_json">Edit settings.json in Editor</string>
-    <string name="vcode_edit_settings_json_desc">Open settings.json directly in code editor</string>
-    <string name="vcode_settings_import_success">Settings successfully imported</string>
+    <string name="vcode_edit_settings_json_desc">Open settings.json in the editor</string>
+    <string name="vcode_settings_import_success">Settings imported</string>
     <string name="vcode_settings_export_success">Settings saved to %1$s</string>
-    <string name="vcode_settings_copy_path">Copy Path</string>
-    <string name="vcode_settings_path_copied">Path copied to clipboard</string>
     <string name="vcode_settings_import_error_title">Invalid Settings File</string>
-    <string name="vcode_settings_import_error_syntax">The selected file is not valid JSON and could not be parsed.</string>
-    <string name="vcode_settings_import_error_unrecognized">This file does not contain recognized VCode settings. Please select a valid settings.json file.</string>
     <string name="vcode_settings_export_error">Failed to export settings: %1$s</string>
     <string name="vcode_settings_export_permission_title">Storage Permission Required</string>
     <string name="vcode_settings_export_permission_required">Storage permission is required to save or edit settings.json in VCodeProjects.</string>
     <string name="vcode_settings_import_error_msg">The selected file could not be imported as settings.</string>
     <string name="vcode_settings_override_tip_title">Per-project settings</string>
-    <string name="vcode_settings_override_tip_desc">Override editor and workspace preferences for individual projects using a project config file</string>
+    <string name="vcode_settings_override_tip_desc">Override settings per project with a config file</string>
     <string name="vcode_settings_override_tip_action">Read override guide</string>
 
     <!-- Customize Quick Symbols Sheet -->
     <string name="vcode_customize_symbols_title">Customize Quick Symbols</string>
-    <string name="vcode_customize_symbols_subtitle">Tap a symbol to remove it, or add new symbols below</string>
+    <string name="vcode_customize_symbols_subtitle">Tap to remove a symbol, or add one below</string>
     <string name="vcode_customize_symbols_preview">Preview</string>
     <string name="vcode_customize_symbols_active_title">Active Symbols (%1$d)</string>
     <string name="vcode_customize_symbols_add_title">Add Custom Symbol</string>
@@ -209,15 +189,13 @@
     <string name="vcode_customize_symbols_add_button">Add</string>
     <string name="vcode_customize_symbols_suggestions_title">Suggested Symbols</string>
     <string name="vcode_customize_symbols_reset_defaults">Reset</string>
-    <string name="vcode_customize_symbols_reset_defaults_desc">Reset symbols to default configuration</string>
-    <string name="vcode_customize_symbols_save">Save Changes</string>
     <string name="vcode_customize_symbols_empty_error">Symbol cannot be empty</string>
     <string name="vcode_customize_symbols_exists_error">Symbol is already added</string>
     <string name="vcode_customize_symbols_max_length_error">Symbol cannot exceed 12 characters</string>
 
     <!--    Activity: Debug-->
     <string name="vcode_app_crashed">App Crashed</string>
-    <string name="vcode_crash_details">An unexpected error occurred and the app had to close.</string>
+    <string name="vcode_crash_details">VCode ran into an unexpected error and closed.</string>
     <string name="vcode_copy_error">Copy Error</string>
     <string name="vcode_restart_app">Restart App</string>
 
@@ -240,7 +218,6 @@
     <string name="vcode_git_workspace">Git Workspace</string>
 
 <!--    Activity: Diff Viewer-->
-    <string name="vcode_diff_viewer">Diff Viewer</string>
     <string name="vcode_go_to_file">Go to file</string>
     <string name="vcode_diff_line_truncated">… (%1$d chars)</string>
 
@@ -249,11 +226,8 @@
 
     <!--    Bottom Sheet: Create Project-->
     <string name="vcode_create_new_project">Create New Project</string>
-    <string name="vcode_configure_workspace_and_building">Configure your workspace and starts building</string>
+    <string name="vcode_configure_workspace_and_building">Pick a template and name your project</string>
     <string name="project_template">PROJECT TEMPLATE</string>
-    <string name="blank">Blank</string>
-    <string name="html_css_js">HTML+CSS+JS</string>
-    <string name="html">HTML</string>
     <string name="initialize_git_repository">Initialize Git Repository</string>
     <string name="automatically_creates_a_git_folder_nand_initial_commit">Automatically creates a .git folder</string>
 
@@ -268,12 +242,11 @@
     <string name="e_g_index_file">e.g., index.html</string>
     <string name="e_g_assets">e.g., assets</string>
     <string name="vcode_rename_branch">Rename Branch</string>
-    <string name="branch_name">Branch Name</string>
     <string name="e_g_feature_branch">e.g., feature/login-flow</string>
     <string name="vcode_rename_symbol">Rename Symbol</string>
     <string name="symbol_name">SYMBOL NAME</string>
     <string name="e_g_symbol">e.g., myVariable</string>
-    <string name="vcode_references_updated">Updated %1$d reference(s)</string>
+    <string name="vcode_references_updated">Updated %1$d references</string>
 
     <!--    Bottom Sheet: Create Folder-->
     <string name="vcode_create_folder">Create Folder</string>
@@ -283,20 +256,18 @@
     <string name="vcode_delete_file">Delete \'%s\' file?</string>
     <string name="vcode_delete_folder">Delete \'%s\' folder?</string>
     <string name="vcode_delete_branch">Delete \'%1$s\' branch?</string>
-    <string name="vcode_action_cannot_be_undone">Are you sure you want to delete this %s? This action is permanent and cannot be undone.</string>
+    <string name="vcode_action_cannot_be_undone">Delete this %s? This can\'t be undone.</string>
     <string name="vcode_action_delete">Delete</string>
 
 
     <!--    Bottom Sheet: GitHub Login-->
     <string name="vcode_connect_your_github">Connect your GitHub</string>
-    <string name="vcode_pat">Personal Access Token</string>
     <string name="vcode_connect">Connect</string>
     <string name="vcode_connecting">Connecting...</string>
 
     <!--    Bottom Sheet: Create New File-->
     <string name="vcode_create_new_file">Create New File</string>
-    <string name="vcode_choose_name_extension">Choose a name and extension for your new workspace item</string>
-    <string name="vcode_quick_select_template">Quick Select Template</string>
+    <string name="vcode_choose_name_extension">Enter a file name and extension</string>
     <string name="vcode_action_create_file">Create File</string>
 
     <!--    Bottom Sheet: Extract Tags-->
@@ -307,11 +278,11 @@
     <string name="vcode_hint_extract_styles">e.g., styles.css</string>
     <string name="vcode_hint_extract_scripts">e.g., script.js</string>
     <string name="vcode_file_name_is_required">File name is required</string>
-    <string name="vcode_extract_tags_html_only">Extraction is only available for HTML files</string>
+    <string name="vcode_extract_tags_html_only">Only available in HTML files</string>
 
     <!--    Bottom Sheet: Git Author Info-->
     <string name="vcode_git_author_info">Author Info</string>
-    <string name="vcode_required_for_commits_to_manage_history">Required for your commits. These details will be attached to your Git history.</string>
+    <string name="vcode_required_for_commits_to_manage_history">Used as the author on your commits.</string>
     <string name="vcode_git_author_name_label">Full Name</string>
     <string name="vcode_git_author_email_label">Email Address</string>
     <string name="vcode_btn_save_and_commit">Save &amp; Commit</string>
@@ -327,7 +298,6 @@
 
 <!--    Bottom Sheet: New Branch-->
     <string name="vcode_new_branch">New Branch</string>
-    <string name="vcode_branch_name_hint">Branch name</string>
     <string name="vcode_create_from_hint">Create from</string>
     <string name="vcode_create_branch_btn">Create Branch</string>
 
@@ -341,7 +311,7 @@
 
 <!--    Bottom Sheet: Git Clone Repo-->
     <string name="vcode_clone_title">Clone Repository</string>
-    <string name="vcode_enter_url_to_clone">Enter a remote Git repository URL to clone it into your active local workspace.</string>
+    <string name="vcode_enter_url_to_clone">Enter a Git repository URL to clone it into your workspace.</string>
     <string name="vcode_repo_url_label">REPOSITORY URL</string>
     <string name="vcode_repo_url_hint">https://github.com/username/repo.git</string>
     <string name="vcode_project_display_name_label">PROJECT DISPLAY NAME</string>
@@ -351,9 +321,8 @@
 
 <!--    Dialog: Hard Reset Confirmed-->
     <string name="vcode_confirm_hard_reset">Confirm Hard Reset</string>
-    <string name="vcode_confirm_hard_reset_desc">This operation will permanently discard all local uncommitted changes, staged files, and modifications back to this snapshot. This action cannot be undone.</string>
-    <string name="vcode_confirm_replace_all">Replace All</string>
-    <string name="vcode_confirm_replace_all_desc">Are you sure you want to replace all occurrences across %1$d files? This action cannot be undone.</string>
+    <string name="vcode_confirm_hard_reset_desc">This permanently discards all uncommitted and staged changes. You can\'t undo this.</string>
+    <string name="vcode_confirm_replace_all_desc">Replace all matches across %1$d files? This can\'t be undone.</string>
     <string name="vcode_reset_anyway_btn">Reset Anyway</string>
 
 <!--    Dialog: Import Destination-->
@@ -367,17 +336,13 @@
     <string name="vcode_file_explorer">File Explorer</string>
     <string name="vcode_import_files">Import Files</string>
     <string name="vcode_import_folder">Import Folder</string>
-    <string name="vcode_rename">Rename</string>
-    <string name="vcode_cut">Cut</string>
-    <string name="vcode_paste">Paste</string>
     <string name="vcode_copy_path">Copy Path</string>
-    <string name="vcode_delete">Delete</string>
     <string name="vcode_absolute_path">Absolute Path</string>
     <string name="vcode_relative_path">Relative Path</string>
 
     <!--    Fragment: Git History-->
     <string name="vcode_no_commits_yet">No Commits Yet</string>
-    <string name="vcode_commits_you_make_appear_here">Commits you make inside this repository will appear right here.</string>
+    <string name="vcode_commits_you_make_appear_here">Your commits will appear here.</string>
     <string name="vcode_search_commits">Search commits</string>
     <string name="vcode_head_badge">HEAD</string>
 
@@ -392,7 +357,7 @@
 
     <!--    Fragment: Git Remote-->
     <string name="vcode_action_link_account">Link Account</string>
-    <string name="vcode_ready_for_report">Ready for execution context report tracking...</string>
+    <string name="vcode_ready_for_report">Ready</string>
     <string name="vcode_github_remote">GitHub Remote</string>
     <string name="vcode_github_account">GitHub Account</string>
     <string name="vcode_remote_url_hint">https://github.com/user/repo.git</string>
@@ -404,12 +369,10 @@
     <string name="vcode_action_pull">Pull</string>
     <string name="vcode_review_remote_changes">Review Remote Changes</string>
     <string name="vcode_review_incoming_changes">Review Incoming Changes (%1$d)</string>
-    <string name="vcode_fetched_summary">%1$d ref(s) updated, %2$d pruned</string>
 
     <!--    Fragment: Git Branch-->
     <string name="vcode_current_branch_label">CURRENT BRANCH</string>
     <string name="vcode_available_branches_label">AVAILABLE BRANCHES</string>
-    <string name="vcode_action_new_branch">New Branch</string>
     <string name="vcode_remote_branches">Remote Branches</string>
     <string name="vcode_fetch_to_see_remote_branches">Fetch to see remote branches</string>
     <string name="vcode_branch_options_title">Branch %1$s</string>
@@ -420,37 +383,32 @@
     <string name="vcode_inspect_commits">Inspect Commits</string>
     <string name="vcode_diff_with_current">Diff with Current Branch</string>
     <string name="vcode_branch_switched_to">Switched to branch %1$s</string>
-    <string name="vcode_branch_created_tracking">Created local branch %1$s tracking %2$s</string>
 
     <!--    Bottom Sheet: Git Fetch Review-->
-    <string name="vcode_fetch_review_title">Review Remote Changes</string>
     <string name="vcode_incoming_commits_badge">%1$d incoming</string>
-    <string name="vcode_incoming_commits_full">%1$d incoming commit(s)</string>
-    <string name="vcode_outgoing_commits_full">%1$d outgoing commit(s)</string>
     <string name="vcode_sync_status_diverged">%1$d incoming • %2$d outgoing</string>
-    <string name="vcode_sync_behind_pull_needed">Behind: %1$d commit(s) (Pull needed)</string>
-    <string name="vcode_sync_ahead_push_needed">Ahead: %1$d commit(s) (Push needed)</string>
+    <string name="vcode_sync_behind_pull_needed">%1$d commits behind (pull needed)</string>
+    <string name="vcode_sync_ahead_push_needed">%1$d commits ahead (push needed)</string>
     <string name="vcode_sync_up_to_date">Branch is up to date</string>
     <string name="vcode_tab_commits_count">Commits (%1$d)</string>
     <string name="vcode_tab_diff_count">Files (%1$d)</string>
     <string name="vcode_no_incoming_commits">No Incoming Commits</string>
-    <string name="vcode_no_incoming_commits_desc">Your local branch has all commits from %1$s.</string>
+    <string name="vcode_no_incoming_commits_desc">Up to date with %1$s.</string>
     <string name="vcode_no_diff_files">No File Differences</string>
-    <string name="vcode_no_diff_files_desc">Local branch and remote branch trees are identical.</string>
+    <string name="vcode_no_diff_files_desc">No differences between local and remote.</string>
     <string name="vcode_btn_pull_and_merge">Pull &amp; Merge</string>
     <string name="vcode_btn_close">Close</string>
     <string name="vcode_failed_to_compare_branch">Failed to compare branches: %1$s</string>
-    <string name="vcode_pull_successful_integrated">Changes integrated successfully.</string>
 
     <!-- Git Error & Conflict Dialogs -->
     <string name="vcode_git_checkout_conflict_title">Checkout Conflict</string>
-    <string name="vcode_git_checkout_conflict_desc">Pulling or checking out would overwrite your uncommitted local changes in the following file(s):\n\n%1$s\n\nPlease commit, stash, or discard your local changes in the Changes tab before continuing.</string>
+    <string name="vcode_git_checkout_conflict_desc">Local changes in these files would be overwritten:\n\n%1$s\n\nCommit, stash, or discard them in Changes first.</string>
     <string name="vcode_git_auth_failed_title">Authentication Failed</string>
-    <string name="vcode_git_auth_failed_desc">Could not authenticate with the remote repository. Please check your Personal Access Token (PAT) or SSH key in Git settings.</string>
+    <string name="vcode_git_auth_failed_desc">Authentication failed. Check your token or SSH key in Git settings.</string>
     <string name="vcode_git_connection_failed_title">Connection Failed</string>
-    <string name="vcode_git_connection_failed_desc">Unable to connect to the remote Git server. Please verify your internet connection and remote repository URL.</string>
+    <string name="vcode_git_connection_failed_desc">Couldn\'t reach the remote server. Check your internet connection and remote URL.</string>
     <string name="vcode_git_operation_error_title">Git Operation Error</string>
-    <string name="vcode_git_operation_error_generic">The Git operation could not be completed. Please try again.</string>
+    <string name="vcode_git_operation_error_generic">Git operation failed. Please try again.</string>
     <string name="vcode_git_pull_failed_title">Pull Failed</string>
     <string name="vcode_git_push_failed_title">Push Failed</string>
     <string name="vcode_git_fetch_failed_title">Fetch Failed</string>
@@ -460,34 +418,33 @@
     <!--    Bottom Sheet: Git Stash Message-->
     <string name="vcode_stash_changes">Stash Changes</string>
     <string name="vcode_stash_subtitle">Save uncommitted work without committing</string>
-    <string name="vcode_save_changes_revisit_later">Save your changes to revisit later</string>
     <string name="vcode_stash_description_hint">Description (optional)</string>
     <string name="vcode_action_stash">Stash</string>
     
     <!--    Fragment: Git Stash-->
     <string name="vcode_no_stashes_yet">No Stashes Yet</string>
-    <string name="vcode_stash_saves_changes_desc">Stash saves your uncommitted changes so you can switch context without losing work.</string>
+    <string name="vcode_stash_saves_changes_desc">Temporarily save uncommitted changes so you can switch branches.</string>
 
     <!--    Bottom Sheet: Create GitHub Repo-->
     <string name="vcode_create_github_repo">Create a GitHub Repo</string>
-    <string name="vcode_create_a_repository_desc">Create a repository on GitHub and push your project in one click.</string>
+    <string name="vcode_create_a_repository_desc">Create a GitHub repo and push this project.</string>
     <string name="vcode_repository_name_label">REPOSITORY NAME</string>
     <string name="vcode_description_label">DESCRIPTION</string>
     <string name="e_g_this_is_my_awesome_creation">e.g., This is my awesome creation!</string>
     <string name="vcode_private_repository">Private Repository</string>
-    <string name="vcode_creates_private_repo_desc">Creates a private repository which only you can access</string>
+    <string name="vcode_creates_private_repo_desc">Only you can view this repository</string>
     <string name="vcode_publish_btn">Publish</string>
 
 
     <!--    Empty State: Projects Activity-->
     <string name="vcode_no_projects_yet">No projects yet</string>
-    <string name="vcode_create_project_hint">Tap the button below to create your first project</string>
+    <string name="vcode_create_project_hint">Tap below to create your first project</string>
     <string name="vcode_no_matching_projects">No matching projects</string>
-    <string name="vcode_no_matching_projects_desc">No projects found matching your search query</string>
+    <string name="vcode_no_matching_projects_desc">No projects match your search</string>
 
     <!--    Empty State: Problems Sheet-->
     <string name="vcode_no_problems_found">No problems detected</string>
-    <string name="vcode_no_problems_found_desc">No syntax or linting issues found in this file</string>
+    <string name="vcode_no_problems_found_desc">No errors or warnings in this file</string>
 
 
     <!--    Empty State: Editor Activity-->
@@ -495,24 +452,22 @@
 
     <!--    Empty State: Git Remote Fragment-->
     <string name="vcode_link_github_account">Link GitHub Account</string>
-    <string name="vcode_link_github_desc">Connect your GitHub configuration profile to interact seamlessly with online repositories and publish revisions.</string>
+    <string name="vcode_link_github_desc">Sign in with GitHub to clone, push, and publish repositories.</string>
 
 <!--    Empty State: No Git Repository-->
     <string name="vcode_not_a_git_repository">Not a Git repository</string>
-    <string name="vcode_initialize_git_desc">Initialize a new repository in this project to track changes, manage local branches, and push modifications upstream to GitHub.</string>
+    <string name="vcode_initialize_git_desc">Turn this project into a Git repository to track changes, branch, and push to GitHub.</string>
     <string name="vcode_initialize_btn">Initialize</string>
 
     <!--    State: Storage Access-->
     <string name="vcode_storage_access_required">Storage Access Required</string>
-    <string name="vcode_storage_access_desc">VCode needs access to your device storage to create, save, and manage your workspace.</string>
+    <string name="vcode_storage_access_desc">VCode needs storage access to create and save your projects.</string>
     <string name="vcode_grant_permission">Grant Permission</string>
 
     <!--    Custom View: Editor Tab-->
     <string name="vcode_action_save">Save</string>
-    <string name="vcode_action_format_code">Format Code</string>
 
     <!--    Custom View: Snackbar-->
-    <string name="vcode_retry">Retry</string>
     <string name="vcode_dismiss">Dismiss</string>
 
 
@@ -521,35 +476,32 @@
 <!--    Custom View: Find and Replace-->
     <string name="vcode_ssh_key">SSH Key</string>
     <string name="vcode_generate_ssh_key_desc">Generate and view public key</string>
-    <string name="vcode_clone">Clone</string>
     <string name="vcode_problems">Problems</string>
     <string name="vcode_search_across_project">Search across this project</string>
     <string name="vcode_ssh_public_key">SSH Public Key</string>
     <string name="vcode_ssh_key_desc">Add this key to your Git provider (GitHub, GitLab, etc.) to authenticate via SSH.</string>
     <string name="vcode_generating">Generating...</string>
-    <string name="vcode_cancel">Cancel</string>
-    <string name="vcode_copy">Copy</string>
     <string name="vcode_select_option">Select Option</string>
     <string name="vcode_key">Key</string>
     <string name="vcode_value">Value</string>
     
     <!-- Merge Conflicts -->
     <string name="vcode_merge_conflicts">Merge Conflicts</string>
-    <string name="vcode_merge_conflict_desc">The pull could not complete automatically. Resolve the conflicts below before committing.</string>
+    <string name="vcode_merge_conflict_desc">Pull hit conflicts. Resolve them below before committing.</string>
     <string name="vcode_conflicting_files">CONFLICTING FILES</string>
     <string name="vcode_resolution_options">RESOLUTION OPTIONS</string>
     <string name="vcode_accept_ours">Accept Ours (Keep Local)</string>
-    <string name="vcode_accept_ours_desc">Discard incoming changes, keep your local version</string>
+    <string name="vcode_accept_ours_desc">Keep your local changes and discard remote</string>
     <string name="vcode_accept_theirs">Accept Theirs (Use Remote)</string>
-    <string name="vcode_accept_theirs_desc">Overwrite local changes with the incoming remote version</string>
+    <string name="vcode_accept_theirs_desc">Use remote changes and overwrite local</string>
     <string name="vcode_accept_both">Accept Both Changes</string>
-    <string name="vcode_accept_both_desc">Keep both your local changes and incoming remote changes</string>
+    <string name="vcode_accept_both_desc">Keep both local and remote changes</string>
     <string name="vcode_abort_merge">Abort Merge</string>
-    <string name="vcode_abort_merge_desc">Reset to the state before the pull was started</string>
+    <string name="vcode_abort_merge_desc">Cancel the merge and restore pre-pull state</string>
     
     <!-- New Branch -->
     <string name="vcode_create_new_branch_desc">Create a new branch for your work</string>
-    <string name="vcode_branch_name">Branch Name</string>
+    <string name="vcode_branch_name">Branch name</string>
     <string name="vcode_base_branch">Base Branch</string>
 
     <!-- API Tester -->
@@ -566,17 +518,11 @@
 
     <!-- Terminal -->
     <string name="vcode_terminal">Terminal</string>
-    <string name="vcode_terminal_clear">Clear</string>
     <string name="vcode_terminal_restart">Restart</string>
-    <string name="vcode_terminal_running">Running</string>
-    <string name="vcode_terminal_terminated">Process terminated</string>
-    <string name="vcode_terminal_error">Failed to launch terminal process</string>
 
     <!-- GitHub & Clone Strings -->
     <string name="vcode_github_connected">Connected</string>
     <string name="vcode_github_waiting_auth">Waiting for authorization...</string>
-    <string name="vcode_github_no_browser">No browser app found to open GitHub.</string>
-    <string name="vcode_github_code_expired">Code expired, try again.</string>
     <string name="vcode_github_auth_cancelled">Authorization cancelled.</string>
     <string name="vcode_github_error_prefix">Error: %1$s</string>
     <string name="vcode_github_disconnected">Disconnected from GitHub.</string>
@@ -591,10 +537,10 @@
     <string name="vcode_github_auth_token_not_found">Authentication token not found. Please log in to GitHub.</string>
     <string name="vcode_clone_progress_details">%1$d / %2$d completed.</string>
     <string name="vcode_working">Working...</string>
-    <string name="vcode_entities_synchronized">%1$d entities synchronized.</string>
+    <string name="vcode_entities_synchronized">%1$d objects synced</string>
     <string name="vcode_clone_failed">Clone failed: %1$s</string>
 
-    <string name="vcode_github_device_flow_instructions">Click below to open GitHub in your browser and authorize this device.</string>
+    <string name="vcode_github_device_flow_instructions">Tap below to open GitHub and authorize this device.</string>
     <string name="vcode_github_device_code_label">Your Device Code</string>
 
     <!-- GitHub Device Flow Notification -->
@@ -607,9 +553,8 @@
     <string name="vcode_github_action_open_page">Open GitHub</string>
     <string name="vcode_github_code_copied">Device code copied to clipboard.</string>
     <string name="vcode_github_auth_success_title">GitHub Connected</string>
-    <string name="vcode_github_auth_success_content">Signed in as @%1$s</string>
     <string name="vcode_github_auth_expired_title">GitHub Code Expired</string>
-    <string name="vcode_github_auth_expired_content">The authorization code has expired. Please try again.</string>
+    <string name="vcode_github_auth_expired_content">Authorization code expired. Try again.</string>
     <string name="vcode_github_auth_denied_title">GitHub Authorization Cancelled</string>
     <string name="vcode_github_auth_denied_content">Authorization was denied on GitHub.</string>
     <string name="vcode_github_auth_error_title">GitHub Authentication Failed</string>
@@ -620,16 +565,15 @@
     <string name="vcode_failed_to_load_commit_changes">Failed to load commit changes list.</string>
     <string name="vcode_crash_log_copied">Crash log copied.</string>
     <string name="vcode_code_is_already_formatted">Code is already formatted</string>
-    <string name="vcode_formatted_successfully">Formatted successfully</string>
-    <string name="vcode_cannot_format_unbalanced_brackets">Cannot format: Unbalanced brackets detected</string>
+    <string name="vcode_formatted_successfully">Formatted</string>
     <string name="vcode_find_in_files">Find in Files</string>
     <string name="vcode_formatting">Formatting...</string>
-    <string name="vcode_cannot_format_a_media_asset">Cannot format a media asset.</string>
-    <string name="vcode_cannot_format_minified">Cannot format minified files.</string>
+    <string name="vcode_cannot_format_a_media_asset">Can\'t format media files.</string>
+    <string name="vcode_cannot_format_minified">Can\'t format minified files.</string>
     <string name="vcode_no_file_open_to_format">No file open to format</string>
     <string name="vcode_saving_all_files">Saving all files...</string>
     <string name="vcode_error_project_directory_not_loaded">Error: Project directory not loaded.</string>
-    <string name="vcode_no_browser_app_found_to">No browser app found to open this URL.</string>
+    <string name="vcode_no_browser_app_found_to">No browser app found to open this link.</string>
     <string name="vcode_open_a_file_first_to">Open a file first to run the preview.</string>
     <string name="vcode_server_stopped">Server stopped</string>
 
@@ -641,42 +585,36 @@
     <string name="vcode_server_action_stop">Stop</string>
     <string name="vcode_no_project_path_provided">No project path provided</string>
     <string name="vcode_unsaved_changes">Unsaved Changes</string>
-    <string name="vcode_unsaved_changes_2">Unsaved Changes</string>
-    <string name="vcode_you_have_unsaved_files_save">You have unsaved files. Save them before leaving?</string>
+    <string name="vcode_you_have_unsaved_files_save">Save changes before leaving?</string>
     <string name="vcode_save_changes_to_file_before_closing">Save changes to %1$s before closing?</string>
     <string name="vcode_save_all">Save All</string>
     <string name="vcode_save_close">Save &amp; Close</string>
     <string name="vcode_discard">Discard</string>
-    <string name="vcode_discard_2">Discard</string>
-    <string name="vcode_vcode_cannot_edit_binary_files">VCode cannot edit binary files</string>
+    <string name="vcode_vcode_cannot_edit_binary_files">Binary files can\'t be edited</string>
     <string name="vcode_could_not_open_file">Could not open file</string>
     <string name="vcode_url_cannot_be_empty">URL cannot be empty</string>
     <string name="vcode_unable_to_preview_this_font">Unable to preview this font.</string>
-    <string name="vcode_unable_to_preview_this_font_2">Unable to preview this font.</string>
     <string name="vcode_the_quick_brown_fox_jumps">The quick brown fox jumps over the lazy dog\n0123456789</string>
     <string name="vcode_path_copied_to_clipboard">Path copied to clipboard.</string>
-    <string name="vcode_project_is_still_loading_please">Project is still loading. Please wait.</string>
+    <string name="vcode_project_is_still_loading_please">Project is still loading…</string>
     <string name="vcode_uncommitted_changes">Uncommitted Changes</string>
-    <string name="vcode_you_have_uncommitted_modifications_inside">You have uncommitted modifications inside your workspace tracking area. Leave anyway?</string>
+    <string name="vcode_you_have_uncommitted_modifications_inside">You have uncommitted changes. Leave anyway?</string>
     <string name="vcode_leave">Leave</string>
     <string name="vcode_stay">Stay</string>
     <string name="vcode_commit_message_is_required">Commit message is required.</string>
     <string name="vcode_commit_sha_copied">Commit SHA copied.</string>
-    <string name="vcode_could_not_open_url">Could not open URL.</string>
+    <string name="vcode_could_not_open_url">Couldn\'t open link.</string>
     <string name="vcode_no_remote_url_configured">No remote URL configured.</string>
     <string name="vcode_not_logged_in">Not Logged In</string>
-    <string name="vcode_could_not_open_in_browser">Could not open in browser.</string>
     <string name="vcode_failed_to_load_projects">Failed to load projects.</string>
     <string name="vcode_empty">...</string>
     <string name="vcode_0">0%</string>
     <string name="vcode_drop">Drop</string>
     <string name="vcode_this_action_cannot_be_undone">This action cannot be undone.</string>
-    <string name="vcode_discard_3">Discard</string>
-    <string name="vcode_this_action_cannot_be_undone_2">This action cannot be undone.</string>
     <string name="vcode_failed_to_load_diff">Failed to load diff.</string>
-    <string name="vcode_no_changes_detected_in_this">No changes detected in this tracking block index.</string>
-    <string name="vcode_merge_aborted_repository_restored_to">Merge aborted. Repository restored to state before pull.</string>
-    <string name="vcode_unable_to_create_folder_please">Unable to create folder. Please try again.</string>
+    <string name="vcode_no_changes_detected_in_this">No changes detected.</string>
+    <string name="vcode_merge_aborted_repository_restored_to">Merge aborted. Restored pre-pull state.</string>
+    <string name="vcode_unable_to_create_folder_please">Couldn\'t create folder.</string>
     <string name="vcode_ssh_key_copied_to_clipboard">SSH Key copied to clipboard</string>
     
     <!--    Toast Messages-->
@@ -698,22 +636,17 @@
     <!-- Keyboard Shortcuts & Keybindings -->
     <string name="vcode_key_category_file">File</string>
     <string name="vcode_key_category_navigation">Navigation</string>
-    <string name="vcode_key_category_editor">Editor</string>
     <string name="vcode_key_category_line">Line Operations</string>
     <string name="vcode_key_category_search"><![CDATA[Find & Replace]]></string>
     <string name="vcode_key_category_view"><![CDATA[View & Workbench]]></string>
-    <string name="vcode_key_category_git">Git</string>
 
-    <string name="vcode_cmd_save_all">Save All</string>
     <string name="vcode_cmd_new_file">New File in Root</string>
     <string name="vcode_cmd_new_folder">New Folder in Root</string>
     <string name="vcode_cmd_close_tab">Close Active Editor</string>
     <string name="vcode_cmd_next_tab">Next Editor Tab</string>
     <string name="vcode_cmd_prev_tab">Previous Editor Tab</string>
-    <string name="vcode_cmd_toggle_sidebar">Toggle Primary Side Bar</string>
+    <string name="vcode_cmd_toggle_sidebar">Toggle Sidebar</string>
     <string name="vcode_cmd_find">Find</string>
-    <string name="vcode_cmd_replace">Replace</string>
-    <string name="vcode_cmd_go_to_line">Go to Line</string>
     <string name="vcode_cmd_format_document">Format Document</string>
     <string name="vcode_cmd_extract_css">Extract CSS</string>
     <string name="vcode_cmd_extract_js">Extract JS</string>
@@ -721,17 +654,12 @@
     <string name="vcode_cmd_run_preview">Run Live Preview</string>
     <string name="vcode_cmd_open_settings">Open Settings</string>
     <string name="vcode_cmd_open_git">Open Git</string>
-    <string name="vcode_cmd_show_shortcuts">Keyboard Shortcuts</string>
-    <string name="vcode_cmd_toggle_read_only">Toggle Read-Only Mode</string>
+    <string name="vcode_cmd_toggle_read_only">Toggle Read-Only</string>
     <string name="vcode_read_only">Read-only</string>
-    <string name="vcode_read_only_enabled">Read-only mode enabled</string>
-    <string name="vcode_read_only_disabled">Read-only mode disabled</string>
+    <string name="vcode_read_only_enabled">Read-only on</string>
+    <string name="vcode_read_only_disabled">Read-only off</string>
     <string name="vcode_cmd_undo">Undo</string>
     <string name="vcode_cmd_redo">Redo</string>
-    <string name="vcode_cmd_select_all">Select All</string>
-    <string name="vcode_cmd_cut">Cut</string>
-    <string name="vcode_cmd_copy">Copy</string>
-    <string name="vcode_cmd_paste">Paste</string>
     <string name="vcode_cmd_duplicate_line">Duplicate Line</string>
     <string name="vcode_cmd_delete_line">Delete Line</string>
     <string name="vcode_cmd_toggle_comment">Toggle Line Comment</string>
@@ -747,22 +675,21 @@
     <string name="vcode_key_conflict_warning">Already assigned to: %1$s</string>
     <string name="vcode_keyboard_shortcuts_title">Keyboard Shortcuts</string>
     <string name="vcode_search_shortcuts_hint">Search shortcuts</string>
-    <string name="vcode_reset_keybindings">Reset All to Defaults</string>
-    <string name="vcode_reset_keybindings_desc">Restore all shortcuts to factory defaults</string>
+    <string name="vcode_reset_keybindings_desc">Restore default keyboard shortcuts</string>
     <string name="vcode_export_keybindings">Export keybindings.json</string>
     <string name="vcode_export_keybindings_desc">Save a copy of keybindings.json to VCodeProjects</string>
     <string name="vcode_import_keybindings">Import keybindings.json</string>
     <string name="vcode_import_keybindings_desc">Load custom shortcuts from keybindings.json</string>
     <string name="vcode_edit_keybindings_json">Edit keybindings.json in Editor</string>
-    <string name="vcode_edit_keybindings_json_desc">Open keybindings.json directly in code editor</string>
+    <string name="vcode_edit_keybindings_json_desc">Open keybindings.json in the editor</string>
     <string name="vcode_change_keybinding_title">Change Keybinding</string>
-    <string name="vcode_press_keys_prompt">Press desired key combination on physical keyboard, then press Enter</string>
+    <string name="vcode_press_keys_prompt">Press a key combination, then press Enter</string>
     <string name="vcode_listening_for_keys">Listening for keystrokes...</string>
     <string name="vcode_clear_keybinding">Unbind</string>
     <string name="vcode_keybindings_reset_success">All keybindings reset to default</string>
     <string name="vcode_keybindings_export_success">Keybindings exported to %1$s</string>
-    <string name="vcode_keybindings_import_success">Keybindings imported successfully</string>
-    <string name="vcode_keybindings_import_success_conflicts">Keybindings imported successfully (%1$d duplicate shortcut(s) unassigned)</string>
+    <string name="vcode_keybindings_import_success">Keybindings imported</string>
+    <string name="vcode_keybindings_import_success_conflicts">Keybindings imported (%1$d duplicate shortcuts cleared)</string>
     <string name="vcode_keybindings_import_error">Failed to parse keybindings file</string>
     <string name="vcode_keybindings_file_not_found">keybindings.json not found in VCodeProjects</string>
     <string name="vcode_keybindings_export_error">Failed to export keybindings</string>
@@ -771,42 +698,37 @@
 
     <!-- File Templates -->
     <string name="vcode_settings_category_templates">File Templates</string>
-    <string name="vcode_settings_category_templates_desc">Manage boilerplate templates linked to file extensions</string>
-    <string name="vcode_file_templates_title">File Templates</string>
+    <string name="vcode_settings_category_templates_desc">Starter templates for new files</string>
     <string name="vcode_search_templates_hint">Search templates or extensions</string>
     <string name="vcode_new_template">New Template</string>
-    <string name="vcode_new_template_desc">Create a new template bound to a file extension</string>
+    <string name="vcode_new_template_desc">Add a starter template for a file extension</string>
     <string name="vcode_edit_template">Edit Template</string>
     <string name="vcode_template_name">Template Name</string>
     <string name="vcode_template_name_hint">e.g. HTML5 Starter</string>
     <string name="vcode_template_extension">File Extension</string>
     <string name="vcode_template_extension_hint">e.g. html, js, py</string>
-    <string name="vcode_template_content">Template Content</string>
-    <string name="vcode_template_placeholders_hint"><![CDATA[Placeholders: {fileName} (formatted file title), {projectName} (project name)]]></string>
+    <string name="vcode_template_placeholders_hint">Variables: {fileName}, {projectName}</string>
     <string name="vcode_template_name_required">Template name cannot be empty</string>
     <string name="vcode_template_extension_required">File extension cannot be empty</string>
-    <string name="vcode_template_content_required">Template content cannot be empty</string>
     <string name="vcode_open_in_editor">Open in Editor</string>
-    <string name="vcode_open_in_editor_desc">Open and edit this template directly in the code editor</string>
-    <string name="vcode_reset_templates">Reset All to Defaults</string>
     <string name="vcode_reset_templates_desc">Restore default templates for all extensions</string>
     <string name="vcode_export_templates">Export templates.json</string>
     <string name="vcode_export_templates_desc">Save a copy of templates.json to VCodeProjects</string>
     <string name="vcode_import_templates">Import templates.json</string>
     <string name="vcode_import_templates_desc">Load custom templates from templates.json</string>
     <string name="vcode_edit_templates_json">Edit templates.json in Editor</string>
-    <string name="vcode_edit_templates_json_desc">Open templates.json directly in code editor</string>
+    <string name="vcode_edit_templates_json_desc">Open templates.json in the editor</string>
     <string name="vcode_templates_reset_success">All templates reset to defaults</string>
     <string name="vcode_templates_export_success">Templates exported to %1$s</string>
-    <string name="vcode_templates_import_success">Templates imported successfully</string>
+    <string name="vcode_templates_import_success">Templates imported</string>
     <string name="vcode_templates_import_error">Failed to parse templates.json</string>
     <string name="vcode_templates_file_not_found">templates.json not found in VCodeProjects</string>
     <string name="vcode_templates_export_error">Failed to export templates</string>
     <string name="vcode_delete_template">Delete Template</string>
-    <string name="vcode_delete_template_confirm">Are you sure you want to delete template \'%1$s\'?</string>
+    <string name="vcode_delete_template_confirm">Delete template \'%1$s\'?</string>
     <string name="vcode_no_templates_found">No matching templates found</string>
     <string name="vcode_file_name_cannot_be_empty">File name cannot be empty</string>
-    <string name="vcode_binary_template_not_supported">Templates cannot be created for binary file extensions</string>
+    <string name="vcode_binary_template_not_supported">Binary file extensions don\'t support templates</string>
 
     <!-- Diagnostics, Quick Fixes & Web Console -->
     <string name="quick_fix_add_import">Add import { %1$s } from \'%2$s\'</string>
@@ -814,10 +736,9 @@
     <string name="quick_fix_remove_duplicate_key">Remove duplicate key \'%1$s\'</string>
     <string name="quick_fix_insert_closing_tag">Insert closing tag &lt;/%1$s&gt;</string>
     <string name="vcode_web_console">Web Console</string>
-    <string name="vcode_quick_fixes">Quick Fixes</string>
     <string name="vcode_console_clear">Clear Console</string>
     <string name="vcode_console_empty">No console logs</string>
-    <string name="vcode_console_empty_desc">Console output from preview and scripts will appear here</string>
+    <string name="vcode_console_empty_desc">Preview and script logs will appear here</string>
     <string name="vcode_filter_all">All</string>
     <string name="vcode_filter_log">Log</string>
     <string name="vcode_filter_info">Info</string>
@@ -826,45 +747,37 @@
     <string name="vcode_copied">Copied to clipboard</string>
 
     <!-- Indexing Status Card / Pill -->
-    <string name="vcode_indexing_workspace">Indexing workspace…</string>
-    <string name="vcode_indexing_scanning_files">Scanning project files…</string>
-    <string name="vcode_indexing_complete">Indexing complete</string>
-    <string name="vcode_indexing_status_format">%1$s (%2$d/%3$d)</string>
     <string name="vcode_indexing_in_progress">Indexing...</string>
     <string name="vcode_indexing_percent_format">%1$d%%</string>
 
     <!-- Phase 4: Zero-Node Package Manager & Mobile Dependency Management -->
     <string name="vcode_package_manager">Package Manager</string>
     <string name="vcode_search_packages_hint">Search npm packages…</string>
-    <string name="vcode_tab_explore">Search</string>
     <string name="vcode_tab_installed">Installed (%1$d)</string>
     <string name="vcode_tab_installed_plain">Installed</string>
     <string name="vcode_install">Install</string>
     <string name="vcode_install_dev">Dev</string>
     <string name="vcode_installing">Installing…</string>
-    <string name="vcode_installed">Installed</string>
     <string name="vcode_uninstall">Uninstall</string>
     <string name="vcode_uninstalling">Uninstalling…</string>
     <string name="vcode_update">Update</string>
-    <string name="vcode_package_installed_success">Installed %1$s successfully</string>
-    <string name="vcode_package_uninstalled_success">Uninstalled %1$s successfully</string>
+    <string name="vcode_package_installed_success">Installed %1$s</string>
+    <string name="vcode_package_uninstalled_success">Uninstalled %1$s</string>
     <string name="vcode_package_install_failed">Failed to install %1$s: %2$s</string>
     <string name="vcode_package_uninstall_failed">Failed to uninstall %1$s: %2$s</string>
     <string name="vcode_no_packages_found">No packages found</string>
-    <string name="vcode_no_packages_found_desc">Try searching for a different library or framework</string>
+    <string name="vcode_no_packages_found_desc">Try a different package name</string>
     <string name="vcode_no_installed_packages">No dependencies installed</string>
-    <string name="vcode_no_installed_packages_desc">Search npm packages and install with 1 tap</string>
+    <string name="vcode_no_installed_packages_desc">Search npm to install packages</string>
     <string name="vcode_author_format">By %1$s</string>
     <string name="vcode_packages_selected">%1$d selected</string>
     <string name="vcode_install_selected">Install (%1$d)</string>
     <string name="vcode_install_dev_selected">+Dev (%1$d)</string>
     <string name="vcode_uninstall_selected">Uninstall (%1$d)</string>
-    <string name="vcode_select_all">Select All</string>
-    <string name="vcode_clear_selection">Clear</string>
     <string name="vcode_batch_install_progress">Installing %1$s (%2$d/%3$d)…</string>
     <string name="vcode_batch_uninstall_progress">Uninstalling %1$s (%2$d/%3$d)…</string>
-    <string name="vcode_batch_install_complete">Successfully installed %1$d packages</string>
-    <string name="vcode_batch_uninstall_complete">Successfully uninstalled %1$d packages</string>
+    <string name="vcode_batch_install_complete">Installed %1$d packages</string>
+    <string name="vcode_batch_uninstall_complete">Uninstalled %1$d packages</string>
     <string name="vcode_batch_install_partial">Installed %1$d packages (%2$d failed)</string>
     <string name="vcode_batch_uninstall_partial">Uninstalled %1$d packages (%2$d failed)</string>
     <string name="vcode_tab_explore_npm">Explore NPM</string>
@@ -881,4 +794,6 @@
     <string name="vcode_copy_package_name">Copy package name</string>
     <string name="vcode_copy_import_statement">Copy import statement</string>
     <string name="vcode_package_options">Package options</string>
+    <string name="vcode_action_edit">Edit</string>
+    <string name="vcode_unknown_error">Unknown error</string>
 </resources>

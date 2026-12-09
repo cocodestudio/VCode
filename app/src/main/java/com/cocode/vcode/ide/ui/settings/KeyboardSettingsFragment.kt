@@ -270,7 +270,7 @@ private fun KeyboardSettingsScreen(
             ) {
                 Icon(
                     painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
-                    contentDescription = stringResource(R.string.vcode_settings_menu),
+                    contentDescription = stringResource(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_more_options),
                     tint = colors.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )

@@ -342,10 +342,10 @@ final class WorkspaceDialogRouter {
 
     void showSingleFileUnsavedDialog(EditorFile file, int index, Runnable doClose) {
         showUnsavedDialog(
-                activity.getString(R.string.vcode_unsaved_changes_2),
+                activity.getString(R.string.vcode_unsaved_changes),
                 activity.getString(R.string.vcode_save_changes_to_file_before_closing, file.getFileName()),
                 activity.getString(R.string.vcode_save_close),
-                activity.getString(R.string.vcode_discard_2),
+                activity.getString(R.string.vcode_discard),
                 () -> viewModel.saveFile(index, doClose),
                 doClose);
     }

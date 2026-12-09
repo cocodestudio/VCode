@@ -54,7 +54,7 @@
                 android:id="@+id/tv_reset_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/vcode_reset_keybindings"
+                android:text="@string/vcode_formatter_reset_defaults"
                 android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
                 android:textColor="?attr/colorOnSurface" />
 

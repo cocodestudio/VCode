@@ -97,7 +97,7 @@ public class RenameBottomSheet extends BaseBottomSheetDialogFragment {
             binding.etProjectName.setHint(context.getString(R.string.e_g_assets));
         } else if (renameType == RenameType.BRANCH) {
             binding.tvRenameProject.setText(context.getString(R.string.vcode_rename_branch));
-            binding.tvProjectNameLabel.setText(context.getString(R.string.branch_name));
+            binding.tvProjectNameLabel.setText(context.getString(R.string.vcode_branch_name));
             binding.etProjectName.setHint(context.getString(R.string.e_g_feature_branch));
         } else if (renameType == RenameType.SYMBOL) {
             binding.tvRenameProject.setText(context.getString(R.string.vcode_rename_symbol));

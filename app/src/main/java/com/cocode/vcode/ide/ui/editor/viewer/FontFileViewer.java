@@ -101,7 +101,7 @@ public class FontFileViewer implements IFileViewer {
                 Typeface tf = Typeface.createFromFile(f);
                 etFontPreview.setTypeface(tf);
             } catch (Exception e) {
-                Toast.makeText(context, R.string.vcode_unable_to_preview_this_font_2, Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, R.string.vcode_unable_to_preview_this_font, Toast.LENGTH_SHORT).show();
                 etFontPreview.setVisibility(View.GONE);
                 webviewFontPreview.setVisibility(View.VISIBLE);
                 loadWebFontPreview(f, ext);

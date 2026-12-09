@@ -35,7 +35,7 @@ class FileTreePopupMigrationTest {
 
         val popup = CustomPopupMenu(activity, anchor)
             .setWidth(UiUtils.dpToPx(activity, 220f))
-            .addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, activity.getString(R.string.vcode_rename)) {
+            .addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, activity.getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_rename)) {
                 renameClicked.set(true)
             }
             .addToggleItem(
@@ -51,7 +51,7 @@ class FileTreePopupMigrationTest {
                 R.drawable.ic_trash,
                 com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
                 com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
-                activity.getString(R.string.vcode_delete)
+                activity.getString(R.string.vcode_action_delete)
             ) {
                 deleteClicked.set(true)
             }
@@ -61,9 +61,9 @@ class FileTreePopupMigrationTest {
         assertEquals(4, popup.getEntryCount())
         assertEquals(
             listOf(
-                activity.getString(R.string.vcode_rename),
+                activity.getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_rename),
                 "Show Hidden Files",
-                activity.getString(R.string.vcode_delete)
+                activity.getString(R.string.vcode_action_delete)
             ),
             popup.getActionTitles()
         )

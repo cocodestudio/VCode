@@ -82,7 +82,7 @@ class AppearanceSettingsFragment : Fragment() {
                         title = stringResource(R.string.vcode_settings_category_appearance),
                         onNavigateBack = { requireActivity().onBackPressedDispatcher.onBackPressed() }
                     ) {
-                        SettingsSection(title = stringResource(R.string.theme_amp_appearance)) {
+                        SettingsSection(title = stringResource(R.string.vcode_settings_category_appearance)) {
                             ThemeOptionRow(
                                 title = stringResource(R.string.use_system_theme),
                                 description = stringResource(R.string.vcode_theme_system_desc),

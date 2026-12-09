@@ -109,7 +109,7 @@ class SettingsHomeFragment : Fragment() {
                             ) {
                                 Icon(
                                     painter = painterResource(id = EditorUiR.drawable.ic_ellipsis_vertical),
-                                    contentDescription = stringResource(R.string.vcode_settings_menu),
+                                    contentDescription = stringResource(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_more_options),
                                     tint = colors.textPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -130,7 +130,7 @@ class SettingsHomeFragment : Fragment() {
                                 onClick = { navigateTo(AppearanceSettingsFragment.newInstance()) }
                             )
                             SettingsNavigationRow(
-                                title = stringResource(R.string.vcode_settings_category_keyboard),
+                                title = stringResource(R.string.vcode_keyboard_shortcuts_title),
                                 description = stringResource(R.string.vcode_settings_category_keyboard_desc),
                                 iconRes = R.drawable.ic_keyboard,
                                 onClick = { navigateTo(KeyboardSettingsFragment.newInstance()) }
@@ -259,7 +259,7 @@ class SettingsHomeFragment : Fragment() {
 
             override fun onError(error: Exception?) {
                 if (!isAdded) return
-                val detail = error?.localizedMessage ?: "Unknown error"
+                val detail = error?.localizedMessage ?: getString(R.string.vcode_unknown_error)
                 Toast.makeText(
                     requireContext(),
                     getString(R.string.vcode_settings_export_error, detail),
@@ -287,7 +287,7 @@ class SettingsHomeFragment : Fragment() {
 
                 override fun onError(error: Exception?) {
                     if (!isAdded) return
-                    val detail = error?.localizedMessage ?: "Unknown error"
+                    val detail = error?.localizedMessage ?: getString(R.string.vcode_unknown_error)
                     Toast.makeText(
                         requireContext(),
                         getString(R.string.vcode_settings_export_error, detail),

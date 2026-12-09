@@ -44,7 +44,7 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:paddingHorizontal="12dp"
-            android:text="@string/vcode_select_all"
+            android:text="@string/vcode_action_select_all"
             android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
             android:textColor="@color/vcode_accent_primary"
             android:visibility="gone"

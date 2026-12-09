@@ -133,7 +133,7 @@ public class GitHubAuthNotificationHelper {
         }
 
         String title = context.getString(R.string.vcode_github_auth_success_title);
-        String content = context.getString(R.string.vcode_github_auth_success_content, username != null ? username : "");
+        String content = context.getString(R.string.vcode_signed_in_as, username != null ? username : "");
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher_monochrome)

@@ -28,7 +28,7 @@
             android:id="@+id/tv_replace_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/vcode_confirm_replace_all"
+            android:text="@string/vcode_replace_all_btn"
             android:textAlignment="center"
             android:textAppearance="?attr/textAppearanceTitleLarge"
             android:textColor="?attr/colorOnSurface" />

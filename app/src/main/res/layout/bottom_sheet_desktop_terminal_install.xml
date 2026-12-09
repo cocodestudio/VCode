@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="20dp"
             android:layout_marginTop="4dp"
-            android:text="@string/vcode_desktop_terminal_sheet_subtitle"
+            android:text="@string/vcode_setting_desktop_terminal_desc"
             android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -277,7 +277,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
-                        android:text="@string/vcode_desktop_terminal_cancel" />
+                        android:text="@string/vcode_action_cancel" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_start_install"

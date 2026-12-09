@@ -278,7 +278,7 @@ public class PreviewActivity extends BaseActivity {
                 startActivity(browserIntent);
             } catch (Exception e) {
                 // Inform the user if the browser handover fails
-                Toast.makeText(this, R.string.vcode_could_not_open_in_browser, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.vcode_could_not_open_url, Toast.LENGTH_SHORT).show();
             }
         });
     }

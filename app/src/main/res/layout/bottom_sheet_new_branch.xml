@@ -60,7 +60,7 @@
                 android:layout_marginTop="6dp"
                 android:background="?attr/colorSurfaceContainerHigh"
                 android:fontFamily="monospace"
-                android:hint="@string/vcode_branch_name_hint"
+                android:hint="@string/vcode_branch_name"
                 android:imeOptions="actionNext"
                 android:importantForAutofill="no"
                 android:inputType="text"

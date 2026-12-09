@@ -18,7 +18,7 @@ public final class KeyCommandUiMapper {
     @StringRes
     public static int getTitleResId(@NonNull KeyCommand command) {
         switch (command) {
-            case SAVE_ALL: return R.string.vcode_cmd_save_all;
+            case SAVE_ALL: return R.string.vcode_save_all;
             case NEW_FILE: return R.string.vcode_cmd_new_file;
             case NEW_FOLDER: return R.string.vcode_cmd_new_folder;
             case CLOSE_TAB: return R.string.vcode_cmd_close_tab;
@@ -29,17 +29,17 @@ public final class KeyCommandUiMapper {
             case RUN_PREVIEW: return R.string.vcode_cmd_run_preview;
             case OPEN_SETTINGS: return R.string.vcode_cmd_open_settings;
             case OPEN_GIT: return R.string.vcode_cmd_open_git;
-            case SHOW_SHORTCUTS: return R.string.vcode_cmd_show_shortcuts;
+            case SHOW_SHORTCUTS: return R.string.vcode_keyboard_shortcuts_title;
             case TOGGLE_READ_ONLY: return R.string.vcode_cmd_toggle_read_only;
             case FIND: return R.string.vcode_cmd_find;
-            case REPLACE: return R.string.vcode_cmd_replace;
-            case GO_TO_LINE: return R.string.vcode_cmd_go_to_line;
+            case REPLACE: return com.cocode.vcode.ide.editor.ui.R.string.vcode_replace_btn;
+            case GO_TO_LINE: return R.string.vcode_go_to_line;
             case UNDO: return R.string.vcode_cmd_undo;
             case REDO: return R.string.vcode_cmd_redo;
-            case SELECT_ALL: return R.string.vcode_cmd_select_all;
-            case CUT: return R.string.vcode_cmd_cut;
-            case COPY: return R.string.vcode_cmd_copy;
-            case PASTE: return R.string.vcode_cmd_paste;
+            case SELECT_ALL: return com.cocode.vcode.ide.editor.ui.R.string.vcode_action_select_all;
+            case CUT: return com.cocode.vcode.ide.editor.ui.R.string.vcode_action_cut;
+            case COPY: return com.cocode.vcode.ide.editor.ui.R.string.vcode_action_copy;
+            case PASTE: return com.cocode.vcode.ide.editor.ui.R.string.vcode_action_paste;
             case FORMAT_DOCUMENT: return R.string.vcode_cmd_format_document;
             case EXTRACT_CSS: return R.string.vcode_cmd_extract_css;
             case EXTRACT_JS: return R.string.vcode_cmd_extract_js;
@@ -59,7 +59,7 @@ public final class KeyCommandUiMapper {
             case FOLD_ALL: return R.string.vcode_cmd_fold_all;
             case UNFOLD_ALL: return R.string.vcode_cmd_unfold_all;
         }
-        return R.string.vcode_cmd_save_all;
+        return R.string.vcode_save_all;
     }
 
     @StringRes
@@ -67,12 +67,12 @@ public final class KeyCommandUiMapper {
         switch (category) {
             case FILE: return R.string.vcode_key_category_file;
             case NAVIGATION: return R.string.vcode_key_category_navigation;
-            case EDITOR: return R.string.vcode_key_category_editor;
+            case EDITOR: return R.string.vcode_settings_category_editor;
             case LINE: return R.string.vcode_key_category_line;
             case SEARCH: return R.string.vcode_key_category_search;
             case VIEW: return R.string.vcode_key_category_view;
-            case GIT: return R.string.vcode_key_category_git;
+            case GIT: return R.string.vcode_settings_category_git;
         }
-        return R.string.vcode_key_category_editor;
+        return R.string.vcode_settings_category_editor;
     }
 }

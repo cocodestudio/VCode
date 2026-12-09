@@ -147,7 +147,7 @@ public class EditTemplateDialog extends Dialog {
                 new MaterialAlertDialogBuilder(getContext())
                         .setTitle(R.string.vcode_delete_template)
                         .setMessage(getContext().getString(R.string.vcode_delete_template_confirm, template.getName()))
-                        .setNegativeButton(R.string.vcode_cancel, null)
+                        .setNegativeButton(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_cancel, null)
                         .setPositiveButton(R.string.vcode_delete_template, (dialog, which) -> {
                             templateManager.deleteTemplate(template.getId());
                             if (savedListener != null) {

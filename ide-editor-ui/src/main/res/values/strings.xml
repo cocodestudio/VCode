@@ -16,7 +16,7 @@
     <string name="vcode_find_hint">Find...</string>
     <string name="vcode_replace_with_hint">Replace with...</string>
     <string name="vcode_replace_btn">Replace</string>
-    <string name="vcode_replace_all_btn">Replace all</string>
+    <string name="vcode_replace_all_btn">Replace All</string>
     <string name="vcode_find_case">Aa</string>
     <string name="vcode_find_word">W</string>
     <string name="vcode_find_regex">.*</string>
@@ -27,7 +27,7 @@
     <string name="vcode_cmd_copy_line_down">Copy Line Down</string>
     <string name="vcode_quick_fix">Quick Fix</string>
     <string name="vcode_action_hover_doc">Documentation</string>
-    <string name="vcode_signature_prev_overload">Previous signature overload</string>
-    <string name="vcode_signature_next_overload">Next signature overload</string>
+    <string name="vcode_signature_prev_overload">Previous signature</string>
+    <string name="vcode_signature_next_overload">Next signature</string>
     <string name="vcode_snippet_choice">Choice</string>
 </resources>

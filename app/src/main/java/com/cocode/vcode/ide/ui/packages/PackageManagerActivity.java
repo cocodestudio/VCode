@@ -237,11 +237,11 @@ public class PackageManagerActivity extends BaseActivity implements PackagesAdap
                 binding.btnBatchInstallDev.setText(getString(R.string.vcode_install_dev_selected, selectedCount));
             }
 
-            binding.btnSelectAll.setText(adapter.areAllSelected() ? R.string.vcode_clear_selection : R.string.vcode_select_all);
+            binding.btnSelectAll.setText(adapter.areAllSelected() ? R.string.vcode_btn_clear : com.cocode.vcode.ide.editor.ui.R.string.vcode_action_select_all);
             binding.btnSelectAll.setVisibility(View.VISIBLE);
         } else {
             binding.layoutBatchBar.setVisibility(View.GONE);
-            binding.btnSelectAll.setText(R.string.vcode_select_all);
+            binding.btnSelectAll.setText(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_select_all);
             binding.btnSelectAll.setVisibility(currentPackages.isEmpty() ? View.GONE : View.VISIBLE);
         }
     }

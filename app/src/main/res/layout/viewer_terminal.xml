@@ -37,7 +37,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_trash"
             app:tint="@color/vcode_text_secondary"
-            android:contentDescription="@string/vcode_terminal_clear" />
+            android:contentDescription="@string/vcode_btn_clear" />
 
         <!-- Restart Shell Button -->
         <ImageView

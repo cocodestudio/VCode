@@ -41,7 +41,7 @@
                 android:id="@+id/tv_review_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/vcode_fetch_review_title"
+                android:text="@string/vcode_review_remote_changes"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
                 android:textColor="?attr/colorOnSurface" />
 

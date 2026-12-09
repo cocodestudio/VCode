@@ -308,7 +308,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
 
         if (isRoot) {
             if (canPaste) {
-                popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_paste), () -> performPaste(file));
+                popup.addItem(R.drawable.ic_file_plus, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_paste), () -> performPaste(file));
                 popup.addDivider();
             }
             popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
@@ -319,12 +319,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                 popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
                 popup.addDivider();
             }
-            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, getString(R.string.vcode_rename), () -> showRenameDialog(file));
-            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_copy), () -> adapter.setClipboardState(file, false));
-            popup.addItem(R.drawable.ic_scissors, getString(R.string.vcode_cut), () -> adapter.setClipboardState(file, true));
+            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_rename), () -> showRenameDialog(file));
+            popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_copy), () -> adapter.setClipboardState(file, false));
+            popup.addItem(R.drawable.ic_scissors, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_cut), () -> adapter.setClipboardState(file, true));
 
             if (canPaste) {
-                popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_paste), () -> {
+                popup.addItem(R.drawable.ic_file_plus, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_paste), () -> {
                     File destDir = file.isDirectory() ? file : file.getParentFile();
                     performPaste(destDir);
                 });
@@ -356,7 +356,7 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                     R.drawable.ic_trash,
                     com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
                     com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_error,
-                    getString(R.string.vcode_delete),
+                    getString(R.string.vcode_action_delete),
                     () -> showDeleteDialog(file)
             );
         }

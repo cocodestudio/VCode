@@ -77,7 +77,7 @@ class GitSettingsFragment : Fragment() {
                                 onCheckedChange = { viewModel.updateGitShowFileTreeStatus(it) }
                             )
                             SettingsToggleRow(
-                                title = stringResource(R.string.confirm_hard_reset),
+                                title = stringResource(R.string.vcode_confirm_hard_reset),
                                 description = stringResource(R.string.extra_safety_step_for_destructive_actions),
                                 checked = settings.gitConfirmHardReset,
                                 onCheckedChange = { viewModel.updateConfirmHardReset(it) }
@@ -97,9 +97,9 @@ class GitSettingsFragment : Fragment() {
                                 description = credentialsDesc,
                                 onClick = {
                                     val buttonText = if (authorName.isEmpty() && authorEmail.isEmpty()) {
-                                        "Save"
+                                        getString(R.string.vcode_action_save)
                                     } else {
-                                        "Edit"
+                                        getString(R.string.vcode_action_edit)
                                     }
                                     val sheet = GitAuthorInfoBottomSheet.newInstance(
                                         authorName,

@@ -162,7 +162,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="24dp"
-        android:contentDescription="@string/vcode_action_new_branch"
+        android:contentDescription="@string/vcode_new_branch"
         android:importantForAccessibility="no"
         app:backgroundTint="?attr/colorPrimary"
         app:shapeAppearance="@style/ShapeAppearance.Material3.Corner.ExtraExtraLarge"

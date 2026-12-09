@@ -140,7 +140,7 @@ public class GitHubLoginBottomSheet extends BaseBottomSheetDialogFragment {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(response.verificationUriComplete));
                         startActivity(intent);
                     } catch (Exception e) {
-                        Toast.makeText(requireContext(), R.string.vcode_github_no_browser, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(requireContext(), R.string.vcode_no_browser_app_found_to, Toast.LENGTH_SHORT).show();
                     }
 
                     deviceFlowClient.pollForToken(response.deviceCode, response.intervalSeconds, isPollingCancelled, new GitHubDeviceFlowClient.TokenPollListener() {
@@ -162,7 +162,7 @@ public class GitHubLoginBottomSheet extends BaseBottomSheetDialogFragment {
                             }
                             if (getView() == null) return;
                             binding.authProgress.setVisibility(View.GONE);
-                            binding.tvAuthStatus.setText(R.string.vcode_github_code_expired);
+                            binding.tvAuthStatus.setText(R.string.vcode_github_auth_expired_content);
                             binding.btnConnectGithub.setVisibility(View.VISIBLE);
                             setLoadingState(false);
                         }
