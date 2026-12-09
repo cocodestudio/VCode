@@ -4,16 +4,17 @@ import android.content.Context;
 
 import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import java.io.File;
 import java.util.Objects;
 
 /**
- * Android implementation of {@link StoragePaths} anchored to the application's sandbox directories.
+ * Android implementation of {@link StoragePaths}: app-private storage for internal state and
+ * {@link FileUtils#getProjectsDirectory()} for user-visible {@code VCodeProjects} exports/projects.
  */
 public final class AndroidStoragePaths implements StoragePaths {
 
-    private static final String PROJECTS_DIR_NAME = "VCodeProjects";
     private static final String USERLAND_PREFIX_NAME = "usr";
 
     private final Context appContext;
@@ -41,10 +42,7 @@ public final class AndroidStoragePaths implements StoragePaths {
     @NonNull
     @Override
     public File projectsDir() {
-        File external = appContext.getExternalFilesDir(null);
-        return external != null
-                ? new File(external, PROJECTS_DIR_NAME)
-                : new File(filesDir(), PROJECTS_DIR_NAME);
+        return FileUtils.getProjectsDirectory();
     }
 
     @NonNull

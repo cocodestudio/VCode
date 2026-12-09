@@ -1,8 +1,11 @@
 package com.cocode.vcode.ide.ui.settings
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -51,6 +54,24 @@ class SettingsHomeFragment : Fragment() {
     ) { uri ->
         if (uri != null) {
             handleImportSettings(uri)
+        }
+    }
+
+    private var pendingStorageAction: (() -> Unit)? = null
+
+    private val requestStoragePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingStorageAction
+        pendingStorageAction = null
+        if (granted && action != null) {
+            action()
+        } else if (!granted && isAdded) {
+            Toast.makeText(
+                requireContext(),
+                R.string.vcode_settings_export_permission_required,
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -209,6 +230,10 @@ class SettingsHomeFragment : Fragment() {
     }
 
     private fun handleExportSettings() {
+        if (!FileUtils.hasExternalStorageWriteAccess(requireContext())) {
+            showStoragePermissionRequiredDialog { handleExportSettings() }
+            return
+        }
         viewModel.exportSettings(object : SettingsViewModel.ExportCallback {
             override fun onSuccess(exportedFile: File) {
                 if (!isAdded) return
@@ -229,6 +254,10 @@ class SettingsHomeFragment : Fragment() {
     }
 
     private fun openSettingsInEditor() {
+        if (!FileUtils.hasExternalStorageWriteAccess(requireContext())) {
+            showStoragePermissionRequiredDialog { openSettingsInEditor() }
+            return
+        }
         val projectsDir = FileUtils.getProjectsDirectory()
         if (!projectsDir.exists()) {
             projectsDir.mkdirs()
@@ -253,6 +282,30 @@ class SettingsHomeFragment : Fragment() {
             return
         }
         launchEditorWithFile(projectsDir, settingsFile)
+    }
+
+    private fun showStoragePermissionRequiredDialog(onRetryAfterGrant: () -> Unit) {
+        if (!isAdded) return
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.vcode_settings_export_permission_title)
+            .setMessage(R.string.vcode_settings_export_permission_required)
+            .setPositiveButton(R.string.vcode_grant_permission) { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = Uri.fromParts("package", requireContext().packageName, null)
+                        }
+                        startActivity(intent)
+                    } catch (e: Exception) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
+                } else {
+                    pendingStorageAction = onRetryAfterGrant
+                    requestStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun launchEditorWithFile(projectsDir: File, file: File) {

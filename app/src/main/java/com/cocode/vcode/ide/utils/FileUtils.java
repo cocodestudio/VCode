@@ -1,8 +1,13 @@
 package com.cocode.vcode.ide.utils;
 
+import android.Manifest;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Environment;
+
+import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.lsp.UriNormalizer;
@@ -500,6 +505,17 @@ public class FileUtils {
             }
         }
         return count;
+    }
+
+    /**
+     * Returns whether the app currently has write access to shared external storage ({@code VCodeProjects}).
+     */
+    public static boolean hasExternalStorageWriteAccess(@NonNull Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     /**

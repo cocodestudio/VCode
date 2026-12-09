@@ -192,6 +192,8 @@
     <string name="vcode_settings_import_error_syntax">The selected file is not valid JSON and could not be parsed.</string>
     <string name="vcode_settings_import_error_unrecognized">This file does not contain recognized VCode settings. Please select a valid settings.json file.</string>
     <string name="vcode_settings_export_error">Failed to export settings: %1$s</string>
+    <string name="vcode_settings_export_permission_title">Storage Permission Required</string>
+    <string name="vcode_settings_export_permission_required">Storage permission is required to save or edit settings.json in VCodeProjects.</string>
     <string name="vcode_settings_import_error_msg">The selected file could not be imported as settings.</string>
 
     <!-- Customize Quick Symbols Sheet -->
