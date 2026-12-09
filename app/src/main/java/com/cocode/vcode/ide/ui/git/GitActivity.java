@@ -53,9 +53,13 @@ public class GitActivity extends BaseActivity {
         binding = ActivityGitBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        // Configure system and IME insets for consistent edge-to-edge layout across all tabs
+        // Configure system, cutout, and IME insets for consistent edge-to-edge layout across all tabs
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            Insets systemBars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+                            | WindowInsetsCompat.Type.ime()
+            );
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });

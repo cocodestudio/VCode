@@ -31,6 +31,7 @@
         <item name="colorBackground">@color/vcode_bg_deep</item>
         <item name="colorOnBackground">@color/vcode_text_primary</item>
         <item name="android:colorBackground">@color/vcode_bg_deep</item>
+        <item name="android:windowBackground">@color/vcode_bg_deep</item>
 
         <!-- Surface -->
         <item name="colorSurface">@color/vcode_bg_surface</item>
@@ -63,9 +64,7 @@
         <item name="android:textSelectHandleLeft">@drawable/vcode_text_select_handle_left</item>
         <item name="android:textSelectHandleRight">@drawable/vcode_text_select_handle_right</item>
 
-        <!-- System bars -->
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@color/vcode_bg_surface</item>
+        <!-- System bars (colors managed via EdgeToEdge.enable) -->
         <item name="android:windowLightStatusBar">true</item>
 
         <!-- Shape -->
@@ -75,6 +74,7 @@
 
         <!-- Dialog -->
         <item name="materialAlertDialogTheme">@style/VCode.AlertDialog</item>
+        <item name="bottomSheetDialogTheme">@style/VCode.BottomSheetDialog</item>
     </style>
 
     <!-- Shapes -->
@@ -97,6 +97,10 @@
     <style name="VCode.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="shapeAppearanceOverlay">@style/VCode.Shape.Large</item>
         <item name="colorSurface">@color/vcode_bg_card</item>
+    </style>
+
+    <style name="VCode.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="enableEdgeToEdge">true</item>
     </style>
 
     <!-- Night mode override -->
