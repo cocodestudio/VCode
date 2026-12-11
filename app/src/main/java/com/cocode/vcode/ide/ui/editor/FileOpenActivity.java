@@ -64,8 +64,7 @@ public class FileOpenActivity extends Activity {
             final String sourceUriString = (isContentUri && isInCache) ? uri.toString() : null;
 
             // Check that the file extension is supported — reject gracefully if not
-            String ext = FileUtils.getExtension(file.getName());
-            FileType fileType = FileType.fromExtension(ext);
+            FileType fileType = FileType.fromFileName(file.getName());
             if (fileType != null && !fileType.isTextBased()) {
                 // Binary files can't be edited as text
                 runOnUiThread(() -> {

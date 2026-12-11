@@ -243,14 +243,23 @@ public class BracketMatcher {
     }
 
     public static boolean[] computeStringCommentMask(CharSequence text, int from, int to, int startState, FileType fileType) {
-        if (fileType == FileType.CSS) {
+        if (fileType == FileType.CSS || fileType == FileType.SCSS) {
             return computeCssCommentMask(text, from, to, startState);
-        } else if (fileType == FileType.HTML) {
+        } else if (fileType == FileType.HTML || fileType == FileType.SVG) {
             return computeHtmlCommentMask(text, from, to, startState);
-        } else if (fileType == FileType.JSON) {
+        } else if (fileType == FileType.JSON || fileType == FileType.MANIFEST) {
             return computeJsonCommentMask(text, from, to, startState);
+        } else if (fileType == FileType.FORMATTERRC) {
+            return computeFormatterRcCommentMask(text, from, to, startState);
         } else if (fileType == FileType.MARKDOWN) {
             return computeMarkdownCommentMask(text, from, to, startState);
+        } else if (fileType == FileType.YAML) {
+            return computeYamlCommentMask(text, from, to, startState);
+        } else if (fileType == FileType.TOML) {
+            return computeTomlCommentMask(text, from, to, startState);
+        } else if (fileType == FileType.ENV || fileType == FileType.GITCONFIG
+                || fileType == FileType.GITIGNORE || fileType == FileType.GITATTRIBUTES) {
+            return computeHashCommentMask(text, from, to, fileType == FileType.GITCONFIG);
         } else {
             return computeJsCommentMask(text, from, to, startState);
         }
@@ -323,69 +332,187 @@ public class BracketMatcher {
     }
 
     private static boolean[] computeHtmlCommentMask(CharSequence text, int from, int to, int startState) {
-        int outer = startState & 0xF;
-        int inner = startState >>> 4;
-        if (outer == 5) { // STATE_STYLE_CONTENT (embedded CSS)
-            return computeCssCommentMask(text, from, to, inner);
-        }
-        if (outer == 6) { // STATE_SCRIPT_CONTENT (embedded JS)
-            return computeJsCommentMask(text, from, to, inner);
-        }
+        int len = to - from;
+        boolean[] mask = new boolean[len];
+        if (len <= 0) return mask;
 
-        boolean[] mask = new boolean[to - from];
-        boolean inHtmlComment = (outer == 1);
-        boolean inDouble = (outer == 3 || outer == 9 || outer == 11);
-        boolean inSingle = (outer == 4 || outer == 10 || outer == 12);
+        // HtmlSyntaxHighlighter packs (inner << 5) | (outer & 0x1F)
+        int outer = startState & 0x1F;
+        int inner = startState >>> 5;
 
-        for (int i = from; i < to; i++) {
-            mask[i - from] = inHtmlComment || inDouble || inSingle;
+        int i = from;
+        boolean isFirstWord = false;
+        boolean isClosingTag = false;
 
-            char c = text.charAt(i);
-            char n = (i + 1 < text.length()) ? text.charAt(i + 1) : '\0';
+        while (i < to) {
+            if (outer == 5 || outer == 6) { // STATE_STYLE_CONTENT / STATE_SCRIPT_CONTENT
+                boolean isStyle = (outer == 5);
+                String needle = isStyle ? "</style" : "</script";
+                int closeIdx = findHtmlEmbeddedCloseTag(text, i, to, needle, isStyle, inner);
+                int contentEnd = (closeIdx == -1) ? to : closeIdx;
+                if (contentEnd > i) {
+                    boolean[] subMask = isStyle
+                            ? computeCssCommentMask(text, i, contentEnd, inner)
+                            : computeJsCommentMask(text, i, contentEnd, inner);
+                    System.arraycopy(subMask, 0, mask, i - from, contentEnd - i);
+                }
+                if (closeIdx == -1) {
+                    return mask;
+                }
+                i = closeIdx;
+                outer = 0;
+                inner = 0;
+                continue;
+            }
 
-            if (inHtmlComment) {
-                if (c == '-' && n == '-' && i + 2 < text.length() && text.charAt(i + 2) == '>') {
-                    inHtmlComment = false;
-                    mask[i - from] = true;
-                    if (i + 1 < to) mask[i + 1 - from] = true;
-                    if (i + 2 < to) mask[i + 2 - from] = true;
-                    i += 2;
+            if (outer == 19) { // STATE_CDATA
+                mask[i - from] = true;
+                if (i + 2 < to && text.charAt(i) == ']' && text.charAt(i + 1) == ']' && text.charAt(i + 2) == '>') {
+                    mask[i + 1 - from] = true;
+                    mask[i + 2 - from] = true;
+                    outer = 0;
+                    i += 3;
+                } else {
+                    i++;
                 }
                 continue;
             }
-            if (c == '\\') {
+
+            if (outer == 1) { // STATE_COMMENT
+                mask[i - from] = true;
+                if (i + 2 < to && text.charAt(i) == '-' && text.charAt(i + 1) == '-' && text.charAt(i + 2) == '>') {
+                    mask[i + 1 - from] = true;
+                    mask[i + 2 - from] = true;
+                    outer = 0;
+                    i += 3;
+                } else {
+                    i++;
+                }
+                continue;
+            }
+
+            boolean inDouble = (outer == 3 || outer == 9 || outer == 11 || outer == 13 || outer == 17);
+            boolean inSingle = (outer == 4 || outer == 10 || outer == 12 || outer == 14 || outer == 18);
+            if (inDouble || inSingle) {
+                char quote = inDouble ? '"' : '\'';
+                mask[i - from] = true;
+                if (text.charAt(i) == quote) {
+                    if (outer == 9 || outer == 10) outer = 7;
+                    else if (outer == 11 || outer == 12) outer = 8;
+                    else outer = 2;
+                }
                 i++;
                 continue;
             }
-            if (inDouble) {
-                if (c == '"') inDouble = false;
+
+            char c = text.charAt(i);
+            if (outer == 0) { // STATE_NORMAL
+                if (c == '<') {
+                    if (i + 9 <= to && regionMatchesIgnoreCase(text, i, "<![cdata[")) {
+                        for (int k = 0; k < 9; k++) mask[i + k - from] = true;
+                        outer = 19;
+                        i += 9;
+                    } else if (i + 3 < to && text.charAt(i + 1) == '!' && text.charAt(i + 2) == '-' && text.charAt(i + 3) == '-') {
+                        for (int k = 0; k < 4; k++) mask[i + k - from] = true;
+                        outer = 1;
+                        i += 4;
+                    } else {
+                        outer = 2;
+                        isFirstWord = true;
+                        if (i + 1 < to && text.charAt(i + 1) == '/') {
+                            isClosingTag = true;
+                            i += 2;
+                        } else {
+                            isClosingTag = false;
+                            i++;
+                        }
+                    }
+                    continue;
+                }
+                i++;
                 continue;
             }
-            if (inSingle) {
-                if (c == '\'') inSingle = false;
+
+            // Inside tag body: outer == 2, 7 (pending style), 8 (pending script), 15, 16
+            if (outer == 15 || outer == 16) outer = 2;
+            if (c == '>') {
+                if (isClosingTag) outer = 0;
+                else if (outer == 7) { outer = 5; inner = 0; }
+                else if (outer == 8) { outer = 6; inner = 0; }
+                else outer = 0;
+                i++;
                 continue;
             }
-            if (c == '<' && n == '!' && i + 3 < text.length() && text.charAt(i + 2) == '-' && text.charAt(i + 3) == '-') {
-                inHtmlComment = true;
-                mask[i - from] = true;
-                if (i + 1 < to) mask[i + 1 - from] = true;
-                if (i + 2 < to) mask[i + 2 - from] = true;
-                if (i + 3 < to) mask[i + 3 - from] = true;
-                i += 3;
+            if (c == '/' && i + 1 < to && text.charAt(i + 1) == '>') {
+                outer = 0;
+                i += 2;
                 continue;
             }
             if (c == '"') {
-                inDouble = true;
                 mask[i - from] = true;
+                outer = (outer == 7) ? 9 : (outer == 8) ? 11 : 3;
+                i++;
                 continue;
             }
             if (c == '\'') {
-                inSingle = true;
                 mask[i - from] = true;
+                outer = (outer == 7) ? 10 : (outer == 8) ? 12 : 4;
+                i++;
                 continue;
             }
+            if (isFirstWord && (Character.isLetter(c) || c == '!' || c == '-' || c == '_' || c == ':')) {
+                int j = i;
+                while (j < to) {
+                    char ch = text.charAt(j);
+                    if (Character.isLetterOrDigit(ch) || ch == '-' || ch == '_' || ch == ':') j++;
+                    else break;
+                }
+                isFirstWord = false;
+                if (!isClosingTag) {
+                    if (j - i == 5 && regionMatchesIgnoreCase(text, i, "style")) outer = 7;
+                    else if (j - i == 6 && regionMatchesIgnoreCase(text, i, "script")) outer = 8;
+                }
+                i = j;
+                continue;
+            }
+            i++;
         }
         return mask;
+    }
+
+    private static int findHtmlEmbeddedCloseTag(CharSequence text, int from, int to, String needle, boolean isStyle, int startInner) {
+        int nLen = needle.length();
+        int searchFrom = from;
+        while (searchFrom <= to - nLen) {
+            int idx = -1;
+            for (int i = searchFrom; i <= to - nLen; i++) {
+                if (regionMatchesIgnoreCase(text, i, needle)) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx == -1) return -1;
+            if (idx == from) return idx;
+            boolean[] prefixMask = isStyle
+                    ? computeCssCommentMask(text, from, idx, startInner)
+                    : computeJsCommentMask(text, from, idx, startInner);
+            if (!prefixMask[prefixMask.length - 1]) {
+                return idx;
+            }
+            searchFrom = idx + nLen;
+        }
+        return -1;
+    }
+
+    private static boolean regionMatchesIgnoreCase(CharSequence text, int offset, String needle) {
+        int nLen = needle.length();
+        if (offset < 0 || offset + nLen > text.length()) return false;
+        for (int k = 0; k < nLen; k++) {
+            if (Character.toLowerCase(text.charAt(offset + k)) != needle.charAt(k)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean[] computeJsonCommentMask(CharSequence text, int from, int to, int startState) {
@@ -427,31 +554,249 @@ public class BracketMatcher {
         return mask;
     }
 
-    private static boolean[] computeMarkdownCommentMask(CharSequence text, int from, int to, int startState) {
-        boolean[] mask = new boolean[to - from];
-        boolean inFence = (startState == 1);
+    private static boolean[] computeFormatterRcCommentMask(CharSequence text, int from, int to, int startState) {
+        int outer = startState & 0x1;
+        int inner = startState >>> 1;
+        boolean useJson = (outer == 1) || looksLikeJsonLine(text, from, to);
+        return useJson
+                ? computeJsonCommentMask(text, from, to, inner)
+                : computeYamlCommentMask(text, from, to, inner);
+    }
 
+    private static boolean looksLikeJsonLine(CharSequence text, int from, int to) {
+        int i = from;
+        while (i < to && Character.isWhitespace(text.charAt(i))) i++;
+        if (i >= to) return false;
+        char c = text.charAt(i);
+        if (c == '{' || c == '}' || c == '[' || c == ']' || c == '"') return true;
+        return c == '/' && i + 1 < to && (text.charAt(i + 1) == '/' || text.charAt(i + 1) == '*');
+    }
+
+    private static boolean[] computeYamlCommentMask(CharSequence text, int from, int to, int startState) {
+        int len = to - from;
+        boolean[] mask = new boolean[len];
+        if (len <= 0) return mask;
+
+        int blockIndent = (startState > 0) ? (startState & 0xFF) : -1;
+        int indent = from;
+        while (indent < to && (text.charAt(indent) == ' ' || text.charAt(indent) == '\t')) indent++;
+        if (blockIndent >= 0 && (indent >= to || (indent - from) > blockIndent)) {
+            java.util.Arrays.fill(mask, true);
+            return mask;
+        }
+
+        boolean inSingle = false;
+        boolean inDouble = false;
         for (int i = from; i < to; i++) {
-            mask[i - from] = inFence;
-
+            mask[i - from] = inSingle || inDouble;
             char c = text.charAt(i);
-            if (c == '`' && i + 2 < text.length() && text.charAt(i + 1) == '`' && text.charAt(i + 2) == '`') {
-                inFence = !inFence;
+            if (inDouble) {
+                if (c == '\\') { i++; continue; }
+                if (c == '"') inDouble = false;
+            } else if (inSingle) {
+                if (c == '\'') inSingle = false;
+            } else if (c == '#' && (i == from || Character.isWhitespace(text.charAt(i - 1)))) {
+                for (int k = i; k < to; k++) mask[k - from] = true;
+                break;
+            } else if (c == '"') {
+                inDouble = true;
                 mask[i - from] = true;
-                if (i + 1 < to) mask[i + 1 - from] = true;
-                if (i + 2 < to) mask[i + 2 - from] = true;
-                i += 2;
-                continue;
+            } else if (c == '\'') {
+                inSingle = true;
+                mask[i - from] = true;
             }
         }
         return mask;
+    }
+
+    private static boolean[] computeTomlCommentMask(CharSequence text, int from, int to, int startState) {
+        int len = to - from;
+        boolean[] mask = new boolean[len];
+        if (len <= 0) return mask;
+
+        int state = startState;
+        int i = from;
+        if (state == 1 || state == 2) {
+            String delim = (state == 1) ? "\"\"\"" : "'''";
+            int end = indexOfSubseq(text, delim, i, to);
+            int maskEnd = (end == -1) ? to : end + 3;
+            for (int k = i; k < maskEnd; k++) mask[k - from] = true;
+            if (end == -1) return mask;
+            i = maskEnd;
+        }
+
+        while (i < to) {
+            char c = text.charAt(i);
+            if (c == '#') {
+                for (int k = i; k < to; k++) mask[k - from] = true;
+                break;
+            }
+            if (c == '"' && i + 2 < to && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                int end = indexOfSubseq(text, "\"\"\"", i + 3, to);
+                int maskEnd = (end == -1) ? to : end + 3;
+                for (int k = i; k < maskEnd; k++) mask[k - from] = true;
+                i = maskEnd;
+                continue;
+            }
+            if (c == '\'' && i + 2 < to && text.charAt(i + 1) == '\'' && text.charAt(i + 2) == '\'') {
+                int end = indexOfSubseq(text, "'''", i + 3, to);
+                int maskEnd = (end == -1) ? to : end + 3;
+                for (int k = i; k < maskEnd; k++) mask[k - from] = true;
+                i = maskEnd;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                mask[i - from] = true;
+                int j = i + 1;
+                while (j < to) {
+                    mask[j - from] = true;
+                    if (c == '"' && text.charAt(j) == '\\') {
+                        if (j + 1 < to) mask[j + 1 - from] = true;
+                        j += 2;
+                        continue;
+                    }
+                    if (text.charAt(j) == c) {
+                        j++;
+                        break;
+                    }
+                    j++;
+                }
+                i = j;
+                continue;
+            }
+            i++;
+        }
+        return mask;
+    }
+
+    private static boolean[] computeHashCommentMask(CharSequence text, int from, int to, boolean allowSemicolonComment) {
+        int len = to - from;
+        boolean[] mask = new boolean[len];
+        if (len <= 0) return mask;
+
+        boolean inSingle = false;
+        boolean inDouble = false;
+        for (int i = from; i < to; i++) {
+            mask[i - from] = inSingle || inDouble;
+            char c = text.charAt(i);
+            if (inDouble) {
+                if (c == '\\') { i++; continue; }
+                if (c == '"') inDouble = false;
+            } else if (inSingle) {
+                if (c == '\'') inSingle = false;
+            } else if (c == '#' || (allowSemicolonComment && c == ';')) {
+                for (int k = i; k < to; k++) mask[k - from] = true;
+                break;
+            } else if (c == '"') {
+                inDouble = true;
+                mask[i - from] = true;
+            } else if (c == '\'') {
+                inSingle = true;
+                mask[i - from] = true;
+            }
+        }
+        return mask;
+    }
+
+    private static int indexOfSubseq(CharSequence text, String needle, int from, int to) {
+        int nLen = needle.length();
+        for (int i = from; i <= to - nLen; i++) {
+            boolean match = true;
+            for (int k = 0; k < nLen; k++) {
+                if (text.charAt(i + k) != needle.charAt(k)) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return i;
+        }
+        return -1;
+    }
+
+    private static boolean[] computeMarkdownCommentMask(CharSequence text, int from, int to, int startState) {
+        int len = to - from;
+        boolean[] mask = new boolean[len];
+        if (len <= 0) return mask;
+
+        int mode = startState & 0xF;
+        int inner = startState >>> 4;
+
+        if (mode >= 1 && mode <= 7) {
+            int indent = from;
+            while (indent < to && Character.isWhitespace(text.charAt(indent))) indent++;
+            int bt = indent;
+            while (bt < to && text.charAt(bt) == '`') bt++;
+            if (bt - indent >= 3) {
+                java.util.Arrays.fill(mask, true);
+                return mask;
+            }
+            if (mode == 2 || mode == 3) {
+                return computeJsCommentMask(text, from, to, inner);
+            }
+            if (mode == 4) {
+                return computeCssCommentMask(text, from, to, inner);
+            }
+            if (mode == 5) {
+                return computeHtmlCommentMask(text, from, to, inner);
+            }
+            if (mode == 6) {
+                return computeJsonCommentMask(text, from, to, inner);
+            }
+            java.util.Arrays.fill(mask, true);
+            return mask;
+        }
+
+        if (mode == 8) {
+            java.util.Arrays.fill(mask, true);
+            return mask;
+        }
+
+        // Normal Markdown prose: mask opening ``` fences and inline `...` code spans
+        int fenceIndent = from;
+        while (fenceIndent < to && fenceIndent - from < 3 && text.charAt(fenceIndent) == ' ') fenceIndent++;
+        if (to - fenceIndent >= 3 && text.charAt(fenceIndent) == '`'
+                && text.charAt(fenceIndent + 1) == '`' && text.charAt(fenceIndent + 2) == '`') {
+            java.util.Arrays.fill(mask, true);
+            return mask;
+        }
+
+        boolean inInlineCode = false;
+        for (int i = from; i < to; i++) {
+            char c = text.charAt(i);
+            if (!inInlineCode && c == '\\' && i + 1 < to) {
+                i++;
+                continue;
+            }
+            if (c == '`') {
+                mask[i - from] = true;
+                inInlineCode = !inInlineCode;
+                continue;
+            }
+            mask[i - from] = inInlineCode;
+        }
+        return mask;
+    }
+
+    private static int getJsBraceDepthAt(int braceStack, int level) {
+        if (level <= 0 || level > 4) return 0;
+        return (braceStack >>> ((level - 1) * 6)) & 0x3F;
+    }
+
+    private static int setJsBraceDepthAt(int braceStack, int level, int depth) {
+        if (level <= 0 || level > 4) return braceStack;
+        int shift = (level - 1) * 6;
+        int mask = 0x3F << shift;
+        return (braceStack & ~mask) | ((Math.max(0, Math.min(depth, 63)) & 0x3F) << shift);
     }
 
     private static boolean[] computeJsCommentMask(CharSequence text, int from, int to, int startState) {
         boolean[] mask = new boolean[to - from];
         int mode = startState & 0x7;
         int templateDepth = (startState >>> 3) & 0x7;
-        int braceDepth = (startState >>> 6) & 0x3FF;
+        int braceStack = (startState >>> 6) & 0xFFFFFF;
+        if (mode == 4 && templateDepth == 0) {
+            templateDepth = 1;
+        }
 
         boolean inSingle = (mode == 3);
         boolean inDouble = (mode == 2);
@@ -459,7 +804,7 @@ public class BracketMatcher {
         boolean inTemplate = (mode == 4 || mode == 5 || templateDepth > 0);
         boolean inLineComment = false;
         boolean inHtmlComment = false;
-        int templateBraceDepth = (mode == 5) ? Math.max(1, braceDepth) : 0;
+        int templateBraceDepth = (mode == 5) ? Math.max(1, getJsBraceDepthAt(braceStack, templateDepth)) : getJsBraceDepthAt(braceStack, templateDepth);
 
         for (int i = from; i < to; i++) {
             mask[i - from] = inSingle || inDouble || inLineComment || inBlockComment || inHtmlComment || (inTemplate && templateBraceDepth == 0);
@@ -519,7 +864,7 @@ public class BracketMatcher {
                 i++;
                 continue;
             }
-            if (c == '\n' && !inTemplate) {
+            if (c == '\n' && (!inTemplate || templateBraceDepth > 0)) {
                 inSingle = false;
                 inDouble = false;
             }
@@ -529,7 +874,11 @@ public class BracketMatcher {
                 inDouble = !inDouble;
             else if (!inSingle && !inDouble) {
                 if (!inTemplate) {
-                    if (c == '`') inTemplate = true;
+                    if (c == '`') {
+                        inTemplate = true;
+                        templateDepth = 1;
+                        templateBraceDepth = 0;
+                    }
                 } else {
                     if (templateBraceDepth == 0) {
                         if (c == '$' && n == '{') {
@@ -541,11 +890,25 @@ public class BracketMatcher {
                             i++;
                             continue;
                         } else if (c == '`') {
-                            inTemplate = false;
+                            templateDepth = Math.max(0, templateDepth - 1);
+                            if (templateDepth > 0) {
+                                templateBraceDepth = getJsBraceDepthAt(braceStack, templateDepth);
+                            } else {
+                                inTemplate = false;
+                                templateBraceDepth = 0;
+                                braceStack = 0;
+                            }
                         }
                     } else {
-                        if (c == '{') templateBraceDepth++;
-                        else if (c == '}') templateBraceDepth--;
+                        if (c == '`') {
+                            braceStack = setJsBraceDepthAt(braceStack, templateDepth, templateBraceDepth);
+                            templateDepth++;
+                            templateBraceDepth = 0;
+                        } else if (c == '{') {
+                            templateBraceDepth++;
+                        } else if (c == '}') {
+                            templateBraceDepth--;
+                        }
                     }
                 }
             }

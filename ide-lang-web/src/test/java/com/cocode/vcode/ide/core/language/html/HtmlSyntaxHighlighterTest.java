@@ -1,10 +1,14 @@
 package com.cocode.vcode.ide.core.language.html;
 
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.indent.BracketMatcher;
 import com.cocode.vcode.ide.core.editor.text.Content;
+import com.cocode.vcode.ide.core.editor.text.ContentLine;
+import com.cocode.vcode.ide.core.model.FileType;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.*;
@@ -455,5 +459,61 @@ public class HtmlSyntaxHighlighterTest {
                 htmlHighlighter.getValidUpToLineForTesting() >= 30);
         assertFalse("hasUnresolvedMultiLineEdit must remain false",
                 htmlHighlighter.hasUnresolvedMultiLineEditForTesting());
+    }
+
+    @Test
+    public void testEmbeddedStyleRainbowBracketsSymmetric() {
+        String html = "<style>\n"
+                + "  @media (min-width: 600px) {\n"
+                + "    /* { comment } */\n"
+                + "    .box {\n"
+                + "      content: \"{ }\";\n"
+                + "      width: calc(100% - var(--gap));\n"
+                + "    }\n"
+                + "  }\n"
+                + "</style>";
+        Content content = new Content(html);
+        htmlHighlighter.highlightViewport(content, 0, content.lineCount() - 1);
+
+        int[] rainbow = new int[]{0xFF111111, 0xFF222222, 0xFF333333, 0xFF444444};
+        int depth = 0;
+        for (int lineIdx = 0; lineIdx < content.lineCount(); lineIdx++) {
+            ContentLine line = content.getLine(lineIdx);
+            List<HighlightToken> tokens = new ArrayList<>(line.getTokens());
+            int startState = line.getTokenizerStartState();
+            BracketMatcher.applyRainbowBrackets(
+                    tokens, line.toLineString(), rainbow, depth, startState, lineIdx, FileType.HTML);
+            line.setTokens(tokens, true);
+            depth = BracketMatcher.computeBracketDepth(line, depth, startState, FileType.HTML);
+        }
+
+        // @media '{' on line 1 (depth 0 -> rainbow[0]) must match '}' on line 7 (rainbow[0])
+        int mediaOpenColor = findLastTokenColorAt(content.getLine(1).getTokens(), 28);
+        int mediaCloseColor = findLastTokenColorAt(content.getLine(7).getTokens(), 2);
+        assertEquals(rainbow[0], mediaOpenColor);
+        assertEquals(mediaOpenColor, mediaCloseColor);
+
+        // .box '{' on line 3 (depth 1 -> rainbow[1]) must match '}' on line 6 (rainbow[1])
+        int boxOpenColor = findLastTokenColorAt(content.getLine(3).getTokens(), 9);
+        int boxCloseColor = findLastTokenColorAt(content.getLine(6).getTokens(), 4);
+        assertEquals(rainbow[1], boxOpenColor);
+        assertEquals(boxOpenColor, boxCloseColor);
+
+        // calc( ... ) on line 5: outer '(' and ')' at depth 2 -> rainbow[2]
+        String line5 = content.getLine(5).toLineString();
+        int calcOpen = line5.indexOf("calc(") + 4;
+        int calcClose = line5.lastIndexOf(')');
+        assertEquals(rainbow[2], findLastTokenColorAt(content.getLine(5).getTokens(), calcOpen));
+        assertEquals(rainbow[2], findLastTokenColorAt(content.getLine(5).getTokens(), calcClose));
+    }
+
+    private static int findLastTokenColorAt(List<HighlightToken> tokens, int col) {
+        int color = 0;
+        for (HighlightToken t : tokens) {
+            if (col >= t.startCol && col < t.endCol && t.color != 0) {
+                color = t.color;
+            }
+        }
+        return color;
     }
 }

@@ -162,7 +162,7 @@ public final class TabSessionCoordinator {
             List<EditorFile> restoredFiles = new ArrayList<>();
             for (String relativePath : paths) {
                 File file = new File(projectRoot, relativePath);
-                FileType fileType = FileType.fromExtension(FileUtils.getExtension(file.getName()));
+                FileType fileType = FileType.fromFileName(file.getName());
                 boolean isVirtual = (state.getVirtualFiles() != null && state.getVirtualFiles().containsKey(relativePath))
                         || fileType == FileType.API_TESTER || fileType == FileType.TERMINAL;
 
@@ -390,7 +390,7 @@ public final class TabSessionCoordinator {
 
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
-                FileType fileType = FileType.fromExtension(FileUtils.getExtension(file.getName()));
+                FileType fileType = FileType.fromFileName(file.getName());
                 String content = "";
                 if (fileType == null || fileType.isTextBased()) {
                     if (file.exists()) content = FileUtils.readFile(file);

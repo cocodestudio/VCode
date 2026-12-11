@@ -17,7 +17,7 @@ public enum FileType {
     CSS("CSS", true, "css"),
     JAVASCRIPT("JavaScript", true, "js", "mjs", "cjs"),
     TYPESCRIPT("TypeScript", true, "ts", "tsx"),
-    JSON("JSON", true, "json"),
+    JSON("JSON", true, "json", "jsonc", "prettierrc", "eslintrc", "babelrc", "stylelintrc", "jshintrc", "swcrc"),
     MARKDOWN("Markdown", true, "md"),
     SCSS("SCSS", true, "scss", "less"),
 

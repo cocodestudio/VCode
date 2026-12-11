@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.editor.indent;
 
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
 import org.junit.Test;
 
@@ -117,5 +118,51 @@ public class BracketMatcherTemplateTest {
             }
         }
         assertTrue("Should report unclosed brace", foundUnclosed);
+    }
+
+    @Test
+    public void testFormatterRcJsonRainbowBracketsSymmetric() {
+        int[] rainbow = new int[]{101, 102, 103, 104};
+        // FormatterRcSyntaxHighlighter packs (jsonState << 1) | MODE_JSON(1) -> state = 1 on subsequent lines
+        int jsonModeState = 1;
+        List<HighlightToken> openTokens = new ArrayList<>();
+        BracketMatcher.applyRainbowBrackets(openTokens, "{", rainbow, 0, 0, 0, FileType.FORMATTERRC);
+        assertEquals(1, openTokens.size());
+        assertEquals(rainbow[0], openTokens.get(0).color);
+
+        int depthAfterOpen = BracketMatcher.computeBracketDepth("{", 0, 0, FileType.FORMATTERRC);
+        assertEquals(1, depthAfterOpen);
+
+        List<HighlightToken> closeTokens = new ArrayList<>();
+        BracketMatcher.applyRainbowBrackets(closeTokens, "}", rainbow, depthAfterOpen, jsonModeState, 2, FileType.FORMATTERRC);
+        assertEquals(1, closeTokens.size());
+        assertEquals(rainbow[0], closeTokens.get(0).color);
+    }
+
+    @Test
+    public void testJsonDotfilesResolveToJson() {
+        String[] dotfiles = {".prettierrc", ".eslintrc", ".babelrc", ".stylelintrc", ".jshintrc", ".swcrc"};
+        for (String name : dotfiles) {
+            assertEquals("Expected JSON FileType for " + name, FileType.JSON, FileType.fromFileName(name));
+        }
+        assertEquals(FileType.FORMATTERRC, FileType.fromFileName(".formatterrc"));
+    }
+
+    @Test
+    public void testScssAndMarkdownFenceRainbowBrackets() {
+        int[] rainbow = new int[]{11, 22, 33, 44};
+        // CssSyntaxHighlighter sets bit 0 (1) when bracketDepth > 0
+        List<HighlightToken> scssClose = new ArrayList<>();
+        BracketMatcher.applyRainbowBrackets(scssClose, "}", rainbow, 1, 1 | (1 << 5), 1, FileType.SCSS);
+        assertEquals(1, scssClose.size());
+        assertEquals(rainbow[0], scssClose.get(0).color);
+
+        // MarkdownSyntaxHighlighter packs (inner << 4) | STATE_FENCE_JSON(6)
+        int mdJsonFence = 6;
+        List<HighlightToken> mdJsonTokens = new ArrayList<>();
+        BracketMatcher.applyRainbowBrackets(mdJsonTokens, "{\"a\": \"{\"}", rainbow, 0, mdJsonFence, 1, FileType.MARKDOWN);
+        assertEquals(2, mdJsonTokens.size());
+        assertEquals(rainbow[0], mdJsonTokens.get(0).color);
+        assertEquals(rainbow[0], mdJsonTokens.get(1).color);
     }
 }

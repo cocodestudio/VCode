@@ -656,7 +656,6 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                             continue;
                         }
                         if (jc == '{') {
-                            tokens.add(new HighlightToken(lineIndex, j, j + 1, colorOperator, false));
                             j++;
                             break;
                         }
