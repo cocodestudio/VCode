@@ -10,7 +10,6 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -18,6 +17,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.data.npm.model.NpmPackageInfo;
 import com.cocode.vcode.ide.databinding.ItemPackageCardBinding;
 import com.cocode.vcode.ide.utils.FontManager;
+import com.cocode.vcode.ide.views.CustomPopupMenu;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -337,54 +337,36 @@ public class PackagesAdapter extends RecyclerView.Adapter<PackagesAdapter.ViewHo
 
         private void showPopupMenu(@NonNull View anchor, @NonNull NpmPackageInfo pkg) {
             Context context = anchor.getContext();
-            PopupMenu popup = new PopupMenu(context, anchor);
+            CustomPopupMenu popup = new CustomPopupMenu(context, anchor);
 
-            final int MENU_COPY_NAME = 1;
-            final int MENU_COPY_IMPORT = 2;
-            final int MENU_INSTALL_PROD = 3;
-            final int MENU_INSTALL_DEV = 4;
-            final int MENU_UPDATE = 5;
-            final int MENU_UNINSTALL = 6;
+            popup.addItem(0, context.getString(R.string.vcode_copy_package_name),
+                    () -> copyToClipboard(context, pkg.getName()));
 
-            popup.getMenu().add(0, MENU_COPY_NAME, 0, R.string.vcode_copy_package_name);
-            popup.getMenu().add(0, MENU_COPY_IMPORT, 1, R.string.vcode_copy_import_statement);
+            popup.addItem(0, context.getString(R.string.vcode_copy_import_statement), () -> {
+                String cleanName = pkg.getName().replaceAll("[^a-zA-Z0-9_]", "");
+                if (cleanName.isEmpty()) cleanName = "pkg";
+                String importStmt = "import " + cleanName + " from '" + pkg.getName() + "';";
+                copyToClipboard(context, importStmt);
+            });
 
             if (pkg.isInstalled()) {
                 if (pkg.isUpdateAvailable()) {
-                    popup.getMenu().add(0, MENU_UPDATE, 2, context.getString(R.string.vcode_update_to, "v" + pkg.getVersion()));
+                    popup.addItem(0, context.getString(R.string.vcode_update_to, "v" + pkg.getVersion()), () -> {
+                        if (listener != null) listener.onUpdateClick(pkg);
+                    });
                 }
-                popup.getMenu().add(0, MENU_UNINSTALL, 3, R.string.vcode_uninstall);
+                popup.addItem(0, context.getString(R.string.vcode_uninstall), () -> {
+                    if (listener != null) listener.onUninstallClick(pkg);
+                });
             } else {
-                popup.getMenu().add(0, MENU_INSTALL_PROD, 2, R.string.vcode_install);
-                popup.getMenu().add(0, MENU_INSTALL_DEV, 3, R.string.vcode_install_dev);
+                popup.addItem(0, context.getString(R.string.vcode_install), () -> {
+                    if (listener != null) listener.onInstallClick(pkg, false);
+                });
+                popup.addItem(0, context.getString(R.string.vcode_install_dev), () -> {
+                    if (listener != null) listener.onInstallClick(pkg, true);
+                });
             }
 
-            popup.setOnMenuItemClickListener(item -> {
-                int id = item.getItemId();
-                if (id == MENU_COPY_NAME) {
-                    copyToClipboard(context, pkg.getName());
-                    return true;
-                } else if (id == MENU_COPY_IMPORT) {
-                    String cleanName = pkg.getName().replaceAll("[^a-zA-Z0-9_]", "");
-                    if (cleanName.isEmpty()) cleanName = "pkg";
-                    String importStmt = "import " + cleanName + " from '" + pkg.getName() + "';";
-                    copyToClipboard(context, importStmt);
-                    return true;
-                } else if (id == MENU_INSTALL_PROD) {
-                    if (listener != null) listener.onInstallClick(pkg, false);
-                    return true;
-                } else if (id == MENU_INSTALL_DEV) {
-                    if (listener != null) listener.onInstallClick(pkg, true);
-                    return true;
-                } else if (id == MENU_UPDATE) {
-                    if (listener != null) listener.onUpdateClick(pkg);
-                    return true;
-                } else if (id == MENU_UNINSTALL) {
-                    if (listener != null) listener.onUninstallClick(pkg);
-                    return true;
-                }
-                return false;
-            });
             popup.show();
         }
 

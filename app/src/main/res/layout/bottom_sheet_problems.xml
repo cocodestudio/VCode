@@ -48,30 +48,30 @@
         android:visibility="gone">
 
         <ImageView
-            android:id="@+id/iv_empty_icon"
-            android:layout_width="@dimen/vcode_empty_state_icon_size"
-            android:layout_height="@dimen/vcode_empty_state_icon_size"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_circle_check"
-            app:tint="?attr/colorOutlineVariant" />
+            app:tint="@color/vcode_text_hint" />
 
         <TextView
             android:id="@+id/tv_empty_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
             android:text="@string/vcode_no_problems_found"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_empty_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:text="@string/vcode_no_problems_found_desc"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+            android:textColor="@color/vcode_text_secondary" />
     </LinearLayout>
 </LinearLayout>

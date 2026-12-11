@@ -64,6 +64,8 @@ public class PreviewActivity extends BaseActivity {
         binding.tvConsoleTitle.setTypeface(fm.getUiSemiBold(this));
         binding.tvConsoleCount.setTypeface(fm.getUiSemiBold(this));
         binding.tvConsoleLogs.setTypeface(fm.getCodeFont(this));
+        binding.tvErrorMsg.setTypeface(fm.getUiFont(this));
+        binding.btnTryAgain.setTypeface(fm.getUiSemiBold(this));
 
         setupWebView();
         setupFloatingPreviewStyles();

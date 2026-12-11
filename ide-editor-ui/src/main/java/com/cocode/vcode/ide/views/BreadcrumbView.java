@@ -223,7 +223,7 @@ public class BreadcrumbView extends HorizontalScrollView {
         TextView tv = new TextView(getContext());
         tv.setText(text);
         tv.setMaxLines(1);
-        tv.setTextSize(12);
+        tv.setTextAppearance(R.style.VCode_TextAppearance_Description);
         tv.setTypeface(FontManager.getInstance().getUiFont(getContext()));
         tv.setTextColor(ContextCompat.getColor(getContext(),
                 isActive ? R.color.vcode_text_primary : R.color.vcode_text_secondary));
@@ -239,7 +239,7 @@ public class BreadcrumbView extends HorizontalScrollView {
         TextView tv = new TextView(getContext());
         tv.setText(symbol.getName());
         tv.setMaxLines(1);
-        tv.setTextSize(12);
+        tv.setTextAppearance(R.style.VCode_TextAppearance_Code_Small);
         tv.setTypeface(FontManager.getInstance().getCodeFont(getContext()),
                 isActive ? Typeface.BOLD : Typeface.NORMAL);
         tv.setTextColor(ContextCompat.getColor(getContext(), getSymbolColor(symbol, isActive)));

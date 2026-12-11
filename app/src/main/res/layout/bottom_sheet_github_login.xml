@@ -28,7 +28,8 @@
             app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
-            app:strokeWidth="0dp"
+            app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp"
             tools:visibility="visible">
 
             <LinearLayout
@@ -63,9 +64,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/vcode_github_account"
-                            android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tv_account_username"
@@ -105,14 +104,14 @@
             android:layout_marginTop="6dp"
             android:text="@string/vcode_connect_your_github"
             android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-            android:textSize="20sp"/>
+            android:textColor="?attr/colorOnSurface" />
 
         <TextView
             android:id="@+id/tv_device_flow_instructions"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="2dp"
             android:text="@string/vcode_github_device_flow_instructions"
             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
             android:textAlignment="center"
@@ -182,9 +181,9 @@
             android:layout_height="wrap_content"
             android:paddingHorizontal="24dp"
             android:text="@string/vcode_connect"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             android:layout_marginTop="40dp"
             android:layout_marginBottom="20dp"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
             android:textColor="?attr/colorOnPrimary"
             app:backgroundTint="?attr/colorPrimary" />
 

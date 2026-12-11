@@ -200,6 +200,8 @@ public class ApiTesterViewer implements IFileViewer {
     private void setupAutocomplete(EditText target, EditText related, boolean isKey) {
         ListPopupWindow popup = new ListPopupWindow(context);
         popup.setAnchorView(target);
+        popup.setBackgroundDrawable(ContextCompat.getDrawable(
+                context, com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_popup_surface));
         int height = UiUtils.dpToPx(context, 200);
         popup.setHeight(height);
 
@@ -255,9 +257,9 @@ public class ApiTesterViewer implements IFileViewer {
                             View view = super.getView(position, convertView, parent);
                             android.widget.TextView tv = view.findViewById(android.R.id.text1);
                             if (tv != null) {
+                                tv.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_RowTitle);
                                 tv.setTypeface(com.cocode.vcode.ide.utils.FontManager.getInstance().getUiMedium(context));
                                 tv.setTextColor(androidx.core.content.ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
-                                tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
                             }
                             return view;
                         }

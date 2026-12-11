@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -125,7 +126,7 @@ public class FileTemplate {
         if (ext == null) {
             return "";
         }
-        String trimmed = ext.trim().toLowerCase();
+        String trimmed = ext.trim().toLowerCase(Locale.ROOT);
         while (trimmed.startsWith(".")) {
             trimmed = trimmed.substring(1);
         }

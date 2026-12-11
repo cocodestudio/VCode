@@ -27,7 +27,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem
 import com.cocode.vcode.ide.views.compose.theme.VCodeColors
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -83,7 +82,7 @@ fun CodeCompletionRow(
                 addStyle(
                     SpanStyle(
                         color = colors.popupTextSecondary,
-                        fontSize = 11.5.sp,
+                        fontSize = typography.badge.fontSize,
                         fontWeight = FontWeight.Normal
                     ),
                     start,
@@ -142,9 +141,7 @@ fun CodeCompletionRow(
                         Text(
                             text = glyph,
                             color = badgeColor,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
+                            style = typography.badge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1
                         )
                     }
@@ -157,9 +154,9 @@ fun CodeCompletionRow(
                 text = centerText,
                 modifier = Modifier.weight(1f),
                 color = colors.popupTextPrimary,
-                fontFamily = typography.codeFontFamily,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                style = typography.code.copy(
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -171,8 +168,7 @@ fun CodeCompletionRow(
                     text = description,
                     modifier = Modifier.widthIn(max = 108.dp),
                     color = if (isAutoImport) colors.accentPrimary else colors.popupTextSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 10.5.sp,
+                    style = typography.badge.copy(fontWeight = FontWeight.Normal),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

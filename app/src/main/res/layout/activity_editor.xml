@@ -30,8 +30,8 @@
 
                 <ImageView
                     android:id="@+id/btn_menu"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:importantForAccessibility="no"
                     android:padding="10dp"
@@ -48,60 +48,58 @@
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.Material3.ActionBar.Title"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="18sp"
                     tools:text="VCODE" />
 
                 <ImageView
                     android:id="@+id/btn_undo"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:importantForAccessibility="no"
-                    android:padding="8dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_rotate_left"
                     app:tint="?attr/colorOnSurfaceVariant" />
 
                 <ImageView
                     android:id="@+id/btn_redo"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:importantForAccessibility="no"
-                    android:padding="8dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_rotate_right"
                     app:tint="?attr/colorOnSurfaceVariant" />
 
                 <ImageView
                     android:id="@+id/btn_run"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:layout_marginStart="4dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:importantForAccessibility="no"
-                    android:padding="8dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_play"
                     app:tint="?attr/colorTertiary" />
 
                 <ImageView
                     android:id="@+id/btn_save_current"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:importantForAccessibility="no"
-                    android:padding="8dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_floppy_disk"
                     app:tint="?attr/colorOnSurfaceVariant" />
 
 
                 <ImageView
                     android:id="@+id/btn_overflow"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:importantForAccessibility="no"
-                    android:padding="8dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_ellipsis_vertical"
                     app:tint="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -167,20 +165,21 @@
                 tools:ignore="UseCompoundDrawables">
 
                 <ImageView
-                    android:layout_width="@dimen/vcode_empty_state_icon_size"
-                    android:layout_height="@dimen/vcode_empty_state_icon_size"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_code"
-                    app:tint="?attr/colorOutlineVariant" />
+                    app:tint="@color/vcode_text_hint" />
 
                 <TextView
                     android:id="@+id/tv_open_file_from_tree"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
                     android:text="@string/vcode_open_file_from_explorer"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+                    android:textColor="@color/vcode_text_secondary" />
             </LinearLayout>
 
             <LinearLayout

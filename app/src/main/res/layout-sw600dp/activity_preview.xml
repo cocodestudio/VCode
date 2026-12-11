@@ -51,10 +51,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:ellipsize="middle"
-                android:fontFamily="monospace"
                 android:maxLines="1"
                 android:textColor="@color/vcode_text_primary"
-                android:textSize="12sp"
+                android:textAppearance="@style/VCode.TextAppearance.Code"
                 tools:text="localhost:3000/index.html" />
         </LinearLayout>
 
@@ -137,8 +136,8 @@
                     tools:visibility="gone">
 
                     <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
                         android:importantForAccessibility="no"
                         android:src="@drawable/ic_triangle_exclamation"
                         app:tint="@color/vcode_accent_error" />
@@ -147,28 +146,28 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
                         android:text="@string/vcode_page_could_not_load"
                         android:textColor="@color/vcode_text_primary"
-                        android:textSize="18sp" />
+                        android:textAppearance="@style/VCode.TextAppearance.DialogTitle" />
 
                     <TextView
                         android:id="@+id/tv_error_msg"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:fontFamily="sans-serif"
+                        android:layout_marginTop="6dp"
                         android:gravity="center"
+                        android:lineSpacingMultiplier="1.2"
                         android:textColor="@color/vcode_text_secondary"
-                        android:textSize="14sp"
+                        android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
                         tools:text="ERR_FILE_NOT_FOUND" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_try_again"
-                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        style="@style/VCode.Widget.Button.Outlined"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
+                        android:layout_marginTop="20dp"
                         android:text="@string/vcode_try_again_btn"
                         android:textColor="@color/vcode_text_primary"
                         app:strokeColor="@color/vcode_divider" />
@@ -294,7 +293,7 @@
                         android:paddingHorizontal="8dp"
                         android:paddingVertical="2dp"
                         android:textColor="@color/vcode_accent_primary"
-                        android:textSize="10sp"
+                        android:textAppearance="@style/VCode.TextAppearance.Badge"
                         android:visibility="gone"
                         tools:ignore="HardcodedText,SmallSp"
                         tools:text="0" />
@@ -344,7 +343,7 @@
                         android:padding="10dp"
                         android:textColor="@color/vcode_text_secondary"
                         android:textIsSelectable="true"
-                        android:textSize="11.5sp" />
+                        android:textAppearance="@style/VCode.TextAppearance.Badge" />
                 </ScrollView>
 
             </LinearLayout>

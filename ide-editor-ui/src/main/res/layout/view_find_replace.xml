@@ -5,7 +5,6 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/vcode_bg_toolbar"
-    android:elevation="4dp"
     android:orientation="vertical"
     android:paddingHorizontal="12dp"
     android:paddingVertical="8dp">
@@ -20,25 +19,25 @@
             android:id="@+id/et_search"
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:background="@null"
-            android:fontFamily="sans-serif"
+            android:background="@drawable/vcode_bg_find_input"
             android:hint="@string/vcode_find_hint"
             android:imeOptions="actionNext"
             android:importantForAutofill="no"
             android:inputType="textNoSuggestions"
+            android:paddingHorizontal="10dp"
             android:textColor="@color/vcode_text_primary"
             android:textColorHint="@color/vcode_text_hint"
-            android:textSize="14sp" />
+            android:textAppearance="@style/VCode.TextAppearance.Input" />
 
         <TextView
             android:id="@+id/tv_match_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:fontFamily="monospace"
             android:textColor="@color/vcode_text_secondary"
-            android:textSize="12sp"
+            android:textAppearance="@style/VCode.TextAppearance.Code.Small"
             tools:text="1/5" />
 
         <ImageView
@@ -90,16 +89,17 @@
             android:id="@+id/et_replace"
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:background="@null"
-            android:fontFamily="sans-serif"
+            android:background="@drawable/vcode_bg_find_input"
             android:hint="@string/vcode_replace_with_hint"
             android:imeOptions="actionDone"
             android:importantForAutofill="no"
             android:inputType="textNoSuggestions"
+            android:paddingHorizontal="10dp"
             android:textColor="@color/vcode_text_primary"
             android:textColorHint="@color/vcode_text_hint"
-            android:textSize="14sp" />
+            android:textAppearance="@style/VCode.TextAppearance.Input" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_replace"
@@ -112,7 +112,8 @@
             android:paddingVertical="4dp"
             android:text="@string/vcode_replace_btn"
             android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="@color/vcode_accent_primary" />
+            android:textColor="@color/vcode_accent_primary"
+            app:cornerRadius="999dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_replace_all"
@@ -125,7 +126,8 @@
             android:paddingVertical="4dp"
             android:text="@string/vcode_replace_all_btn"
             android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="@color/vcode_accent_primary" />
+            android:textColor="@color/vcode_accent_primary"
+            app:cornerRadius="999dp" />
     </LinearLayout>
 
     <LinearLayout
@@ -147,8 +149,8 @@
             android:text="@string/vcode_find_case"
             android:textAllCaps="false"
             android:textColor="@color/vcode_text_secondary"
-            android:textSize="12sp"
-            app:cornerRadius="4dp"
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            app:cornerRadius="8dp"
             app:strokeColor="@color/vcode_divider" />
 
         <com.google.android.material.button.MaterialButton
@@ -164,8 +166,8 @@
             android:text="@string/vcode_find_word"
             android:textAllCaps="false"
             android:textColor="@color/vcode_text_secondary"
-            android:textSize="12sp"
-            app:cornerRadius="4dp"
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            app:cornerRadius="8dp"
             app:strokeColor="@color/vcode_divider" />
 
         <com.google.android.material.button.MaterialButton
@@ -180,8 +182,8 @@
             android:text="@string/vcode_find_regex"
             android:textAllCaps="false"
             android:textColor="@color/vcode_text_secondary"
-            android:textSize="12sp"
-            app:cornerRadius="4dp"
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            app:cornerRadius="8dp"
             app:strokeColor="@color/vcode_divider" />
     </LinearLayout>
 

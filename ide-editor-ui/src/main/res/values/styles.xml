@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="VCode.TextAppearance.ScreenTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/sora_semibold</item>
+        <item name="fontFamily">@font/sora_semibold</item>
+        <item name="android:textSize">20sp</item>
+        <item name="lineHeight">28sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.ModalTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/sora_semibold</item>
+        <item name="fontFamily">@font/sora_semibold</item>
+        <item name="android:textSize">18sp</item>
+        <item name="lineHeight">24sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.DialogTitle" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/sora_semibold</item>
+        <item name="fontFamily">@font/sora_semibold</item>
+        <item name="android:textSize">16sp</item>
+        <item name="lineHeight">22sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.SectionHeader" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:fontFamily">@font/sora_semibold</item>
+        <item name="fontFamily">@font/sora_semibold</item>
+        <item name="android:textSize">11sp</item>
+        <item name="lineHeight">16sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.06</item>
+    </style>
+
+    <style name="VCode.TextAppearance.RowTitle" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:fontFamily">@font/sora_medium</item>
+        <item name="fontFamily">@font/sora_medium</item>
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">20sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.FieldLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/sora_medium</item>
+        <item name="fontFamily">@font/sora_medium</item>
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/sora_font_family</item>
+        <item name="fontFamily">@font/sora_font_family</item>
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">20sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Input" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/sora_font_family</item>
+        <item name="fontFamily">@font/sora_font_family</item>
+        <item name="android:textSize">13sp</item>
+        <item name="lineHeight">18sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Description" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">@font/sora_font_family</item>
+        <item name="fontFamily">@font/sora_font_family</item>
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">17sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.EmptyDescription" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/sora_font_family</item>
+        <item name="fontFamily">@font/sora_font_family</item>
+        <item name="android:textSize">13sp</item>
+        <item name="lineHeight">18sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Button" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:fontFamily">@font/sora_semibold</item>
+        <item name="fontFamily">@font/sora_semibold</item>
+        <item name="android:textSize">13sp</item>
+        <item name="lineHeight">18sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="VCode.TextAppearance.TextButton" parent="VCode.TextAppearance.Button">
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Badge" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:fontFamily">@font/sora_medium</item>
+        <item name="fontFamily">@font/sora_medium</item>
+        <item name="android:textSize">11sp</item>
+        <item name="lineHeight">14sp</item>
+        <item name="android:letterSpacing">0.02</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Code" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/jetbrains_mono_font_family</item>
+        <item name="fontFamily">@font/jetbrains_mono_font_family</item>
+        <item name="android:textSize">13sp</item>
+        <item name="lineHeight">18sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Code.Small" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">@font/jetbrains_mono_font_family</item>
+        <item name="fontFamily">@font/jetbrains_mono_font_family</item>
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
+    </style>
+
+    <style name="VCode.TextAppearance.Code.Badge" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:fontFamily">@font/jetbrains_mono_font_family</item>
+        <item name="fontFamily">@font/jetbrains_mono_font_family</item>
+        <item name="android:textSize">11sp</item>
+        <item name="lineHeight">14sp</item>
+    </style>
+
+</resources>

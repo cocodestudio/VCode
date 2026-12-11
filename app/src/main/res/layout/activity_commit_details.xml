@@ -58,7 +58,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginVertical="16dp"
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="14dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/vcode_divider"
                 app:strokeWidth="1dp">
@@ -204,7 +204,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_revert_commit"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/VCode.Widget.Button.Outlined"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"

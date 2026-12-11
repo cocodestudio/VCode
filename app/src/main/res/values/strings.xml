@@ -450,6 +450,14 @@
     <!--    Empty State: Editor Activity-->
     <string name="vcode_open_file_from_explorer">Open a file from the file explorer</string>
 
+    <!--    Empty State: File Tree-->
+    <string name="vcode_empty_folder">No files yet</string>
+    <string name="vcode_empty_folder_desc">Create or import files to start editing</string>
+
+    <!--    Empty State: Git Changes-->
+    <string name="vcode_working_tree_clean">Working tree clean</string>
+    <string name="vcode_working_tree_clean_desc">No unstaged or staged changes in this repository</string>
+
     <!--    Empty State: Git Remote Fragment-->
     <string name="vcode_link_github_account">Link GitHub Account</string>
     <string name="vcode_link_github_desc">Sign in with GitHub to clone, push, and publish repositories.</string>
@@ -648,6 +656,7 @@
     <string name="vcode_cmd_toggle_sidebar">Toggle Sidebar</string>
     <string name="vcode_cmd_find">Find</string>
     <string name="vcode_cmd_format_document">Format Document</string>
+    <string name="vcode_action_format">Format</string>
     <string name="vcode_cmd_extract_css">Extract CSS</string>
     <string name="vcode_cmd_extract_js">Extract JS</string>
     <string name="vcode_cmd_show_problems">Show Problems</string>
@@ -703,14 +712,18 @@
     <string name="vcode_new_template">New Template</string>
     <string name="vcode_new_template_desc">Add a starter template for a file extension</string>
     <string name="vcode_edit_template">Edit Template</string>
+    <string name="vcode_edit_template_desc">Update template details or edit its code</string>
     <string name="vcode_template_name">Template Name</string>
     <string name="vcode_template_name_hint">e.g. HTML5 Starter</string>
     <string name="vcode_template_extension">File Extension</string>
     <string name="vcode_template_extension_hint">e.g. html, js, py</string>
-    <string name="vcode_template_placeholders_hint">Variables: {fileName}, {projectName}</string>
+    <string name="vcode_template_variables_label">Variables</string>
     <string name="vcode_template_name_required">Template name cannot be empty</string>
     <string name="vcode_template_extension_required">File extension cannot be empty</string>
+    <string name="vcode_template_extension_invalid">Enter a valid file extension</string>
+    <string name="vcode_template_extension_duplicate">A template for .%1$s already exists</string>
     <string name="vcode_open_in_editor">Open in Editor</string>
+    <string name="vcode_open_in_editor_desc">Edit template code directly</string>
     <string name="vcode_reset_templates_desc">Restore default templates for all extensions</string>
     <string name="vcode_export_templates">Export templates.json</string>
     <string name="vcode_export_templates_desc">Save a copy of templates.json to VCodeProjects</string>

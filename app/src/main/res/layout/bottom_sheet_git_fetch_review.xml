@@ -20,7 +20,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="@dimen/vcode_app_gap_horizontal"
-        android:paddingBottom="4dp">
+        android:paddingBottom="12dp">
 
         <ImageView
             android:id="@+id/iv_review_icon"
@@ -42,14 +42,15 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/vcode_review_remote_changes"
-                android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
                 android:textColor="?attr/colorOnSurface" />
 
             <TextView
                 android:id="@+id/tv_review_branches_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                android:layout_marginTop="2dp"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 tools:text="main ➔ origin/main" />
         </LinearLayout>
@@ -105,7 +106,7 @@
             app:iconPadding="6dp"
             app:iconSize="14dp"
             android:text="@string/vcode_tab_commits_count"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium" />
+            android:textAppearance="@style/VCode.TextAppearance.TextButton" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_tab_files"
@@ -123,7 +124,7 @@
             app:iconPadding="6dp"
             app:iconSize="14dp"
             android:text="@string/vcode_tab_diff_count"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium" />
+            android:textAppearance="@style/VCode.TextAppearance.TextButton" />
     </LinearLayout>
 
     <!-- Commits Container -->
@@ -150,30 +151,32 @@
             android:visibility="gone">
 
             <ImageView
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_rotate_left"
-                app:tint="?attr/colorOutlineVariant" />
+                app:tint="@color/vcode_text_hint" />
 
             <TextView
                 android:id="@+id/tv_empty_commits_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
                 android:text="@string/vcode_no_incoming_commits"
-                android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-                android:textColor="?attr/colorOnSurface" />
+                android:textColor="@color/vcode_text_primary"
+                android:textAppearance="@style/VCode.TextAppearance.DialogTitle" />
 
             <TextView
                 android:id="@+id/tv_empty_commits_desc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
                 android:text="@string/vcode_no_incoming_commits_desc"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:textColor="@color/vcode_text_secondary"
+                android:textAppearance="@style/VCode.TextAppearance.EmptyDescription" />
         </LinearLayout>
     </FrameLayout>
 
@@ -201,30 +204,32 @@
             android:visibility="gone">
 
             <ImageView
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_file_lines"
-                app:tint="?attr/colorOutlineVariant" />
+                app:tint="@color/vcode_text_hint" />
 
             <TextView
                 android:id="@+id/tv_empty_files_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
                 android:text="@string/vcode_no_diff_files"
-                android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-                android:textColor="?attr/colorOnSurface" />
+                android:textColor="@color/vcode_text_primary"
+                android:textAppearance="@style/VCode.TextAppearance.DialogTitle" />
 
             <TextView
                 android:id="@+id/tv_empty_files_desc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
                 android:text="@string/vcode_no_diff_files_desc"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:textColor="@color/vcode_text_secondary"
+                android:textAppearance="@style/VCode.TextAppearance.EmptyDescription" />
         </LinearLayout>
     </FrameLayout>
 
@@ -239,12 +244,11 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_close_review"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/VCode.Widget.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
             android:text="@string/vcode_btn_close"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.button.MaterialButton
@@ -253,7 +257,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/vcode_btn_pull_and_merge"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             android:textColor="?attr/colorOnPrimary"
             app:backgroundTint="?attr/colorPrimary" />
     </LinearLayout>

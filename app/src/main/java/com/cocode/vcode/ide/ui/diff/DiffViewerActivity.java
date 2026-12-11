@@ -125,7 +125,7 @@ public class DiffViewerActivity extends BaseActivity {
         binding.tvDiffFilename.setTypeface(fm.getUiSemiBold(this));
         binding.tvDiffFilepath.setTypeface(fm.getUiFont(this));
         binding.btnGoToFile.setTypeface(fm.getUiSemiBold(this));
-        binding.tvEmptyDiffTitle.setTypeface(fm.getUiMedium(this));
+        binding.tvEmptyDiffTitle.setTypeface(fm.getUiSemiBold(this));
 
         String displayName = (fileName != null && !fileName.isEmpty()) ? fileName : filePath;
         binding.tvDiffFilename.setText(displayName);

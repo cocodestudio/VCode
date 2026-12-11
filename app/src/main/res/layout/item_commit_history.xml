@@ -68,12 +68,9 @@
                 android:paddingVertical="2dp"
                 android:text="@string/vcode_head_badge"
                 android:textAllCaps="true"
-                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                 android:textColor="@color/vcode_on_secondary_container"
-                android:textSize="10sp"
                 android:visibility="gone"
                 app:backgroundTint="@color/vcode_secondary_container"
-                tools:ignore="SmallSp"
                 tools:visibility="visible" />
 
             <TextView

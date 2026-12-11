@@ -87,31 +87,32 @@
         app:layout_constraintTop_toBottomOf="@id/view_divider">
 
         <ImageView
-            android:layout_width="@dimen/vcode_empty_state_icon_size"
-            android:layout_height="@dimen/vcode_empty_state_icon_size"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_code_branch"
-            app:tint="?attr/colorOutlineVariant" />
+            app:tint="@color/vcode_text_hint" />
 
         <TextView
             android:id="@+id/tv_empty_stash_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
             android:text="@string/vcode_no_stashes_yet"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_empty_stash_desc"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:lineSpacingMultiplier="1.2"
             android:text="@string/vcode_stash_saves_changes_desc"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+            android:textColor="@color/vcode_text_secondary" />
 
     </LinearLayout>
 

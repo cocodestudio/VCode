@@ -214,13 +214,13 @@ public class CloneRepoBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvRepoUrlLabel.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvProjectNameLabel.setTypeface(fm.getUiSemiBold(ctx));
 
-        binding.etRepoUrl.setTypeface(fm.getUiMedium(ctx));
-        binding.etProjectName.setTypeface(fm.getUiMedium(ctx));
+        binding.etRepoUrl.setTypeface(fm.getUiFont(ctx));
+        binding.etProjectName.setTypeface(fm.getUiFont(ctx));
         binding.btnExecuteClone.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvProgressTask.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvProgressDetails.setTypeface(fm.getUiMedium(ctx));
         binding.tvProgressPercentage.setTypeface(fm.getUiSemiBold(ctx));
-        binding.btnRunBackground.setTypeface(fm.getUiMedium(ctx));
+        binding.btnRunBackground.setTypeface(fm.getUiSemiBold(ctx));
 
         UiUtils.setViewRounded(binding.etRepoUrl, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
         UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));

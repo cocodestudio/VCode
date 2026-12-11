@@ -25,9 +25,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginEnd="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_create_new_branch_desc"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <androidx.core.widget.NestedScrollView
@@ -46,29 +47,24 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="12dp"
                 android:layout_marginEnd="0dp"
                 android:text="@string/vcode_branch_name"
                 android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
             <EditText
+        style="@style/VCode.Widget.EditText"
                 android:id="@+id/et_branch_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
                 android:layout_marginTop="6dp"
-                android:background="?attr/colorSurfaceContainerHigh"
-                android:fontFamily="monospace"
                 android:hint="@string/vcode_branch_name"
                 android:imeOptions="actionNext"
                 android:importantForAutofill="no"
                 android:inputType="text"
-                android:maxLines="1"
-                android:padding="14dp"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant" />
+                android:maxLines="1" />
 
             <TextView
                 android:id="@+id/tv_label_base_branch"
@@ -108,7 +104,7 @@
                 android:layout_marginBottom="24dp"
                 android:paddingHorizontal="24dp"
                 android:text="@string/vcode_create_branch_btn"
-                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textAppearance="@style/VCode.TextAppearance.TextButton"
                 android:textColor="?attr/colorOnPrimary"
                 app:backgroundTint="?attr/colorPrimary" />
 

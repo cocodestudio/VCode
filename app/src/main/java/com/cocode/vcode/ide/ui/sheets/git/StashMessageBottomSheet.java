@@ -51,7 +51,7 @@ public class StashMessageBottomSheet extends BaseBottomSheetDialogFragment {
         FontManager fm = FontManager.getInstance();
         binding.tvStashTitle.setTypeface(fm.getUiSemiBold(context));
         binding.tvStashSubtitle.setTypeface(fm.getUiMedium(context));
-        binding.etStashMessage.setTypeface(fm.getUiMedium(context));
+        binding.etStashMessage.setTypeface(fm.getUiFont(context));
         binding.btnStash.setTypeface(fm.getUiSemiBold(context));
 
         UiUtils.setViewRounded(binding.etStashMessage, UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));

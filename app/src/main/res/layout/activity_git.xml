@@ -48,11 +48,7 @@
             android:id="@+id/tabLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:tabIndicatorColor="?attr/colorPrimary"
-            app:tabIndicatorHeight="3dp"
-            app:tabMode="scrollable"
-            app:tabSelectedTextColor="?attr/colorPrimary"
-            app:tabTextAppearance="@style/TextAppearance.Material3.LabelLarge" />
+            app:tabMode="scrollable" />
 
         <androidx.viewpager2.widget.ViewPager2
             android:id="@+id/viewPager"
@@ -75,39 +71,38 @@
         app:layout_constraintTop_toBottomOf="@id/layout_header_container">
 
         <ImageView
-            android:id="@+id/iv_empty_state_git_icon"
-            android:layout_width="@dimen/vcode_empty_state_icon_size"
-            android:layout_height="@dimen/vcode_empty_state_icon_size"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_git"
-            app:tint="?attr/colorOutlineVariant" />
+            app:tint="@color/vcode_text_hint" />
 
         <TextView
             android:id="@+id/tv_empty_state_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
             android:text="@string/vcode_not_a_git_repository"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_empty_state_description"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="32dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:text="@string/vcode_initialize_git_desc"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+            android:textColor="@color/vcode_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_initialize_repo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
             android:text="@string/vcode_initialize_btn"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
             android:textColor="?attr/colorOnPrimary"
             app:backgroundTint="?attr/colorPrimary" />
 

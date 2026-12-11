@@ -27,11 +27,11 @@
                 android:orientation="horizontal">
 
                 <EditText
+        style="@style/VCode.Widget.EditText"
                     android:id="@+id/et_url"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="?attr/colorSurfaceContainerHigh"
                     android:drawableStart="@drawable/ic_link"
                     android:drawablePadding="8dp"
                     android:drawableTint="?attr/colorPrimary"
@@ -39,11 +39,7 @@
                     android:imeOptions="actionDone"
                     android:importantForAutofill="no"
                     android:inputType="textUri"
-                    android:maxLines="1"
-                    android:padding="14dp"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant" />
+                    android:maxLines="1" />
 
                 <TextView
                     android:id="@+id/tv_method"
@@ -181,7 +177,7 @@
                 android:layout_marginTop="24dp"
                 android:layout_marginBottom="24dp"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                app:cardCornerRadius="14dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeColor="?attr/colorSurfaceContainerLowest"
                 app:strokeWidth="3dp">
@@ -215,11 +211,8 @@
                             android:paddingHorizontal="8dp"
                             android:paddingVertical="4dp"
                             android:text="@string/vcode_none"
-                            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                             android:textColor="?attr/colorPrimary"
-                            android:textSize="9sp"
-                            android:visibility="gone"
-                            tools:ignore="SmallSp" />
+                            android:visibility="gone" />
 
                         <Space
                             android:layout_width="0dp"

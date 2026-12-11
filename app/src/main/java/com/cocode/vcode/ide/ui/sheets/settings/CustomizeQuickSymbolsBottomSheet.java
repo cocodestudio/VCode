@@ -94,13 +94,13 @@ public class CustomizeQuickSymbolsBottomSheet extends BaseBottomSheetDialogFragm
 
         binding.tvSheetTitle.setTypeface(fm.getUiSemiBold(context));
         binding.tvSheetSubtitle.setTypeface(fm.getUiFont(context));
-        binding.btnResetDefaults.setTypeface(fm.getUiMedium(context));
+        binding.btnResetDefaults.setTypeface(fm.getUiSemiBold(context));
         binding.tvPreviewTitle.setTypeface(fm.getUiMedium(context));
         binding.tvActiveSymbolsTitle.setTypeface(fm.getUiMedium(context));
         binding.tvAddSymbolTitle.setTypeface(fm.getUiMedium(context));
         binding.tvSuggestionsTitle.setTypeface(fm.getUiMedium(context));
-        binding.etCustomSymbol.setTypeface(fm.getCodeFont(context));
-        binding.btnAddSymbol.setTypeface(fm.getUiMedium(context));
+        binding.etCustomSymbol.setTypeface(fm.getUiFont(context));
+        binding.btnAddSymbol.setTypeface(fm.getUiSemiBold(context));
         binding.btnSaveSymbols.setTypeface(fm.getUiSemiBold(context));
 
         UiUtils.setViewRounded(binding.etCustomSymbol, UiUtils.dpToPx(context, 10), ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
@@ -192,9 +192,11 @@ public class CustomizeQuickSymbolsBottomSheet extends BaseBottomSheetDialogFragm
             TextView keyView = new TextView(context);
             keyView.setText(sym);
             keyView.setGravity(Gravity.CENTER);
-            keyView.setTextColor(textColor);
             boolean isTextLabel = sym.equals("Tab");
-            keyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTextLabel ? 11 : 13);
+            keyView.setTextAppearance(isTextLabel
+                    ? com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Badge
+                    : com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Code);
+            keyView.setTextColor(textColor);
             keyView.setTypeface(isTextLabel ? fm.getUiMedium(context) : fm.getCodeFont(context));
             keyView.setBackgroundResource(com.cocode.vcode.ide.editor.ui.R.drawable.vcode_bg_symbol_key_interactive);
 

@@ -38,10 +38,7 @@
             android:id="@+id/tv_file_path"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
             android:textColor="@color/vcode_text_secondary"
-            android:textSize="10sp"
-            tools:ignore="SmallSp"
             tools:text="app/src/main/java/com/package" />
     </LinearLayout>
 
@@ -51,20 +48,17 @@
         android:layout_height="24dp"
         android:layout_marginHorizontal="8dp"
         android:gravity="center"
-        android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
         android:textColor="@android:color/white"
-        android:textSize="10sp"
         tools:background="@color/vcode_git_modified_color"
-        tools:ignore="SmallSp"
         tools:text="M" />
 
     <ImageView
         android:id="@+id/btn_discard"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:importantForAccessibility="no"
-        android:padding="6dp"
+        android:padding="10dp"
         app:tint="@color/vcode_accent_error"
         android:visibility="gone"
         tools:visibility="visible"
@@ -72,11 +66,11 @@
 
     <ImageView
         android:id="@+id/btn_action"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:importantForAccessibility="no"
-        android:padding="6dp"
+        android:padding="10dp"
         android:src="@drawable/ic_plus" />
 
 </LinearLayout>

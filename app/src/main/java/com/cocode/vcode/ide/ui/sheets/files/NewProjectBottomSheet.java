@@ -149,7 +149,7 @@ public class NewProjectBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvCreateNewProject.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvConfigureWorkspace.setTypeface(fm.getUiMedium(ctx));
         binding.tvProjectNameLabel.setTypeface(fm.getUiMedium(ctx));
-        binding.etProjectName.setTypeface(fm.getUiMedium(ctx));
+        binding.etProjectName.setTypeface(fm.getUiFont(ctx));
 
         binding.tvProjectTemplateLabel.setTypeface(fm.getUiMedium(ctx));
         binding.template1.title.setTypeface(fm.getUiMedium(ctx));

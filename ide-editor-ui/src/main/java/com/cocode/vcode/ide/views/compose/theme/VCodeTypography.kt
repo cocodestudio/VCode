@@ -16,7 +16,23 @@ import com.cocode.vcode.ide.utils.FontManager
 data class VCodeTypography(
     val codeFontFamily: FontFamily,
     val uiFontFamily: FontFamily,
-    val materialTypography: Typography
+    val materialTypography: Typography,
+    val screenTitle: TextStyle,
+    val modalTitle: TextStyle,
+    val dialogTitle: TextStyle,
+    val sectionHeader: TextStyle,
+    val rowTitle: TextStyle,
+    val fieldLabel: TextStyle,
+    val body: TextStyle,
+    val input: TextStyle,
+    val description: TextStyle,
+    val emptyDescription: TextStyle,
+    val button: TextStyle,
+    val textButton: TextStyle,
+    val badge: TextStyle,
+    val code: TextStyle,
+    val codeSmall: TextStyle,
+    val codeBadge: TextStyle
 ) {
     companion object {
         private const val CODE_REGULAR = "fonts/JetBrainsMono-Regular.ttf"
@@ -28,18 +44,60 @@ data class VCodeTypography(
         val Fallback = create(FontFamily.Monospace, FontFamily.SansSerif)
 
         fun create(codeFontFamily: FontFamily, uiFontFamily: FontFamily): VCodeTypography {
+            val screenTitle = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 28.sp)
+            val modalTitle = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
+            val dialogTitle = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)
+            val sectionHeader = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.8.sp)
+            val rowTitle = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
+            val fieldLabel = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
+            val body = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp)
+            val input = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
+            val description = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp)
+            val emptyDescription = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
+            val button = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp)
+            val textButton = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
+            val badge = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.2.sp)
+            val code = TextStyle(fontFamily = codeFontFamily, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
+            val codeSmall = TextStyle(fontFamily = codeFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp)
+            val codeBadge = TextStyle(fontFamily = codeFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
+
             val materialTypography = Typography(
-                bodyLarge = TextStyle(fontFamily = uiFontFamily, fontSize = 14.sp),
-                bodyMedium = TextStyle(fontFamily = uiFontFamily, fontSize = 13.sp),
-                bodySmall = TextStyle(fontFamily = uiFontFamily, fontSize = 11.sp),
-                labelLarge = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp),
-                labelMedium = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp),
-                labelSmall = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.Medium, fontSize = 10.sp)
+                displayLarge = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 40.sp),
+                displayMedium = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 36.sp),
+                displaySmall = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp),
+                headlineLarge = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp),
+                headlineMedium = TextStyle(fontFamily = uiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
+                headlineSmall = screenTitle,
+                titleLarge = screenTitle,
+                titleMedium = dialogTitle,
+                titleSmall = rowTitle,
+                bodyLarge = body,
+                bodyMedium = emptyDescription,
+                bodySmall = badge,
+                labelLarge = button,
+                labelMedium = fieldLabel,
+                labelSmall = badge
             )
             return VCodeTypography(
                 codeFontFamily = codeFontFamily,
                 uiFontFamily = uiFontFamily,
-                materialTypography = materialTypography
+                materialTypography = materialTypography,
+                screenTitle = screenTitle,
+                modalTitle = modalTitle,
+                dialogTitle = dialogTitle,
+                sectionHeader = sectionHeader,
+                rowTitle = rowTitle,
+                fieldLabel = fieldLabel,
+                body = body,
+                input = input,
+                description = description,
+                emptyDescription = emptyDescription,
+                button = button,
+                textButton = textButton,
+                badge = badge,
+                code = code,
+                codeSmall = codeSmall,
+                codeBadge = codeBadge
             )
         }
 

@@ -68,7 +68,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_go_to_file"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/VCode.Widget.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
@@ -126,20 +126,21 @@
         app:layout_constraintTop_toBottomOf="@id/layout_toolbar">
 
         <ImageView
-            android:layout_width="@dimen/vcode_empty_state_icon_size"
-            android:layout_height="@dimen/vcode_empty_state_icon_size"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_circle_check"
-            app:tint="?attr/colorOnSurfaceVariant" />
+            app:tint="@color/vcode_text_hint" />
 
         <TextView
             android:id="@+id/tv_empty_diff_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:gravity="center"
             android:text="@string/vcode_no_changes_detected_in_this"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
     </LinearLayout>
 

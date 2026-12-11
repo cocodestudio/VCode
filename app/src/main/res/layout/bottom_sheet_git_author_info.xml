@@ -19,18 +19,18 @@
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
         android:layout_marginEnd="0dp"
         android:text="@string/vcode_git_author_info"
-        android:textAppearance="@style/TextAppearance.Material3.TitleLarge" />
+        android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView
         android:id="@+id/tv_required_for_commits_to_manage_history"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginEnd="0dp"
-        android:paddingStart="0dp"
-        android:paddingEnd="35dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_required_for_commits_to_manage_history"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <androidx.core.widget.NestedScrollView
@@ -49,7 +49,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="12dp"
                 android:layout_marginEnd="0dp"
                 android:labelFor="@id/et_author_name"
                 android:text="@string/vcode_git_author_name_label"
@@ -57,21 +57,16 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
             <EditText
+        style="@style/VCode.Widget.EditText"
                 android:id="@+id/et_author_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
                 android:layout_marginTop="6dp"
-                android:background="?attr/colorSurfaceContainerHigh"
                 android:imeOptions="actionNext"
                 android:importantForAutofill="no"
                 android:inputType="text"
                 android:maxLines="1"
-                android:minHeight="48dp"
-                android:padding="14dp"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant"
                 tools:ignore="VisualLintTextFieldSize" />
 
             <TextView
@@ -79,7 +74,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="12dp"
                 android:layout_marginEnd="0dp"
                 android:layout_marginBottom="6dp"
                 android:labelFor="@id/et_author_email"
@@ -88,19 +83,14 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
             <EditText
+        style="@style/VCode.Widget.EditText"
                 android:id="@+id/et_author_email"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
-                android:background="?attr/colorSurfaceContainerHigh"
                 android:importantForAutofill="no"
                 android:inputType="textEmailAddress"
                 android:maxLines="1"
-                android:minHeight="48dp"
-                android:padding="14dp"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant"
                 tools:ignore="VisualLintTextFieldSize" />
 
             <LinearLayout
@@ -115,12 +105,12 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_clear_credentials"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/VCode.Widget.Button.Outlined"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="24dp"
                     android:text="@string/vcode_btn_clear"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textAppearance="@style/VCode.TextAppearance.TextButton"
                     android:textColor="?attr/colorError"
                     android:visibility="gone"
                     app:strokeColor="?attr/colorError"
@@ -137,7 +127,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="24dp"
                     android:text="@string/vcode_btn_save_and_commit"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textAppearance="@style/VCode.TextAppearance.TextButton"
                     android:textColor="?attr/colorOnPrimary"
                     app:backgroundTint="?attr/colorPrimary"
                     tools:ignore="DuplicateSpeakableTextCheck" />

@@ -98,7 +98,7 @@ public class GitRemoteFragment extends Fragment {
         binding.tvStatusMessage.setTypeface(FontManager.getInstance().getUiMedium(context));
 
         binding.tvEmptyRemoteTitle.setTypeface(FontManager.getInstance().getUiSemiBold(context));
-        binding.tvEmptyRemoteDesc.setTypeface(FontManager.getInstance().getUiMedium(context));
+        binding.tvEmptyRemoteDesc.setTypeface(FontManager.getInstance().getUiFont(context));
         binding.btnLinkAccount.setTypeface(FontManager.getInstance().getUiSemiBold(context));
         binding.btnCreateOnGithub.setTypeface(FontManager.getInstance().getUiSemiBold(context));
 

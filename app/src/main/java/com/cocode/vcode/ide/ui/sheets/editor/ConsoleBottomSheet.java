@@ -52,7 +52,7 @@ public class ConsoleBottomSheet extends BaseBottomSheetDialogFragment {
 
         FontManager fm = FontManager.getInstance();
         binding.tvTitle.setTypeface(fm.getUiSemiBold(requireContext()));
-        binding.tvEmptyTitle.setTypeface(fm.getUiMedium(requireContext()));
+        binding.tvEmptyTitle.setTypeface(fm.getUiSemiBold(requireContext()));
         binding.tvEmptySubtitle.setTypeface(fm.getUiFont(requireContext()));
 
         LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
@@ -69,11 +69,11 @@ public class ConsoleBottomSheet extends BaseBottomSheetDialogFragment {
 
     private void setupFilterTabs() {
         FontManager fm = FontManager.getInstance();
-        binding.btnFilterAll.setTypeface(fm.getUiMedium(requireContext()));
-        binding.btnFilterLog.setTypeface(fm.getUiMedium(requireContext()));
-        binding.btnFilterInfo.setTypeface(fm.getUiMedium(requireContext()));
-        binding.btnFilterWarn.setTypeface(fm.getUiMedium(requireContext()));
-        binding.btnFilterError.setTypeface(fm.getUiMedium(requireContext()));
+        binding.btnFilterAll.setTypeface(fm.getUiSemiBold(requireContext()));
+        binding.btnFilterLog.setTypeface(fm.getUiSemiBold(requireContext()));
+        binding.btnFilterInfo.setTypeface(fm.getUiSemiBold(requireContext()));
+        binding.btnFilterWarn.setTypeface(fm.getUiSemiBold(requireContext()));
+        binding.btnFilterError.setTypeface(fm.getUiSemiBold(requireContext()));
 
         binding.btnFilterAll.setOnClickListener(v -> setFilterLevel(null));
         binding.btnFilterLog.setOnClickListener(v -> setFilterLevel(ConsoleLogEntry.Level.LOG));

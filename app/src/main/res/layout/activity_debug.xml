@@ -55,7 +55,8 @@
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
                 <HorizontalScrollView
                     android:layout_width="match_parent"
@@ -87,7 +88,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_copy_error"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/VCode.Widget.Button.Outlined"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
@@ -97,7 +98,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_share_error"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/VCode.Widget.Button.Outlined"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="4dp"

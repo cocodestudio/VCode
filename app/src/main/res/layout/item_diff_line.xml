@@ -11,11 +11,10 @@
         android:id="@+id/tv_line_content"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="monospace"
         android:gravity="start|center_vertical"
         android:paddingStart="12dp"
         android:paddingEnd="16dp"
         android:textColor="@color/vcode_text_secondary"
-        android:textSize="12sp"
+        android:textAppearance="@style/VCode.TextAppearance.Code.Small"
         tools:text="+ import java.util.List;" />
 </LinearLayout>

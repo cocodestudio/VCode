@@ -17,17 +17,17 @@ import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.databinding.BottomSheetKeyboardShortcutsBinding;
 import com.cocode.vcode.ide.ui.settings.KeyboardSettingsAdapter;
+import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
 import java.util.List;
 
 /**
  * Fast, searchable bottom sheet for discovering and referencing keyboard shortcuts during coding.
  */
-public class KeyboardShortcutsBottomSheet extends BottomSheetDialogFragment {
+public class KeyboardShortcutsBottomSheet extends BaseBottomSheetDialogFragment {
 
     private static final String TAG = "KeyboardShortcutsBottomSheet";
     private BottomSheetKeyboardShortcutsBinding binding;
@@ -73,7 +73,7 @@ public class KeyboardShortcutsBottomSheet extends BottomSheetDialogFragment {
         FontManager fm = FontManager.getInstance();
         binding.tvTitle.setTypeface(fm.getUiSemiBold(requireContext()));
         binding.etSearch.setTypeface(fm.getUiFont(requireContext()));
-        binding.tvEmpty.setTypeface(fm.getUiMedium(requireContext()));
+        binding.tvEmpty.setTypeface(fm.getUiSemiBold(requireContext()));
     }
 
     private void setupRecyclerView() {

@@ -36,11 +36,11 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsInfoTipCard
 import com.cocode.vcode.ide.ui.settings.components.SettingsNavigationRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
+import com.cocode.vcode.ide.ui.settings.components.VCodeAlertDialog
 import com.cocode.vcode.ide.ui.settings.components.openExternalUrl
 import com.cocode.vcode.ide.ui.sheets.settings.SettingsOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -51,6 +51,8 @@ class SettingsHomeFragment : Fragment() {
 
     private lateinit var viewModel: SettingsViewModel
     private val settingsState = mutableStateOf(AppSettings())
+    private val importErrorMessageState = mutableStateOf<String?>(null)
+    private val pendingPermissionCallbackState = mutableStateOf<(() -> Unit)?>(null)
 
     private val pickSettingsFileLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -176,6 +178,28 @@ class SettingsHomeFragment : Fragment() {
                             }
                         )
                     }
+                    importErrorMessageState.value?.let { errorMsg ->
+                        VCodeAlertDialog(
+                            title = stringResource(R.string.vcode_settings_import_error_title),
+                            message = errorMsg,
+                            confirmLabel = stringResource(android.R.string.ok),
+                            onConfirm = { importErrorMessageState.value = null },
+                            onDismiss = { importErrorMessageState.value = null }
+                        )
+                    }
+                    pendingPermissionCallbackState.value?.let { retryAction ->
+                        VCodeAlertDialog(
+                            title = stringResource(R.string.vcode_settings_export_permission_title),
+                            message = stringResource(R.string.vcode_settings_export_permission_required),
+                            confirmLabel = stringResource(R.string.vcode_grant_permission),
+                            dismissLabel = stringResource(android.R.string.cancel),
+                            onConfirm = {
+                                pendingPermissionCallbackState.value = null
+                                launchStoragePermissionFlow(retryAction)
+                            },
+                            onDismiss = { pendingPermissionCallbackState.value = null }
+                        )
+                    }
                 }
             }
         }
@@ -235,14 +259,8 @@ class SettingsHomeFragment : Fragment() {
 
     private fun showImportErrorDialog(errorMessage: String?) {
         if (!isAdded) return
-        val message = errorMessage?.takeIf { it.isNotBlank() }
+        importErrorMessageState.value = errorMessage?.takeIf { it.isNotBlank() }
             ?: getString(R.string.vcode_settings_import_error_msg)
-
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.vcode_settings_import_error_title)
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
     }
 
     private fun handleExportSettings() {
@@ -302,26 +320,24 @@ class SettingsHomeFragment : Fragment() {
 
     private fun showStoragePermissionRequiredDialog(onRetryAfterGrant: () -> Unit) {
         if (!isAdded) return
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.vcode_settings_export_permission_title)
-            .setMessage(R.string.vcode_settings_export_permission_required)
-            .setPositiveButton(R.string.vcode_grant_permission) { _, _ ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                            data = Uri.fromParts("package", requireContext().packageName, null)
-                        }
-                        startActivity(intent)
-                    } catch (e: Exception) {
-                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                    }
-                } else {
-                    pendingStorageAction = onRetryAfterGrant
-                    requestStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        pendingPermissionCallbackState.value = onRetryAfterGrant
+    }
+
+    private fun launchStoragePermissionFlow(onRetryAfterGrant: () -> Unit) {
+        if (!isAdded) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.fromParts("package", requireContext().packageName, null)
                 }
+                startActivity(intent)
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        } else {
+            pendingStorageAction = onRetryAfterGrant
+            requestStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
     }
 
     private fun launchEditorWithFile(projectsDir: File, file: File) {

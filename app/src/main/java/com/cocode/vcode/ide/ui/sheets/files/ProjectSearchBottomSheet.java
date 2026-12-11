@@ -136,6 +136,7 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         binding.tvTitle.setTypeface(FontManager.getInstance().getUiSemiBold(requireContext()));
+        binding.tvEmptyState.setTypeface(FontManager.getInstance().getUiFont(requireContext()));
         binding.rvSearchResults.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new SearchAdapter();
         binding.rvSearchResults.setAdapter(adapter);
@@ -153,8 +154,8 @@ public class ProjectSearchBottomSheet extends BaseBottomSheetDialogFragment {
 
             UiUtils.setViewRounded(binding.etSearchQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
             UiUtils.setViewRounded(binding.etReplaceQuery, UiUtils.dpToPx(requireContext(), 10), androidx.core.content.ContextCompat.getColor(requireContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
-            binding.etSearchQuery.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
-            binding.etReplaceQuery.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
+            binding.etSearchQuery.setTypeface(FontManager.getInstance().getUiFont(requireContext()));
+            binding.etReplaceQuery.setTypeface(FontManager.getInstance().getUiFont(requireContext()));
 
             setupToggles();
             setupReplaceAll();

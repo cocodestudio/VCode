@@ -34,7 +34,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cocode.vcode.ide.editor.ui.R
 import com.cocode.vcode.ide.views.DocumentationPopup
 import com.cocode.vcode.ide.views.compose.popup.BouncyPopupSurface
@@ -94,9 +93,7 @@ fun DocumentationPopupContent(
                                 text = headerAnnotated,
                                 modifier = Modifier.weight(1f, fill = false),
                                 color = colors.popupTextPrimary,
-                                fontFamily = typography.codeFontFamily,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp
+                                style = typography.code
                             )
 
                             if (state.signatures.size > 1) {
@@ -143,9 +140,7 @@ fun DocumentationPopupContent(
                                     Text(
                                         text = paramAnnotated,
                                         color = colors.popupTextSecondary,
-                                        fontFamily = typography.uiFontFamily,
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp
+                                        style = typography.description
                                     )
                                 }
 
@@ -176,9 +171,7 @@ fun DocumentationPopupContent(
                                 text = headerAnnotated,
                                 modifier = Modifier.weight(1f, fill = false),
                                 color = colors.popupTextPrimary,
-                                fontFamily = typography.codeFontFamily,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp
+                                style = typography.code
                             )
 
                             if (state.hoverOverloads.size > 1) {
@@ -235,7 +228,7 @@ private fun OverloadCyclePill(
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(40.dp)
                 .semantics { contentDescription = prevDesc }
                 .clickable { onCycleOverload(-1) },
             contentAlignment = Alignment.Center
@@ -251,15 +244,13 @@ private fun OverloadCyclePill(
         Text(
             text = "${activeIndex + 1}/$totalCount",
             color = colors.popupTextSecondary,
-            fontFamily = typography.uiFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
+            style = typography.badge,
             modifier = Modifier.padding(horizontal = 2.dp)
         )
 
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(40.dp)
                 .semantics { contentDescription = nextDesc }
                 .clickable { onCycleOverload(1) },
             contentAlignment = Alignment.Center

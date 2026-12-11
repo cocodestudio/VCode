@@ -33,11 +33,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginEnd="0dp"
-        android:paddingStart="0dp"
-        android:paddingEnd="35dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_create_a_repository_desc"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <androidx.core.widget.NestedScrollView
@@ -56,28 +55,24 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="12dp"
                 android:layout_marginEnd="0dp"
                 android:text="@string/vcode_repository_name_label"
                 android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
             <EditText
+        style="@style/VCode.Widget.EditText"
                 android:id="@+id/et_repo_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
                 android:layout_marginTop="6dp"
-                android:background="?attr/colorSurfaceContainerHigh"
                 android:hint="@string/e_g_my_awesome_project"
                 android:imeOptions="actionNext"
                 android:importantForAutofill="no"
                 android:inputType="text"
-                android:maxLines="1"
-                android:padding="14dp"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant" />
+                android:maxLines="1" />
 
             <TextView
                 android:id="@+id/tv_desc_label"
@@ -91,21 +86,17 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
             <EditText
+        style="@style/VCode.Widget.EditText"
                 android:id="@+id/et_repo_description"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
                 android:layout_marginTop="6dp"
-                android:background="?attr/colorSurfaceContainerHigh"
                 android:hint="@string/e_g_this_is_my_awesome_creation"
                 android:imeOptions="actionDone"
                 android:importantForAutofill="no"
                 android:inputType="text"
-                android:maxLines="1"
-                android:padding="14dp"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant" />
+                android:maxLines="1" />
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
@@ -115,7 +106,8 @@
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:id="@+id/private_repo_btn"
@@ -172,7 +164,7 @@
                 android:layout_marginBottom="24dp"
                 android:paddingHorizontal="24dp"
                 android:text="@string/vcode_publish_btn"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                android:textAppearance="@style/VCode.TextAppearance.TextButton"
                 android:textColor="?attr/colorOnPrimary"
                 app:backgroundTint="?attr/colorPrimary" />
 

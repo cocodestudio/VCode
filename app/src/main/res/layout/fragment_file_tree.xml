@@ -24,18 +24,15 @@
             android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
             android:textColor="?attr/colorOnSurface" />
 
-
-
-
         <ImageView
             android:id="@+id/btn_refresh"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"
             android:importantForAccessibility="no"
-            android:padding="6dp"
+            android:padding="10dp"
             android:src="@drawable/ic_arrows_rotate"
             app:tint="?attr/colorOnSurfaceVariant" />
 
@@ -43,7 +40,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_import_files"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        style="@style/VCode.Widget.Button.Outlined"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="20dp"
@@ -56,7 +53,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_import_folder"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        style="@style/VCode.Widget.Button.Outlined"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="20dp"
@@ -74,12 +71,55 @@
         android:background="?attr/colorOutline" />
 
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rv_file_tree"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:paddingVertical="8dp"
-        android:scrollbars="none" />
+        android:layout_height="match_parent">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rv_file_tree"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingVertical="8dp"
+            android:scrollbars="none" />
+
+        <LinearLayout
+            android:id="@+id/layout_empty_file_tree"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="32dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_folder"
+                app:tint="@color/vcode_text_hint" />
+
+            <TextView
+                android:id="@+id/tv_empty_file_tree_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:text="@string/vcode_empty_folder"
+                android:textColor="@color/vcode_text_primary"
+                android:textAppearance="@style/VCode.TextAppearance.DialogTitle" />
+
+            <TextView
+                android:id="@+id/tv_empty_file_tree_desc"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
+                android:text="@string/vcode_empty_folder_desc"
+                android:textColor="@color/vcode_text_secondary"
+                android:textAppearance="@style/VCode.TextAppearance.EmptyDescription" />
+        </LinearLayout>
+    </FrameLayout>
 
 </LinearLayout>

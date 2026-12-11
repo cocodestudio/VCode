@@ -417,7 +417,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         private TextView createBadgeTextView(Context ctx, String text) {
             TextView tv = new TextView(ctx);
             tv.setText(text.toUpperCase());
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            tv.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Badge);
             tv.setTypeface(FontManager.getInstance().getUiSemiBold(ctx));
 
             int padX = UiUtils.dpToPx(ctx, 8);

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,12 +19,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,16 +35,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.dimensionResource
@@ -49,10 +55,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -109,9 +116,7 @@ fun SettingsScreenScaffold(
                     Text(
                         text = title,
                         color = colors.textPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 20.sp,
+                        style = typography.screenTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -119,8 +124,7 @@ fun SettingsScreenScaffold(
                         Text(
                             text = subtitle,
                             color = colors.textSecondary,
-                            fontFamily = typography.uiFontFamily,
-                            fontSize = 11.sp,
+                            style = typography.badge.copy(fontWeight = FontWeight.Normal),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -175,10 +179,7 @@ fun SettingsSection(
         Text(
             text = title.uppercase(),
             color = colors.textSecondary,
-            fontFamily = typography.uiFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            letterSpacing = 0.8.sp,
+            style = typography.sectionHeader,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
         )
         Surface(
@@ -228,9 +229,10 @@ fun SettingsSection(
             Text(
                 text = footer,
                 color = colors.textSecondary,
-                fontFamily = typography.uiFontFamily,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                style = typography.badge.copy(
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = typography.fieldLabel.lineHeight
+                ),
                 modifier = Modifier.padding(start = 6.dp, top = 6.dp)
             )
         }
@@ -264,37 +266,21 @@ fun SettingsToggleRow(
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp
+                style = typography.rowTitle
             )
             if (!description.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    style = typography.description
                 )
             }
         }
-        Switch(
+        VCodeSwitch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.scale(0.85f),
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onPrimary,
-                checkedTrackColor = colors.accentPrimary,
-                uncheckedThumbColor = colors.textSecondary,
-                uncheckedTrackColor = colors.bgElevated,
-                uncheckedBorderColor = colors.outline,
-                disabledCheckedThumbColor = colors.onPrimary,
-                disabledCheckedTrackColor = colors.accentPrimary.copy(alpha = 0.5f),
-                disabledUncheckedThumbColor = colors.textHint,
-                disabledUncheckedTrackColor = colors.bgElevated
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }
@@ -328,60 +314,57 @@ fun SettingsStepperRow(
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp
+                style = typography.rowTitle
             )
             if (!description.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    style = typography.description
                 )
             }
         }
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(colors.bgElevated)
-                .border(1.dp, colors.divider, RoundedCornerShape(10.dp))
-                .padding(horizontal = 4.dp, vertical = 3.dp),
+                .border(1.dp, colors.divider, RoundedCornerShape(8.dp))
+                .padding(horizontal = 2.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .defaultMinSize(minWidth = 28.dp, minHeight = 28.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(enabled = enabled && canDecrease, onClick = onDecrease)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "-",
                     color = if (enabled && canDecrease) colors.textPrimary else colors.textHint,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
+                    style = typography.description.copy(fontWeight = FontWeight.SemiBold)
                 )
             }
             Text(
                 text = valueLabel,
                 color = colors.textPrimary,
-                fontFamily = typography.codeFontFamily,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                style = typography.codeSmall,
+                modifier = Modifier.padding(horizontal = 6.dp)
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .defaultMinSize(minWidth = 28.dp, minHeight = 28.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(enabled = enabled && canIncrease, onClick = onIncrease)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "+",
                     color = if (enabled && canIncrease) colors.textPrimary else colors.textHint,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
+                    style = typography.description.copy(fontWeight = FontWeight.SemiBold)
                 )
             }
         }
@@ -413,18 +396,14 @@ fun SettingsSelectionRow(
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp
+                style = typography.rowTitle
             )
             if (!description.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    style = typography.description
                 )
             }
         }
@@ -437,9 +416,7 @@ fun SettingsSelectionRow(
             Text(
                 text = valueLabel,
                 color = colors.accentPrimary,
-                fontFamily = typography.codeFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp
+                style = typography.codeBadge
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
@@ -497,18 +474,14 @@ fun SettingsNavigationRow(
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp
+                style = typography.rowTitle
             )
             if (!description.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    style = typography.description
                 )
             }
         }
@@ -522,9 +495,7 @@ fun SettingsNavigationRow(
                 Text(
                     text = badgeText,
                     color = colors.onPrimaryContainer,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp
+                    style = typography.badge
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
@@ -555,33 +526,22 @@ fun SettingsRadioRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .border(
-                    width = if (selected) 6.dp else 2.dp,
-                    color = if (selected) colors.accentPrimary else colors.outlineVariant,
-                    shape = CircleShape
-                )
-        )
+        VCodeRadioButton(selected = selected)
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp
+                style = typography.rowTitle.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                )
             )
             if (!description.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    style = typography.description
                 )
             }
         }
@@ -607,50 +567,24 @@ fun SettingsTextInputRow(
         Text(
             text = title,
             color = colors.textPrimary,
-            fontFamily = typography.uiFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp
+            style = typography.rowTitle
         )
         if (!description.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
                 color = colors.textSecondary,
-                fontFamily = typography.uiFontFamily,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
+                style = typography.description
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.bgElevated)
-                .border(1.dp, colors.divider, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
-                Text(
-                    text = placeholder,
-                    color = colors.textHint,
-                    fontFamily = typography.codeFontFamily,
-                    fontSize = 13.sp
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = colors.textPrimary,
-                    fontFamily = typography.codeFontFamily,
-                    fontSize = 13.sp
-                ),
-                cursorBrush = SolidColor(colors.accentPrimary),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        VCodeTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            monospace = true,
+            containerColor = colors.bgElevated
+        )
     }
 }
 
@@ -664,14 +598,20 @@ fun SettingsSearchBar(
 ) {
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
+    var isFocused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) colors.accentPrimary else colors.outline,
+        animationSpec = tween(durationMillis = 150),
+        label = "searchBarBorder"
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(colors.bgCard)
-            .border(1.dp, colors.divider, RoundedCornerShape(14.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -687,39 +627,43 @@ fun SettingsSearchBar(
                 Text(
                     text = placeholder,
                     color = colors.textHint,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 13.sp
+                    style = typography.input.copy(color = colors.textHint)
                 )
             }
             BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(
-                    color = colors.textPrimary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 13.sp
-                ),
+                textStyle = typography.input.copy(color = colors.textPrimary),
                 cursorBrush = SolidColor(colors.accentPrimary),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { isFocused = it.isFocused }
             )
         }
         if (query.isNotEmpty()) {
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(colors.bgElevated)
                     .clickable(onClick = onClear),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painter = painterResource(id = EditorUiR.drawable.ic_xmark),
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(12.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.bgElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = EditorUiR.drawable.ic_xmark),
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
             }
         }
     }
@@ -740,68 +684,154 @@ fun <T> SettingsChoiceDialog(
     val typography = VCodeTheme.typography
     val horizontalGap = dimensionResource(EditorUiR.dimen.vcode_app_gap_horizontal)
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.bgElevated,
-            border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = 0.dp
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .widthIn(max = dimensionResource(EditorUiR.dimen.dialog_max_width)),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 20.dp)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.bgElevated,
+                border = BorderStroke(1.dp, colors.divider),
+                shadowElevation = 0.dp
             ) {
-                Text(
-                    text = title,
-                    color = colors.textPrimary,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
+                Column(
                     modifier = Modifier
-                        .padding(start = horizontalGap, end = horizontalGap, bottom = 12.dp)
-                )
-                options.forEach { (value, label) ->
-                    val isSelected = value == selected
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = colors.textPrimary,
+                        style = typography.dialogTitle,
+                        modifier = Modifier
+                            .padding(start = horizontalGap, end = horizontalGap, bottom = 12.dp)
+                    )
+                    options.forEach { (value, label) ->
+                        val isSelected = value == selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(value) }
+                                .padding(horizontal = horizontalGap, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) colors.accentPrimary else colors.textPrimary,
+                                style = typography.body.copy(
+                                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_check),
+                                    contentDescription = null,
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(value) }
-                            .padding(horizontal = horizontalGap, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(top = 8.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Text(
-                            text = label,
-                            color = if (isSelected) colors.accentPrimary else colors.textPrimary,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f)
+                        VCodeTextButton(
+                            text = stringResource(EditorUiR.string.vcode_action_cancel),
+                            onClick = onDismiss,
+                            contentColor = colors.textSecondary
                         )
-                        if (isSelected) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_check),
-                                contentDescription = null,
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
                 }
-                Row(
+            }
+        }
+    }
+}
+
+/**
+ * Reusable VCode Compose alert dialog (20dp corners, bgElevated, 1dp divider border, tablet max width).
+ */
+@Composable
+fun VCodeAlertDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissLabel: String? = null,
+    isDestructive: Boolean = false
+) {
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .widthIn(max = dimensionResource(EditorUiR.dimen.dialog_max_width)),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.bgElevated,
+                border = BorderStroke(1.dp, colors.divider),
+                shadowElevation = 0.dp
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.End
+                        .padding(20.dp)
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = stringResource(EditorUiR.string.vcode_action_cancel),
-                            color = colors.textSecondary,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp
-                        )
+                    Text(
+                        text = title,
+                        color = colors.textPrimary,
+                        style = typography.dialogTitle
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        color = colors.textSecondary,
+                        style = typography.emptyDescription
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!dismissLabel.isNullOrBlank()) {
+                            VCodeTextButton(
+                                text = dismissLabel,
+                                onClick = onDismiss,
+                                contentColor = colors.textSecondary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        if (isDestructive) {
+                            VCodeDangerButton(
+                                text = confirmLabel,
+                                onClick = onConfirm,
+                                useTextButtonTypography = true
+                            )
+                        } else {
+                            VCodeTextButton(
+                                text = confirmLabel,
+                                onClick = onConfirm,
+                                contentColor = colors.accentPrimary
+                            )
+                        }
                     }
                 }
             }
@@ -865,25 +895,19 @@ fun SettingsInfoTipCard(
                 Text(
                     text = title,
                     color = colors.textPrimary,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp
+                    style = typography.button
                 )
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    style = typography.description
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = actionLabel,
                         color = colors.accentPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
+                        style = typography.fieldLabel.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
@@ -893,6 +917,70 @@ fun SettingsInfoTipCard(
                         modifier = Modifier.size(14.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Unified empty state (52dp bare icon, 16sp SemiBold title, 13sp description, optional pill CTA).
+ */
+@Composable
+fun VCodeEmptyState(
+    @DrawableRes iconRes: Int,
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    iconTint: Color = VCodeTheme.colors.textHint,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null
+) {
+    val colors = VCodeTheme.colors
+    val typography = VCodeTheme.typography
+    val hasTitle = !title.isNullOrBlank()
+    val hasDescription = !description.isNullOrBlank()
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(52.dp)
+            )
+            if (hasTitle || hasDescription) {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+            if (hasTitle) {
+                Text(
+                    text = title!!,
+                    color = colors.textPrimary,
+                    style = typography.dialogTitle,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (hasTitle && hasDescription) {
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            if (hasDescription) {
+                Text(
+                    text = description!!,
+                    color = colors.textSecondary,
+                    style = typography.emptyDescription,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+                Spacer(modifier = Modifier.height(20.dp))
+                VCodePrimaryButton(
+                    text = actionLabel,
+                    onClick = onActionClick
+                )
             }
         }
     }

@@ -112,9 +112,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         binding.rvFileTree.setAdapter(adapter);
 
         // Apply specialized UI fonts
-        binding.tvFileExplorer.setTypeface(FontManager.getInstance().getUiSemiBold(requireContext()));
-        binding.btnImportFiles.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
-        binding.btnImportFolder.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
+        FontManager fm = FontManager.getInstance();
+        binding.tvFileExplorer.setTypeface(fm.getUiSemiBold(requireContext()));
+        binding.btnImportFiles.setTypeface(fm.getUiMedium(requireContext()));
+        binding.btnImportFolder.setTypeface(fm.getUiMedium(requireContext()));
+        binding.tvEmptyFileTreeTitle.setTypeface(fm.getUiSemiBold(requireContext()));
+        binding.tvEmptyFileTreeDesc.setTypeface(fm.getUiFont(requireContext()));
 
         // Support right-clicking on empty space in file tree to reveal root actions (Paste, Find in Files)
         binding.rvFileTree.setOnGenericMotionListener((v, event) -> {
@@ -205,6 +208,9 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                 adapter.setRootPath(viewModel.getProjectRoot().getAbsolutePath());
                 adapter.setProjectName(viewModel.getProjectName());
                 adapter.setTree(nodes);
+                boolean isEmpty = nodes.isEmpty();
+                binding.layoutEmptyFileTree.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+                binding.rvFileTree.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
             }
         });
 

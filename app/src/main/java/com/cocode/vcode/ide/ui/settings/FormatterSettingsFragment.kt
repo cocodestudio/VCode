@@ -39,7 +39,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
@@ -237,20 +236,31 @@ fun FormatterSettingsScreen(
     ) {
         if (hasProjectRc) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = colors.primaryContainer,
+                border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.25f)),
                 shadowElevation = 0.dp
             ) {
-                Text(
-                    text = stringResource(R.string.vcode_formatter_project_rc_banner),
-                    color = colors.onPrimaryContainer,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = EditorUiR.drawable.ic_info),
+                        contentDescription = null,
+                        tint = colors.accentPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.vcode_formatter_project_rc_banner),
+                        color = colors.onPrimaryContainer,
+                        style = typography.fieldLabel,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -270,9 +280,7 @@ fun FormatterSettingsScreen(
                     Text(
                         text = stringResource(R.string.vcode_formatter_live_preview),
                         color = colors.textPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                        style = typography.rowTitle.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Row(
                         modifier = Modifier
@@ -293,9 +301,7 @@ fun FormatterSettingsScreen(
                                 Text(
                                     text = lang.label,
                                     color = if (selected) colors.onPrimary else colors.textSecondary,
-                                    fontFamily = typography.uiFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
+                                    style = typography.badge
                                 )
                             }
                         }
@@ -313,9 +319,7 @@ fun FormatterSettingsScreen(
                     Text(
                         text = previewOutput.trimEnd(),
                         color = colors.textPrimary,
-                        fontFamily = typography.codeFontFamily,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
+                        style = typography.codeSmall.copy(lineHeight = typography.code.lineHeight)
                     )
                 }
             }

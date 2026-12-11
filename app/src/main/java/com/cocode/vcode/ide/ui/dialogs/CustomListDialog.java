@@ -31,7 +31,7 @@ public class CustomListDialog {
 
         binding.tvDialogTitle.setText(title);
         binding.tvDialogTitle.setTypeface(FontManager.getInstance().getUiSemiBold(context));
-        binding.btnCancel.setTypeface(FontManager.getInstance().getUiMedium(context));
+        binding.btnCancel.setTypeface(FontManager.getInstance().getUiSemiBold(context));
 
         binding.btnCancel.setOnClickListener(v -> dialog.dismiss());
 

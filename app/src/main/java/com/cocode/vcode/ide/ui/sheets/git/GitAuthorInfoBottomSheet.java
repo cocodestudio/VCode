@@ -135,8 +135,8 @@ public class GitAuthorInfoBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvRequiredForCommitsToManageHistory.setTypeface(fm.getUiMedium(ctx));
         binding.tvAuthorNameLabel.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvAuthorEmailLabel.setTypeface(fm.getUiMedium(ctx));
-        binding.etAuthorEmail.setTypeface(fm.getUiSemiBold(ctx));
-        binding.etAuthorName.setTypeface(fm.getUiMedium(ctx));
+        binding.etAuthorEmail.setTypeface(fm.getUiFont(ctx));
+        binding.etAuthorName.setTypeface(fm.getUiFont(ctx));
         binding.btnSaveAndCommit.setTypeface(fm.getUiSemiBold(ctx));
         binding.btnClearCredentials.setTypeface(fm.getUiSemiBold(ctx));
     }

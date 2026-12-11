@@ -27,19 +27,18 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_delete_project"
-        android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-        android:textColor="?attr/colorError"
-        android:textSize="18sp" />
+        android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+        android:textColor="?attr/colorError" />
 
     <TextView
         android:id="@+id/tv_desc"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_action_cannot_be_undone"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <com.google.android.material.button.MaterialButton
@@ -48,12 +47,12 @@
         android:layout_height="wrap_content"
         android:layout_gravity="end"
         android:layout_marginStart="0dp"
-        android:layout_marginTop="40dp"
+        android:layout_marginTop="12dp"
         android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:layout_marginBottom="20dp"
         android:paddingHorizontal="24dp"
         android:text="@string/vcode_action_delete"
-        android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+        android:textAppearance="@style/VCode.TextAppearance.TextButton"
         android:textColor="?attr/colorOnError"
         app:backgroundTint="?attr/colorError" />
 </LinearLayout>

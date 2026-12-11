@@ -107,9 +107,9 @@ public class GitFetchReviewBottomSheet extends BaseBottomSheetDialogFragment
         binding.btnTabCommits.setTypeface(fm.getUiSemiBold(context));
         binding.btnTabFiles.setTypeface(fm.getUiSemiBold(context));
         binding.tvEmptyCommitsTitle.setTypeface(fm.getUiSemiBold(context));
-        binding.tvEmptyCommitsDesc.setTypeface(fm.getUiMedium(context));
+        binding.tvEmptyCommitsDesc.setTypeface(fm.getUiFont(context));
         binding.tvEmptyFilesTitle.setTypeface(fm.getUiSemiBold(context));
-        binding.tvEmptyFilesDesc.setTypeface(fm.getUiMedium(context));
+        binding.tvEmptyFilesDesc.setTypeface(fm.getUiFont(context));
         binding.btnCloseReview.setTypeface(fm.getUiSemiBold(context));
         binding.btnPullAndMerge.setTypeface(fm.getUiSemiBold(context));
     }

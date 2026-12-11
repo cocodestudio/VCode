@@ -20,12 +20,9 @@
             android:id="@+id/tv_level_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-bold"
             android:paddingHorizontal="6dp"
             android:paddingVertical="2dp"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
             android:textColor="@color/vcode_accent_primary"
-            android:textSize="10sp"
             tools:text="LOG" />
 
         <TextView
@@ -33,9 +30,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
             android:textColor="@color/vcode_text_hint"
-            android:textSize="11sp"
             tools:text="14:32:05" />
 
         <TextView
@@ -47,9 +42,7 @@
             android:ellipsize="middle"
             android:gravity="end"
             android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
             android:textColor="@color/vcode_text_hint"
-            android:textSize="11sp"
             tools:text="index.js:42" />
     </LinearLayout>
 
@@ -58,10 +51,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:fontFamily="monospace"
         android:lineSpacingExtra="2dp"
-        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="@color/vcode_text_primary"
-        android:textSize="12sp"
         tools:text="Uncaught TypeError: Cannot read properties of undefined" />
 </LinearLayout>

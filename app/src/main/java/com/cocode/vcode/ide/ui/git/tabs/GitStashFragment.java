@@ -56,7 +56,7 @@ public class GitStashFragment extends Fragment implements StashAdapter.StashList
         binding.tvStashSubtitle.setTypeface(fm.getUiMedium(context));
         binding.btnCreateStash.setTypeface(fm.getUiSemiBold(context));
         binding.tvEmptyStashTitle.setTypeface(fm.getUiSemiBold(context));
-        binding.tvEmptyStashDesc.setTypeface(fm.getUiMedium(context));
+        binding.tvEmptyStashDesc.setTypeface(fm.getUiFont(context));
     }
 
     private void setupListeners() {

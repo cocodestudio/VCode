@@ -13,8 +13,8 @@
     app:cardMaxElevation="0dp"
     app:cardPreventCornerOverlap="false"
     app:cardUseCompatPadding="false"
-    app:strokeColor="@color/vcode_outline_variant"
-    app:strokeWidth="0.6dp">
+    app:strokeColor="@color/vcode_outline"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="wrap_content"
@@ -41,7 +41,7 @@
             android:singleLine="true"
             android:text="@string/vcode_indexing_in_progress"
             android:textColor="@color/vcode_text_primary"
-            android:textSize="12sp"
+            android:textAppearance="@style/VCode.TextAppearance.FieldLabel"
             android:textStyle="bold" />
 
         <TextView
@@ -51,7 +51,7 @@
             android:layout_marginStart="8dp"
             android:singleLine="true"
             android:textColor="@color/vcode_accent_primary"
-            android:textSize="12sp"
+            android:textAppearance="@style/VCode.TextAppearance.FieldLabel"
             android:textStyle="bold"
             tools:text="0%" />
 

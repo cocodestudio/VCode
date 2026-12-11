@@ -26,7 +26,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
 private val CODE_CARD_SHAPE = RoundedCornerShape(6.dp)
@@ -78,9 +77,7 @@ fun DocMarkdownContent(
                         Text(
                             text = highlighted,
                             color = colors.popupTextPrimary,
-                            fontFamily = typography.codeFontFamily,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
+                            style = typography.codeSmall
                         )
                     }
                 }
@@ -97,10 +94,7 @@ fun DocMarkdownContent(
                     Text(
                         text = annotated,
                         color = colors.popupTextPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp
+                        style = typography.fieldLabel.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
 
@@ -172,9 +166,7 @@ fun DocMarkdownContent(
                     Text(
                         text = annotated,
                         color = colors.popupTextSecondary,
-                        fontFamily = typography.uiFontFamily,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
+                        style = typography.description
                     )
                 }
 
@@ -194,18 +186,13 @@ fun DocMarkdownContent(
                         Text(
                             text = "•",
                             color = colors.accentPrimary,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
+                            style = typography.description.copy(fontWeight = FontWeight.Bold)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = annotated,
                             color = colors.popupTextPrimary,
-                            fontFamily = typography.uiFontFamily,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
+                            style = typography.description
                         )
                     }
                 }
@@ -222,9 +209,7 @@ fun DocMarkdownContent(
                     Text(
                         text = annotated,
                         color = colors.popupTextPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
+                        style = typography.description
                     )
                 }
             }

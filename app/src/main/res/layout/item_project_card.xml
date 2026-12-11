@@ -43,7 +43,8 @@
         app:cardBackgroundColor="?attr/colorSurfaceContainer"
         app:cardCornerRadius="@dimen/vcode_card_corner_radius"
         app:cardElevation="0dp"
-        app:strokeWidth="0dp">
+        app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"

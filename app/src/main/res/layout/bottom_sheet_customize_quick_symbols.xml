@@ -69,7 +69,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="10dp"
+                app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/vcode_outline"
                 app:strokeWidth="1dp">
@@ -128,23 +128,17 @@
                 android:orientation="horizontal">
 
                 <EditText
+        style="@style/VCode.Widget.EditText"
                     android:id="@+id/et_custom_symbol"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="?attr/colorSurfaceContainerHigh"
                     android:hint="@string/vcode_customize_symbols_add_hint"
                     android:imeOptions="actionDone"
                     android:importantForAutofill="no"
                     android:inputType="text"
                     android:maxLines="1"
-                    android:minHeight="44dp"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="10dp"
                     android:singleLine="true"
-                    android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
                     tools:ignore="VisualLintTextFieldSize" />
 
                 <com.google.android.material.button.MaterialButton
@@ -155,7 +149,7 @@
                     android:minHeight="44dp"
                     android:paddingHorizontal="16dp"
                     android:text="@string/vcode_customize_symbols_add_button"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textAppearance="@style/VCode.TextAppearance.TextButton"
                     android:textColor="@color/vcode_on_primary"
                     app:backgroundTint="?attr/colorPrimary"
                     app:icon="@drawable/ic_plus"
@@ -197,13 +191,13 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_reset_defaults"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/VCode.Widget.Button.Outlined"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
             android:minHeight="48dp"
             android:text="@string/vcode_customize_symbols_reset_defaults"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             android:textColor="?attr/colorPrimary"
             app:icon="@drawable/ic_rotate_left"
             app:iconGravity="textStart"
@@ -219,7 +213,7 @@
             android:layout_weight="1"
             android:minHeight="48dp"
             android:text="@string/vcode_action_save"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             android:textColor="@color/vcode_on_primary"
             app:backgroundTint="?attr/colorPrimary" />
 

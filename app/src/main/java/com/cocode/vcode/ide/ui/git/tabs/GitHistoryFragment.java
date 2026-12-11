@@ -133,7 +133,7 @@ public class GitHistoryFragment extends Fragment implements CommitHistoryAdapter
         Context context = requireContext();
         binding.etSearchHistory.setTypeface(FontManager.getInstance().getUiMedium(context));
         binding.tvEmptyHistoryTitle.setTypeface(FontManager.getInstance().getUiSemiBold(context));
-        binding.tvEmptyHistoryDesc.setTypeface(FontManager.getInstance().getUiMedium(context));
+        binding.tvEmptyHistoryDesc.setTypeface(FontManager.getInstance().getUiFont(context));
     }
 
     /**

@@ -65,7 +65,7 @@ public class ExtractTagsBottomSheet extends BaseBottomSheetDialogFragment {
 
         binding.tvRenameProject.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvProjectNameLabel.setTypeface(fm.getUiMedium(ctx));
-        binding.etProjectName.setTypeface(fm.getUiMedium(ctx));
+        binding.etProjectName.setTypeface(fm.getUiFont(ctx));
         binding.btnRenameProject.setTypeface(fm.getUiSemiBold(ctx));
 
         UiUtils.setViewRounded(binding.etProjectName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));

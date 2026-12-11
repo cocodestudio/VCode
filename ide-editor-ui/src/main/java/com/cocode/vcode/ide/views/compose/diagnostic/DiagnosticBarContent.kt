@@ -45,7 +45,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cocode.vcode.ide.editor.ui.R
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
@@ -132,8 +131,7 @@ fun DiagnosticBarContent(
                             Text(
                                 text = stringResource(R.string.vcode_analyzing),
                                 color = colors.popupTextPrimary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = VCodeTheme.typography.badge,
                                 maxLines = 1
                             )
                         }
@@ -241,8 +239,7 @@ private fun DiagnosticCounterBadge(
             Text(
                 text = value.toString(),
                 color = tint,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = VCodeTheme.typography.badge.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1
             )
         }

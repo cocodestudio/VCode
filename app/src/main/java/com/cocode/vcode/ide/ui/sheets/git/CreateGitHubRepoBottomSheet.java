@@ -62,8 +62,8 @@ public class CreateGitHubRepoBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvPrivateRepoDesc.setTypeface(fm.getUiFont(context));
         binding.btnPublish.setTypeface(fm.getUiSemiBold(context));
 
-        binding.etRepoName.setTypeface(fm.getUiMedium(context));
-        binding.etRepoDescription.setTypeface(fm.getUiMedium(context));
+        binding.etRepoName.setTypeface(fm.getUiFont(context));
+        binding.etRepoDescription.setTypeface(fm.getUiFont(context));
 
         if (projectName != null && !projectName.isEmpty()) {
             binding.etRepoName.setText(projectName);

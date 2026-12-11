@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -259,6 +260,24 @@ public class FileTemplateManager {
     }
 
     /**
+     * Returns another template already bound to the given extension, excluding {@code excludeId}
+     * when editing an existing template.
+     */
+    @Nullable
+    public FileTemplate findExtensionConflict(@Nullable String extension, @Nullable String excludeId) {
+        String normalized = FileTemplate.normalizeExtension(extension);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        for (FileTemplate t : templates) {
+            if (t.getExtension().equals(normalized) && !t.getId().equals(excludeId)) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Adds or updates a template, binding it to its extension and persisting.
      * Returns false if the template extension is binary.
      */
@@ -275,9 +294,10 @@ public class FileTemplateManager {
             }
         }
 
+        FileTemplate oldTemplate = null;
         if (existingIndex >= 0) {
-            FileTemplate old = templates.get(existingIndex);
-            extensionMap.remove(old.getExtension());
+            oldTemplate = templates.get(existingIndex);
+            extensionMap.remove(oldTemplate.getExtension());
             templates.set(existingIndex, template);
         } else {
             templates.add(template);
@@ -285,12 +305,15 @@ public class FileTemplateManager {
 
         extensionMap.put(template.getExtension(), template);
         saveToFile();
+        if (oldTemplate != null && !oldTemplate.getExtension().equals(template.getExtension())) {
+            deleteDiskMirrorFile(oldTemplate);
+        }
         notifyListeners();
         return true;
     }
 
     /**
-     * Deletes a template by ID.
+     * Deletes a template by ID and removes its mirrored file from disk if present.
      */
     public synchronized boolean deleteTemplate(@NonNull String id) {
         FileTemplate target = null;
@@ -307,10 +330,23 @@ public class FileTemplateManager {
             templates.remove(targetIndex);
             extensionMap.remove(target.getExtension());
             saveToFile();
+            deleteDiskMirrorFile(target);
             notifyListeners();
             return true;
         }
         return false;
+    }
+
+    private void deleteDiskMirrorFile(@NonNull FileTemplate template) {
+        try {
+            File dir = getTemplatesDirectory();
+            File diskFile = new File(dir, template.getDiskFileName());
+            if (diskFile.exists()) {
+                diskFile.delete();
+            }
+        } catch (Exception ignored) {
+            // StoragePaths or the external templates directory may be unavailable in pure-JVM tests.
+        }
     }
 
     /**
@@ -573,12 +609,9 @@ public class FileTemplateManager {
      * Checks if a given extension belongs to a binary asset or non-text file type.
      */
     public static boolean isBinaryExtension(@Nullable String extension) {
-        if (extension == null || extension.trim().isEmpty()) {
+        String cleanExt = FileTemplate.normalizeExtension(extension);
+        if (cleanExt.isEmpty()) {
             return false;
-        }
-        String cleanExt = extension.trim().toLowerCase();
-        if (cleanExt.startsWith(".")) {
-            cleanExt = cleanExt.substring(1);
         }
         FileType type = FileType.fromExtension(cleanExt);
         return type.isBinaryAsset() || BINARY_EXTENSIONS.contains(cleanExt);

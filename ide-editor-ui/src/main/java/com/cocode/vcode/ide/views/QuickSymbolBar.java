@@ -73,9 +73,11 @@ public class QuickSymbolBar extends LinearLayout {
             TextView keyView = new TextView(context);
             keyView.setText(sym);
             keyView.setGravity(Gravity.CENTER);
-            keyView.setTextColor(textColor);
             boolean isTextLabel = sym.equals("Tab");
-            keyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTextLabel ? 11 : 13);
+            keyView.setTextAppearance(isTextLabel
+                    ? R.style.VCode_TextAppearance_Badge
+                    : R.style.VCode_TextAppearance_Code);
+            keyView.setTextColor(textColor);
             keyView.setTypeface(isTextLabel ? fm.getUiMedium(context) : fm.getCodeFont(context));
             keyView.setBackgroundResource(R.drawable.vcode_bg_symbol_key_interactive);
             keyView.setClickable(true);
@@ -122,8 +124,8 @@ public class QuickSymbolBar extends LinearLayout {
         TextView chipView = new TextView(context);
         chipView.setText(label);
         chipView.setGravity(Gravity.CENTER);
+        chipView.setTextAppearance(R.style.VCode_TextAppearance_Badge);
         chipView.setTextColor(textColor);
-        chipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         chipView.setTypeface(fm.getUiMedium(context));
         chipView.setBackgroundResource(R.drawable.vcode_bg_symbol_key_interactive);
         chipView.setClickable(true);

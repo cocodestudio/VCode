@@ -32,11 +32,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cocode.vcode.ide.views.compose.popup.BouncyPopupSurface
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
-private val MENU_CORNER_RADIUS = 12.dp
+private val MENU_CORNER_RADIUS = 10.dp
 private val ROW_HORIZONTAL_PADDING = 14.dp
 private val ROW_VERTICAL_PADDING = 11.dp
 private val ICON_SIZE = 18.dp
@@ -139,9 +138,7 @@ private fun ActionMenuRow(
         Text(
             text = item.title,
             color = textColor,
-            fontFamily = VCodeTheme.typography.uiFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
+            style = VCodeTheme.typography.emptyDescription.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -177,9 +174,7 @@ private fun ToggleMenuRow(
             text = item.title,
             modifier = Modifier.weight(1f),
             color = textColor,
-            fontFamily = VCodeTheme.typography.uiFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
+            style = VCodeTheme.typography.emptyDescription.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

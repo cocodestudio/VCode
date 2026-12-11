@@ -29,7 +29,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginVertical="16dp"
                 app:cardBackgroundColor="@color/vcode_bg_card"
-                app:cardCornerRadius="14dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/vcode_divider"
                 app:strokeWidth="1dp">
@@ -85,23 +85,20 @@
 
                         <ImageView
                             android:id="@+id/btn_discard_all"
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:importantForAccessibility="no"
-                            android:padding="6dp"
+                            android:padding="10dp"
                             android:src="@drawable/ic_trash"
                             app:tint="@color/vcode_accent_error" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btn_stage_all"
-                            style="@style/Widget.Material3.Button.TextButton"
+                            style="@style/VCode.Widget.Button.Text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:letterSpacing="0.05"
                             android:text="@string/vcode_btn_stage_all"
-                            android:textAllCaps="true"
-                            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                             android:textColor="@color/vcode_accent_primary"
                             app:rippleColor="?attr/colorControlHighlight" />
                     </LinearLayout>
@@ -121,7 +118,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
                 app:cardBackgroundColor="@color/vcode_bg_card"
-                app:cardCornerRadius="14dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/vcode_divider"
                 app:strokeWidth="1dp">
@@ -177,13 +174,10 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btn_unstage_all"
-                            style="@style/Widget.Material3.Button.TextButton"
+                            style="@style/VCode.Widget.Button.Text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:letterSpacing="0.05"
                             android:text="@string/vcode_btn_unstage_all"
-                            android:textAllCaps="true"
-                            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                             android:textColor="@color/vcode_accent_primary"
                             app:rippleColor="?attr/colorControlHighlight" />
                     </LinearLayout>
@@ -199,6 +193,48 @@
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <LinearLayout
+        android:id="@+id/layout_empty_changes"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="32dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/card_commit_section"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <ImageView
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_circle_check"
+            app:tint="@color/vcode_text_hint" />
+
+        <TextView
+            android:id="@+id/tv_empty_changes_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="@string/vcode_working_tree_clean"
+            android:textColor="@color/vcode_text_primary"
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle" />
+
+        <TextView
+            android:id="@+id/tv_empty_changes_desc"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:lineSpacingMultiplier="1.2"
+            android:text="@string/vcode_working_tree_clean_desc"
+            android:textColor="@color/vcode_text_secondary"
+            android:textAppearance="@style/VCode.TextAppearance.EmptyDescription" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/card_commit_section"
@@ -240,9 +276,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/vcode_amend_last_commit"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                app:useMaterialThemeColors="true" />
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <TextView
                 android:id="@+id/tv_char_counter"

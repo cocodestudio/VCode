@@ -77,7 +77,7 @@ public class ProblemsBottomSheet extends BaseBottomSheetDialogFragment {
 
         FontManager fm = FontManager.getInstance();
         binding.tvTitle.setTypeface(fm.getUiSemiBold(requireContext()));
-        binding.tvEmptyTitle.setTypeface(fm.getUiMedium(requireContext()));
+        binding.tvEmptyTitle.setTypeface(fm.getUiSemiBold(requireContext()));
         binding.tvEmptySubtitle.setTypeface(fm.getUiFont(requireContext()));
 
         binding.rvProblems.setLayoutManager(new LinearLayoutManager(requireContext()));

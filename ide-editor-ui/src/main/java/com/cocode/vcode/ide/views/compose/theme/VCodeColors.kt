@@ -27,6 +27,7 @@ data class VCodeColors(
     val accentSuccess: Color,
     val accentWarning: Color,
     val accentError: Color,
+    val onError: Color,
     val accentJson: Color,
     val selectionHighlight: Color,
     val popupBackground: Color,
@@ -61,7 +62,7 @@ val LightVCodeColors = VCodeColors(
     outlineVariant = Color(0xFFC1C4D0),
     textPrimary = Color(0xFF0D0F1A),
     textSecondary = Color(0xFF5A6080),
-    textHint = Color(0xFF9BA3C0),
+    textHint = Color(0xFF6E7696),
     accentPrimary = Color(0xFF296CE5),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD6E4FF),
@@ -70,10 +71,11 @@ val LightVCodeColors = VCodeColors(
     accentSuccess = Color(0xFF00834C),
     accentWarning = Color(0xFFA26400),
     accentError = Color(0xFFD43534),
+    onError = Color(0xFFFFFFFF),
     accentJson = Color(0xFF8F6D00),
     selectionHighlight = Color(0x4D2B6EE8),
     popupBackground = Color(0xFFFFFFFF),
-    popupBorder = Color(0xFFDCE1EC),
+    popupBorder = Color(0xFFDDE0EC),
     popupTextPrimary = Color(0xFF0D0F1A),
     popupTextSecondary = Color(0xFF474D66),
     popupSelectionBackground = Color(0xFFEEF1F7),
@@ -88,7 +90,7 @@ val LightVCodeColors = VCodeColors(
     syntaxNumber = Color(0xFFB84A00),
     syntaxOperator = Color(0xFF0B7285),
     syntaxPunctuation = Color(0xFF474D66),
-    syntaxComment = Color(0xFF5A6080)
+    syntaxComment = Color(0xFF565F89)
 )
 
 val DarkVCodeColors = VCodeColors(
@@ -104,7 +106,7 @@ val DarkVCodeColors = VCodeColors(
     outlineVariant = Color(0xFF3A3F5C),
     textPrimary = Color(0xFFE8EAF2),
     textSecondary = Color(0xFF868EAC),
-    textHint = Color(0xFF3E4560),
+    textHint = Color(0xFF6E779A),
     accentPrimary = Color(0xFF5494FD),
     onPrimary = Color(0xFF00327A),
     primaryContainer = Color(0xFF004799),
@@ -113,10 +115,11 @@ val DarkVCodeColors = VCodeColors(
     accentSuccess = Color(0xFF3DD68C),
     accentWarning = Color(0xFFF5A623),
     accentError = Color(0xFFF86461),
+    onError = Color(0xFF2B0505),
     accentJson = Color(0xFFE5C07B),
     selectionHighlight = Color(0x4D4F8EF7),
     popupBackground = Color(0xFF1E2333),
-    popupBorder = Color(0xFF353C54),
+    popupBorder = Color(0xFF3A3F5C),
     popupTextPrimary = Color(0xFFF1F3FA),
     popupTextSecondary = Color(0xFFA3ACC9),
     popupSelectionBackground = Color(0xFF2B3248),
@@ -130,8 +133,8 @@ val DarkVCodeColors = VCodeColors(
     syntaxString = Color(0xFF9ECE6A),
     syntaxNumber = Color(0xFFFF9E64),
     syntaxOperator = Color(0xFF89DCEB),
-    syntaxPunctuation = Color(0xFF929BB9),
-    syntaxComment = Color(0xFF8D95B3)
+    syntaxPunctuation = Color(0xFF7B82A0),
+    syntaxComment = Color(0xFF767FAC)
 )
 
 val LocalVCodeColors = staticCompositionLocalOf { LightVCodeColors }

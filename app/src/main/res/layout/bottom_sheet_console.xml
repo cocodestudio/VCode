@@ -17,7 +17,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="20dp"
-        android:paddingBottom="8dp">
+        android:paddingBottom="12dp">
 
         <ImageView
             android:layout_width="20dp"
@@ -86,7 +86,7 @@
             android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="@string/vcode_filter_all"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             app:cornerRadius="999dp"
             app:elevation="0dp" />
 
@@ -106,7 +106,7 @@
             android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="@string/vcode_filter_log"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             app:cornerRadius="999dp"
             app:elevation="0dp" />
 
@@ -126,7 +126,7 @@
             android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="@string/vcode_filter_info"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             app:cornerRadius="999dp"
             app:elevation="0dp" />
 
@@ -146,7 +146,7 @@
             android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="@string/vcode_filter_warn"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             app:cornerRadius="999dp"
             app:elevation="0dp" />
 
@@ -166,7 +166,7 @@
             android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="@string/vcode_filter_error"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             app:cornerRadius="999dp"
             app:elevation="0dp" />
     </LinearLayout>
@@ -191,29 +191,30 @@
         android:visibility="gone">
 
         <ImageView
-            android:layout_width="@dimen/vcode_empty_state_icon_size"
-            android:layout_height="@dimen/vcode_empty_state_icon_size"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_terminal"
-            app:tint="?attr/colorOutlineVariant" />
+            app:tint="@color/vcode_text_hint" />
 
         <TextView
             android:id="@+id/tv_empty_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
             android:text="@string/vcode_console_empty"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_empty_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:text="@string/vcode_console_empty_desc"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+            android:textColor="@color/vcode_text_secondary" />
     </LinearLayout>
 </LinearLayout>

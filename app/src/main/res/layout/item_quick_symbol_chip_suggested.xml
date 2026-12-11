@@ -4,7 +4,7 @@
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:textColor="@color/vcode_text_primary"
-    android:textSize="13sp"
+    android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
     app:chipBackgroundColor="@color/vcode_bg_elevated"
     app:chipCornerRadius="999dp"
     app:chipIcon="@drawable/ic_plus"

@@ -87,7 +87,7 @@ public class NewFolderBottomSheet extends BaseBottomSheetDialogFragment {
         FontManager fm = FontManager.getInstance();
         binding.tvCreateProject.setTypeface(fm.getUiSemiBold(context));
         binding.tvFolderNameLabel.setTypeface(fm.getUiMedium(context));
-        binding.etFolderName.setTypeface(fm.getUiMedium(context));
+        binding.etFolderName.setTypeface(fm.getUiFont(context));
         binding.btnCreateProject.setTypeface(fm.getUiSemiBold(context));
     }
 

@@ -68,8 +68,8 @@ public class ImportDestinationDialog extends DialogFragment {
         binding.rvDestinationFolders.setAdapter(destAdapter);
         destAdapter.setTree(projectRoot, projectName, fileTree);
 
-        binding.btnCancel.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
-        binding.btnConfirm.setTypeface(FontManager.getInstance().getUiMedium(requireContext()));
+        binding.btnCancel.setTypeface(FontManager.getInstance().getUiSemiBold(requireContext()));
+        binding.btnConfirm.setTypeface(FontManager.getInstance().getUiSemiBold(requireContext()));
 
         binding.btnCancel.setOnClickListener(v -> dismiss());
         binding.btnConfirm.setOnClickListener(v -> {

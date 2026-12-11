@@ -17,8 +17,7 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/vcode_app_gap_horizontal"
-        android:paddingBottom="4dp">
+        android:paddingHorizontal="@dimen/vcode_app_gap_horizontal">
 
         <ImageView
             android:layout_width="24dp"
@@ -45,10 +44,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:lineSpacingMultiplier="1.3"
         android:text="@string/vcode_merge_conflict_desc"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <!-- Conflicting files label -->
@@ -56,7 +55,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="12dp"
         android:layout_marginBottom="6dp"
         android:text="@string/vcode_conflicting_files"
         android:textAllCaps="true"
@@ -92,7 +91,8 @@
         app:cardBackgroundColor="?attr/colorSurfaceContainer"
         app:cardCornerRadius="12dp"
         app:cardElevation="0dp"
-        app:strokeWidth="0dp">
+        app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
         <LinearLayout
             android:layout_width="match_parent"

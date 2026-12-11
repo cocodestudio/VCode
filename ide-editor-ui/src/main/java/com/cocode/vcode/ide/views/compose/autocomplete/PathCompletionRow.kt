@@ -27,7 +27,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem
 import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer
 import com.cocode.vcode.ide.core.model.FileType
@@ -144,9 +143,9 @@ fun PathCompletionRow(
                 text = centerText,
                 modifier = Modifier.weight(1f),
                 color = colors.popupTextPrimary,
-                fontFamily = typography.codeFontFamily,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                style = typography.code.copy(
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -157,8 +156,7 @@ fun PathCompletionRow(
                     text = displayDesc,
                     modifier = Modifier.widthIn(max = 112.dp),
                     color = colors.popupTextSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 10.5.sp,
+                    style = typography.badge.copy(fontWeight = FontWeight.Normal),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

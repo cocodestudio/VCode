@@ -34,7 +34,7 @@ public final class KeycapViewHelper {
         if (stroke == null) {
             TextView unassignedView = getOrCreateChild(container, 0, context);
             unassignedView.setText(R.string.vcode_key_unassigned);
-            unassignedView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            unassignedView.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Description);
             unassignedView.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
             unassignedView.setTypeface(FontManager.getInstance().getUiFont(context), Typeface.ITALIC);
             unassignedView.setBackground(null);
@@ -50,7 +50,7 @@ public final class KeycapViewHelper {
         for (int i = 0; i < parts.size(); i++) {
             TextView keycap = getOrCreateChild(container, viewIndex++, context);
             keycap.setText(parts.get(i));
-            keycap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            keycap.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Code_Small);
             keycap.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
             keycap.setTypeface(FontManager.getInstance().getUiSemiBold(context));
             keycap.setBackgroundResource(R.drawable.vcode_bg_keycap);
@@ -60,7 +60,7 @@ public final class KeycapViewHelper {
             if (i < parts.size() - 1) {
                 TextView separator = getOrCreateChild(container, viewIndex++, context);
                 separator.setText("+");
-                separator.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                separator.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Badge);
                 separator.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint));
                 separator.setTypeface(FontManager.getInstance().getUiFont(context));
                 separator.setBackground(null);
@@ -95,7 +95,7 @@ public final class KeycapViewHelper {
     public static TextView createKeycapBadge(@NonNull Context context, @NonNull String text) {
         TextView tv = new TextView(context);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Code_Small);
         tv.setTextColor(ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_primary));
         tv.setTypeface(FontManager.getInstance().getUiSemiBold(context));
         tv.setBackgroundResource(R.drawable.vcode_bg_keycap);

@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 
 import androidx.annotation.NonNull;
@@ -52,6 +53,10 @@ public class EditKeybindingDialog extends Dialog {
 
         if (getWindow() != null) {
             getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            int maxWidth = getContext().getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
+            int screenWidth = getContext().getResources().getDisplayMetrics().widthPixels;
+            int width = Math.min((int) (screenWidth * 0.90f), maxWidth);
+            getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
 
         setupDesign();

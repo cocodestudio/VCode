@@ -34,13 +34,11 @@
         android:layout_height="wrap_content"
         android:layout_marginEnd="8dp"
         android:background="@drawable/vcode_bg_symbol_key"
-        android:fontFamily="sans-serif-black"
         android:paddingHorizontal="4dp"
         android:paddingVertical="2dp"
         android:textColor="@color/vcode_accent_primary"
-        android:textSize="8sp"
+        android:textAppearance="@style/VCode.TextAppearance.Badge"
         android:visibility="gone"
-        tools:ignore="SmallSp"
         tools:text="HTML"
         tools:visibility="visible" />
 
@@ -61,11 +59,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:ellipsize="middle"
-        android:fontFamily="sans-serif"
         android:maxLines="1"
         android:textColor="@color/vcode_text_primary"
         android:includeFontPadding="false"
-        android:textSize="13sp"
+        android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
         tools:text="index.html" />
 
     <LinearLayout

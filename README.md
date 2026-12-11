@@ -129,7 +129,7 @@ The debug APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, module boundaries, Java/Kotlin/Compose conventions, and pull request process.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, module boundaries, Java/Kotlin/Compose conventions, and pull request process. UI and layout changes should also follow the [VCode UI Design System](.agents/vcode-ui-design/SKILL.md).
 
 ## License
 

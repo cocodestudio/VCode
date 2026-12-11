@@ -175,7 +175,7 @@ public class TerminalKeyBar extends HorizontalScrollView {
     private TextView createKeyButton(String label, OnClickListener listener) {
         TextView tv = new TextView(getContext());
         tv.setText(label);
-        tv.setTextSize(12);
+        tv.setTextAppearance(R.style.VCode_TextAppearance_FieldLabel);
         tv.setTextColor(keyTextColor);
         tv.setTypeface(FontManager.getInstance().getUiMedium(getContext()));
         tv.setGravity(Gravity.CENTER);

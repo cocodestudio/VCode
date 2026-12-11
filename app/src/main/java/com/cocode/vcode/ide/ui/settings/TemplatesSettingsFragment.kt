@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.Fragment
 import com.cocode.vcode.ide.R
@@ -55,8 +55,10 @@ import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.editor.EditorActivity
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSearchBar
+import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.sheets.settings.TemplateOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
+import com.cocode.vcode.ide.ui.settings.components.VCodeFab
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.io.File
 import java.util.Locale
@@ -70,6 +72,8 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
 
     private var templateManager: FileTemplateManager? = null
     private val templatesState = mutableStateOf<List<FileTemplate>>(emptyList())
+    private val isEditDialogOpen = mutableStateOf(false)
+    private val editingTemplateId = mutableStateOf<String?>(null)
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -77,6 +81,10 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
         savedInstanceState: Bundle?
     ): View {
         postponeEnterTransition(300, TimeUnit.MILLISECONDS)
+        if (savedInstanceState != null) {
+            isEditDialogOpen.value = savedInstanceState.getBoolean(STATE_DIALOG_OPEN, false)
+            editingTemplateId.value = savedInstanceState.getString(STATE_EDITING_TEMPLATE_ID)
+        }
         val manager = FileTemplateManager.getInstance(requireContext()).also {
             templateManager = it
             it.addListener(this)
@@ -94,9 +102,31 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
                         onAddTemplate = { showEditTemplateDialog(null) },
                         onTemplateClick = { template -> showEditTemplateDialog(template) }
                     )
+
+                    if (isEditDialogOpen.value) {
+                        val targetTemplate = editingTemplateId.value?.let { id ->
+                            templatesState.value.find { it.id == id }
+                        }
+                        EditTemplateBottomSheet(
+                            template = targetTemplate,
+                            templateManager = manager,
+                            onSaved = { updateList() },
+                            onOpenInEditor = { saved -> openTemplateInEditor(saved) },
+                            onDismiss = {
+                                isEditDialogOpen.value = false
+                                editingTemplateId.value = null
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_DIALOG_OPEN, isEditDialogOpen.value)
+        outState.putString(STATE_EDITING_TEMPLATE_ID, editingTemplateId.value)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -130,12 +160,8 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
     }
 
     private fun showEditTemplateDialog(template: FileTemplate?) {
-        EditTemplateDialog(
-            requireContext(),
-            template,
-            { updateList() },
-            { openTemplateInEditor(it) }
-        ).show()
+        editingTemplateId.value = template?.id
+        isEditDialogOpen.value = true
     }
 
     private fun openTemplateInEditor(template: FileTemplate) {
@@ -240,6 +266,9 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
     }
 
     companion object {
+        private const val STATE_DIALOG_OPEN = "state_edit_template_dialog_open"
+        private const val STATE_EDITING_TEMPLATE_ID = "state_editing_template_id"
+
         @JvmStatic
         fun newInstance(): TemplatesSettingsFragment = TemplatesSettingsFragment()
     }
@@ -255,7 +284,7 @@ private fun TemplatesSettingsScreen(
 ) {
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     val filtered = remember(templates, query) {
         val q = query.trim().lowercase(Locale.getDefault())
@@ -285,18 +314,11 @@ private fun TemplatesSettingsScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddTemplate,
-                containerColor = colors.accentPrimary,
-                contentColor = colors.onPrimary,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_plus),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            VCodeFab(
+                iconRes = R.drawable.ic_plus,
+                contentDescription = null,
+                onClick = onAddTemplate
+            )
         }
     ) {
         SettingsSearchBar(
@@ -308,34 +330,17 @@ private fun TemplatesSettingsScreen(
         )
 
         if (filtered.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        painter = painterResource(id = EditorUiR.drawable.ic_file_lines),
-                        contentDescription = null,
-                        tint = colors.textHint,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.vcode_no_templates_found),
-                        color = colors.textSecondary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp
-                    )
-                }
-            }
+            VCodeEmptyState(
+                iconRes = EditorUiR.drawable.ic_file_lines,
+                title = stringResource(R.string.vcode_no_templates_found)
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filtered, key = { "${it.extension}_${it.name}" }) { template ->
+                items(filtered, key = { it.id }) { template ->
                     TemplateCard(
                         template = template,
                         onClick = { onTemplateClick(template) }
@@ -382,9 +387,7 @@ private fun TemplateCard(
                 Text(
                     text = ".$extLabel",
                     color = colors.onPrimaryContainer,
-                    fontFamily = typography.codeFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp
+                    style = typography.codeBadge.copy(fontWeight = FontWeight.SemiBold)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -392,9 +395,7 @@ private fun TemplateCard(
                 Text(
                     text = template.name,
                     color = colors.textPrimary,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
+                    style = typography.rowTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -403,8 +404,7 @@ private fun TemplateCard(
                     Text(
                         text = previewLine,
                         color = colors.textSecondary,
-                        fontFamily = typography.codeFontFamily,
-                        fontSize = 11.sp,
+                        style = typography.codeBadge.copy(fontWeight = FontWeight.Normal),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

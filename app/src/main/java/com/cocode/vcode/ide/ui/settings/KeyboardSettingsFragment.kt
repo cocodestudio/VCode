@@ -47,7 +47,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.Fragment
 import com.cocode.vcode.ide.R
@@ -58,6 +57,7 @@ import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.editor.EditorActivity
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSearchBar
+import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
 import com.cocode.vcode.ide.ui.sheets.settings.KeyboardOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -286,18 +286,10 @@ private fun KeyboardSettingsScreen(
         )
 
         if (grouped.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.vcode_no_matching_shortcuts),
-                    color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp
-                )
-            }
+            VCodeEmptyState(
+                iconRes = EditorUiR.drawable.ic_magnifying_glass,
+                title = stringResource(R.string.vcode_no_matching_shortcuts)
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -309,10 +301,7 @@ private fun KeyboardSettingsScreen(
                         Text(
                             text = category.uppercase(),
                             color = colors.textSecondary,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.8.sp,
+                            style = typography.sectionHeader,
                             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                         )
                         Surface(
@@ -369,9 +358,7 @@ private fun KeybindingRow(
             Text(
                 text = entry.title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
+                style = typography.rowTitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -379,8 +366,7 @@ private fun KeybindingRow(
             Text(
                 text = entry.command.commandId,
                 color = colors.textSecondary,
-                fontFamily = typography.codeFontFamily,
-                fontSize = 11.sp,
+                style = typography.codeBadge.copy(fontWeight = FontWeight.Normal),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -390,9 +376,7 @@ private fun KeybindingRow(
             Text(
                 text = stringResource(R.string.vcode_key_unassigned),
                 color = colors.textHint,
-                fontFamily = typography.uiFontFamily,
-                fontStyle = FontStyle.Italic,
-                fontSize = 12.sp
+                style = typography.description.copy(fontStyle = FontStyle.Italic)
             )
         } else {
             val parts = stroke.toDisplayParts()
@@ -411,9 +395,7 @@ private fun KeybindingRow(
                         Text(
                             text = part,
                             color = colors.textPrimary,
-                            fontFamily = typography.codeFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
+                            style = typography.codeBadge
                         )
                     }
                 }

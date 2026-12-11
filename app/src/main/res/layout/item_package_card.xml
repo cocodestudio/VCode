@@ -33,8 +33,7 @@
                 android:layout_marginTop="2dp"
                 android:layout_marginEnd="6dp"
                 android:minWidth="0dp"
-                android:minHeight="0dp"
-                app:buttonTint="@color/vcode_accent_primary" />
+                android:minHeight="0dp" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -266,7 +265,7 @@
             <!-- Install Dev Button (+Dev) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_install_dev"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/VCode.Widget.Button.Outlined"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:layout_marginEnd="6dp"
@@ -293,16 +292,14 @@
             <!-- Update Button -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_update"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/VCode.Widget.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingHorizontal="12dp"
                 android:text="@string/vcode_update"
-                android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                 android:textColor="@color/vcode_accent_warning"
-                android:textSize="11sp"
                 android:visibility="gone"
                 app:backgroundTint="@color/vcode_warning_tint"
                 app:icon="@drawable/ic_arrows_rotate"

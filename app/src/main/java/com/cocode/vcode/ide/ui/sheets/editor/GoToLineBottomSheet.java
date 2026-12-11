@@ -115,7 +115,7 @@ public class GoToLineBottomSheet extends BaseBottomSheetDialogFragment {
 
         binding.tvGoToLine.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvLineNumberLabel.setTypeface(fm.getUiMedium(ctx));
-        binding.etLineNumber.setTypeface(fm.getUiMedium(ctx));
+        binding.etLineNumber.setTypeface(fm.getUiFont(ctx));
         binding.tvLineHelper.setTypeface(fm.getUiMedium(ctx));
         binding.btnGoTo.setTypeface(fm.getUiSemiBold(ctx));
     }

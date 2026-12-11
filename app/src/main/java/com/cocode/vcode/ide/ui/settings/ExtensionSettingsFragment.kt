@@ -15,15 +15,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -32,18 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.Fragment
 import com.cocode.vcode.ide.R
@@ -54,6 +55,9 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.SettingsSelectionRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsToggleRow
+import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
+import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeTextField
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.util.concurrent.TimeUnit
 
@@ -114,27 +118,10 @@ private fun ExtensionSettingsScreen(onBack: () -> Unit) {
         scrollable = items.isNotEmpty()
     ) {
         if (items.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_box),
-                        contentDescription = null,
-                        tint = colors.textHint,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.vcode_no_extension_settings),
-                        color = colors.textSecondary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp
-                    )
-                }
-            }
+            VCodeEmptyState(
+                iconRes = R.drawable.ic_box,
+                title = stringResource(R.string.vcode_no_extension_settings)
+            )
         } else {
             val grouped = remember(items) {
                 items.groupBy { it.category.ifBlank { "general" } }
@@ -206,83 +193,70 @@ private fun ExtensionValueEditDialog(
         item.type == Long::class.java ||
         item.type == java.lang.Long::class.java
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.bgElevated,
-            border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = 0.dp
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .widthIn(max = dimensionResource(EditorUiR.dimen.dialog_max_width))
+                .imePadding(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.bgElevated,
+                border = BorderStroke(1.dp, colors.divider),
+                shadowElevation = 0.dp
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp)
+                ) {
                 Text(
                     text = item.title,
                     color = colors.textPrimary,
-                    fontFamily = typography.uiFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp
+                    style = typography.dialogTitle
                 )
                 if (item.description.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = item.description,
                         color = colors.textSecondary,
-                        fontFamily = typography.uiFontFamily,
-                        fontSize = 12.sp
+                        style = typography.description
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.bgCard)
-                        .border(1.dp, colors.divider, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (isNumeric) KeyboardType.Number else KeyboardType.Text
-                        ),
-                        textStyle = TextStyle(
-                            color = colors.textPrimary,
-                            fontFamily = typography.codeFontFamily,
-                            fontSize = 13.sp
-                        ),
-                        cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier = Modifier.fillMaxWidth()
+                VCodeTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    monospace = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (isNumeric) KeyboardType.Number else KeyboardType.Text
                     )
-                }
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = stringResource(EditorUiR.string.vcode_action_cancel),
-                            color = colors.textSecondary,
-                            fontFamily = typography.uiFontFamily,
-                            fontSize = 12.sp
-                        )
-                    }
-                    TextButton(onClick = { onSave(text) }) {
-                        Text(
-                            text = stringResource(android.R.string.ok),
-                            color = colors.accentPrimary,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
+                    VCodeTextButton(
+                        text = stringResource(EditorUiR.string.vcode_action_cancel),
+                        onClick = onDismiss,
+                        contentColor = colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    VCodeTextButton(
+                        text = stringResource(android.R.string.ok),
+                        onClick = { onSave(text) },
+                        contentColor = colors.accentPrimary
+                    )
                 }
             }
+        }
         }
     }
 }

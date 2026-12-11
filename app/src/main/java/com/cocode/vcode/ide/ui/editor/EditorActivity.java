@@ -115,7 +115,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         binding.tvProjectName.setText(projectName);
         binding.tvProjectName.setTypeface(FontManager.getInstance().getUiSemiBold(this));
-        binding.tvOpenFileFromTree.setTypeface(FontManager.getInstance().getUiMedium(this));
+        binding.tvOpenFileFromTree.setTypeface(FontManager.getInstance().getUiFont(this));
 
         dialogRouter.setupIndexingProgressCard();
         viewModel.initProject(projectDirectory, projectId, projectName, isFromIntent);

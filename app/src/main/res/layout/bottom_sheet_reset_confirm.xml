@@ -17,15 +17,17 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/vcode_reset_to_commit"
-        android:textAppearance="@style/TextAppearance.Material3.TitleLarge" />
+        android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
 
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="12dp"
         app:cardBackgroundColor="?attr/colorSurfaceContainer"
         app:cardCornerRadius="8dp"
-        app:strokeWidth="0dp">
+        app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -60,32 +62,33 @@
             android:id="@+id/rb_soft"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/vcode_soft_reset"
-            android:textAppearance="?attr/textAppearanceLabelSmall" />
+            android:text="@string/vcode_soft_reset" />
 
         <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/rb_mixed"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:checked="true"
-            android:text="@string/vcode_mixed_reset"
-            android:textAppearance="?attr/textAppearanceLabelSmall" />
+            android:text="@string/vcode_mixed_reset" />
 
         <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/rb_hard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/vcode_hard_reset"
-            android:textAppearance="?attr/textAppearanceLabelSmall" />
+            android:text="@string/vcode_hard_reset" />
     </RadioGroup>
 
     <TextView
         android:id="@+id/tv_hard_warning"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/vcode_bg_banner_error"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp"
         android:text="@string/vcode_hard_reset_warning"
         android:textColor="@color/vcode_accent_error"
+        android:textAppearance="@style/VCode.TextAppearance.FieldLabel"
         android:visibility="gone" />
 
     <LinearLayout
@@ -96,11 +99,10 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_cancel"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/VCode.Widget.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/vcode_action_cancel"
-            android:textAppearance="?attr/textAppearanceLabelSmall" />
+            android:text="@string/vcode_action_cancel" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_confirm_reset"
@@ -109,7 +111,7 @@
             android:layout_marginStart="8dp"
             android:backgroundTint="?attr/colorPrimary"
             android:text="@string/vcode_confirm_reset_btn"
-            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:textAppearance="@style/VCode.TextAppearance.TextButton"
             android:textColor="?attr/colorOnPrimary" />
     </LinearLayout>
 </LinearLayout>

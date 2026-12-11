@@ -45,7 +45,7 @@ public class NewBranchBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvNewBranchSubtitle.setTypeface(fm.getUiMedium(context));
         binding.tvLabelBranchName.setTypeface(fm.getUiSemiBold(context));
         binding.tvLabelBaseBranch.setTypeface(fm.getUiSemiBold(context));
-        binding.etBranchName.setTypeface(fm.getUiMedium(context));
+        binding.etBranchName.setTypeface(fm.getUiFont(context));
         binding.tvCreateFromSelector.setTypeface(fm.getUiMedium(context));
         binding.btnCreateBranch.setTypeface(fm.getUiSemiBold(context));
 

@@ -38,7 +38,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_select_all"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/VCode.Widget.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:insetTop="0dp"
@@ -121,7 +121,7 @@
         android:layout_height="44dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="8dp"
-        android:background="?attr/colorSurfaceContainerHigh"
+        android:background="@drawable/vcode_bg_search_bar"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp">
@@ -151,11 +151,11 @@
 
         <ImageView
             android:id="@+id/btn_clear_search"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:importantForAccessibility="no"
-            android:padding="6dp"
+            android:padding="11dp"
             android:src="@drawable/ic_xmark"
             android:visibility="gone"
             app:tint="?attr/colorOnSurfaceVariant"
@@ -171,7 +171,7 @@
         android:layout_marginBottom="8dp"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-        app:cardCornerRadius="10dp"
+        app:cardCornerRadius="12dp"
         app:cardElevation="0dp"
         app:strokeColor="@color/vcode_outline"
         app:strokeWidth="1dp"
@@ -189,12 +189,13 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <ProgressBar
+                <com.google.android.material.progressindicator.CircularProgressIndicator
                     android:id="@+id/progress_status_spinner"
-                    style="?android:attr/progressBarStyleSmall"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:indeterminateTint="@color/vcode_accent_primary" />
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:indeterminate="true"
+                    app:indicatorSize="18dp"
+                    app:trackThickness="2dp" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -264,22 +265,21 @@
             tools:visibility="visible">
 
             <ImageView
-                android:id="@+id/iv_empty_icon"
-                android:layout_width="@dimen/vcode_empty_state_icon_size"
-                android:layout_height="@dimen/vcode_empty_state_icon_size"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_box"
-                app:tint="?attr/colorOutlineVariant" />
+                app:tint="@color/vcode_text_hint" />
 
             <TextView
                 android:id="@+id/tv_empty_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
                 android:text="@string/vcode_no_packages_found"
-                android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textStyle="bold" />
+                android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+                android:textColor="@color/vcode_text_primary" />
 
             <TextView
                 android:id="@+id/tv_empty_desc"
@@ -288,8 +288,8 @@
                 android:layout_marginTop="6dp"
                 android:text="@string/vcode_no_packages_found_desc"
                 android:textAlignment="center"
-                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+                android:textColor="@color/vcode_text_secondary" />
         </LinearLayout>
     </FrameLayout>
 
@@ -324,7 +324,7 @@
         <!-- Batch Update Button (Installed tab) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_batch_update"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/VCode.Widget.Button.Tonal"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:layout_marginEnd="6dp"
@@ -341,7 +341,7 @@
         <!-- Batch Uninstall Button (Installed tab) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_batch_uninstall"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/VCode.Widget.Button.Tonal"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:insetTop="0dp"
@@ -357,7 +357,7 @@
         <!-- Batch Dev Install Button (Search tab) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_batch_install_dev"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/VCode.Widget.Button.Outlined"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:layout_marginEnd="6dp"

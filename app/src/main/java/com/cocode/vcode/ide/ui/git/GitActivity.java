@@ -96,10 +96,11 @@ public class GitActivity extends BaseActivity {
      */
     private void setupTypefaces() {
         Typeface semiBoldTf = FontManager.getInstance().getUiSemiBold(this);
+        Typeface regularTf = FontManager.getInstance().getUiFont(this);
 
         binding.tvGitWorkspaceTitle.setTypeface(semiBoldTf);
         binding.tvEmptyStateTitle.setTypeface(semiBoldTf);
-        binding.tvEmptyStateDescription.setTypeface(semiBoldTf);
+        binding.tvEmptyStateDescription.setTypeface(regularTf);
         binding.btnInitializeRepo.setTypeface(semiBoldTf);
     }
 

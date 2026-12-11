@@ -27,6 +27,8 @@ import com.cocode.vcode.ide.ui.sheets.git.GitAuthorInfoBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
+import java.util.List;
+
 /**
  * GitChangesFragment displays the staging area for the current repository.
  * It allows users to view unstaged and staged modifications, stage/unstage files,
@@ -84,6 +86,8 @@ public class GitChangesFragment extends Fragment implements GitFilesAdapter.GitF
         binding.cbAmendCommit.setTypeface(FontManager.getInstance().getUiMedium(context));
         binding.tvCharCounter.setTypeface(FontManager.getInstance().getUiFont(context));
         binding.btnCommit.setTypeface(FontManager.getInstance().getUiSemiBold(context));
+        binding.tvEmptyChangesTitle.setTypeface(FontManager.getInstance().getUiSemiBold(context));
+        binding.tvEmptyChangesDesc.setTypeface(FontManager.getInstance().getUiFont(context));
     }
 
     /**
@@ -208,12 +212,23 @@ public class GitChangesFragment extends Fragment implements GitFilesAdapter.GitF
             if (binding.btnDiscardAll != null) {
                 binding.btnDiscardAll.setVisibility(files.isEmpty() ? View.GONE : View.VISIBLE);
             }
+            updateEmptyChangesState();
         });
 
         viewModel.getStagedFiles().observe(getViewLifecycleOwner(), files -> {
             stagedAdapter.submitList(files);
             binding.tvStagedCount.setText("(".concat(String.valueOf(files.size())).concat(")"));
+            updateEmptyChangesState();
         });
+    }
+
+    private void updateEmptyChangesState() {
+        if (binding == null) return;
+        List<GitFileItem> unstaged = viewModel.getUnstagedFiles().getValue();
+        List<GitFileItem> staged = viewModel.getStagedFiles().getValue();
+        boolean isEmpty = (unstaged == null || unstaged.isEmpty()) && (staged == null || staged.isEmpty());
+        binding.layoutEmptyChanges.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+        binding.scrollWorkspaceFiles.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
     }
 
     @Override

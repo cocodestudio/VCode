@@ -3,6 +3,10 @@
 
     <style name="Theme.VCode" parent="Theme.Material3.DayNight.NoActionBar">
 
+        <!-- Global UI Typography -->
+        <item name="android:fontFamily">@font/sora_font_family</item>
+        <item name="fontFamily">@font/sora_font_family</item>
+
         <!-- Primary -->
         <item name="colorPrimary">@color/vcode_accent_primary</item>
         <item name="colorOnPrimary">@color/vcode_on_primary</item>
@@ -64,13 +68,25 @@
         <item name="android:textSelectHandleLeft">@drawable/vcode_text_select_handle_left</item>
         <item name="android:textSelectHandleRight">@drawable/vcode_text_select_handle_right</item>
 
-        <!-- System bars (colors managed via EdgeToEdge.enable) -->
-        <item name="android:windowLightStatusBar">true</item>
-
         <!-- Shape -->
         <item name="shapeAppearanceSmallComponent">@style/VCode.Shape.Small</item>
         <item name="shapeAppearanceMediumComponent">@style/VCode.Shape.Medium</item>
         <item name="shapeAppearanceLargeComponent">@style/VCode.Shape.Large</item>
+
+        <!-- Buttons & FABs -->
+        <item name="materialButtonStyle">@style/VCode.Widget.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/VCode.Widget.Button.Outlined</item>
+        <item name="borderlessButtonStyle">@style/VCode.Widget.Button.Text</item>
+        <item name="floatingActionButtonStyle">@style/VCode.Widget.FAB</item>
+        <item name="extendedFloatingActionButtonStyle">@style/VCode.Widget.ExtendedFAB</item>
+
+        <!-- Form Controls, Tabs & Progress -->
+        <item name="checkboxStyle">@style/VCode.Widget.CheckBox</item>
+        <item name="radioButtonStyle">@style/VCode.Widget.RadioButton</item>
+        <item name="materialSwitchStyle">@style/VCode.Widget.Switch</item>
+        <item name="tabStyle">@style/VCode.Widget.TabLayout</item>
+        <item name="circularProgressIndicatorStyle">@style/VCode.Widget.ProgressIndicator.Circular</item>
+        <item name="linearProgressIndicatorStyle">@style/VCode.Widget.ProgressIndicator.Linear</item>
 
         <!-- Dialog -->
         <item name="materialAlertDialogTheme">@style/VCode.AlertDialog</item>
@@ -93,20 +109,25 @@
         <item name="cornerSize">16dp</item>
     </style>
 
+    <style name="VCode.Shape.Dialog" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
     <!-- Dialog -->
     <style name="VCode.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
-        <item name="shapeAppearanceOverlay">@style/VCode.Shape.Large</item>
-        <item name="colorSurface">@color/vcode_bg_card</item>
+        <item name="shapeAppearanceOverlay">@style/VCode.Shape.Dialog</item>
+        <item name="colorSurface">@color/vcode_bg_elevated</item>
+        <item name="buttonBarPositiveButtonStyle">@style/VCode.Widget.Button.DialogText</item>
+        <item name="buttonBarNegativeButtonStyle">@style/VCode.Widget.Button.DialogText</item>
+        <item name="buttonBarNeutralButtonStyle">@style/VCode.Widget.Button.DialogText</item>
     </style>
 
     <style name="VCode.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="enableEdgeToEdge">true</item>
+        <item name="bottomSheetDragHandleStyle">@style/VCode.Widget.BottomSheetDragHandle</item>
     </style>
 
-    <!-- Night mode override -->
-    <style name="Theme.VCode.Night" parent="Theme.VCode">
-        <item name="android:windowLightStatusBar">false</item>
-    </style>
 <!-- Transparent theme used by FileOpenActivity so no UI flash appears
          when VCode is invoked as a file handler from external apps. -->
     <style name="Theme.VCode.Transparent" parent="Theme.VCode">

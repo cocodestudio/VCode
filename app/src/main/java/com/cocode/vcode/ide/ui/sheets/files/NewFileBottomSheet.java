@@ -93,7 +93,7 @@ public class NewFileBottomSheet extends BaseBottomSheetDialogFragment {
         binding.tvCreateNewFile.setTypeface(fm.getUiSemiBold(ctx));
         binding.tvChooseNameExtension.setTypeface(fm.getUiFont(ctx));
         binding.tvFileNameLabel.setTypeface(fm.getUiMedium(ctx));
-        binding.etFileName.setTypeface(fm.getUiMedium(ctx));
+        binding.etFileName.setTypeface(fm.getUiFont(ctx));
         binding.btnCreateFile.setTypeface(fm.getUiSemiBold(ctx));
 
         UiUtils.setViewRounded(binding.etFileName, UiUtils.dpToPx(ctx, 10), ContextCompat.getColor(ctx, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));

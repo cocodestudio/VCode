@@ -73,7 +73,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"
                         android:textColor="@color/vcode_accent_primary"
-                        android:textSize="15sp"
+                        android:textAppearance="@style/VCode.TextAppearance.RowTitle"
                         tools:text="main" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

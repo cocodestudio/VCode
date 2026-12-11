@@ -41,11 +41,11 @@
 
     <color name="vcode_text_primary">#0D0F1A</color>
     <color name="vcode_text_secondary">#5A6080</color>
-    <color name="vcode_text_hint">#9BA3C0</color>
+    <color name="vcode_text_hint">#6E7696</color>
 
     <color name="vcode_divider">#DDE0EC</color>
     <color name="vcode_line_number_bg">#E8EBF5</color>
-    <color name="vcode_line_number_text">#9BA3C0</color>
+    <color name="vcode_line_number_text">#6E7696</color>
     <color name="vcode_active_line_highlight">#EEF0FA</color>
     <color name="vcode_selection_color">#4D2B6EE8</color>
     <color name="vcode_snippet_tabstop_active">#802B6EE8</color>
@@ -94,8 +94,8 @@
     <color name="vcode_file_log">#34495E</color>
     <color name="vcode_file_bak">#7F8C8D</color>
     <color name="vcode_file_git">#F05032</color>
-    <color name="vcode_status_success">#4CAF50</color>
-    <color name="vcode_status_error">#F44336</color>
+    <color name="vcode_status_success">@color/vcode_accent_success</color>
+    <color name="vcode_status_error">@color/vcode_accent_error</color>
     <color name="vcode_search_match_bg">#55FFD700</color>
     <color name="vcode_search_active_bg">#AAFF9800</color>
 

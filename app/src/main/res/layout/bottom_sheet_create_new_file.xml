@@ -4,8 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bottom_sheet_background"
-    android:orientation="vertical"
-    android:paddingBottom="24dp">
+    android:orientation="vertical">
 
     <com.google.android.material.bottomsheet.BottomSheetDragHandleView
         android:layout_width="wrap_content"
@@ -19,7 +18,8 @@
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
         android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_create_new_file"
-        android:textAppearance="@style/TextAppearance.Material3.TitleLarge" />
+        android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView
         android:id="@+id/tv_choose_name_extension"
@@ -29,7 +29,7 @@
         android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:layout_marginTop="2dp"
         android:text="@string/vcode_choose_name_extension"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <TextView
@@ -37,28 +37,24 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="12dp"
         android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/file_name"
         android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <EditText
+        style="@style/VCode.Widget.EditText"
         android:id="@+id/et_file_name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
         android:layout_marginTop="6dp"
-        android:background="?attr/colorSurfaceContainerHigh"
         android:hint="@string/e_g_index_file"
         android:imeOptions="actionDone"
         android:importantForAutofill="no"
         android:inputType="text"
-        android:maxLines="1"
-        android:padding="14dp"
-        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-        android:textColor="?attr/colorOnSurface"
-        android:textColorHint="?attr/colorOnSurfaceVariant" />
+        android:maxLines="1" />
 
         <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_create_file"
@@ -71,7 +67,7 @@
         android:layout_marginBottom="20dp"
         android:paddingHorizontal="24dp"
         android:text="@string/vcode_action_create_file"
-        android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+        android:textAppearance="@style/VCode.TextAppearance.TextButton"
         android:textColor="?attr/colorOnPrimary"
         app:backgroundTint="?attr/colorPrimary" />
 

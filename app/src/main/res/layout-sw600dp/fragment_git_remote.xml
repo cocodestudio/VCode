@@ -79,7 +79,8 @@
                     app:cardBackgroundColor="?attr/colorSurfaceContainer"
                     app:cardCornerRadius="12dp"
                     app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -113,9 +114,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="@string/vcode_github_account"
-                                    android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="15sp" />
+                                    android:textColor="?attr/colorOnSurface" />
 
                                 <TextView
                                     android:id="@+id/tv_account_username"
@@ -149,7 +148,7 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_fetch"
-                        style="@style/Widget.Material3.Button.TextButton"
+                        style="@style/VCode.Widget.Button.Text"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="4dp"
@@ -160,7 +159,7 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_pull"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        style="@style/VCode.Widget.Button.Outlined"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginHorizontal="4dp"
@@ -191,12 +190,13 @@
                 android:layout_marginTop="16dp"
                 android:layout_marginBottom="24dp"
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="14dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/guideline_vertical"
                 app:layout_constraintTop_toBottomOf="@id/layout_remote_header"
-                app:strokeWidth="0dp">
+                app:strokeColor="@color/vcode_outline"
+        app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -302,32 +302,32 @@
         tools:visibility="visible">
 
         <ImageView
-            android:id="@+id/iv_empty_remote_icon"
-            android:layout_width="@dimen/vcode_empty_state_icon_size"
-            android:layout_height="@dimen/vcode_empty_state_icon_size"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_github"
-            app:tint="?attr/colorOutlineVariant" />
+            app:tint="@color/vcode_text_hint" />
 
         <TextView
             android:id="@+id/tv_empty_remote_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
             android:text="@string/vcode_link_github_account"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_empty_remote_desc"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:lineSpacingMultiplier="1.2"
             android:text="@string/vcode_link_github_desc"
-            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
+            android:textColor="@color/vcode_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_link_account"
@@ -335,7 +335,6 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="32dp"
             android:text="@string/vcode_action_link_account"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
             android:textColor="?attr/colorOnPrimary"
             app:backgroundTint="?attr/colorPrimary" />
     </LinearLayout>

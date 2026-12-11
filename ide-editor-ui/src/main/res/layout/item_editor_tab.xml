@@ -28,11 +28,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
         android:maxLines="1"
         android:textColor="@color/vcode_text_primary"
-        android:textSize="13sp"
+        android:textAppearance="@style/VCode.TextAppearance.EmptyDescription"
         tools:text="index.html" />
 
     <View
@@ -46,8 +45,8 @@
 
     <ImageView
         android:id="@+id/btn_close"
-        android:layout_width="@dimen/vcode_tab_close_button_size"
-        android:layout_height="@dimen/vcode_tab_close_button_size"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:layout_marginStart="8dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:clickable="true"
@@ -55,6 +54,7 @@
         android:focusable="true"
         android:src="@drawable/ic_xmark"
         android:tint="@color/vcode_text_secondary"
-        tools:ignore="UseAppTint" />
+        tools:ignore="UseAppTint" 
+        android:padding="8dp" />
 
 </LinearLayout>

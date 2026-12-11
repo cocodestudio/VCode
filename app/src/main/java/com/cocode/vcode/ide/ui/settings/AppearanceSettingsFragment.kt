@@ -37,7 +37,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
@@ -195,17 +194,15 @@ private fun ThemeOptionRow(
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontFamily = typography.uiFontFamily,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp
+                style = typography.rowTitle.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                )
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
                 color = colors.textSecondary,
-                fontFamily = typography.uiFontFamily,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
+                style = typography.description
             )
         }
         Spacer(modifier = Modifier.width(10.dp))

@@ -30,7 +30,7 @@
     <color name="vcode_on_success">#003822</color>
     <color name="vcode_success_container">#005233</color>
     <color name="vcode_on_success_container">#BBFFD8</color>
-    <color name="vcode_on_error">#690005</color>
+    <color name="vcode_on_error">#2B0505</color>
     <color name="vcode_error_container">#93000A</color>
     <color name="vcode_on_error_container">#FFDAD6</color>
     <color name="vcode_surface_variant">#242840</color>
@@ -41,11 +41,11 @@
 
     <color name="vcode_text_primary">#E8EAF2</color>
     <color name="vcode_text_secondary">#868EAC</color>
-    <color name="vcode_text_hint">#3E4560</color>
+    <color name="vcode_text_hint">#6E779A</color>
 
     <color name="vcode_divider">#1E2235</color>
     <color name="vcode_line_number_bg">#10121A</color>
-    <color name="vcode_line_number_text">#3A4060</color>
+    <color name="vcode_line_number_text">#636C8F</color>
     <color name="vcode_active_line_highlight">#1A1E2E</color>
     <color name="vcode_selection_color">#4D4F8EF7</color>
     <color name="vcode_snippet_tabstop_active">#804F8EF7</color>
@@ -58,8 +58,10 @@
     <color name="vcode_fold_pill_text">#B4BCD6</color>
 
     <color name="vcode_diff_added_bg">#1A3A2A</color>
+    <color name="vcode_diff_added_word_bg">#244F36</color>
     <color name="vcode_diff_added_text">#3DD68C</color>
     <color name="vcode_diff_removed_bg">#3A1A1A</color>
+    <color name="vcode_diff_removed_word_bg">#5C2429</color>
     <color name="vcode_diff_removed_text">#F25F5C</color>
     <color name="vcode_diff_hunk_bg">#1A1E35</color>
 
@@ -76,8 +78,8 @@
     <color name="vcode_lang_on_js">#1C2030</color>
     <color name="vcode_lang_json">#E5C07B</color>
     <color name="vcode_lang_md">#5BB8FF</color>
-    <color name="vcode_status_success">#4CAF50</color>
-    <color name="vcode_status_error">#F44336</color>
+    <color name="vcode_status_success">@color/vcode_accent_success</color>
+    <color name="vcode_status_error">@color/vcode_accent_error</color>
     <color name="vcode_search_match_bg">#55FFD700</color>
     <color name="vcode_search_active_bg">#AAFF9800</color>
 
