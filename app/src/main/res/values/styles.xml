@@ -157,4 +157,8 @@
     <style name="VCode.Widget.BottomSheetDragHandle" parent="Widget.Material3.BottomSheet.DragHandle">
         <item name="android:tint">@color/vcode_outline_variant</item>
     </style>
+
+    <style name="VCode.ModalBottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="paddingBottomSystemWindowInsets">false</item>
+    </style>
 </resources>

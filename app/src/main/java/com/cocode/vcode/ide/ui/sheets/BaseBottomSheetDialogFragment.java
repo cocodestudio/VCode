@@ -11,6 +11,7 @@ import android.widget.EditText;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -22,6 +23,9 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
  * navigation-bar/IME window insets, and soft-input resize handling.
  */
 public class BaseBottomSheetDialogFragment extends BottomSheetDialogFragment {
+
+    private boolean hasCapturedInitialPadding = false;
+    private int initialBottomPadding = 0;
 
     @Override
     public void onStart() {
@@ -44,30 +48,49 @@ public class BaseBottomSheetDialogFragment extends BottomSheetDialogFragment {
                 }
 
                 boolean hasSoftInput = expectsSoftInput() || containsEditText(bottomSheet);
-                if (expectsSoftInput()) {
+                if (hasSoftInput) {
                     behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                     behavior.setSkipCollapsed(true);
                 }
 
                 Window window = bottomSheetDialog.getWindow();
-                if (window != null && hasSoftInput) {
-                    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                if (window != null) {
+                    WindowCompat.setDecorFitsSystemWindows(window, false);
+                    int stateBits = window.getAttributes().softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE;
+                    window.setSoftInputMode(stateBits | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
                 }
 
-                final int initialBottomPadding = bottomSheet.getPaddingBottom();
+                if (!hasCapturedInitialPadding) {
+                    initialBottomPadding = bottomSheet.getPaddingBottom();
+                    hasCapturedInitialPadding = true;
+                }
                 ViewCompat.setOnApplyWindowInsetsListener(bottomSheet, (v, windowInsets) -> {
-                    Insets insets = windowInsets.getInsets(
-                            WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime());
+                    int bottomInset = windowInsets.getInsets(
+                            WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime()).bottom;
                     v.setPadding(
                             v.getPaddingLeft(),
                             v.getPaddingTop(),
                             v.getPaddingRight(),
-                            initialBottomPadding + insets.bottom);
-                    return windowInsets;
+                            initialBottomPadding + bottomInset);
+                    Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                    Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                    return new WindowInsetsCompat.Builder(windowInsets)
+                            .setInsets(WindowInsetsCompat.Type.navigationBars(),
+                                    Insets.of(navInsets.left, navInsets.top, navInsets.right, 0))
+                            .setInsets(WindowInsetsCompat.Type.ime(),
+                                    Insets.of(imeInsets.left, imeInsets.top, imeInsets.right, 0))
+                            .build();
                 });
                 ViewCompat.requestApplyInsets(bottomSheet);
             }
         }
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        hasCapturedInitialPadding = false;
+        initialBottomPadding = 0;
     }
 
     /**
