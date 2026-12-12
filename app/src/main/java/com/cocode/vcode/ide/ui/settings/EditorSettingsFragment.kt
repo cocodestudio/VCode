@@ -22,7 +22,6 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.SettingsStepperRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsToggleRow
-import com.cocode.vcode.ide.ui.sheets.settings.CustomizeQuickSymbolsBottomSheet
 import com.cocode.vcode.ide.ui.sheets.settings.DesktopTerminalInstallBottomSheet
 import com.cocode.vcode.ide.utils.ExecutorProvider
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -197,8 +196,9 @@ class EditorSettingsFragment : Fragment() {
                                 description = stringResource(R.string.vcode_setting_customize_quick_symbols_desc),
                                 enabled = settings.showQuickSymbolBar,
                                 onClick = {
-                                    CustomizeQuickSymbolsBottomSheet.newInstance()
-                                        .show(childFragmentManager, "CustomizeQuickSymbolsBottomSheet")
+                                    (activity as? SettingsActivity)?.navigateToCategory(
+                                        QuickSymbolsSettingsFragment.newInstance()
+                                    )
                                 }
                             )
                             SettingsNavigationRow(

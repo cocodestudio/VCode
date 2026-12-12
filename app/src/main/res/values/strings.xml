@@ -179,16 +179,26 @@
     <string name="vcode_settings_override_tip_desc">Override settings per project with a config file</string>
     <string name="vcode_settings_override_tip_action">Read override guide</string>
 
-    <!-- Customize Quick Symbols Sheet -->
+    <!-- Customize Quick Symbols Settings -->
     <string name="vcode_customize_symbols_title">Customize Quick Symbols</string>
-    <string name="vcode_customize_symbols_subtitle">Tap to remove a symbol, or add one below</string>
     <string name="vcode_customize_symbols_preview">Preview</string>
-    <string name="vcode_customize_symbols_active_title">Active Symbols (%1$d)</string>
+    <string name="vcode_customize_symbols_preview_empty">No active symbols in bar</string>
+    <string name="vcode_customize_symbols_active_title">Active Symbols</string>
     <string name="vcode_customize_symbols_add_title">Add Custom Symbol</string>
     <string name="vcode_customize_symbols_add_hint">e.g. ===, ||, &amp;&amp;, #</string>
     <string name="vcode_customize_symbols_add_button">Add</string>
     <string name="vcode_customize_symbols_suggestions_title">Suggested Symbols</string>
     <string name="vcode_customize_symbols_reset_defaults">Reset</string>
+    <string name="vcode_customize_symbols_reset_defaults_cta">Reset to defaults</string>
+    <string name="vcode_customize_symbols_reset_title">Reset quick symbols?</string>
+    <string name="vcode_customize_symbols_reset_message">Restore the default editor symbol bar order and keys.</string>
+    <string name="vcode_customize_symbols_cancel">Cancel</string>
+    <string name="vcode_customize_symbols_empty_title">No quick symbols</string>
+    <string name="vcode_customize_symbols_empty_desc">Add custom symbols or restore defaults</string>
+    <string name="vcode_customize_symbols_selected_label">Selected: %1$s</string>
+    <string name="vcode_customize_symbols_move_left_cd">Move symbol left</string>
+    <string name="vcode_customize_symbols_move_right_cd">Move symbol right</string>
+    <string name="vcode_customize_symbols_remove_cd">Remove %1$s</string>
     <string name="vcode_customize_symbols_empty_error">Symbol cannot be empty</string>
     <string name="vcode_customize_symbols_exists_error">Symbol is already added</string>
     <string name="vcode_customize_symbols_max_length_error">Symbol cannot exceed 12 characters</string>

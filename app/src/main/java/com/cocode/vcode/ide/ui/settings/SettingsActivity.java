@@ -1,8 +1,11 @@
 package com.cocode.vcode.ide.ui.settings;
 
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.OneShotPreDrawListener;
 import androidx.fragment.app.Fragment;
@@ -22,8 +25,20 @@ import com.cocode.vcode.ide.ui.util.UiUtils;
  */
 public class SettingsActivity extends BaseActivity {
 
+    public static final String EXTRA_INITIAL_CATEGORY = "extra_initial_category";
+    public static final String CATEGORY_QUICK_SYMBOLS = "quick_symbols";
+
     private ActivitySettingsBinding binding;
     private SettingsViewModel viewModel;
+
+    /**
+     * Builds an Intent that opens SettingsActivity directly to the Quick Symbols editor.
+     */
+    @NonNull
+    public static Intent createQuickSymbolsIntent(@NonNull Context context) {
+        return new Intent(context, SettingsActivity.class)
+                .putExtra(EXTRA_INITIAL_CATEGORY, CATEGORY_QUICK_SYMBOLS);
+    }
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -39,9 +54,13 @@ public class SettingsActivity extends BaseActivity {
         viewModel = new ViewModelProvider(this, new SettingsViewModel.Factory(this)).get(SettingsViewModel.class);
 
         if (savedInstanceState == null) {
+            String initialCategory = getIntent().getStringExtra(EXTRA_INITIAL_CATEGORY);
+            Fragment rootFragment = CATEGORY_QUICK_SYMBOLS.equals(initialCategory)
+                    ? QuickSymbolsSettingsFragment.newInstance()
+                    : SettingsHomeFragment.newInstance();
             getSupportFragmentManager()
                     .beginTransaction()
-                    .replace(R.id.settings_fragment_container, SettingsHomeFragment.newInstance())
+                    .replace(R.id.settings_fragment_container, rootFragment)
                     .commit();
         }
         OneShotPreDrawListener.add(binding.getRoot(), () ->
