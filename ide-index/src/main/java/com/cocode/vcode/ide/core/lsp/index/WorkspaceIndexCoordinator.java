@@ -123,7 +123,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             return;
         }
 
-        scheduler.runOnIo(() -> {
+        scheduler.runOnIndex(() -> {
             try {
                 if (disk.ensureStoreForRoot(rootDir)) {
                     clearInMemorySymbols();
@@ -135,13 +135,33 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                 queries.pruneDeletedFiles();
 
                 if (disk.isIndexUpToDate(rootDir, candidateFiles)) {
-                    for (File f : candidateFiles) indexFile(f);
+                    boolean allHydrated = true;
+                    for (File f : candidateFiles) {
+                        String abs = f.getAbsolutePath();
+                        if (!live.fileSymbols.containsKey(abs) && !live.persistentRecords.containsKey(abs)) {
+                            allHydrated = false;
+                            break;
+                        }
+                    }
+                    if (!allHydrated) {
+                        boolean snapshotMatched = LiveSymbolSnapshotCache.tryHydrate(rootDir, candidateFiles, live);
+                        if (!snapshotMatched) {
+                            for (File f : candidateFiles) {
+                                String abs = f.getAbsolutePath();
+                                if (!live.fileSymbols.containsKey(abs) && !live.persistentRecords.containsKey(abs)) {
+                                    indexFile(f);
+                                }
+                            }
+                            LiveSymbolSnapshotCache.save(rootDir, candidateFiles, live);
+                        }
+                        queries.loadCachedSymbolsIntoMemory();
+                    }
                     disk.cleanStrayTmpFiles(new File(rootDir, ".vcode/cache"));
-                    queries.loadCachedSymbolsIntoMemory();
                     if (onComplete != null) scheduler.runOnUi(onComplete);
                     return;
                 }
 
+                LiveSymbolSnapshotCache.tryHydrate(rootDir, candidateFiles, live);
                 IndexingProgressListener forwarder = WorkspaceIndexQueryHelper.createProgressForwarder(progressListeners);
                 disk.addProgressListener(forwarder);
                 disk.indexFiles(rootDir, candidateFiles, false, live::hasLiveModifiedDocument,
@@ -153,6 +173,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                     }
                 }
                 disk.removeProgressListener(forwarder);
+                LiveSymbolSnapshotCache.save(rootDir, candidateFiles, live);
                 disk.cleanStrayTmpFiles(new File(rootDir, ".vcode/cache"));
                 queries.loadCachedSymbolsIntoMemory();
                 if (onComplete != null) scheduler.runOnUi(onComplete);
@@ -185,7 +206,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         }
         projectRoot = root.getAbsolutePath();
 
-        scheduler.runOnIo(() -> {
+        scheduler.runOnIndex(() -> {
             try {
                 ensureSegmentedStoreUnderWriteLock(root);
                 List<File> candidateFiles = new ArrayList<>();
@@ -200,6 +221,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                         indexFile(f);
                     }
                 }
+                LiveSymbolSnapshotCache.save(root, candidateFiles, live);
                 disk.cleanStrayTmpFiles(new File(root, ".vcode/cache"));
                 queries.loadCachedSymbolsIntoMemory();
                 if (onComplete != null) scheduler.runOnUi(onComplete);
@@ -229,7 +251,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         }
         projectRoot = root.getAbsolutePath();
 
-        scheduler.runOnIo(() -> {
+        scheduler.runOnIndex(() -> {
             try {
                 ensureSegmentedStoreUnderWriteLock(root);
                 if (deletedFiles != null) {
@@ -436,7 +458,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     @Override
     public void updateFileSilently(@Nullable File file) {
         if (file == null || !WorkspaceIndexQueryHelper.isSupportedFile(file)) return;
-        scheduler.runOnIo(() -> {
+        scheduler.runOnIndex(() -> {
             try {
                 indexFile(file);
                 if (disk.getStore() != null && projectRoot != null) {
@@ -697,7 +719,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     public void revertToDisk(@Nullable File file) {
         if (file == null) return;
         closeDocument(file.getAbsolutePath());
-        scheduler.runOnIo(() -> { indexFile(file); updateFileSilently(file); });
+        scheduler.runOnIndex(() -> { indexFile(file); updateFileSilently(file); });
     }
 
     @Override
@@ -706,7 +728,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         String uri = file.getAbsolutePath();
         TextSnapshot existing = live.documents.get(uri);
         if (existing != null) scheduler.runOnCompute(() -> updateFileSymbols(uri, SymbolExtractor.extractSymbols(existing)));
-        else scheduler.runOnIo(() -> indexFile(file));
+        else scheduler.runOnIndex(() -> indexFile(file));
     }
 
     @Override

@@ -4,10 +4,13 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -18,9 +21,12 @@ import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.transition.AutoTransition;
@@ -28,6 +34,7 @@ import androidx.transition.TransitionManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.data.model.Project;
+import com.cocode.vcode.ide.data.repository.ProjectMetadataCache;
 import com.cocode.vcode.ide.databinding.ActivityProjectsBinding;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
@@ -55,6 +62,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * ProjectsActivity is the entry point of the VCode IDE.
@@ -77,10 +85,20 @@ public class ProjectsActivity extends BaseActivity {
         }
     };
     private ProjectsAdapter adapter;
+    @Nullable
+    private ProjectsHeaderAdapter headerAdapter;
     /**
      * Cached list of all projects for local filtering/searching.
      */
     private List<Project> allProjects = new ArrayList<>();
+    private boolean hasPausedSinceCreate = false;
+    private boolean hasReportedFullyDrawn = false;
+    @Nullable
+    private String lastOpenedProjectId = null;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AtomicLong commitsCalcSeq = new AtomicLong(0L);
+    @Nullable
+    private Runnable pendingCommitsRunnable = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -133,8 +151,31 @@ public class ProjectsActivity extends BaseActivity {
 
         // Setup RecyclerView with layout manager and custom item decorations
         binding.rvProjects.setLayoutManager(new LinearLayoutManager(this));
-        binding.rvProjects.setAdapter(adapter);
-        binding.rvProjects.addItemDecoration(new MarginItemDecorator(UiUtils.dpToPx(this, 24), UiUtils.dpToPx(this, 24), UiUtils.dpToPx(this, 12)));
+        if (binding.cardWorkspaceOverview == null) {
+            headerAdapter = new ProjectsHeaderAdapter(this::filterProjects);
+            binding.rvProjects.setAdapter(new ConcatAdapter(headerAdapter, adapter));
+            final int dp8 = UiUtils.dpToPx(this, 8);
+            final int dp24 = UiUtils.dpToPx(this, 24);
+            final int dp12 = UiUtils.dpToPx(this, 12);
+            binding.rvProjects.addItemDecoration(new RecyclerView.ItemDecoration() {
+                @Override
+                public void getItemOffsets(@NonNull Rect outRect, @NonNull View view,
+                                           @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+                    int pos = parent.getChildAdapterPosition(view);
+                    if (pos == RecyclerView.NO_POSITION || pos == 0) {
+                        return;
+                    }
+                    int count = state.getItemCount();
+                    int top = (pos == 1) ? dp8 : 0;
+                    int bottom = (pos == count - 1) ? dp24 : dp12;
+                    outRect.set(0, top, 0, bottom);
+                }
+            });
+        } else {
+            binding.rvProjects.setAdapter(adapter);
+            binding.rvProjects.addItemDecoration(new MarginItemDecorator(
+                    UiUtils.dpToPx(this, 24), UiUtils.dpToPx(this, 24), UiUtils.dpToPx(this, 12)));
+        }
 
         // Auto-close open swipe menus when the user starts scrolling the list
         binding.rvProjects.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -153,14 +194,20 @@ public class ProjectsActivity extends BaseActivity {
         setupListeners();
         setupObservers();
 
-        refreshUIState();
+        refreshUIState(false);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // Re-evaluate storage permissions and project list when returning to this screen
-        refreshUIState();
+        if (hasPausedSinceCreate) {
+            hasPausedSinceCreate = false;
+            if (lastOpenedProjectId != null) {
+                viewModel.invalidateProjectCache(lastOpenedProjectId);
+                lastOpenedProjectId = null;
+            }
+            refreshUIState(true);
+        }
 
         IntentFilter filter = new IntentFilter("com.cocode.vcode.ide.ACTION_CLONE_COMPLETE");
         ContextCompat.registerReceiver(this, cloneCompleteReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -169,6 +216,10 @@ public class ProjectsActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (pendingCommitsRunnable != null) {
+            mainHandler.removeCallbacks(pendingCommitsRunnable);
+            pendingCommitsRunnable = null;
+        }
         if (ProjectsViewModel.onCloneCompleteListener != null) {
             ProjectsViewModel.onCloneCompleteListener = null;
         }
@@ -177,6 +228,7 @@ public class ProjectsActivity extends BaseActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        hasPausedSinceCreate = true;
         try {
             unregisterReceiver(cloneCompleteReceiver);
         } catch (IllegalArgumentException e) {
@@ -188,11 +240,11 @@ public class ProjectsActivity extends BaseActivity {
      * Toggles between the project list and the permission-grant empty state
      * based on current system permissions.
      */
-    private void refreshUIState() {
+    private void refreshUIState(boolean forceRefresh) {
         if (!hasStoragePermission()) {
             binding.layoutEmptyState.setVisibility(View.VISIBLE);
             binding.rvProjects.setVisibility(View.GONE);
-            binding.cardWorkspaceOverview.setVisibility(View.GONE);
+            setOverviewCardVisible(false, false);
             binding.fabAddProject.setVisibility(View.GONE);
             binding.progressLoading.setVisibility(View.GONE);
 
@@ -201,16 +253,23 @@ public class ProjectsActivity extends BaseActivity {
             binding.btnCreateProjectEmpty.setText(R.string.vcode_grant_permission);
 
             binding.btnCreateProjectEmpty.setOnClickListener(v -> requestStoragePermission());
+            scheduleReportFullyDrawn();
         } else {
-            // Permission granted; show standard loading state and trigger data load
-            binding.progressLoading.setVisibility(View.VISIBLE);
+            // Permission granted; show standard loading state only if no projects are displayed yet
+            if (allProjects.isEmpty()) {
+                binding.progressLoading.setVisibility(View.VISIBLE);
+            }
             binding.tvNoProjectsYet.setText(R.string.vcode_no_projects_yet);
             binding.tvTapPlusToCreate.setText(R.string.vcode_create_project_hint);
             binding.btnCreateProjectEmpty.setText(R.string.vcode_action_create_project);
 
             binding.btnCreateProjectEmpty.setOnClickListener(v -> showNewProjectSheet());
 
-            viewModel.loadProjects();
+            if (forceRefresh) {
+                viewModel.refreshProjects(true);
+            } else {
+                viewModel.loadProjectsIfNeeded();
+            }
         }
     }
 
@@ -251,7 +310,7 @@ public class ProjectsActivity extends BaseActivity {
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_CODE_STORAGE_PERMISSION) {
-            refreshUIState();
+            refreshUIState(true);
         }
     }
 
@@ -268,24 +327,32 @@ public class ProjectsActivity extends BaseActivity {
 
         binding.iconSettings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
 
-        // Real-time project filtering based on the search query
-        binding.etSearch.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
+        // Real-time project filtering based on the search query (tablet layout; phone uses ProjectsHeaderAdapter)
+        if (binding.etSearch != null) {
+            binding.etSearch.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
 
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                filterProjects(s.toString());
-            }
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    filterProjects(s.toString());
+                }
 
-            @Override
-            public void afterTextChanged(Editable s) {
-            }
-        });
+                @Override
+                public void afterTextChanged(Editable s) {
+                }
+            });
+        }
 
-        // Clear search queries via in-bar icon
-        binding.btnClearSearchInput.setOnClickListener(v -> binding.etSearch.setText(""));
+        // Clear search queries via in-bar icon (tablet layout)
+        if (binding.btnClearSearchInput != null) {
+            binding.btnClearSearchInput.setOnClickListener(v -> {
+                if (binding.etSearch != null) {
+                    binding.etSearch.setText("");
+                }
+            });
+        }
 
 
         // Clone Repository workflow
@@ -339,14 +406,73 @@ public class ProjectsActivity extends BaseActivity {
                 allProjects = result.getData();
 
                 // Refresh the adapter with the new dataset, maintaining current search filters
-                filterProjects(binding.etSearch.getText().toString());
+                String currentQuery = getSearchQuery();
+                filterProjects(currentQuery);
 
                 // Update workspace overview statistics
-                binding.tvTotalProjectsCount.setText(String.valueOf(allProjects.size()));
-                calculateCommitsToday(allProjects);
+                updateTotalProjectsCount(allProjects.size());
+                scheduleCommitsTodayCalculation(allProjects);
             } else {
                 Toast.makeText(this, R.string.vcode_failed_to_load_projects, Toast.LENGTH_SHORT).show();
                 updateEmptyStateVisibility(true);
+            }
+            scheduleReportFullyDrawn();
+        });
+    }
+
+    private String getSearchQuery() {
+        if (headerAdapter != null) {
+            return headerAdapter.getSearchQuery();
+        }
+        return binding.etSearch != null ? binding.etSearch.getText().toString() : "";
+    }
+
+    private void updateTotalProjectsCount(int count) {
+        if (headerAdapter != null) {
+            headerAdapter.setTotalProjectsCount(count);
+        } else if (binding.tvTotalProjectsCount != null) {
+            binding.tvTotalProjectsCount.setText(String.valueOf(count));
+        }
+    }
+
+    private void setOverviewCardVisible(boolean visible, boolean animate) {
+        if (headerAdapter != null) {
+            headerAdapter.setOverviewVisible(visible, animate);
+        } else if (binding.cardWorkspaceOverview != null) {
+            if (!visible) {
+                binding.cardWorkspaceOverview.setVisibility(View.GONE);
+            } else {
+                binding.cardWorkspaceOverview.setVisibility(View.VISIBLE);
+                if (animate) {
+                    binding.cardWorkspaceOverview.setAlpha(0f);
+                    binding.cardWorkspaceOverview.setTranslationY(80f);
+                    binding.cardWorkspaceOverview.animate().alpha(1f).translationY(0f)
+                            .setDuration(500).setStartDelay(100)
+                            .setInterpolator(new OvershootInterpolator(1.2f)).start();
+                }
+            }
+        }
+    }
+
+    private void setSearchEmptyVisible(boolean visible) {
+        if (headerAdapter != null) {
+            headerAdapter.setSearchEmptyVisible(visible);
+        } else if (binding.layoutSearchEmptyState != null) {
+            binding.layoutSearchEmptyState.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void scheduleReportFullyDrawn() {
+        if (hasReportedFullyDrawn) {
+            return;
+        }
+        OneShotPreDrawListener.add(binding.getRoot(), () -> {
+            if (!hasReportedFullyDrawn && !isFinishing() && !isDestroyed()) {
+                hasReportedFullyDrawn = true;
+                try {
+                    reportFullyDrawn();
+                } catch (SecurityException ignored) {
+                }
             }
         });
     }
@@ -361,8 +487,10 @@ public class ProjectsActivity extends BaseActivity {
     private void filterProjects(String query) {
         boolean hasQuery = query != null && !query.trim().isEmpty();
         if (!hasQuery) {
-            binding.btnClearSearchInput.setVisibility(View.GONE);
-            binding.layoutSearchEmptyState.setVisibility(View.GONE);
+            if (binding.btnClearSearchInput != null) {
+                binding.btnClearSearchInput.setVisibility(View.GONE);
+            }
+            setSearchEmptyVisible(false);
             adapter.setProjects(allProjects);
 
             // If the workspace has zero projects overall, show the full empty state
@@ -371,7 +499,9 @@ public class ProjectsActivity extends BaseActivity {
                 binding.rvProjects.setVisibility(View.VISIBLE);
             }
         } else {
-            binding.btnClearSearchInput.setVisibility(View.VISIBLE);
+            if (binding.btnClearSearchInput != null) {
+                binding.btnClearSearchInput.setVisibility(View.VISIBLE);
+            }
             List<Project> filtered = new ArrayList<>(allProjects.size());
             String trimmedQuery = query.trim();
             for (Project p : allProjects) {
@@ -385,10 +515,14 @@ public class ProjectsActivity extends BaseActivity {
             binding.layoutEmptyState.setVisibility(View.GONE);
 
             if (filtered.isEmpty()) {
-                binding.rvProjects.setVisibility(View.GONE);
-                binding.layoutSearchEmptyState.setVisibility(View.VISIBLE);
+                if (headerAdapter != null) {
+                    binding.rvProjects.setVisibility(View.VISIBLE);
+                } else {
+                    binding.rvProjects.setVisibility(View.GONE);
+                }
+                setSearchEmptyVisible(true);
             } else {
-                binding.layoutSearchEmptyState.setVisibility(View.GONE);
+                setSearchEmptyVisible(false);
                 binding.rvProjects.setVisibility(View.VISIBLE);
             }
         }
@@ -418,7 +552,12 @@ public class ProjectsActivity extends BaseActivity {
      */
     private void updateEmptyStateVisibility(boolean isEmpty) {
         boolean isCurrentlyEmpty = binding.layoutEmptyState.getVisibility() == View.VISIBLE;
-        if (isEmpty == isCurrentlyEmpty) return;
+        if (isEmpty == isCurrentlyEmpty) {
+            if (!isEmpty) {
+                setOverviewCardVisible(true, false);
+            }
+            return;
+        }
 
         TransitionManager.beginDelayedTransition(binding.getRoot(), new AutoTransition().setDuration(300));
 
@@ -426,18 +565,14 @@ public class ProjectsActivity extends BaseActivity {
             binding.layoutEmptyState.setVisibility(View.VISIBLE);
             binding.rvProjects.setVisibility(View.GONE);
             binding.fabAddProject.setVisibility(View.GONE);
-            binding.cardWorkspaceOverview.setVisibility(View.GONE);
-            binding.layoutSearchEmptyState.setVisibility(View.GONE);
+            setOverviewCardVisible(false, false);
+            setSearchEmptyVisible(false);
         } else {
             binding.layoutEmptyState.setVisibility(View.GONE);
-            binding.layoutSearchEmptyState.setVisibility(View.GONE);
+            setSearchEmptyVisible(false);
             binding.rvProjects.setVisibility(View.VISIBLE);
 
-            // Animate workspace components into view for a polished feel
-            binding.cardWorkspaceOverview.setVisibility(View.VISIBLE);
-            binding.cardWorkspaceOverview.setAlpha(0f);
-            binding.cardWorkspaceOverview.setTranslationY(80f);
-            binding.cardWorkspaceOverview.animate().alpha(1f).translationY(0f).setDuration(500).setStartDelay(100).setInterpolator(new OvershootInterpolator(1.2f)).start();
+            setOverviewCardVisible(true, true);
 
             binding.fabAddProject.setVisibility(View.VISIBLE);
             binding.fabAddProject.setScaleX(0f);
@@ -453,40 +588,65 @@ public class ProjectsActivity extends BaseActivity {
         FontManager fm = FontManager.getInstance();
         binding.appBarTitle.setTypeface(fm.getUiSemiBold(this));
         binding.yourProjectsText.setTypeface(fm.getUiMedium(this));
-        binding.tvEnvActive.setTypeface(fm.getUiMedium(this));
-        binding.tvWorkspaceOverview.setTypeface(fm.getUiSemiBold(this));
-        binding.tvTotalProjects.setTypeface(fm.getUiFont(this));
-        binding.tvTotalCommitsToday.setTypeface(fm.getUiFont(this));
-        binding.tvTotalProjectsCount.setTypeface(fm.getUiMedium(this));
-        binding.tvTotalCommitsCount.setTypeface(fm.getUiFont(this));
-        binding.etSearch.setTypeface(fm.getUiMedium(this));
-
         binding.tvNoProjectsYet.setTypeface(fm.getUiSemiBold(this));
         binding.tvTapPlusToCreate.setTypeface(fm.getUiFont(this));
         binding.btnCreateProjectEmpty.setTypeface(fm.getUiSemiBold(this));
 
-        binding.tvSearchEmptyTitle.setTypeface(fm.getUiSemiBold(this));
-        binding.tvSearchEmptyDesc.setTypeface(fm.getUiFont(this));
+        if (binding.tvEnvActive != null) binding.tvEnvActive.setTypeface(fm.getUiMedium(this));
+        if (binding.tvWorkspaceOverview != null) binding.tvWorkspaceOverview.setTypeface(fm.getUiSemiBold(this));
+        if (binding.tvTotalProjects != null) binding.tvTotalProjects.setTypeface(fm.getUiFont(this));
+        if (binding.tvTotalCommitsToday != null) binding.tvTotalCommitsToday.setTypeface(fm.getUiFont(this));
+        if (binding.tvTotalProjectsCount != null) binding.tvTotalProjectsCount.setTypeface(fm.getUiMedium(this));
+        if (binding.tvTotalCommitsCount != null) binding.tvTotalCommitsCount.setTypeface(fm.getUiFont(this));
+        if (binding.etSearch != null) binding.etSearch.setTypeface(fm.getUiMedium(this));
+        if (binding.tvSearchEmptyTitle != null) binding.tvSearchEmptyTitle.setTypeface(fm.getUiSemiBold(this));
+        if (binding.tvSearchEmptyDesc != null) binding.tvSearchEmptyDesc.setTypeface(fm.getUiFont(this));
 
-        UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(this, 10), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
-        UiUtils.setViewRounded(binding.viewMiddleLine, UiUtils.dpToPx(this, 990), ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        if (binding.searchBarLayout != null) {
+            UiUtils.setViewRounded(binding.searchBarLayout, UiUtils.dpToPx(this, 10),
+                    ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        }
+        if (binding.viewMiddleLine != null) {
+            UiUtils.setViewRounded(binding.viewMiddleLine, UiUtils.dpToPx(this, 990),
+                    ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_elevated));
+        }
+        if (binding.etSearch != null) {
+            UiUtils.applyAccentToEditText(binding.etSearch);
+        }
+    }
 
-        // Ensure native EditText cursor and handles use the app's primary accent color
-        UiUtils.applyAccentToEditText(binding.etSearch);
+    private void scheduleCommitsTodayCalculation(List<Project> projects) {
+        if (pendingCommitsRunnable != null) {
+            mainHandler.removeCallbacks(pendingCommitsRunnable);
+        }
+        final List<Project> snapshot = new ArrayList<>(projects);
+        pendingCommitsRunnable = () -> calculateCommitsToday(snapshot);
+        mainHandler.postDelayed(pendingCommitsRunnable, 120L);
     }
 
     /**
-     * Asynchronously scans all projects to calculate the total number of Git commits made today.
-     *
-     * @param projects The list of projects to analyze.
+     * Asynchronously computes today's Git commit count across projects using {@link ProjectMetadataCache},
+     * opening JGit only for repositories whose HEAD/ref/log stamp or date key changed.
      */
     private void calculateCommitsToday(List<Project> projects) {
-        binding.tvTotalCommitsCount.setText(R.string.vcode_empty);
+        final long seq = commitsCalcSeq.incrementAndGet();
+        if (headerAdapter != null) {
+            headerAdapter.setTotalCommitsText(getString(R.string.vcode_empty));
+        } else if (binding.tvTotalCommitsCount != null) {
+            binding.tvTotalCommitsCount.setText(R.string.vcode_empty);
+        }
+
+        final ProjectMetadataCache cache = viewModel.getMetadataCache();
+        final File projectsRoot = FileUtils.getProjectsDir(this);
 
         ExecutorProvider.getInstance().runOnIo(() -> {
+            if (commitsCalcSeq.get() != seq) {
+                return;
+            }
+            cache.ensureLoaded();
             int count = 0;
+            String todayKey = ProjectMetadataCache.todayDateKey();
 
-            // Define the start of the current day for comparison
             Calendar cal = Calendar.getInstance();
             cal.set(Calendar.HOUR_OF_DAY, 0);
             cal.clear(Calendar.MINUTE);
@@ -495,19 +655,35 @@ public class ProjectsActivity extends BaseActivity {
             long startOfDay = cal.getTimeInMillis() / 1000L;
 
             for (Project p : projects) {
+                if (commitsCalcSeq.get() != seq) {
+                    return;
+                }
+                File projectDir = new File(projectsRoot, p.getId());
+                String headStamp = ProjectMetadataCache.computeGitHeadStamp(projectDir);
+                if (headStamp.isEmpty()) {
+                    continue;
+                }
+                String path = projectDir.getAbsolutePath();
+                ProjectMetadataCache.Entry cached = cache.get(path);
+                if (cached != null
+                        && headStamp.equals(cached.gitHeadStamp)
+                        && todayKey.equals(cached.commitsTodayDateKey)
+                        && cached.commitsTodayCount >= 0) {
+                    count += cached.commitsTodayCount;
+                    continue;
+                }
+
+                int repoCount = 0;
                 GitRepository git = null;
                 try {
-                    File projectDir = new File(FileUtils.getProjectsDir(this), p.getId());
                     git = new GitRepository();
                     git.setRepoDir(projectDir);
-
                     if (git.isGitRepo()) {
                         git.open();
-                        // Scan the recent commit history for matches within today
                         List<CommitInfo> logs = git.getCommitLog(50, 0);
                         for (CommitInfo commit : logs) {
                             if (commit.getTimestamp() >= startOfDay) {
-                                count++;
+                                repoCount++;
                             } else {
                                 break;
                             }
@@ -519,10 +695,35 @@ public class ProjectsActivity extends BaseActivity {
                         git.close();
                     }
                 }
+                count += repoCount;
+                cache.put(new ProjectMetadataCache.Entry(
+                        path,
+                        cached != null ? cached.dirLastModified : projectDir.lastModified(),
+                        cached != null ? cached.metaLastModified : 0L,
+                        cached != null ? cached.fileCount : p.getFileCount(),
+                        cached != null ? cached.topExtensions : p.getTopExtensions(),
+                        headStamp,
+                        todayKey,
+                        repoCount
+                ));
             }
+            cache.persistIfDirtyAsync();
 
+            if (commitsCalcSeq.get() != seq) {
+                return;
+            }
             final int finalCount = count;
-            ExecutorProvider.getInstance().runOnMain(() -> binding.tvTotalCommitsCount.setText(String.valueOf(finalCount)));
+            ExecutorProvider.getInstance().runOnMain(() -> {
+                if (commitsCalcSeq.get() != seq || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                String text = String.valueOf(finalCount);
+                if (headerAdapter != null) {
+                    headerAdapter.setTotalCommitsText(text);
+                } else if (binding.tvTotalCommitsCount != null) {
+                    binding.tvTotalCommitsCount.setText(text);
+                }
+            });
         });
     }
 
@@ -540,6 +741,7 @@ public class ProjectsActivity extends BaseActivity {
      */
     private void openProject(String absolutePath, String projectId, String projectName) {
         UiUtils.hideKeyboard(this);
+        lastOpenedProjectId = projectId;
         viewModel.saveLastProjectId(projectId);
         Intent intent = new Intent(this, EditorActivity.class);
         intent.putExtra(EditorActivity.EXTRA_PROJECT_PATH, absolutePath);
@@ -552,7 +754,11 @@ public class ProjectsActivity extends BaseActivity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
-                if (binding.etSearch.hasFocus() || binding.etSearch.length() > 0) {
+                if (headerAdapter != null && headerAdapter.clearSearchIfFocusedOrNonEmpty()) {
+                    UiUtils.hideKeyboard(this);
+                    return true;
+                }
+                if (binding.etSearch != null && (binding.etSearch.hasFocus() || binding.etSearch.length() > 0)) {
                     binding.etSearch.setText("");
                     binding.etSearch.clearFocus();
                     UiUtils.hideKeyboard(this);
@@ -568,8 +774,12 @@ public class ProjectsActivity extends BaseActivity {
                         startActivity(new Intent(this, SettingsActivity.class));
                         return true;
                     case FIND:
-                        binding.etSearch.requestFocus();
-                        UiUtils.showKeyboard(binding.etSearch);
+                        if (headerAdapter != null) {
+                            headerAdapter.focusSearch();
+                        } else if (binding.etSearch != null) {
+                            binding.etSearch.requestFocus();
+                            UiUtils.showKeyboard(binding.etSearch);
+                        }
                         return true;
                     case SHOW_SHORTCUTS:
                         KeyboardShortcutsBottomSheet.show(getSupportFragmentManager());

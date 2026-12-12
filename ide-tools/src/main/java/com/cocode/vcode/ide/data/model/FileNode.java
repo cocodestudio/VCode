@@ -17,11 +17,13 @@ public class FileNode {
     private File file;
     private List<FileNode> children;
     private boolean isExpanded;
+    private boolean childrenLoaded;
 
     public FileNode(File file, int depth) {
         this.file = file;
         this.depth = depth;
         this.isExpanded = false;
+        this.childrenLoaded = false;
         if (file != null && file.isDirectory()) {
             this.children = new ArrayList<>();
         } else {
@@ -64,6 +66,14 @@ public class FileNode {
 
     public void setExpanded(boolean expanded) {
         this.isExpanded = expanded;
+    }
+
+    public boolean isChildrenLoaded() {
+        return childrenLoaded;
+    }
+
+    public void setChildrenLoaded(boolean childrenLoaded) {
+        this.childrenLoaded = childrenLoaded;
     }
 
     public int getDepth() {

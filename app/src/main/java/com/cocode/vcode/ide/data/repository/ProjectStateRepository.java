@@ -31,6 +31,7 @@ import java.util.Map;
 public class ProjectStateRepository {
 
     private static final String SESSION_FILE = "session.json";
+    private final Object stateWriteLock = new Object();
     public static final String VIRTUAL_DIR = "virtual";
     public static final String API_TESTER_VIRTUAL_NAME = "vcode_api_tester.api";
     public static final String TERMINAL_VIRTUAL_NAME = "vcode_terminal.term";
@@ -266,12 +267,14 @@ public class ProjectStateRepository {
             return;
         }
         ExecutorProvider.getInstance().runOnIo(() -> {
-            try {
-                writeStateToDisk(projectDir, state, isFromIntent);
-                ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(true)));
-            } catch (Exception e) {
-                ExecutorProvider.getInstance()
-                        .runOnMain(() -> liveData.setValue(Result.error("Failed to save state: " + e.getMessage())));
+            synchronized (stateWriteLock) {
+                try {
+                    writeStateToDisk(projectDir, state, isFromIntent);
+                    ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(true)));
+                } catch (Exception e) {
+                    ExecutorProvider.getInstance()
+                            .runOnMain(() -> liveData.setValue(Result.error("Failed to save state: " + e.getMessage())));
+                }
             }
         });
     }
@@ -286,9 +289,11 @@ public class ProjectStateRepository {
     public void saveStateSync(File projectDir, ProjectState state, boolean isFromIntent) {
         if (projectDir == null || state == null)
             return;
-        try {
-            writeStateToDisk(projectDir, state, isFromIntent);
-        } catch (Exception ignored) {
+        synchronized (stateWriteLock) {
+            try {
+                writeStateToDisk(projectDir, state, isFromIntent);
+            } catch (Exception ignored) {
+            }
         }
     }
 

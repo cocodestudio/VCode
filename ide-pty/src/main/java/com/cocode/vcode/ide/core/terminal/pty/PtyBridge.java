@@ -20,16 +20,34 @@ import java.io.OutputStream;
  */
 public final class PtyBridge {
 
+    private static final Object LOAD_LOCK = new Object();
+    private static volatile boolean loadAttempted = false;
     private static volatile boolean isNativeLoaded = false;
 
     static {
-        try {
-            System.loadLibrary("vcode-pty");
-            isNativeLoaded = true;
-        } catch (Throwable t) {
-            isNativeLoaded = false;
-        }
         registerGlobalTransport();
+    }
+
+    /**
+     * Loads {@code libvcode-pty.so} once on first PTY use instead of during app startup.
+     */
+    public static boolean ensureNativeLoaded() {
+        if (loadAttempted) {
+            return isNativeLoaded;
+        }
+        synchronized (LOAD_LOCK) {
+            if (!loadAttempted) {
+                try {
+                    System.loadLibrary("vcode-pty");
+                    isNativeLoaded = true;
+                } catch (Throwable t) {
+                    isNativeLoaded = false;
+                } finally {
+                    loadAttempted = true;
+                }
+            }
+            return isNativeLoaded;
+        }
     }
 
     public static void registerGlobalTransport() {
@@ -197,6 +215,9 @@ public final class PtyBridge {
                                               @Nullable String[] env,
                                               int rows,
                                               int cols) {
+        if (!ensureNativeLoaded()) {
+            return null;
+        }
         int[] result = null;
         try {
             result = createSubprocessNative(cmd, cwd, env, rows, cols);

@@ -36,8 +36,11 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Utility methods for file and directory operations, tree building, URI resolution, and storage management.
@@ -418,20 +421,36 @@ public class FileUtils {
         return dir;
     }
 
+    private static final Set<String> HIDDEN_TREE_DIRS = new HashSet<>(Arrays.asList(
+            ".git", ".nomedia", ".vcode"
+    ));
+
+    private static final Set<String> HEAVY_PRUNED_DIRS = new HashSet<>(Arrays.asList(
+            "node_modules", "build", "dist", ".gradle", "__pycache__", ".next", ".nuxt", "target", "vendor"
+    ));
+
     /**
-     * Builds a hierarchical list of {@link FileNode} items representing the project directory tree.
+     * Builds a depth-1 {@link FileNode} tree for the project root without recursing into collapsed folders.
      */
     public static List<FileNode> buildFileTree(File root) {
+        return buildFileTree(root, Collections.emptySet());
+    }
+
+    /**
+     * Builds a {@link FileNode} tree scanning the project root and any currently expanded directories.
+     */
+    public static List<FileNode> buildFileTree(File root, @Nullable Set<String> expandedPaths) {
         FileNode rootNode = new FileNode(root, 0);
         rootNode.setExpanded(true);
-        rootNode.setChildren(buildFileTreeRecursive(root, 1));
+        rootNode.setChildren(buildFileTreeLevel(root, 1, expandedPaths));
+        rootNode.setChildrenLoaded(true);
 
         List<FileNode> tree = new ArrayList<>();
         tree.add(rootNode);
         return tree;
     }
 
-    private static List<FileNode> buildFileTreeRecursive(File dir, int depth) {
+    private static List<FileNode> buildFileTreeLevel(File dir, int depth, @Nullable Set<String> expandedPaths) {
         List<FileNode> nodes = new ArrayList<>();
         if (dir == null || !dir.isDirectory()) return nodes;
         File[] entries = dir.listFiles();
@@ -445,17 +464,21 @@ public class FileUtils {
 
         for (File entry : entries) {
             String name = entry.getName();
-
-            // Explicitly exclude .git, .vcode, and .nomedia. Allow all other dotfiles (like .env)
-            if (name.equals(".git") || name.equals(".nomedia") || name.equals(".vcode")) {
+            if (HIDDEN_TREE_DIRS.contains(name)) {
                 continue;
             }
 
             FileNode node = new FileNode(entry, depth);
             if (entry.isDirectory()) {
-                // node_modules is lazy-collapsed: do not deeply recurse during initial tree build
-                if (!name.equals("node_modules")) {
-                    node.setChildren(buildFileTreeRecursive(entry, depth + 1));
+                boolean isExpanded = expandedPaths != null
+                        && expandedPaths.contains(entry.getAbsolutePath())
+                        && !HEAVY_PRUNED_DIRS.contains(name);
+                if (isExpanded) {
+                    node.setExpanded(true);
+                    node.setChildren(buildFileTreeLevel(entry, depth + 1, expandedPaths));
+                    node.setChildrenLoaded(true);
+                } else {
+                    node.setChildrenLoaded(false);
                 }
             }
             nodes.add(node);
@@ -464,10 +487,10 @@ public class FileUtils {
     }
 
     /**
-     * Lazily loads and builds child nodes for a specific directory.
+     * Lazily loads direct depth-1 child nodes for a specific directory.
      */
     public static List<FileNode> buildDirectoryChildren(File dir, int depth) {
-        return buildFileTreeRecursive(dir, depth);
+        return buildFileTreeLevel(dir, depth, null);
     }
 
     /**

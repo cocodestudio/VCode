@@ -4,8 +4,10 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,6 +23,7 @@ public class Project {
     private long lastModifiedAt;
     private String mainFile; // Path to project entry point (e.g. index.html)
     private int fileCount;
+    private List<String> topExtensions = Collections.emptyList();
 
     private File rootDir;
     private final Map<Class<? extends ProjectFacet>, ProjectFacet> facets = new ConcurrentHashMap<>();
@@ -40,6 +43,19 @@ public class Project {
 
     public File getRootDir() {
         return rootDir;
+    }
+
+    @NonNull
+    public List<String> getTopExtensions() {
+        return topExtensions;
+    }
+
+    public void setTopExtensions(@Nullable List<String> extensions) {
+        if (extensions == null || extensions.isEmpty()) {
+            this.topExtensions = Collections.emptyList();
+        } else {
+            this.topExtensions = Collections.unmodifiableList(new ArrayList<>(extensions));
+        }
     }
 
     public void setRootDir(File rootDir) {

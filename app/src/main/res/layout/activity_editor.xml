@@ -118,11 +118,12 @@
                 android:background="@color/vcode_bg_surface"
                 android:scrollbars="none" />
 
-            <com.cocode.vcode.ide.views.FindReplaceBar
-                android:id="@+id/find_replace_bar"
+            <ViewStub
+                android:id="@+id/stub_find_replace_bar"
+                android:inflatedId="@+id/find_replace_bar"
+                android:layout="@layout/view_find_replace_stub"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:visibility="gone" />
+                android:layout_height="wrap_content" />
 
         </com.google.android.material.appbar.AppBarLayout>
 
@@ -139,13 +140,14 @@
                 android:layout_height="match_parent"
                 android:visibility="gone" />
 
-            <com.cocode.vcode.ide.views.DiagnosticBar
-                android:id="@+id/diagnostic_bar"
+            <ViewStub
+                android:id="@+id/stub_diagnostic_bar"
+                android:inflatedId="@+id/diagnostic_bar"
+                android:layout="@layout/view_diagnostic_bar_stub"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|end"
-                android:layout_marginEnd="8dp"
-                android:visibility="gone" />
+                android:layout_marginEnd="8dp" />
 
             <com.google.android.material.progressindicator.CircularProgressIndicator
                 android:id="@+id/progress_editor_loading"
@@ -193,14 +195,13 @@
                 android:gravity="end"
                 android:orientation="vertical">
 
-                <include
-                    android:id="@+id/card_indexing_status"
-                    layout="@layout/view_indexing_progress_card"
+                <ViewStub
+                    android:id="@+id/stub_card_indexing_status"
+                    android:inflatedId="@+id/card_indexing_status"
+                    android:layout="@layout/view_indexing_progress_card"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
+                    android:layout_marginBottom="8dp" />
 
                 <ImageView
                     android:id="@+id/iv_toggle_preview"
@@ -232,11 +233,12 @@
 
         </FrameLayout>
 
-        <com.cocode.vcode.ide.views.QuickSymbolBar
-            android:id="@+id/quick_symbol_bar"
+        <ViewStub
+            android:id="@+id/stub_quick_symbol_bar"
+            android:inflatedId="@+id/quick_symbol_bar"
+            android:layout="@layout/view_quick_symbol_bar_stub"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:visibility="gone" />
+            android:layout_height="wrap_content" />
     </LinearLayout>
 
     <FrameLayout

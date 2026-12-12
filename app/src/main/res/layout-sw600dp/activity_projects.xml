@@ -77,20 +77,14 @@
 
 
 
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/nested_scroll_view"
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/projects_main_layout"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:scrollbars="none"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/app_bar_layout">
-
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:id="@+id/projects_main_layout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
 
             <androidx.constraintlayout.widget.Guideline
                 android:id="@+id/guideline_overview_split"
@@ -252,12 +246,13 @@
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rv_projects"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="0dp"
                 android:clipToPadding="false"
                 android:paddingHorizontal="@dimen/vcode_app_gap_horizontal"
                 android:paddingTop="16dp"
                 android:paddingBottom="88dp"
                 android:scrollbars="none"
+                app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/guideline_overview_split"
                 app:layout_constraintTop_toTopOf="parent" />
@@ -307,8 +302,6 @@
             </LinearLayout>
 
         </androidx.constraintlayout.widget.ConstraintLayout>
-
-    </androidx.core.widget.NestedScrollView>
 
     <FrameLayout
         android:layout_width="match_parent"

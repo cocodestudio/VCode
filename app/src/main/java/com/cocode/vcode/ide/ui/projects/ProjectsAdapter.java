@@ -23,18 +23,15 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.Project;
 import com.cocode.vcode.ide.databinding.ItemProjectCardBinding;
 import com.cocode.vcode.ide.utils.DateUtils;
-import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.views.util.ViewIconHelper;
 
-import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * ProjectsAdapter manages the display of the project list in a grid/list format.
@@ -172,7 +169,8 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             Project newP = newList.get(newItemPosition);
             return oldP.getName().equals(newP.getName()) &&
                     oldP.getLastModifiedAt() == newP.getLastModifiedAt() &&
-                    oldP.getFileCount() == newP.getFileCount();
+                    oldP.getFileCount() == newP.getFileCount() &&
+                    oldP.getTopExtensions().equals(newP.getTopExtensions());
         }
     }
 
@@ -183,7 +181,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
 
         private final ItemProjectCardBinding binding;
         private final ProjectsAdapter adapter;
-        private String currentBoundProjectId = "";
+        private List<String> boundExtensions = Collections.emptyList();
 
         public ProjectViewHolder(@NonNull ItemProjectCardBinding binding, ProjectsAdapter adapter) {
             super(binding.getRoot());
@@ -193,6 +191,11 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             setupCircularActionButtons(itemView.getContext());
             setupTypefaces(itemView.getContext());
             setupListeners();
+        }
+
+        private void setupTypefaces(Context context) {
+            binding.tvProjectName.setTypeface(FontManager.getInstance().getUiSemiBold(context));
+            binding.tvProjectInfo.setTypeface(FontManager.getInstance().getUiMedium(context));
         }
 
         /**
@@ -338,20 +341,11 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         }
 
         /**
-         * Applies specialized typefaces to the text components for better readability.
-         */
-        private void setupTypefaces(Context context) {
-            binding.tvProjectName.setTypeface(FontManager.getInstance().getUiSemiBold(context));
-            binding.tvProjectInfo.setTypeface(FontManager.getInstance().getUiMedium(context));
-        }
-
-        /**
          * Binds a project model to the view holder, updating the UI with project details.
          *
          * @param project The project data to display.
          */
         public void bind(Project project) {
-            currentBoundProjectId = project.getId();
             binding.tvProjectName.setText(project.getName());
 
             // Reset translation to prevent "ghost" open states on recycled views
@@ -361,119 +355,102 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             String info = project.getFileCount() + " files · " + timeAgo;
             binding.tvProjectInfo.setText(info);
 
-            binding.badgesContainer.removeAllViews();
-            File projectDir = new File(FileUtils.getProjectsDir(itemView.getContext()), project.getId());
-
-            // Scan file system asynchronously to identify unique file types for badge display
-            ExecutorProvider.getInstance().runOnIo(() -> {
-                Set<String> extensions = new HashSet<>();
-                scanUniqueExtensions(projectDir, extensions, 0);
-                List<String> extList = new ArrayList<>(extensions);
-
-                ExecutorProvider.getInstance().runOnMain(() -> {
-                    // Safety check: ensure the ViewHolder hasn't been recycled for another project
-                    if (!currentBoundProjectId.equals(project.getId())) return;
-                    populateBadgesDynamically(extList);
-                });
-            });
+            List<String> extList = project.getTopExtensions();
+            if (!extList.equals(boundExtensions) || (extList.isEmpty() && binding.badgesContainer.getChildCount() > 0)) {
+                populateBadgesDynamically(extList);
+            }
         }
 
         /**
-         * Generates and displays visual badges representing the file types in the project.
-         * Automatically handles overflow with a "+N" badge if space is limited.
+         * Generates and displays visual badges representing the file types in the project,
+         * reusing existing child TextViews in {@code badgesContainer} to avoid view-tree churn.
          */
-        private void populateBadgesDynamically(List<String> extensions) {
-            if (extensions.isEmpty()) return;
+        private void populateBadgesDynamically(@NonNull List<String> extensions) {
+            boundExtensions = new ArrayList<>(extensions);
+            if (extensions.isEmpty()) {
+                binding.badgesContainer.removeAllViews();
+                return;
+            }
             Context ctx = itemView.getContext();
             int screenWidth = ctx.getResources().getDisplayMetrics().widthPixels;
             int maxAllowedWidth = screenWidth - UiUtils.dpToPx(ctx, 150);
 
             int currentWidth = 0;
-            int addedCount = 0;
+            int childIdx = 0;
+            int existingCount = binding.badgesContainer.getChildCount();
 
             for (int i = 0; i < extensions.size(); i++) {
                 String ext = extensions.get(i);
-                TextView badge = createBadgeTextView(ctx, ext);
+                TextView badge = obtainOrCreateBadgeView(ctx, childIdx);
+                bindBadgeView(ctx, badge, ext, false);
 
                 badge.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
                 int badgeWidth = badge.getMeasuredWidth() + UiUtils.dpToPx(ctx, 6);
 
                 if (currentWidth + badgeWidth > maxAllowedWidth) {
-                    int remaining = extensions.size() - addedCount;
-                    TextView overflowBadge = createBadgeTextView(ctx, "+" + remaining);
-                    binding.badgesContainer.addView(overflowBadge);
+                    int remaining = extensions.size() - i;
+                    bindBadgeView(ctx, badge, "+" + remaining, true);
+                    if (childIdx >= existingCount) {
+                        binding.badgesContainer.addView(badge);
+                    }
+                    childIdx++;
                     break;
                 }
 
-                binding.badgesContainer.addView(badge);
+                if (childIdx >= existingCount) {
+                    binding.badgesContainer.addView(badge);
+                }
                 currentWidth += badgeWidth;
-                addedCount++;
+                childIdx++;
+            }
+
+            int totalNow = binding.badgesContainer.getChildCount();
+            if (totalNow > childIdx) {
+                binding.badgesContainer.removeViews(childIdx, totalNow - childIdx);
             }
         }
 
-        /**
-         * Creates a styled TextView representing a file type badge.
-         */
-        private TextView createBadgeTextView(Context ctx, String text) {
+        private TextView obtainOrCreateBadgeView(@NonNull Context ctx, int index) {
+            if (index < binding.badgesContainer.getChildCount()) {
+                View child = binding.badgesContainer.getChildAt(index);
+                if (child instanceof TextView) {
+                    return (TextView) child;
+                }
+            }
             TextView tv = new TextView(ctx);
-            tv.setText(text.toUpperCase());
             tv.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Badge);
             tv.setTypeface(FontManager.getInstance().getUiSemiBold(ctx));
-
             int padX = UiUtils.dpToPx(ctx, 8);
             int padY = UiUtils.dpToPx(ctx, 4);
             tv.setPadding(padX, padY, padX, padY);
-
-            LanguageDescriptor desc = LanguageHub.getInstance().getDescriptorForExtension(text);
-            FileType fileType = desc != null ? desc.getFileType() : FileType.fromExtension(text);
-            boolean isJsLike = fileType == FileType.JAVASCRIPT;
-            int textColorRes = isJsLike ? com.cocode.vcode.ide.editor.ui.R.color.vcode_lang_on_js : com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_card;
-            tv.setTextColor(ContextCompat.getColor(ctx, textColorRes));
-
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(UiUtils.dpToPx(ctx, 6));
-
-            int bgColorRes = ViewIconHelper.getColorResId(fileType);
-
-            bg.setColor(ContextCompat.getColor(ctx, bgColorRes));
-            tv.setBackground(bg);
-
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             params.setMarginEnd(UiUtils.dpToPx(ctx, 6));
             tv.setLayoutParams(params);
-
             return tv;
         }
 
-        /**
-         * Recursively scans the project directory to find unique file extensions.
-         * Limited to a depth of 5 to avoid performance hits on large directories (e.g., node_modules).
-         */
-        private void scanUniqueExtensions(File dir, Set<String> exts, int depth) {
-            if (dir == null || !dir.exists() || !dir.isDirectory() || depth > 5) return;
+        private void bindBadgeView(@NonNull Context ctx, @NonNull TextView tv, @NonNull String text, boolean isOverflow) {
+            tv.setText(isOverflow ? text : text.toUpperCase());
+            LanguageDescriptor desc = isOverflow ? null : LanguageHub.getInstance().getDescriptorForExtension(text);
+            FileType fileType = desc != null ? desc.getFileType() : FileType.fromExtension(text);
+            boolean isJsLike = !isOverflow && fileType == FileType.JAVASCRIPT;
+            int textColorRes = isJsLike
+                    ? com.cocode.vcode.ide.editor.ui.R.color.vcode_lang_on_js
+                    : com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_card;
+            tv.setTextColor(ContextCompat.getColor(ctx, textColorRes));
 
-            File[] files = dir.listFiles();
-            if (files == null) return;
-
-            for (File f : files) {
-                if (f.isDirectory()) {
-                    String name = f.getName();
-                    // Skip hidden or massive system folders to preserve performance
-                    if (name.equals(".git") || name.equals("node_modules") || name.equals(".idea") || name.equals(".vcode"))
-                        continue;
-                    scanUniqueExtensions(f, exts, depth + 1);
-                } else {
-                    String name = f.getName();
-
-
-                    int dot = name.lastIndexOf('.');
-                    if (dot > 0 && dot < name.length() - 1) {
-                        exts.add(name.substring(dot + 1).toLowerCase());
-                    }
-                }
+            GradientDrawable bg;
+            if (tv.getBackground() instanceof GradientDrawable) {
+                bg = (GradientDrawable) tv.getBackground();
+            } else {
+                bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setCornerRadius(UiUtils.dpToPx(ctx, 6));
+                tv.setBackground(bg);
             }
+            int bgColorRes = ViewIconHelper.getColorResId(fileType);
+            bg.setColor(ContextCompat.getColor(ctx, bgColorRes));
         }
     }
 }

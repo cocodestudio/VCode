@@ -971,16 +971,19 @@ public final class StaticCompletionLoader {
     }
 
     private static void loadJsonSnippetsFromAssets() {
+        if (jsonSnippetsCache != null) return;
+        // Fetch snippets outside StaticCompletionLoader.lock to avoid lock-ordering cycles with LanguageHub.
+        List<com.cocode.vcode.ide.core.snippet.TextMateSnippet> tmSnippets =
+                com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippets("json");
+        StaticCompletionItem[] arr = new StaticCompletionItem[tmSnippets.size()];
+        for (int i = 0; i < tmSnippets.size(); i++) {
+            com.cocode.vcode.ide.core.snippet.TextMateSnippet s = tmSnippets.get(i);
+            arr[i] = new StaticCompletionItem(s.getPrefix(), s.getBody(), s.getDescription(), "SNIPPET");
+        }
         synchronized (lock) {
-            if (jsonSnippetsCache != null) return;
-            List<com.cocode.vcode.ide.core.snippet.TextMateSnippet> tmSnippets =
-                    com.cocode.vcode.ide.core.snippet.TextMateSnippetRegistry.getInstance().getSnippets("json");
-            StaticCompletionItem[] arr = new StaticCompletionItem[tmSnippets.size()];
-            for (int i = 0; i < tmSnippets.size(); i++) {
-                com.cocode.vcode.ide.core.snippet.TextMateSnippet s = tmSnippets.get(i);
-                arr[i] = new StaticCompletionItem(s.getPrefix(), s.getBody(), s.getDescription(), "SNIPPET");
+            if (jsonSnippetsCache == null) {
+                jsonSnippetsCache = arr;
             }
-            jsonSnippetsCache = arr;
         }
     }
 

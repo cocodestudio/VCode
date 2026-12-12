@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.ui.editor;
 import android.content.Context;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.MutableLiveData;
@@ -36,8 +37,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Coordinates workspace file-tree refreshes, filesystem watching, file/directory
@@ -67,7 +70,6 @@ public final class FileActionController {
 
     public void initProject(File root, EditorViewModel viewModel) {
         this.projectRoot = root;
-        refreshFileTree(viewModel::refreshGitStatuses);
         if (projectFileWatcher != null) {
             projectFileWatcher.stopWatching();
         }
@@ -85,6 +87,24 @@ public final class FileActionController {
         projectFileWatcher.startWatching();
     }
 
+    public void startStage2FileTreeAndWatcher(@NonNull EditorViewModel viewModel,
+                                              @Nullable Runnable afterTreeRefreshed) {
+        if (projectRoot == null) return;
+        refreshFileTreeImmediate(afterTreeRefreshed);
+        if (projectFileWatcher == null) {
+            initProject(projectRoot, viewModel);
+        } else {
+            projectFileWatcher.startWatching();
+        }
+    }
+
+    public void refreshFileTreeImmediate(@Nullable Runnable afterTreeRefreshed) {
+        if (projectRoot == null) return;
+        this.pendingAfterTreeRefreshed = afterTreeRefreshed;
+        ExecutorProvider.getInstance().getMainHandler().removeCallbacks(refreshFileTreeRunnable);
+        executeRefreshFileTree();
+    }
+
     public void refreshFileTree(Runnable afterTreeRefreshed) {
         if (projectRoot == null) return;
         this.pendingAfterTreeRefreshed = afterTreeRefreshed;
@@ -95,13 +115,25 @@ public final class FileActionController {
     private void executeRefreshFileTree() {
         if (projectRoot == null) return;
         Runnable callback = pendingAfterTreeRefreshed;
+        Set<String> expandedPaths = new HashSet<>();
+        collectExpandedPaths(fileTreeLiveData.getValue(), expandedPaths);
         ExecutorProvider.getInstance().runOnIo(() -> {
-            List<FileNode> nodes = FileUtils.buildFileTree(projectRoot);
+            List<FileNode> nodes = FileUtils.buildFileTree(projectRoot, expandedPaths);
             ExecutorProvider.getInstance().runOnMain(() -> {
                 fileTreeLiveData.setValue(nodes);
                 if (callback != null) callback.run();
             });
         });
+    }
+
+    private static void collectExpandedPaths(@Nullable List<FileNode> nodes, @NonNull Set<String> out) {
+        if (nodes == null) return;
+        for (FileNode node : nodes) {
+            if (node != null && node.isDirectory() && node.isExpanded() && node.getFile() != null) {
+                out.add(node.getFile().getAbsolutePath());
+                collectExpandedPaths(node.getChildren(), out);
+            }
+        }
     }
 
     public void onFileSystemChanged(@Nullable List<ProjectFileWatcher.FileChangeEvent> events,

@@ -475,7 +475,7 @@ public class SegmentedSymbolStore {
     private void triggerBackgroundCompaction() {
         if (closed) return;
         if (isCompacting.compareAndSet(false, true)) {
-            IdeScheduler.getInstance().runOnIo(() -> {
+            IdeScheduler.getInstance().runOnIndex(() -> {
                 try {
                     if (!closed) {
                         compactSegments();

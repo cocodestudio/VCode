@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /**
  * Unified pure-Java settings and dynamic configuration service combining global
@@ -83,11 +84,13 @@ public class SettingsService {
         final Object diskWriteLock = new Object();
         final List<OnSettingsChangedListener> listeners = new CopyOnWriteArrayList<>();
         @Nullable PreferenceStore preferenceStore;
-        @Nullable File externalSettingsFile;
+        @Nullable volatile File externalSettingsFile;
+        @Nullable volatile Supplier<File> externalSettingsFileSupplier;
         @Nullable AuthorProfileStore authorStore;
         @Nullable final IdeScheduler fixedScheduler;
         final DebouncedJob<String> debouncedDiskWriter;
         @Nullable AppSettings inMemorySnapshot;
+        @Nullable AppSettings cachedSnapshot;
         @Nullable AppSettings pendingDiskSnapshot;
         long latestRevision = 0L;
         long persistedRevision = 0L;
@@ -95,10 +98,12 @@ public class SettingsService {
 
         SettingsChannel(@Nullable PreferenceStore preferenceStore,
                         @Nullable File externalSettingsFile,
+                        @Nullable Supplier<File> externalSettingsFileSupplier,
                         @Nullable AuthorProfileStore authorStore,
                         @Nullable IdeScheduler fixedScheduler) {
             this.preferenceStore = preferenceStore;
             this.externalSettingsFile = externalSettingsFile;
+            this.externalSettingsFileSupplier = externalSettingsFileSupplier;
             this.authorStore = authorStore;
             this.fixedScheduler = fixedScheduler;
             this.debouncedDiskWriter = fixedScheduler != null
@@ -123,18 +128,37 @@ public class SettingsService {
             return fixedScheduler != null ? fixedScheduler : IdeScheduler.getInstance();
         }
 
+        @Nullable
+        File resolveExternalSettingsFile() {
+            File current = externalSettingsFile;
+            if (current != null) {
+                return current;
+            }
+            Supplier<File> supplier = externalSettingsFileSupplier;
+            if (supplier == null) {
+                return null;
+            }
+            synchronized (diskWriteLock) {
+                if (externalSettingsFile == null) {
+                    externalSettingsFile = supplier.get();
+                }
+                return externalSettingsFile;
+            }
+        }
+
         void persistAndFinalizeRevision(@NonNull AppSettings snapshot, long revision) {
             synchronized (diskWriteLock) {
                 if (revision <= persistedRevision) {
                     return;
                 }
                 try {
-                    writeSettingsSync(preferenceStore, externalSettingsFile, authorStore, snapshot);
+                    writeSettingsSync(preferenceStore, resolveExternalSettingsFile(), authorStore, snapshot);
                     persistedRevision = revision;
                     synchronized (lock) {
                         if (latestRevision == persistedRevision && pendingDiskSnapshot == null) {
                             inMemorySnapshot = null;
                         }
+                        cachedSnapshot = new AppSettings(snapshot);
                     }
                 } catch (Throwable ignored) {
                     // Retain inMemorySnapshot and keep persistedRevision unchanged on I/O failure.
@@ -159,8 +183,29 @@ public class SettingsService {
                            @Nullable AuthorProfileStore authorStore,
                            @Nullable IdeScheduler scheduler) {
         this.channelKey = channelKey;
-        this.channel = getOrCreateChannel(channelKey, preferenceStore, externalSettingsFile, authorStore, scheduler);
+        this.channel = getOrCreateChannel(channelKey, preferenceStore, externalSettingsFile, null, authorStore, scheduler);
         this.dynamicPrefs = preferenceStore;
+    }
+
+    private SettingsService(@NonNull String channelKey,
+                            @Nullable PreferenceStore preferenceStore,
+                            @Nullable Supplier<File> externalSettingsFileSupplier,
+                            @Nullable AuthorProfileStore authorStore,
+                            @Nullable IdeScheduler scheduler,
+                            boolean lazyExternalFile) {
+        this.channelKey = channelKey;
+        this.channel = getOrCreateChannel(channelKey, preferenceStore, null, externalSettingsFileSupplier, authorStore, scheduler);
+        this.dynamicPrefs = preferenceStore;
+    }
+
+    @NonNull
+    public static SettingsService withLazyExternalFile(@NonNull String channelKey,
+                                                       @Nullable PreferenceStore preferenceStore,
+                                                       @Nullable Supplier<File> externalSettingsFileSupplier,
+                                                       @Nullable AuthorProfileStore authorStore,
+                                                       @Nullable IdeScheduler scheduler) {
+        return new SettingsService(
+                channelKey, preferenceStore, externalSettingsFileSupplier, authorStore, scheduler, true);
     }
 
     public SettingsService(@NonNull StoragePaths storagePaths, @NonNull IdeScheduler scheduler) {
@@ -170,6 +215,7 @@ public class SettingsService {
                 this.channelKey,
                 null,
                 SettingsJsonSerializer.getExternalSettingsFile(filesDir),
+                null,
                 null,
                 scheduler);
     }
@@ -183,12 +229,14 @@ public class SettingsService {
     private static SettingsChannel getOrCreateChannel(@NonNull String key,
                                                       @Nullable PreferenceStore preferenceStore,
                                                       @Nullable File externalSettingsFile,
+                                                      @Nullable Supplier<File> externalSettingsFileSupplier,
                                                       @Nullable AuthorProfileStore authorStore,
                                                       @Nullable IdeScheduler scheduler) {
         synchronized (CHANNEL_MAP_LOCK) {
             SettingsChannel existing = CHANNELS.get(key);
             if (existing == null) {
-                existing = new SettingsChannel(preferenceStore, externalSettingsFile, authorStore, scheduler);
+                existing = new SettingsChannel(
+                        preferenceStore, externalSettingsFile, externalSettingsFileSupplier, authorStore, scheduler);
                 CHANNELS.put(key, existing);
             } else {
                 if (existing.preferenceStore == null && preferenceStore != null) {
@@ -196,6 +244,9 @@ public class SettingsService {
                 }
                 if (existing.externalSettingsFile == null && externalSettingsFile != null) {
                     existing.externalSettingsFile = externalSettingsFile;
+                }
+                if (existing.externalSettingsFileSupplier == null && externalSettingsFileSupplier != null) {
+                    existing.externalSettingsFileSupplier = externalSettingsFileSupplier;
                 }
                 if (existing.authorStore == null && authorStore != null) {
                     existing.authorStore = authorStore;
@@ -215,16 +266,76 @@ public class SettingsService {
         channel.listeners.remove(listener);
     }
 
+    @Nullable
+    public AppSettings getCachedSettings() {
+        synchronized (channel.lock) {
+            if (channel.inMemorySnapshot != null) {
+                return new AppSettings(channel.inMemorySnapshot);
+            }
+            if (channel.cachedSnapshot != null) {
+                return new AppSettings(channel.cachedSnapshot);
+            }
+            return null;
+        }
+    }
+
+    @NonNull
+    public AppSettings.Theme loadThemeFast() {
+        synchronized (channel.lock) {
+            if (channel.inMemorySnapshot != null) {
+                return channel.inMemorySnapshot.theme;
+            }
+            if (channel.cachedSnapshot != null) {
+                return channel.cachedSnapshot.theme;
+            }
+        }
+        PreferenceStore prefs = channel.preferenceStore;
+        if (prefs == null) {
+            return AppSettings.Theme.SYSTEM;
+        }
+        String themeStr = prefs.getString(PreferenceKeys.THEME, AppSettings.Theme.SYSTEM.name());
+        try {
+            return AppSettings.Theme.valueOf(themeStr);
+        } catch (Exception e) {
+            return AppSettings.Theme.SYSTEM;
+        }
+    }
+
     @NonNull
     public AppSettings loadSettings() {
         synchronized (channel.lock) {
             if (channel.inMemorySnapshot != null) {
                 return new AppSettings(channel.inMemorySnapshot);
             }
+            if (channel.cachedSnapshot != null) {
+                return new AppSettings(channel.cachedSnapshot);
+            }
         }
+        return refreshSettingsFromDisk();
+    }
+
+    @NonNull
+    public AppSettings refreshSettingsFromDisk() {
+        synchronized (channel.lock) {
+            if (channel.inMemorySnapshot != null) {
+                return new AppSettings(channel.inMemorySnapshot);
+            }
+        }
+        AppSettings loaded = loadSettingsFromDisk();
+        synchronized (channel.lock) {
+            if (channel.inMemorySnapshot != null) {
+                return new AppSettings(channel.inMemorySnapshot);
+            }
+            channel.cachedSnapshot = new AppSettings(loaded);
+        }
+        return loaded;
+    }
+
+    @NonNull
+    private AppSettings loadSettingsFromDisk() {
         AppSettings s = new AppSettings();
         PreferenceStore prefs = channel.preferenceStore;
-        File extFile = channel.externalSettingsFile;
+        File extFile = channel.resolveExternalSettingsFile();
 
         if (prefs == null) {
             if (extFile != null && extFile.exists() && extFile.length() > 0) {
@@ -399,6 +510,7 @@ public class SettingsService {
         synchronized (channel.lock) {
             channel.latestRevision++;
             channel.inMemorySnapshot = snapshot;
+            channel.cachedSnapshot = snapshot;
             channel.pendingDiskSnapshot = snapshot;
         }
 

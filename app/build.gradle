@@ -80,6 +80,7 @@ dependencies {
     implementation libs.fragment
     implementation libs.window
     implementation libs.slidingpanelayout
+    implementation libs.profileinstaller
 
     implementation platform(libs.androidx.compose.bom)
     implementation libs.androidx.compose.ui

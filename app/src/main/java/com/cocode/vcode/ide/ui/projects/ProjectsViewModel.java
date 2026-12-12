@@ -10,6 +10,7 @@ import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.Project;
 import com.cocode.vcode.ide.data.model.Result;
+import com.cocode.vcode.ide.data.repository.ProjectMetadataCache;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
 
@@ -52,6 +53,9 @@ public class ProjectsViewModel extends ViewModel {
     };
     private androidx.lifecycle.LiveData<com.cocode.vcode.ide.data.model.Result<java.util.List<com.cocode.vcode.ide.data.model.Project>>> currentProjectsLiveData;
     private final Disposable cloneCompleteSub;
+    private boolean isLoadInFlight = false;
+    private boolean hasLoadedOnce = false;
+    private boolean pendingForcedRefresh = false;
 
     public ProjectsViewModel(ProjectRepository projectRepo, SettingsRepository settingsRepo) {
         this.projectRepo = projectRepo;
@@ -66,23 +70,52 @@ public class ProjectsViewModel extends ViewModel {
                     }
                 }
         );
-        loadProjects();
-        loadSettings();
     }
 
     public LiveData<Result<List<Project>>> getProjectsLiveData() {
         return projectsLiveData;
     }
 
+    public ProjectMetadataCache getMetadataCache() {
+        return projectRepo.getMetadataCache();
+    }
+
+    public void invalidateProjectCache(String projectId) {
+        projectRepo.invalidateProjectCache(projectId);
+    }
+
+    public void loadProjectsIfNeeded() {
+        if (!hasLoadedOnce && !isLoadInFlight) {
+            refreshProjects(false);
+        }
+    }
+
+    public void refreshProjects(boolean force) {
+        if (isLoadInFlight) {
+            if (force) {
+                pendingForcedRefresh = true;
+            }
+            return;
+        }
+        isLoadInFlight = true;
+        projectRepo.loadProjectsProgressive(
+                projectsObserver::onChanged,
+                () -> {
+                    hasLoadedOnce = true;
+                    isLoadInFlight = false;
+                    if (pendingForcedRefresh) {
+                        pendingForcedRefresh = false;
+                        refreshProjects(true);
+                    }
+                }
+        );
+    }
+
     /**
      * Refetches the complete list of projects from the repository.
      */
     public void loadProjects() {
-        if (currentProjectsLiveData != null) {
-            currentProjectsLiveData.removeObserver(projectsObserver);
-        }
-        currentProjectsLiveData = projectRepo.getAllProjects();
-        currentProjectsLiveData.observeForever(projectsObserver);
+        refreshProjects(true);
     }
 
     @Override
@@ -123,7 +156,7 @@ public class ProjectsViewModel extends ViewModel {
                 actionResultLiveData.setValue(result);
                 if (result != null && result.isSuccess()) {
                     // Refresh the list upon successful project creation
-                    loadProjects();
+                    refreshProjects(true);
                 }
             }
         });
@@ -140,7 +173,7 @@ public class ProjectsViewModel extends ViewModel {
                 liveData.removeObserver(this);
                 actionResultLiveData.setValue(result);
                 if (result != null && result.isSuccess()) {
-                    loadProjects();
+                    refreshProjects(true);
                 }
             }
         });
@@ -157,7 +190,7 @@ public class ProjectsViewModel extends ViewModel {
                 liveData.removeObserver(this);
                 if (deleteResult != null && deleteResult.isSuccess()) {
                     actionResultLiveData.setValue(com.cocode.vcode.ide.data.model.Result.success(project));
-                    loadProjects();
+                    refreshProjects(true);
                 } else {
                     String err = (deleteResult != null && deleteResult.getError() != null)
                             ? deleteResult.getError()

@@ -1,0 +1,36 @@
+# VCode ART Baseline Profile — Cold Startup & Project-Open Hot Classes
+
+# Cold Startup Path (Application -> ProjectsActivity)
+Lcom/cocode/vcode/ide/VCodeApplication;
+HSPLcom/cocode/vcode/ide/VCodeApplication;->onCreate()V
+Lcom/cocode/vcode/ide/di/IdeAppGraph;
+Lcom/cocode/vcode/ide/core/platform/concurrency/IdeScheduler;
+Lcom/cocode/vcode/ide/ui/base/BaseActivity;
+Lcom/cocode/vcode/ide/data/repository/SettingsRepository;
+Lcom/cocode/vcode/ide/data/settings/SettingsService;
+Lcom/cocode/vcode/ide/ui/projects/ProjectsActivity;
+Lcom/cocode/vcode/ide/ui/projects/ProjectsViewModel;
+Lcom/cocode/vcode/ide/data/repository/ProjectRepository;
+Lcom/cocode/vcode/ide/data/repository/ProjectMetadataCache;
+Lcom/cocode/vcode/ide/ui/projects/ProjectsAdapter;
+Lcom/cocode/vcode/ide/ui/projects/ProjectsHeaderAdapter;
+
+# Project Open & Editor Hot Path
+Lcom/cocode/vcode/ide/ui/editor/EditorActivity;
+Lcom/cocode/vcode/ide/ui/editor/EditorViewModel;
+Lcom/cocode/vcode/ide/ui/editor/EditorChromeViews;
+Lcom/cocode/vcode/ide/ui/editor/TabSessionCoordinator;
+Lcom/cocode/vcode/ide/ui/editor/FileActionController;
+Lcom/cocode/vcode/ide/ui/filetree/FileTreeFragment;
+Lcom/cocode/vcode/ide/ui/filetree/FileTreeAdapter;
+Lcom/cocode/vcode/ide/ui/editor/viewer/CodeFileViewer;
+Lcom/cocode/vcode/ide/views/CodeEditorLayout;
+Lcom/cocode/vcode/ide/views/CodeEditText;
+Lcom/cocode/vcode/ide/views/LineNumberView;
+Lcom/cocode/vcode/ide/views/editor/EditorRenderer;
+Lcom/cocode/vcode/ide/views/editor/EditorHighlightController;
+Lcom/cocode/vcode/ide/core/editor/indent/BracketMatcher;
+Lcom/cocode/vcode/ide/core/language/api/LanguageHub;
+Lcom/cocode/vcode/ide/core/language/web/WebLanguagePack;
+Lcom/cocode/vcode/ide/core/lsp/index/WorkspaceIndexCoordinator;
+Lcom/cocode/vcode/ide/views/compose/theme/VCodeThemeKt;

@@ -21,6 +21,7 @@ import com.cocode.vcode.ide.databinding.ItemFileTreeNodeBinding;
 import com.cocode.vcode.ide.git.model.FileStatus;
 import com.cocode.vcode.ide.ui.util.FileIconHelper;
 import com.cocode.vcode.ide.ui.util.UiUtils;
+import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 
@@ -490,12 +491,30 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
         private void handleDirectoryClick(FileNode node, int pos) {
             node.setExpanded(!node.isExpanded());
             if (node.isExpanded()) {
-                // Lazily load child nodes if folder was lazy-collapsed (e.g. node_modules)
-                if (node.getChildren() == null || node.getChildren().isEmpty()) {
-                    List<FileNode> directChildren = FileUtils.buildDirectoryChildren(node.getFile(), node.getDepth() + 1);
-                    node.setChildren(directChildren);
+                if (!node.isChildrenLoaded()) {
+                    adapter.notifyItemChanged(pos);
+                    final File dirFile = node.getFile();
+                    final int childDepth = node.getDepth() + 1;
+                    ExecutorProvider.getInstance().runOnIo(() -> {
+                        List<FileNode> directChildren = FileUtils.buildDirectoryChildren(dirFile, childDepth);
+                        ExecutorProvider.getInstance().runOnMain(() -> {
+                            node.setChildren(directChildren);
+                            node.setChildrenLoaded(true);
+                            int currentPos = adapter.flatNodes.indexOf(node);
+                            if (currentPos == RecyclerView.NO_POSITION || !node.isExpanded()) {
+                                return;
+                            }
+                            if (!directChildren.isEmpty()) {
+                                List<FileNode> toAdd = new ArrayList<>();
+                                adapter.flatten(directChildren, toAdd);
+                                adapter.flatNodes.addAll(currentPos + 1, toAdd);
+                                adapter.notifyItemRangeInserted(currentPos + 1, toAdd.size());
+                            }
+                            adapter.notifyItemChanged(currentPos);
+                        });
+                    });
+                    return;
                 }
-                // Flatten child nodes and insert them below the parent
                 List<FileNode> toAdd = new ArrayList<>();
                 adapter.flatten(node.getChildren(), toAdd);
                 adapter.flatNodes.addAll(pos + 1, toAdd);
@@ -576,7 +595,7 @@ public class FileTreeAdapter extends RecyclerView.Adapter<FileTreeAdapter.FileVi
             binding.ivIcon.setColorFilter(folderColor, PorterDuff.Mode.SRC_IN);
 
             binding.tvLangBadge.setVisibility(View.GONE);
-            binding.gitStatusBadge.setVisibility(View.GONE);
+            updateGitStatus(node);
             binding.tvName.setTypeface(FontManager.getInstance().getUiSemiBold(itemView.getContext()));
 
             binding.btnAddFile.setVisibility(View.VISIBLE);

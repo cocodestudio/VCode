@@ -264,7 +264,7 @@ public final class WebLanguagePack implements LanguagePackRegistrar {
     private static SyntaxHighlighter wrapHighlighter(@Nullable SyntaxColorPalette palette,
                                                      @NonNull String languageId,
                                                      @NonNull SyntaxHighlighter fallback) {
-        if (TreeSitterNativePort.Global.get().isAvailable()) {
+        if (TreeSitterNativePort.Global.get() != TreeSitterNativePort.NO_OP) {
             return new TreeSitterSyntaxHighlighter(palette, languageId, fallback);
         }
         return fallback;

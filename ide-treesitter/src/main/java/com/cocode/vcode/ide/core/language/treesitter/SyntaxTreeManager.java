@@ -455,7 +455,7 @@ public final class SyntaxTreeManager implements SyntaxTreePort {
         int textLength = text.length();
         int textHash = text.hashCode();
 
-        if (!NativeTreeSitterBridge.isAvailable() || grammarId == NativeTreeSitterBridge.LANG_NONE) {
+        if (grammarId == NativeTreeSitterBridge.LANG_NONE || !NativeTreeSitterBridge.ensureNativeLoaded()) {
             totalParseCount.incrementAndGet();
             return new CstHandle(0L, version, canonicalUri, languageId, snapshot, textLength, textHash, null);
         }
@@ -723,7 +723,7 @@ public final class SyntaxTreeManager implements SyntaxTreePort {
     }
 
     private long acquireParserForThread(int grammarId) {
-        if (shutDown) {
+        if (shutDown || !NativeTreeSitterBridge.ensureNativeLoaded()) {
             return 0L;
         }
         Map<Integer, Long> perThread = threadLocalParsers.get();

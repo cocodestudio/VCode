@@ -52,6 +52,7 @@ import com.cocode.vcode.ide.platform.AndroidSafContentPort;
 import com.cocode.vcode.ide.platform.AndroidSecretStore;
 import com.cocode.vcode.ide.platform.AndroidStoragePaths;
 import com.cocode.vcode.ide.platform.AndroidStringProvider;
+import com.cocode.vcode.ide.views.util.SyntaxColorPaletteLoader;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -70,6 +71,10 @@ public final class IdeAppGraph {
 
     private static volatile IdeAppGraph activeGraph;
 
+    @Nullable
+    private final Context appContext;
+    private final Object languageInitLock = new Object();
+    private volatile boolean languagesInitialized = false;
     private final IdeLogger logger;
     private final IdeScheduler scheduler;
     private final IdeEventBus eventBus;
@@ -104,6 +109,7 @@ public final class IdeAppGraph {
                         @Nullable SafContentPort safContentPort,
                         @NonNull IdeStringProvider stringProvider,
                         @Nullable Context androidContext) {
+        this.appContext = androidContext != null ? androidContext.getApplicationContext() : null;
         this.logger = Objects.requireNonNull(logger, "logger");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.assetProvider = Objects.requireNonNull(assetProvider, "assetProvider");
@@ -117,24 +123,20 @@ public final class IdeAppGraph {
         StoragePaths.Global.set(this.storagePaths);
         SafContentPort.Global.set(this.safContentPort);
         StaticAssetReader.setAssetProvider(this.assetProvider);
-        if (androidContext != null) {
-            invalidateStaleCompletionCachesIfApkUpdated(androidContext);
-        }
 
         // Strict initialization order matching documented dependency topology
         this.eventBus = new IdeEventBus(scheduler);
         this.workspaceEventManager = new WorkspaceEventManager();
         this.documentStore = new DocumentStore(eventBus);
         this.virtualFileSystem = new DefaultVirtualFileSystem(documentStore, safContentPort);
+        LanguageHub.addBuiltInRegistrar(WebLanguagePack::registerAll);
         this.languageHub = new LanguageHub(scheduler, false);
         LanguageHub.installInstance(this.languageHub);
-        this.languageHub.initialize();
-        if (this.languageHub.getPlugin("javascript") == null) {
-            WebLanguagePack.registerAll(this.languageHub);
-        }
         if (androidContext != null) {
-            this.languageHub.setColorPalette(
-                    com.cocode.vcode.ide.views.util.SyntaxColorPaletteLoader.load(androidContext));
+            Context paletteContext = androidContext.getApplicationContext() != null
+                    ? androidContext.getApplicationContext()
+                    : androidContext;
+            this.languageHub.setColorPaletteSupplier(() -> SyntaxColorPaletteLoader.load(paletteContext));
         }
         this.workspaceIndexService = new WorkspaceIndexService(scheduler, eventBus);
         this.diagnosticEngine = new DiagnosticEngine();
@@ -281,6 +283,42 @@ public final class IdeAppGraph {
         PackageManagerService.installInstance(graph.packageManagerService);
         LiveConsoleManager.installInstance(graph.liveConsoleManager);
         ConfigurationRegistry.installSettingsService(graph.getSettingsService());
+    }
+
+    @Nullable
+    public static SettingsRepository getInstalledSettingsRepository() {
+        IdeAppGraph current = activeGraph;
+        return current != null ? current.getSettingsRepository() : null;
+    }
+
+    /**
+     * Thread-safe, idempotent initialization of {@link LanguageHub} and {@link WebLanguagePack}.
+     * Safe to invoke proactively on a background compute thread or lazily on first language lookup.
+     */
+    public void ensureLanguagesInitialized() {
+        if (languagesInitialized) {
+            return;
+        }
+        synchronized (languageInitLock) {
+            if (languagesInitialized) {
+                return;
+            }
+            languageHub.initialize();
+            if (languageHub.getPlugin("javascript") == null) {
+                WebLanguagePack.registerAll(languageHub);
+            }
+            languagesInitialized = true;
+        }
+    }
+
+    /**
+     * Purges stale binary completion caches if the APK binary changed on disk.
+     * Intended to run off the main thread immediately before {@link StaticCompletionLoader#warmUp()}.
+     */
+    public void invalidateStaleCompletionCachesIfApkUpdated() {
+        if (appContext != null) {
+            invalidateStaleCompletionCachesIfApkUpdated(appContext);
+        }
     }
 
     @Nullable

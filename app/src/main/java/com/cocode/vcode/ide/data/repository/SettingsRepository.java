@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.data.repository;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import androidx.appcompat.app.AppCompatDelegate;
+
 import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.core.platform.VfsUri;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
@@ -67,10 +69,10 @@ public class SettingsRepository {
                 credentialStore.saveLocalAuthor(appContext, name, email);
             }
         };
-        this.service = new SettingsService(
+        this.service = SettingsService.withLazyExternalFile(
                 channelKey,
                 new AndroidPreferenceStore(prefs),
-                SettingsJsonSerializer.getExternalSettingsFile(appContext.getExternalFilesDir(null)),
+                () -> SettingsJsonSerializer.getExternalSettingsFile(appContext.getExternalFilesDir(null)),
                 authorStore,
                 null);
     }
@@ -99,7 +101,24 @@ public class SettingsRepository {
         }
     }
 
+    @Nullable
+    public AppSettings getCachedSettings() { return service.getCachedSettings(); }
+
+    public int loadThemeModeFast() {
+        return toNightMode(service.loadThemeFast());
+    }
+
+    public static int toNightMode(@Nullable AppSettings.Theme theme) {
+        if (theme == AppSettings.Theme.DARK) {
+            return AppCompatDelegate.MODE_NIGHT_YES;
+        } else if (theme == AppSettings.Theme.LIGHT) {
+            return AppCompatDelegate.MODE_NIGHT_NO;
+        }
+        return AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+    }
+
     public AppSettings loadSettings() { return service.loadSettings(); }
+    public AppSettings refreshSettingsFromDisk() { return service.refreshSettingsFromDisk(); }
     public AppSettings loadMergedSettings(@Nullable File projectDir) { return service.loadMergedSettings(projectDir); }
     public void saveSettings(AppSettings s) { service.saveSettings(s); }
     public boolean hasPendingDiskWrite() { return service.hasPendingDiskWrite(); }

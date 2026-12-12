@@ -6,8 +6,10 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
+import com.cocode.vcode.ide.di.IdeAppGraph;
 
 /**
  * BaseActivity serves as the foundational activity for all screens in the VCode IDE.
@@ -28,11 +30,11 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
-        // Initialize the settings repository to load user preferences
-        settingsRepo = new SettingsRepository(this);
+        SettingsRepository sharedRepo = IdeAppGraph.getInstalledSettingsRepository();
+        settingsRepo = sharedRepo != null ? sharedRepo : new SettingsRepository(this);
 
-        // We apply the theme here, before the layout inflates, to avoid visual flickering
-        applyGlobalSettings();
+        // Apply theme from in-memory cache or fast theme-only pref read before layout inflation.
+        applyFastThemeAndCachedSettings();
 
         super.onCreate(savedInstanceState);
     }
@@ -40,30 +42,67 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Re-apply settings on resume in case the user changed them in the SettingsActivity
-        // and then returned to this screen via the back button.
-        applyGlobalSettings();
+        applyFastThemeAndCachedSettings();
+        refreshSettingsInBackground();
     }
 
-    /**
-     * Loads the latest settings and applies global UI configurations,
-     * such as the application-wide theme (Dark/Light/System).
-     */
-    private void applyGlobalSettings() {
-        currentSettings = settingsRepo.loadSettings();
+    private void applyFastThemeAndCachedSettings() {
+        AppSettings cached = settingsRepo.getCachedSettings();
+        int mode = cached != null
+                ? SettingsRepository.toNightMode(cached.getTheme())
+                : settingsRepo.loadThemeModeFast();
 
-        // Configure the Night Mode based on the user's theme preference
-        int mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
-        if (currentSettings.getTheme() == AppSettings.Theme.DARK) {
-            mode = AppCompatDelegate.MODE_NIGHT_YES;
-        } else if (currentSettings.getTheme() == AppSettings.Theme.LIGHT) {
-            mode = AppCompatDelegate.MODE_NIGHT_NO;
+        if (AppCompatDelegate.getDefaultNightMode() != mode) {
+            AppCompatDelegate.setDefaultNightMode(mode);
         }
-        AppCompatDelegate.setDefaultNightMode(mode);
 
-        // Notify the child activity that settings have been applied so it can perform
-        // its own specific UI updates if necessary.
-        onSettingsApplied();
+        if (cached != null) {
+            currentSettings = cached;
+            onSettingsApplied();
+        } else {
+            IdeScheduler scheduler = IdeScheduler.getInstance();
+            scheduler.runOnIo(() -> {
+                AppSettings loaded = settingsRepo.loadSettings();
+                scheduler.runOnUi(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    int loadedMode = SettingsRepository.toNightMode(loaded.getTheme());
+                    if (AppCompatDelegate.getDefaultNightMode() != loadedMode) {
+                        AppCompatDelegate.setDefaultNightMode(loadedMode);
+                    }
+                    currentSettings = loaded;
+                    onSettingsApplied();
+                });
+            });
+        }
+    }
+
+    private void refreshSettingsInBackground() {
+        IdeScheduler scheduler = IdeScheduler.getInstance();
+        scheduler.runOnIo(() -> {
+            AppSettings fresh = settingsRepo.refreshSettingsFromDisk();
+            scheduler.runOnUi(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                AppSettings prev = currentSettings;
+                boolean themeChanged = prev == null || prev.getTheme() != fresh.getTheme();
+                if (themeChanged) {
+                    int mode = SettingsRepository.toNightMode(fresh.getTheme());
+                    if (AppCompatDelegate.getDefaultNightMode() != mode) {
+                        AppCompatDelegate.setDefaultNightMode(mode);
+                    }
+                }
+                if (prev == null || themeChanged || prev.fontSize != fresh.fontSize
+                        || prev.tabSize != fresh.tabSize || prev.wordWrap != fresh.wordWrap) {
+                    currentSettings = fresh;
+                    onSettingsApplied();
+                } else {
+                    currentSettings = fresh;
+                }
+            });
+        });
     }
 
     /**

@@ -45,10 +45,10 @@ open class LspNavigationToolbar {
     }
 
     private val context: Context?
-    private val popupWindow: PopupWindow?
-    private val composeView: ComposeView?
-    private val hostContainer: ViewGroup?
-    private val viewTreeOwner: ComposePopupViewTreeOwner?
+    private var popupWindow: PopupWindow? = null
+    private var composeView: ComposeView? = null
+    private var hostContainer: ViewGroup? = null
+    private var viewTreeOwner: ComposePopupViewTreeOwner? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var toolbarState by mutableStateOf(LspNavigationToolbarState())
@@ -90,10 +90,15 @@ open class LspNavigationToolbar {
 
     constructor(context: Context) {
         this.context = context
+    }
+
+    private fun ensurePopupInitialized(): PopupWindow? {
+        popupWindow?.let { return it }
+        val ctx = context ?: return null
         val owner = ComposePopupViewTreeOwner()
         this.viewTreeOwner = owner
 
-        val cv = ComposeView(context).apply {
+        val cv = ComposeView(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -101,7 +106,7 @@ open class LspNavigationToolbar {
         }
         this.composeView = cv
 
-        val container = owner.createPopupHostContainer(context, cv, matchParentWidth = false)
+        val container = owner.createPopupHostContainer(ctx, cv, matchParentWidth = false)
         this.hostContainer = container
 
         val pw = PopupWindow(
@@ -130,9 +135,10 @@ open class LspNavigationToolbar {
             owner.onDismiss()
         }
         this.popupWindow = pw
+        return pw
     }
 
-    open fun getPopupWindow(): PopupWindow? = popupWindow
+    open fun getPopupWindow(): PopupWindow? = ensurePopupInitialized()
 
     open fun bindEditor(editor: CodeEditText?) {
         this.editor?.setLspNavigationToolbar(null)
@@ -442,6 +448,7 @@ open class LspNavigationToolbar {
     }
 
     private fun ensureComposeContent(anchor: View) {
+        ensurePopupInitialized() ?: return
         val cv = composeView ?: return
         viewTreeOwner?.attach(cv, anchor)
         if (!contentInitialized) {
@@ -528,6 +535,7 @@ open class LspNavigationToolbar {
             toolbarState = toolbarState.copy(maxWidthDp = maxWidthDp)
         }
 
+        ensurePopupInitialized() ?: return
         ensureComposeContent(ed)
         viewTreeOwner?.onShow()
 

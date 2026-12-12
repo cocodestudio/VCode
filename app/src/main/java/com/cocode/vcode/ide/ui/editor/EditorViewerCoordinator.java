@@ -31,6 +31,9 @@ import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.DiagnosticBar;
+import com.cocode.vcode.ide.views.FindReplaceBar;
+import com.cocode.vcode.ide.views.QuickSymbolBar;
 import com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor;
 
 import java.io.File;
@@ -45,6 +48,7 @@ final class EditorViewerCoordinator {
 
     private final EditorActivity activity;
     private final ActivityEditorBinding binding;
+    private final EditorChromeViews chromeViews;
     private final EditorViewModel viewModel;
     private final ViewerManager viewerManager;
     private final WorkspaceDialogRouter dialogRouter;
@@ -57,11 +61,13 @@ final class EditorViewerCoordinator {
 
     EditorViewerCoordinator(@NonNull EditorActivity activity,
                             @NonNull ActivityEditorBinding binding,
+                            @NonNull EditorChromeViews chromeViews,
                             @NonNull EditorViewModel viewModel,
                             @NonNull ViewerManager viewerManager,
                             @NonNull WorkspaceDialogRouter dialogRouter) {
         this.activity = activity;
         this.binding = binding;
+        this.chromeViews = chromeViews;
         this.viewModel = viewModel;
         this.viewerManager = viewerManager;
         this.dialogRouter = dialogRouter;
@@ -175,47 +181,50 @@ final class EditorViewerCoordinator {
         AppSettings settings = viewModel.getSettingsLiveData().getValue();
         boolean shouldShow = settings == null || settings.showQuickSymbolBar;
         CodeEditText editor = getActiveCodeEditor();
-        binding.quickSymbolBar.setVisibility((shouldShow && editor != null) ? View.VISIBLE : View.GONE);
-        binding.quickSymbolBar.bindEditor((shouldShow && editor != null) ? editor : null);
+        if (shouldShow && editor != null) {
+            QuickSymbolBar bar = chromeViews.getOrInflateQuickSymbolBar();
+            bar.setVisibility(View.VISIBLE);
+            bar.bindEditor(editor);
+        } else {
+            chromeViews.hideQuickSymbolBarIfInflated();
+        }
     }
 
     void updateDiagnosticBarVisibility() {
         AppSettings currentSettings = viewModel.getSettingsLiveData().getValue();
         if (currentSettings != null && !currentSettings.enableDiagnostics) {
-            binding.diagnosticBar.setVisibility(View.GONE);
+            chromeViews.hideDiagnosticBarIfInflated();
             bindDiagnosticEditor(null);
-            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         List<EditorFile> files = viewModel.getOpenFiles().getValue();
         Integer idx = viewModel.getActiveTabIndex().getValue();
         if (files == null || idx == null || idx < 0 || idx >= files.size()
                 || !(activeViewer instanceof CodeFileViewer) || getActiveCodeEditor() == null) {
-            binding.diagnosticBar.setVisibility(View.GONE);
+            chromeViews.hideDiagnosticBarIfInflated();
             bindDiagnosticEditor(null);
-            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         EditorFile activeFile = files.get(idx);
         if (activeFile == null || !LanguageHub.getInstance().supportsDiagnostics(activeFile.getFileType())) {
-            binding.diagnosticBar.setVisibility(View.GONE);
+            chromeViews.hideDiagnosticBarIfInflated();
             bindDiagnosticEditor(null);
-            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
         CodeEditText editor = getActiveCodeEditor();
         boolean isEmpty = editor != null ? editor.length() == 0
                 : (activeFile.getContent() == null || activeFile.getContent().trim().isEmpty());
         if (isEmpty) {
-            binding.diagnosticBar.setVisibility(View.GONE);
+            chromeViews.hideDiagnosticBarIfInflated();
             bindDiagnosticEditor(null);
-            binding.diagnosticBar.updateCursorQuickFixes(0);
             return;
         }
-        binding.diagnosticBar.setVisibility(View.VISIBLE);
         int[] counts = viewModel.getActiveFileDiagnostics().getValue();
-        if (counts != null) binding.diagnosticBar.update(counts[0], counts[1], counts[2]);
-        else binding.diagnosticBar.setLoading();
+        // Keep the ViewStub uninflated when diagnostics are clean or pending until a real problem or explicit loading indicator needs display.
+        DiagnosticBar bar = chromeViews.getOrInflateDiagnosticBar();
+        bar.setVisibility(View.VISIBLE);
+        if (counts != null) bar.update(counts[0], counts[1], counts[2]);
+        else bar.setLoading();
         bindDiagnosticEditor(editor);
         updateCursorQuickFixCount();
     }
@@ -235,9 +244,11 @@ final class EditorViewerCoordinator {
     }
 
     void updateCursorQuickFixCount() {
+        DiagnosticBar bar = chromeViews.getDiagnosticBarIfInflated();
+        if (bar == null) return;
         CodeEditText editor = getActiveCodeEditor();
-        if (editor == null || binding.diagnosticBar.getVisibility() != View.VISIBLE) {
-            binding.diagnosticBar.updateCursorQuickFixes(0);
+        if (editor == null || bar.getVisibility() != View.VISIBLE) {
+            bar.updateCursorQuickFixes(0);
             return;
         }
         List<Problem> problems = editor.getProblemsAtCursor();
@@ -247,7 +258,7 @@ final class EditorViewerCoordinator {
                 fixCount++;
             }
         }
-        binding.diagnosticBar.updateCursorQuickFixes(fixCount);
+        bar.updateCursorQuickFixes(fixCount);
     }
 
     void updateBreadcrumbVisibility() {
@@ -300,7 +311,7 @@ final class EditorViewerCoordinator {
         } else {
             binding.ivTogglePreview.setVisibility(View.GONE);
         }
-        if (binding.findReplaceBar.getVisibility() == View.VISIBLE) binding.findReplaceBar.slideUp();
+        chromeViews.hideFindReplaceBarIfVisible();
         dialogRouter.updateIndexingCardMargin();
         updateDiagnosticBarVisibility();
     }
@@ -338,12 +349,13 @@ final class EditorViewerCoordinator {
     }
 
     void showFindReplaceBar() {
-        if (binding.findReplaceBar.getVisibility() == View.VISIBLE) {
-            binding.findReplaceBar.slideUp();
+        FindReplaceBar bar = chromeViews.getOrInflateFindReplaceBar();
+        if (bar.getVisibility() == View.VISIBLE) {
+            bar.slideUp();
         } else {
             CodeEditText codeEditText = getActiveCodeEditor();
-            if (codeEditText != null) binding.findReplaceBar.setEditor(codeEditText);
-            binding.findReplaceBar.slideDown();
+            if (codeEditText != null) bar.setEditor(codeEditText);
+            bar.slideDown();
         }
     }
 

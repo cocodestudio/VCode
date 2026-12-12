@@ -26,28 +26,35 @@ class DiagnosticBar @JvmOverloads constructor(
     private var quickFixClickListener: Runnable? = null
     private var jumpToNextProblemListener: Runnable? = null
 
-    private val composeView = ComposeView(context).apply {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        setContent {
-            VCodeTheme {
-                DiagnosticBarContent(
-                    state = uiState,
-                    onOpenProblems = { openProblemsClickListener?.onClick(this@DiagnosticBar) },
-                    onQuickFixClick = { quickFixClickListener?.run() },
-                    onJumpToNextProblem = { jumpToNextProblemListener?.run() }
-                )
-            }
-        }
-    }
+    private var composeView: ComposeView? = null
 
     val currentState: DiagnosticBarState
         get() = uiState
 
-    init {
-        addView(
-            composeView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-        )
+    private fun ensureComposeViewAttached() {
+        if (composeView != null) return
+        val cv = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                VCodeTheme {
+                    DiagnosticBarContent(
+                        state = uiState,
+                        onOpenProblems = { openProblemsClickListener?.onClick(this@DiagnosticBar) },
+                        onQuickFixClick = { quickFixClickListener?.run() },
+                        onJumpToNextProblem = { jumpToNextProblemListener?.run() }
+                    )
+                }
+            }
+        }
+        composeView = cv
+        addView(cv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun setVisibility(visibility: Int) {
+        super.setVisibility(visibility)
+        if (visibility == VISIBLE) {
+            ensureComposeViewAttached()
+        }
     }
 
     override fun setOnClickListener(l: OnClickListener?) {
@@ -63,6 +70,9 @@ class DiagnosticBar @JvmOverloads constructor(
     }
 
     fun setLoading() {
+        if (visibility == VISIBLE) {
+            ensureComposeViewAttached()
+        }
         uiState = uiState.copy(
             isLoading = true,
             errorCount = 0,
@@ -72,6 +82,9 @@ class DiagnosticBar @JvmOverloads constructor(
     }
 
     fun update(errors: Int, warnings: Int, infos: Int) {
+        if (visibility == VISIBLE) {
+            ensureComposeViewAttached()
+        }
         uiState = uiState.copy(
             isLoading = false,
             errorCount = errors.coerceAtLeast(0),

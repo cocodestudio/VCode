@@ -29,6 +29,7 @@ import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.databinding.ActivityEditorBinding;
 import com.cocode.vcode.ide.databinding.DialogUnsavedChangesBinding;
+import com.cocode.vcode.ide.databinding.ViewIndexingProgressCardBinding;
 import com.cocode.vcode.ide.ui.editor.helper.EditorMenuHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.sheets.editor.GoToLineBottomSheet;
@@ -70,6 +71,7 @@ final class WorkspaceDialogRouter {
 
     private final EditorActivity activity;
     private final ActivityEditorBinding binding;
+    private final EditorChromeViews chromeViews;
     private final EditorViewModel viewModel;
     private final Callbacks callbacks;
     private IndexingProgressListener indexingProgressListener;
@@ -77,8 +79,9 @@ final class WorkspaceDialogRouter {
     private final Runnable hideIndexingCardRunnable = new Runnable() {
         @Override
         public void run() {
-            if (binding == null || binding.cardIndexingStatus == null) return;
-            View card = binding.cardIndexingStatus.getRoot();
+            ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+            if (cardBinding == null) return;
+            View card = cardBinding.getRoot();
             float hideY = getIndexingCardOffscreenTranslationY();
             card.animate()
                     .alpha(0f)
@@ -86,13 +89,14 @@ final class WorkspaceDialogRouter {
                     .setDuration(280)
                     .setInterpolator(new AccelerateInterpolator(1.5f))
                     .withEndAction(() -> {
-                        if (!activity.isDestroyed() && binding.cardIndexingStatus != null) {
+                        ViewIndexingProgressCardBinding currentCard = chromeViews.getIndexingCardIfInflated();
+                        if (!activity.isDestroyed() && currentCard != null) {
                             card.setVisibility(View.GONE);
                             card.setTranslationY(0f);
-                            binding.cardIndexingStatus.ivIndexingIcon.animate().cancel();
-                            binding.cardIndexingStatus.ivIndexingIcon.setRotation(0f);
-                            binding.cardIndexingStatus.ivIndexingIcon.setImageResource(R.drawable.ic_arrows_rotate);
-                            binding.cardIndexingStatus.ivIndexingIcon.setColorFilter(
+                            currentCard.ivIndexingIcon.animate().cancel();
+                            currentCard.ivIndexingIcon.setRotation(0f);
+                            currentCard.ivIndexingIcon.setImageResource(R.drawable.ic_arrows_rotate);
+                            currentCard.ivIndexingIcon.setColorFilter(
                                     ContextCompat.getColor(activity, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
                         }
                     })
@@ -102,10 +106,12 @@ final class WorkspaceDialogRouter {
 
     WorkspaceDialogRouter(@NonNull EditorActivity activity,
                           @NonNull ActivityEditorBinding binding,
+                          @NonNull EditorChromeViews chromeViews,
                           @NonNull EditorViewModel viewModel,
                           @NonNull Callbacks callbacks) {
         this.activity = activity;
         this.binding = binding;
+        this.chromeViews = chromeViews;
         this.viewModel = viewModel;
         this.callbacks = callbacks;
     }
@@ -200,10 +206,11 @@ final class WorkspaceDialogRouter {
             public void onQuickFixSelected(Problem problem, View anchorView) {
                 if (problem == null) return;
                 callbacks.jumpToPosition(problem.getFile(), problem.getLine(), problem.getColumn());
-                binding.diagnosticBar.post(() -> {
+                View anchor = anchorView != null ? anchorView : chromeViews.getOrInflateDiagnosticBar();
+                anchor.post(() -> {
                     CodeEditText editor = callbacks.getActiveCodeEditor();
                     if (editor == null) return;
-                    showOrApplyQuickFixes(problem, binding.diagnosticBar, editor);
+                    showOrApplyQuickFixes(problem, anchor, editor);
                 });
             }
 
@@ -225,7 +232,7 @@ final class WorkspaceDialogRouter {
         if (editor == null) return;
         for (Problem problem : editor.getProblemsAtCursor()) {
             if (LspEditorBridge.hasCodeActionsForProblem(problem, editor)) {
-                showOrApplyQuickFixes(problem, binding.diagnosticBar, editor);
+                showOrApplyQuickFixes(problem, chromeViews.getOrInflateDiagnosticBar(), editor);
                 return;
             }
         }
@@ -298,7 +305,7 @@ final class WorkspaceDialogRouter {
         if (activeQuickFixPopup != null && activeQuickFixPopup.isShowing()) {
             activeQuickFixPopup.dismiss();
         }
-        View anchor = anchorView != null ? anchorView : binding.diagnosticBar;
+        View anchor = anchorView != null ? anchorView : chromeViews.getOrInflateDiagnosticBar();
         CustomPopupMenu popup = new CustomPopupMenu(anchor.getContext(), anchor);
         popup.setTokenView(editor);
         popup.setCardBackgroundColor(ContextCompat.getColor(anchor.getContext(), com.cocode.vcode.ide.editor.ui.R.color.vcode_bg_surface));
@@ -458,8 +465,9 @@ final class WorkspaceDialogRouter {
     }
 
     void updateIndexingCardMargin() {
-        if (binding.cardIndexingStatus == null) return;
-        View card = binding.cardIndexingStatus.getRoot();
+        ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+        if (cardBinding == null) return;
+        View card = cardBinding.getRoot();
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) card.getLayoutParams();
         if (lp != null) {
             boolean previewVisible = binding.ivTogglePreview.getVisibility() == View.VISIBLE
@@ -473,8 +481,9 @@ final class WorkspaceDialogRouter {
     }
 
     private float getIndexingCardOffscreenTranslationY() {
-        if (binding.cardIndexingStatus == null) return 500f;
-        View card = binding.cardIndexingStatus.getRoot();
+        ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+        if (cardBinding == null) return 500f;
+        View card = cardBinding.getRoot();
         int[] location = new int[2];
         card.getLocationOnScreen(location);
         int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
@@ -484,41 +493,37 @@ final class WorkspaceDialogRouter {
     }
 
     void setupIndexingProgressCard() {
-        if (binding.cardIndexingStatus == null) return;
-        binding.cardIndexingStatus.tvIndexingTitle.setTypeface(FontManager.getInstance().getUiSemiBold(activity));
-        if (binding.cardIndexingStatus.tvIndexingPercentage != null) {
-            binding.cardIndexingStatus.tvIndexingPercentage.setTypeface(FontManager.getInstance().getUiSemiBold(activity));
-        }
         indexingProgressListener = new IndexingProgressListener() {
             @Override
             public void onIndexingStarted(int totalFiles) {
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed() || binding.cardIndexingStatus == null) return;
-                    View card = binding.cardIndexingStatus.getRoot();
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    ViewIndexingProgressCardBinding cardBinding = chromeViews.getOrInflateIndexingCard();
+                    View card = cardBinding.getRoot();
                     card.removeCallbacks(hideIndexingCardRunnable);
                     card.animate().cancel();
                     updateIndexingCardMargin();
 
-                    binding.cardIndexingStatus.ivIndexingIcon.animate().cancel();
-                    binding.cardIndexingStatus.ivIndexingIcon.setRotation(0f);
-                    binding.cardIndexingStatus.ivIndexingIcon.setImageResource(R.drawable.ic_arrows_rotate);
-                    binding.cardIndexingStatus.ivIndexingIcon.setColorFilter(
+                    cardBinding.ivIndexingIcon.animate().cancel();
+                    cardBinding.ivIndexingIcon.setRotation(0f);
+                    cardBinding.ivIndexingIcon.setImageResource(R.drawable.ic_arrows_rotate);
+                    cardBinding.ivIndexingIcon.setColorFilter(
                             ContextCompat.getColor(activity, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_primary));
-                    binding.cardIndexingStatus.ivIndexingIcon.animate()
+                    cardBinding.ivIndexingIcon.animate()
                             .rotationBy(360f * 1000f)
                             .setDuration(1000L * 1000L)
                             .setInterpolator(new LinearInterpolator())
                             .start();
-                    binding.cardIndexingStatus.tvIndexingTitle.setText(R.string.vcode_indexing_in_progress);
-                    if (binding.cardIndexingStatus.tvIndexingPercentage != null) {
-                        binding.cardIndexingStatus.tvIndexingPercentage.setText(
+                    cardBinding.tvIndexingTitle.setText(R.string.vcode_indexing_in_progress);
+                    if (cardBinding.tvIndexingPercentage != null) {
+                        cardBinding.tvIndexingPercentage.setText(
                                 String.format(activity.getString(R.string.vcode_indexing_percent_format), 0));
                     }
                     if (card.getVisibility() != View.VISIBLE) {
                         card.setAlpha(0f);
                         card.setVisibility(View.VISIBLE);
                         card.post(() -> {
-                            if (activity.isFinishing() || activity.isDestroyed() || binding.cardIndexingStatus == null) return;
+                            if (activity.isFinishing() || activity.isDestroyed()) return;
                             card.setTranslationY(getIndexingCardOffscreenTranslationY());
                             card.animate().alpha(1f).translationY(0f).setDuration(350)
                                     .setInterpolator(new DecelerateInterpolator(1.5f)).start();
@@ -532,10 +537,11 @@ final class WorkspaceDialogRouter {
             @Override
             public void onIndexingProgress(int processedFiles, int totalFiles, String currentFileName) {
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed() || binding.cardIndexingStatus == null) return;
+                    ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+                    if (activity.isFinishing() || activity.isDestroyed() || cardBinding == null) return;
                     int percent = totalFiles > 0 ? Math.min(99, Math.max(0, (int) ((processedFiles * 100f) / totalFiles))) : 0;
-                    if (binding.cardIndexingStatus.tvIndexingPercentage != null) {
-                        binding.cardIndexingStatus.tvIndexingPercentage.setText(
+                    if (cardBinding.tvIndexingPercentage != null) {
+                        cardBinding.tvIndexingPercentage.setText(
                                 String.format(activity.getString(R.string.vcode_indexing_percent_format), percent));
                     }
                 });
@@ -544,29 +550,31 @@ final class WorkspaceDialogRouter {
             @Override
             public void onIndexingCompleted(int totalIndexedSymbols, long durationMs) {
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed() || binding.cardIndexingStatus == null) return;
-                    binding.cardIndexingStatus.ivIndexingIcon.animate().cancel();
-                    binding.cardIndexingStatus.ivIndexingIcon.setRotation(0f);
-                    binding.cardIndexingStatus.ivIndexingIcon.setImageResource(R.drawable.ic_check);
-                    binding.cardIndexingStatus.ivIndexingIcon.setColorFilter(
+                    ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+                    if (activity.isFinishing() || activity.isDestroyed() || cardBinding == null) return;
+                    cardBinding.ivIndexingIcon.animate().cancel();
+                    cardBinding.ivIndexingIcon.setRotation(0f);
+                    cardBinding.ivIndexingIcon.setImageResource(R.drawable.ic_check);
+                    cardBinding.ivIndexingIcon.setColorFilter(
                             ContextCompat.getColor(activity, com.cocode.vcode.ide.editor.ui.R.color.vcode_accent_success));
-                    if (binding.cardIndexingStatus.tvIndexingPercentage != null) {
-                        binding.cardIndexingStatus.tvIndexingPercentage.setText(
+                    if (cardBinding.tvIndexingPercentage != null) {
+                        cardBinding.tvIndexingPercentage.setText(
                                 String.format(activity.getString(R.string.vcode_indexing_percent_format), 100));
                     }
-                    binding.cardIndexingStatus.getRoot().removeCallbacks(hideIndexingCardRunnable);
-                    binding.cardIndexingStatus.getRoot().postDelayed(hideIndexingCardRunnable, 1000L);
+                    cardBinding.getRoot().removeCallbacks(hideIndexingCardRunnable);
+                    cardBinding.getRoot().postDelayed(hideIndexingCardRunnable, 1000L);
                 });
             }
 
             @Override
             public void onIndexingError(Throwable error) {
                 ExecutorProvider.getInstance().runOnMain(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed() || binding.cardIndexingStatus == null) return;
-                    binding.cardIndexingStatus.ivIndexingIcon.animate().cancel();
-                    binding.cardIndexingStatus.ivIndexingIcon.setRotation(0f);
-                    binding.cardIndexingStatus.getRoot().removeCallbacks(hideIndexingCardRunnable);
-                    binding.cardIndexingStatus.getRoot().postDelayed(hideIndexingCardRunnable, 1500L);
+                    ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+                    if (activity.isFinishing() || activity.isDestroyed() || cardBinding == null) return;
+                    cardBinding.ivIndexingIcon.animate().cancel();
+                    cardBinding.ivIndexingIcon.setRotation(0f);
+                    cardBinding.getRoot().removeCallbacks(hideIndexingCardRunnable);
+                    cardBinding.getRoot().postDelayed(hideIndexingCardRunnable, 1500L);
                 });
             }
         };
@@ -578,8 +586,9 @@ final class WorkspaceDialogRouter {
             WorkspaceIndex.getInstance().removeProgressListener(indexingProgressListener);
             indexingProgressListener = null;
         }
-        if (binding.cardIndexingStatus != null) {
-            binding.cardIndexingStatus.getRoot().removeCallbacks(hideIndexingCardRunnable);
+        ViewIndexingProgressCardBinding cardBinding = chromeViews.getIndexingCardIfInflated();
+        if (cardBinding != null) {
+            cardBinding.getRoot().removeCallbacks(hideIndexingCardRunnable);
         }
     }
 }

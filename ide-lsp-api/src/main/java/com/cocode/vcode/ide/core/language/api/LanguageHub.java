@@ -108,11 +108,12 @@ public final class LanguageHub {
 
     private final IdeScheduler scheduler;
     private volatile SyntaxColorPalette colorPalette = SyntaxColorPalette.DEFAULT;
+    private volatile java.util.function.Supplier<SyntaxColorPalette> colorPaletteSupplier;
     private volatile DefaultSyntaxParserFactory defaultParserFactory;
     private volatile HighlighterWrapperFactory highlighterWrapperFactory;
     private volatile CstLexicalProbe cstLexicalProbe;
     private volatile boolean defaultsInitialized = false;
-    private volatile boolean registeringDefaults = false;
+    private final ThreadLocal<Boolean> registeringOnCurrentThread = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     public static void addBuiltInRegistrar(@Nullable LanguagePackRegistrar registrar) {
         if (registrar != null && !STATIC_REGISTRARS.contains(registrar)) {
@@ -160,10 +161,10 @@ public final class LanguageHub {
                 if (current == null) {
                     current = new LanguageHub(null, false);
                     instance = current;
-                    current.initializeDefaults();
                 }
             }
         }
+        current.ensureDefaultsInitialized();
         return current;
     }
 
@@ -185,8 +186,20 @@ public final class LanguageHub {
         this.colorPalette = palette != null ? palette : SyntaxColorPalette.DEFAULT;
     }
 
+    public void setColorPaletteSupplier(@Nullable java.util.function.Supplier<SyntaxColorPalette> supplier) {
+        this.colorPaletteSupplier = supplier;
+    }
+
     @NonNull
     public SyntaxColorPalette getColorPalette() {
+        java.util.function.Supplier<SyntaxColorPalette> supplier = this.colorPaletteSupplier;
+        if (supplier != null) {
+            SyntaxColorPalette loaded = supplier.get();
+            if (loaded != null) {
+                this.colorPalette = loaded;
+                return loaded;
+            }
+        }
         return colorPalette;
     }
 
@@ -229,16 +242,28 @@ public final class LanguageHub {
     public SyntaxHighlighter wrapHighlighterWithTreeSitter(@Nullable SyntaxColorPalette palette,
                                                            @NonNull String languageId,
                                                            @NonNull SyntaxHighlighter fallback) {
+        ensureDefaultsInitialized();
         HighlighterWrapperFactory factory = this.highlighterWrapperFactory;
         if (factory != null) {
-            return factory.wrap(palette != null ? palette : colorPalette, languageId, fallback);
+            return factory.wrap(palette != null ? palette : getColorPalette(), languageId, fallback);
         }
         return fallback;
     }
 
-    public synchronized void initializeDefaults() {
-        if (!defaultsInitialized || pluginsById.isEmpty()) {
-            registerBuiltInDefaults();
+    private void ensureDefaultsInitialized() {
+        if (!defaultsInitialized && !Boolean.TRUE.equals(registeringOnCurrentThread.get())) {
+            initializeDefaults();
+        }
+    }
+
+    public void initializeDefaults() {
+        if (defaultsInitialized && !pluginsById.isEmpty()) {
+            return;
+        }
+        synchronized (this) {
+            if (!defaultsInitialized || pluginsById.isEmpty()) {
+                registerBuiltInDefaults();
+            }
         }
     }
 
@@ -268,11 +293,10 @@ public final class LanguageHub {
     }
 
     private synchronized void registerBuiltInDefaults() {
-        if (registeringDefaults) {
+        if (Boolean.TRUE.equals(registeringOnCurrentThread.get())) {
             return;
         }
-        registeringDefaults = true;
-        defaultsInitialized = true;
+        registeringOnCurrentThread.set(Boolean.TRUE);
         try {
             registerPlugin(new GitIgnoreLanguagePlugin());
             registerPlugin(new PlainTextLanguagePlugin());
@@ -298,7 +322,7 @@ public final class LanguageHub {
             } catch (Throwable ignored) {
             }
         } finally {
-            registeringDefaults = false;
+            registeringOnCurrentThread.remove();
         }
         defaultsInitialized = true;
     }
@@ -490,6 +514,7 @@ public final class LanguageHub {
 
     @Nullable
     public LanguagePlugin getPlugin(@Nullable String languageId) {
+        ensureDefaultsInitialized();
         String key = normalize(languageId);
         if (key == null) return null;
         LanguagePlugin direct = pluginsById.get(key);
@@ -498,12 +523,14 @@ public final class LanguageHub {
 
     @Nullable
     public LanguagePlugin getPluginForExtension(@Nullable String extension) {
+        ensureDefaultsInitialized();
         String key = normalizeExtension(extension);
         return key != null ? pluginsByExtension.get(key) : null;
     }
 
     @Nullable
     public LanguagePlugin getPluginForUri(@Nullable String uriOrFileName) {
+        ensureDefaultsInitialized();
         if (uriOrFileName == null || uriOrFileName.isEmpty()) return null;
         String fileName = extractFileName(uriOrFileName);
         if (fileName.isEmpty()) return null;
@@ -520,6 +547,7 @@ public final class LanguageHub {
 
     @Nullable
     public LanguagePlugin getPluginForFileType(@Nullable FileType fileType) {
+        ensureDefaultsInitialized();
         if (fileType == null) return null;
         LanguagePlugin byEnum = pluginsByFileType.get(fileType);
         if (byEnum != null) return byEnum;
@@ -558,6 +586,7 @@ public final class LanguageHub {
 
     @NonNull
     public String resolveLanguageId(@Nullable FileType fileType) {
+        ensureDefaultsInitialized();
         if (fileType == null) return "plaintext";
         LanguagePlugin plugin = pluginsByFileType.get(fileType);
         return plugin != null ? plugin.getLanguageId() : "plaintext";
@@ -746,27 +775,27 @@ public final class LanguageHub {
 
     @Nullable
     public SyntaxHighlighter createHighlighter(@Nullable String languageId) {
-        return createHighlighter(colorPalette, languageId);
+        return createHighlighter(null, languageId);
     }
 
     @Nullable
     public SyntaxHighlighter createHighlighter(@Nullable SyntaxColorPalette palette, @Nullable String languageId) {
         initializeDefaults();
         LanguagePlugin plugin = getPlugin(languageId);
-        SyntaxColorPalette resolved = palette != null ? palette : colorPalette;
+        SyntaxColorPalette resolved = palette != null ? palette : getColorPalette();
         return plugin != null ? plugin.createHighlighter(resolved) : null;
     }
 
     @Nullable
     public SyntaxHighlighter createHighlighter(@Nullable FileType fileType) {
-        return createHighlighter(colorPalette, fileType);
+        return createHighlighter(null, fileType);
     }
 
     @Nullable
     public SyntaxHighlighter createHighlighter(@Nullable SyntaxColorPalette palette, @Nullable FileType fileType) {
         initializeDefaults();
         LanguagePlugin plugin = getPluginForFileType(fileType);
-        SyntaxColorPalette resolved = palette != null ? palette : colorPalette;
+        SyntaxColorPalette resolved = palette != null ? palette : getColorPalette();
         return plugin != null ? plugin.createHighlighter(resolved) : null;
     }
 

@@ -30,6 +30,7 @@ import com.cocode.vcode.ide.platform.AndroidSafContentPort;
 import com.cocode.vcode.ide.ui.editor.helper.EditorGitHelper;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
+import com.cocode.vcode.ide.utils.ProjectFileRecovery;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -133,7 +134,12 @@ public class EditorViewModel extends ViewModel {
             }
         };
         this.settingsRepo.addListener(settingsChangedListener);
-        reloadSettings();
+        AppSettings cachedSettings = this.settingsRepo.getCachedSettings();
+        if (cachedSettings != null) {
+            settingsLiveData.setValue(cachedSettings);
+        } else {
+            reloadSettings();
+        }
         WorkspaceEventManager.getInstance().addSyncListener(workspaceSyncListener);
     }
 
@@ -192,6 +198,27 @@ public class EditorViewModel extends ViewModel {
         this.projectName = pName;
         tabSession.initProject(root, pId, fromIntent);
         fileActions.initProject(root, this);
+    }
+
+    public void setProjectName(@Nullable String projectName) {
+        if (projectName != null && !projectName.isEmpty()) {
+            this.projectName = projectName;
+        }
+    }
+
+    public void startStage2BackgroundLoad() {
+        if (projectRoot == null) return;
+        tabSession.triggerDeferredTabLoads();
+        if (!tabSession.isFromIntent()) {
+            ExecutorProvider.getInstance().runOnIo(() ->
+                    ProjectFileRecovery.ensureProjectFilesExist(projectRoot));
+        }
+        fileActions.startStage2FileTreeAndWatcher(this, () -> {
+            if (projectRoot != null) {
+                WorkspaceIndex.getInstance().buildIndex(projectRoot);
+            }
+            refreshGitStatuses();
+        });
     }
 
     public static String normalizePathKey(@Nullable String rawPath) {

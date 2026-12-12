@@ -75,6 +75,8 @@ public final class TabSessionCoordinator {
     private ProjectState currentState;
     private boolean skipDefaultFileOpen = false;
     private boolean isFromIntent = false;
+    private List<EditorFile> pendingRemainingTabs;
+    private boolean deferredTabLoadRequested = false;
 
     private final Runnable autoSaveRunnable = this::saveAll;
 
@@ -106,21 +108,12 @@ public final class TabSessionCoordinator {
         this.projectRoot = root;
         this.projectId = pId;
         this.isFromIntent = fromIntent;
-
-        File legacyApiFile = new File(projectRoot, "vcode_api_tester.api");
-        if (legacyApiFile.exists() && legacyApiFile.isFile()) {
-            legacyApiFile.delete();
-        }
-        File[] legacyTermFiles = projectRoot.listFiles(
-                (dir, name) -> name != null && name.startsWith("vcode_terminal") && name.endsWith(".term"));
-        if (legacyTermFiles != null) {
-            for (File f : legacyTermFiles) {
-                if (f.isFile()) f.delete();
-            }
-        }
+        this.pendingRemainingTabs = null;
+        this.deferredTabLoadRequested = false;
 
         isEditorLoadingLiveData.setValue(true);
         ExecutorProvider.getInstance().runOnIo(() -> {
+            cleanupLegacyToolFiles(projectRoot);
             ProjectState state = stateRepo.loadStateSync(projectRoot, projectId, isFromIntent);
             ExecutorProvider.getInstance().runOnMain(() -> {
                 currentState = state;
@@ -128,6 +121,21 @@ public final class TabSessionCoordinator {
                 restoreTabsFromState(currentState);
             });
         });
+    }
+
+    private void cleanupLegacyToolFiles(@Nullable File root) {
+        if (root == null) return;
+        File legacyApiFile = new File(root, "vcode_api_tester.api");
+        if (legacyApiFile.exists() && legacyApiFile.isFile()) {
+            legacyApiFile.delete();
+        }
+        File[] legacyTermFiles = root.listFiles(
+                (dir, name) -> name != null && name.startsWith("vcode_terminal") && name.endsWith(".term"));
+        if (legacyTermFiles != null) {
+            for (File f : legacyTermFiles) {
+                if (f.isFile()) f.delete();
+            }
+        }
     }
 
     public void setSkipDefaultFileOpen(boolean skip) { this.skipDefaultFileOpen = skip; }
@@ -211,9 +219,23 @@ public final class TabSessionCoordinator {
                 openFilesLiveData.setValue(restoredFiles);
                 activeTabIndexLiveData.setValue(finalTargetTab);
                 isEditorLoadingLiveData.setValue(false);
-                loadRemainingTabsAsync(restoredFiles);
+                if (deferredTabLoadRequested) {
+                    pendingRemainingTabs = null;
+                    loadRemainingTabsAsync(restoredFiles);
+                } else {
+                    pendingRemainingTabs = restoredFiles;
+                }
             });
         });
+    }
+
+    public void triggerDeferredTabLoads() {
+        deferredTabLoadRequested = true;
+        List<EditorFile> files = pendingRemainingTabs;
+        pendingRemainingTabs = null;
+        if (files != null && !files.isEmpty()) {
+            loadRemainingTabsAsync(files);
+        }
     }
 
     private void loadRemainingTabsAsync(List<EditorFile> files) {

@@ -6,7 +6,6 @@ import android.content.Intent;
 import androidx.appcompat.app.AppCompatDelegate;
 
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
-import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.ui.debug.DebugActivity;
@@ -16,7 +15,8 @@ import java.io.StringWriter;
 
 /**
  * Application entry point for VCode IDE. Boots the {@link IdeAppGraph} composition root,
- * pre-warms static completion indexes, installs crash handling, and applies startup theme.
+ * schedules background warm-ups off the main thread, installs crash handling, and applies
+ * the startup Night Mode without blocking on full settings or JSON I/O.
  */
 public class VCodeApplication extends Application {
     private static VCodeApplication instance;
@@ -33,26 +33,27 @@ public class VCodeApplication extends Application {
         IdeAppGraph appGraph = IdeAppGraph.createAndroid(this);
         IdeAppGraph.install(appGraph);
 
-        // Pre-parse static completion datasets and custom keybindings off the Main Thread on startup
-        appGraph.getScheduler().runOnCompute(StaticCompletionLoader::warmUp);
-        appGraph.getScheduler().runOnIo(() -> appGraph.getKeybindingManager().ensureLoaded());
+        // Apply Night Mode immediately from the theme-only pref key so the first frame never flashes.
+        SettingsRepository repo = appGraph.getSettingsRepository();
+        AppCompatDelegate.setDefaultNightMode(repo.loadThemeModeFast());
+
+        // Chain APK stamp check -> language pack init -> static completion warmUp, keybindings, and
+        // full settings load off the main thread.
+        appGraph.getScheduler().runOnCompute(() -> {
+            appGraph.invalidateStaleCompletionCachesIfApkUpdated();
+            appGraph.ensureLanguagesInitialized();
+            StaticCompletionLoader.warmUp();
+        });
+        appGraph.getScheduler().runOnIo(() -> {
+            appGraph.getKeybindingManager().ensureLoaded();
+            repo.loadSettings();
+        });
 
         // Setup custom crash handler
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             appGraph.getLogger().e("VCodeApplication", "Uncaught exception", throwable);
             handleUncaughtException(throwable);
         });
-
-        // Force the theme to load the exact millisecond the app launches
-        SettingsRepository repo = appGraph.getSettingsRepository();
-        AppSettings settings = repo.loadSettings();
-
-        int mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
-        if (settings.getTheme() == AppSettings.Theme.DARK) mode = AppCompatDelegate.MODE_NIGHT_YES;
-        else if (settings.getTheme() == AppSettings.Theme.LIGHT)
-            mode = AppCompatDelegate.MODE_NIGHT_NO;
-
-        AppCompatDelegate.setDefaultNightMode(mode);
     }
 
     private void handleUncaughtException(Throwable throwable) {

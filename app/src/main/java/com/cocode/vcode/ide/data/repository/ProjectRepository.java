@@ -25,7 +25,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -46,8 +48,33 @@ public class ProjectRepository {
     private static final String KEY_MAIN_FILE = "mainFile";
     private static final String KEY_FILE_COUNT = "fileCount";
     private final Context appContext;
+    private final ProjectMetadataCache metadataCache;
+
     public ProjectRepository(Context context) {
         this.appContext = context.getApplicationContext();
+        this.metadataCache = ProjectMetadataCache.getInstance(this.appContext);
+    }
+
+    @NonNull
+    public ProjectMetadataCache getMetadataCache() {
+        return metadataCache;
+    }
+
+    public void invalidateProjectCache(@Nullable String projectId) {
+        if (projectId == null || projectId.trim().isEmpty()) {
+            return;
+        }
+        File projectDir = new File(FileUtils.getProjectsDir(appContext), projectId);
+        metadataCache.invalidate(projectDir.getAbsolutePath());
+        metadataCache.persistIfDirtyAsync();
+    }
+
+    public void invalidateProjectCache(@Nullable File projectDir) {
+        if (projectDir == null) {
+            return;
+        }
+        metadataCache.invalidate(projectDir.getAbsolutePath());
+        metadataCache.persistIfDirtyAsync();
     }
 
     public static File findProjectRoot(File file) {
@@ -140,61 +167,87 @@ public class ProjectRepository {
      */
     public LiveData<Result<List<Project>>> getAllProjects() {
         MutableLiveData<Result<List<Project>>> liveData = new MutableLiveData<>();
+        loadProjectsProgressive(liveData::setValue, null);
+        return liveData;
+    }
+
+    /**
+     * Two-phase progressive project discovery:
+     * Phase A emits the sorted project list immediately using cached metadata where fresh.
+     * Phase B runs a single-pass directory scan only for uncached or stale projects and emits an update.
+     */
+    public void loadProjectsProgressive(@NonNull java.util.function.Consumer<Result<List<Project>>> onBatch,
+                                        @Nullable Runnable onComplete) {
         ExecutorProvider.getInstance().runOnIo(() -> {
             try {
                 File projectsDir = FileUtils.getProjectsDir(appContext);
                 List<Project> projects = new ArrayList<>();
+                List<StaleProjectEntry> staleEntries = new ArrayList<>();
+
+                metadataCache.ensureLoaded();
 
                 File[] entries = projectsDir.listFiles();
                 if (entries != null) {
                     for (File dir : entries) {
-                        if (dir.isDirectory()) {
-                            String dirName = dir.getName();
-                            if (dirName.startsWith(".")
-                                    || dirName.equalsIgnoreCase(FileTemplateManager.TEMPLATES_DIR_NAME)
-                                    || dirName.equalsIgnoreCase("templates")) {
-                                // Completely purge any accidental .vcode directory inside templates
-                                File vcodeDir = new File(dir, VCODE_DIR);
-                                if (vcodeDir.exists()) {
-                                    FileUtils.deleteRecursive(vcodeDir);
-                                }
-                                continue;
-                            }
+                        if (!dir.isDirectory()) {
+                            continue;
+                        }
+                        String dirName = dir.getName();
+                        if (dirName.startsWith(".")
+                                || dirName.equalsIgnoreCase(FileTemplateManager.TEMPLATES_DIR_NAME)
+                                || dirName.equalsIgnoreCase("templates")) {
                             File vcodeDir = new File(dir, VCODE_DIR);
-                            File metaDir = new File(vcodeDir, META_DIR);
-                            File stateDir = new File(vcodeDir, STATE_DIR);
-                            File meta = new File(metaDir, PROJECT_FILE);
-                            File legacyMeta = new File(dir, LEGACY_META_FILE);
-
-                            // Migrate legacy metadata if present
-                            if (!meta.exists() && legacyMeta.exists()) {
-                                try {
-                                    String jsonString = FileUtils.readFile(legacyMeta);
-                                    org.json.JSONObject json = new org.json.JSONObject(jsonString);
-                                    if (dir.getName().equals(json.optString(KEY_ID))) {
-                                        metaDir.mkdirs();
-                                        stateDir.mkdirs();
-                                        FileUtils.writeFile(meta, jsonString);
-                                        legacyMeta.delete();
-
-                                        File legacySession = new File(dir, "session.json");
-                                        if (legacySession.exists()) {
-                                            File newSession = new File(stateDir, "session.json");
-                                            FileUtils.writeFile(newSession, FileUtils.readFile(legacySession));
-                                            legacySession.delete();
-                                        }
-                                    }
-                                } catch (Exception ignored) {
-                                }
+                            if (vcodeDir.exists()) {
+                                FileUtils.deleteRecursive(vcodeDir);
                             }
+                            continue;
+                        }
+                        File vcodeDir = new File(dir, VCODE_DIR);
+                        File metaDir = new File(vcodeDir, META_DIR);
+                        File stateDir = new File(vcodeDir, STATE_DIR);
+                        File meta = new File(metaDir, PROJECT_FILE);
+                        File legacyMeta = new File(dir, LEGACY_META_FILE);
 
-                            if (meta.exists()) {
-                                try {
-                                    Project p = readProjectMeta(meta, dir);
-                                    p.setFileCount(FileUtils.countFilesInDir(dir));
-                                    projects.add(p);
-                                } catch (Exception ignored) {
+                        if (!meta.exists() && legacyMeta.exists()) {
+                            try {
+                                String jsonString = FileUtils.readFile(legacyMeta);
+                                org.json.JSONObject json = new org.json.JSONObject(jsonString);
+                                if (dir.getName().equals(json.optString(KEY_ID))) {
+                                    metaDir.mkdirs();
+                                    stateDir.mkdirs();
+                                    FileUtils.writeFile(meta, jsonString);
+                                    legacyMeta.delete();
+
+                                    File legacySession = new File(dir, "session.json");
+                                    if (legacySession.exists()) {
+                                        File newSession = new File(stateDir, "session.json");
+                                        FileUtils.writeFile(newSession, FileUtils.readFile(legacySession));
+                                        legacySession.delete();
+                                    }
                                 }
+                            } catch (Exception ignored) {
+                            }
+                        }
+
+                        if (meta.exists()) {
+                            try {
+                                Project p = readProjectMeta(meta, dir);
+                                long dirMod = dir.lastModified();
+                                long metaMod = meta.lastModified();
+                                ProjectMetadataCache.Entry cached = metadataCache.get(dir.getAbsolutePath());
+                                if (cached != null
+                                        && cached.dirLastModified == dirMod
+                                        && cached.metaLastModified == metaMod) {
+                                    p.setFileCount(cached.fileCount);
+                                    p.setTopExtensions(cached.topExtensions);
+                                } else {
+                                    if (cached != null && !cached.topExtensions.isEmpty()) {
+                                        p.setTopExtensions(cached.topExtensions);
+                                    }
+                                    staleEntries.add(new StaleProjectEntry(p, dir, dirMod, metaMod, cached));
+                                }
+                                projects.add(p);
+                            } catch (Exception ignored) {
                             }
                         }
                     }
@@ -204,13 +257,90 @@ public class ProjectRepository {
                     projects.sort((a, b) -> Long.compare(b.getLastModifiedAt(), a.getLastModifiedAt()));
                 }
 
-                ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(projects)));
+                List<Project> phaseACopy = new ArrayList<>(projects);
+                ExecutorProvider.getInstance().runOnMain(() -> onBatch.accept(Result.success(phaseACopy)));
+
+                if (!staleEntries.isEmpty()) {
+                    List<Project> phaseBList = new ArrayList<>(projects.size());
+                    for (Project existing : projects) {
+                        phaseBList.add(copyProjectSummary(existing));
+                    }
+                    Map<String, Project> byId = new HashMap<>();
+                    for (Project copy : phaseBList) {
+                        if (copy.getId() != null) {
+                            byId.put(copy.getId(), copy);
+                        }
+                    }
+
+                    boolean anyChanged = false;
+                    for (StaleProjectEntry stale : staleEntries) {
+                        ProjectMetadataCache.ScanStats stats = ProjectMetadataCache.scanProjectStats(stale.dir);
+                        ProjectMetadataCache.Entry prev = stale.previousCache;
+                        metadataCache.put(new ProjectMetadataCache.Entry(
+                                stale.dir.getAbsolutePath(),
+                                stale.dirMod,
+                                stale.metaMod,
+                                stats.fileCount,
+                                stats.topExtensions,
+                                prev != null ? prev.gitHeadStamp : "",
+                                prev != null ? prev.commitsTodayDateKey : "",
+                                prev != null ? prev.commitsTodayCount : -1
+                        ));
+                        Project target = stale.project.getId() != null ? byId.get(stale.project.getId()) : null;
+                        if (target != null) {
+                            if (target.getFileCount() != stats.fileCount
+                                    || !target.getTopExtensions().equals(stats.topExtensions)) {
+                                anyChanged = true;
+                            }
+                            target.setFileCount(stats.fileCount);
+                            target.setTopExtensions(stats.topExtensions);
+                        }
+                    }
+                    metadataCache.persistSync();
+
+                    if (anyChanged) {
+                        ExecutorProvider.getInstance().runOnMain(() -> onBatch.accept(Result.success(phaseBList)));
+                    }
+                }
+
+                if (onComplete != null) {
+                    ExecutorProvider.getInstance().runOnMain(onComplete);
+                }
             } catch (Exception e) {
-                ExecutorProvider.getInstance()
-                        .runOnMain(() -> liveData.setValue(Result.error("Failed to load projects: " + e.getMessage())));
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    onBatch.accept(Result.error("Failed to load projects: " + e.getMessage()));
+                    if (onComplete != null) {
+                        onComplete.run();
+                    }
+                });
             }
         });
-        return liveData;
+    }
+
+    private static final class StaleProjectEntry {
+        final Project project;
+        final File dir;
+        final long dirMod;
+        final long metaMod;
+        @Nullable final ProjectMetadataCache.Entry previousCache;
+
+        StaleProjectEntry(Project project, File dir, long dirMod, long metaMod,
+                          @Nullable ProjectMetadataCache.Entry previousCache) {
+            this.project = project;
+            this.dir = dir;
+            this.dirMod = dirMod;
+            this.metaMod = metaMod;
+            this.previousCache = previousCache;
+        }
+    }
+
+    private static Project copyProjectSummary(@NonNull Project src) {
+        Project copy = new Project(
+                src.getId(), src.getName(), src.getCreatedAt(),
+                src.getLastModifiedAt(), src.getMainFile(), src.getFileCount());
+        copy.setRootDir(src.getRootDir());
+        copy.setTopExtensions(src.getTopExtensions());
+        return copy;
     }
 
     /**
@@ -312,8 +442,12 @@ public class ProjectRepository {
                     git.openRepository(projectDir);
                 }
 
-                project.setFileCount(FileUtils.countFilesInDir(projectDir));
+                ProjectMetadataCache.ScanStats stats = ProjectMetadataCache.scanProjectStats(projectDir);
+                project.setFileCount(stats.fileCount);
+                project.setTopExtensions(stats.topExtensions);
                 writeProjectMeta(projectDir, project);
+                metadataCache.invalidate(projectDir.getAbsolutePath());
+                metadataCache.persistIfDirtyAsync();
 
                 ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(project)));
             } catch (Exception e) {
@@ -342,6 +476,8 @@ public class ProjectRepository {
                 project.setName(newName.trim());
                 project.setLastModifiedAt(System.currentTimeMillis());
                 writeProjectMeta(projectDir, project);
+                metadataCache.invalidate(projectDir.getAbsolutePath());
+                metadataCache.persistIfDirtyAsync();
 
                 ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(project)));
             } catch (Exception e) {
@@ -365,6 +501,8 @@ public class ProjectRepository {
             File projectDir = new File(FileUtils.getProjectsDir(appContext), project.getId());
             boolean deleted = FileUtils.deleteRecursive(projectDir);
             if (deleted) {
+                metadataCache.invalidate(projectDir.getAbsolutePath());
+                metadataCache.persistIfDirtyAsync();
                 ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(true)));
             } else {
                 ExecutorProvider.getInstance().runOnMain(
@@ -401,10 +539,14 @@ public class ProjectRepository {
                 String copyName = "Copy of " + source.getName();
                 Project copy = new Project(newId, copyName, now, now, source.getMainFile(), 0);
                 copy.setRootDir(destDir);
-                copy.setFileCount(FileUtils.countFilesInDir(destDir));
+                ProjectMetadataCache.ScanStats stats = ProjectMetadataCache.scanProjectStats(destDir);
+                copy.setFileCount(stats.fileCount);
+                copy.setTopExtensions(stats.topExtensions);
                 attachDefaultFacets(copy, destDir);
 
                 writeProjectMeta(destDir, copy);
+                metadataCache.invalidate(destDir.getAbsolutePath());
+                metadataCache.persistIfDirtyAsync();
 
                 ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(copy)));
             } catch (Exception e) {
@@ -435,6 +577,8 @@ public class ProjectRepository {
                 Project project = readProjectMeta(meta, projectDir);
                 project.setLastModifiedAt(System.currentTimeMillis());
                 writeProjectMeta(projectDir, project);
+                metadataCache.invalidate(projectDir.getAbsolutePath());
+                metadataCache.persistIfDirtyAsync();
             } catch (Exception ignored) {
             }
         });

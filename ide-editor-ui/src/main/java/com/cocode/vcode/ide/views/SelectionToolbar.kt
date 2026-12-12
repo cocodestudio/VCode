@@ -31,10 +31,10 @@ import com.cocode.vcode.ide.views.util.ViewDisplayUtils
  */
 class SelectionToolbar(private val context: Context) {
 
-    private val viewTreeOwner = ComposePopupViewTreeOwner()
-    private val composeView: ComposeView
-    private val hostContainer: ViewGroup
-    private val popupWindow: PopupWindow
+    private var viewTreeOwner: ComposePopupViewTreeOwner? = null
+    private var composeView: ComposeView? = null
+    private var hostContainer: ViewGroup? = null
+    private var popupWindow: PopupWindow? = null
     private val clipboardManager: ClipboardManager? =
         context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -61,17 +61,18 @@ class SelectionToolbar(private val context: Context) {
         }
     }
 
-    init {
-        composeView = ComposeView(context).apply {
+    private fun ensurePopupInitialized(): PopupWindow {
+        popupWindow?.let { return it }
+        val owner = ComposePopupViewTreeOwner()
+        val cv = ComposeView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        hostContainer = viewTreeOwner.createPopupHostContainer(context, composeView, matchParentWidth = false)
-
-        popupWindow = PopupWindow(
-            hostContainer,
+        val container = owner.createPopupHostContainer(context, cv, matchParentWidth = false)
+        val pw = PopupWindow(
+            container,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             false
@@ -92,12 +93,17 @@ class SelectionToolbar(private val context: Context) {
                 lastPlacedHeight = 0
                 moreAnchorRect.setEmpty()
                 toolbarState = toolbarState.copy(isVisible = false)
-                viewTreeOwner.onDismiss()
+                owner.onDismiss()
             }
         }
+        viewTreeOwner = owner
+        composeView = cv
+        hostContainer = container
+        popupWindow = pw
+        return pw
     }
 
-    fun getPopupWindow(): PopupWindow = popupWindow
+    fun getPopupWindow(): PopupWindow = ensurePopupInitialized()
 
     /**
      * Binds this toolbar to an editor. Must be called before [show].
@@ -165,9 +171,10 @@ class SelectionToolbar(private val context: Context) {
     fun hide() {
         dismissMoreMenu(immediate = false)
         logicallyVisible = false
-        if (!popupWindow.isShowing) {
+        val pw = popupWindow
+        if (pw == null || !pw.isShowing) {
             toolbarState = toolbarState.copy(isVisible = false)
-            viewTreeOwner.onDismiss()
+            viewTreeOwner?.onDismiss()
             return
         }
         if (!PopupAnimationPolicy.shouldAnimate(context)) {
@@ -219,7 +226,7 @@ class SelectionToolbar(private val context: Context) {
 
     fun getMoreMenu(): CustomPopupMenu? = moreMenu
 
-    fun isVisible(): Boolean = logicallyVisible && popupWindow.isShowing
+    fun isVisible(): Boolean = logicallyVisible && (popupWindow?.isShowing == true)
 
     fun isActionVisible(action: String?): Boolean {
         if (!isVisible() || action == null) return false
@@ -294,10 +301,12 @@ class SelectionToolbar(private val context: Context) {
     }
 
     private fun ensureComposeContent(anchor: View) {
-        viewTreeOwner.attach(composeView, anchor)
+        ensurePopupInitialized()
+        val cv = composeView ?: return
+        viewTreeOwner?.attach(cv, anchor)
         if (!contentInitialized) {
             contentInitialized = true
-            composeView.setContent {
+            cv.setContent {
                 val animate = PopupAnimationPolicy.shouldAnimate(context)
                 VCodeTheme {
                     SelectionToolbarContent(
@@ -348,10 +357,11 @@ class SelectionToolbar(private val context: Context) {
         lastPlacedWidth = 0
         lastPlacedHeight = 0
         moreAnchorRect.setEmpty()
-        if (popupWindow.isShowing) {
-            popupWindow.dismiss()
+        val pw = popupWindow
+        if (pw != null && pw.isShowing) {
+            pw.dismiss()
         }
-        viewTreeOwner.onDismiss()
+        viewTreeOwner?.onDismiss()
     }
 
     private fun updatePosition() {
@@ -380,14 +390,15 @@ class SelectionToolbar(private val context: Context) {
         }
 
         ensureComposeContent(ed)
-        viewTreeOwner.onShow()
+        viewTreeOwner?.onShow()
+        val pw = popupWindow ?: return
 
-        val initialWidth = if (popupWindow.isShowing && composeContentWidth > 0) {
+        val initialWidth = if (pw.isShowing && composeContentWidth > 0) {
             composeContentWidth
         } else {
             estimateFallbackWidthPx(outerPaddingPx, maxAllowedPopupWidth)
         }
-        val initialHeight = if (popupWindow.isShowing && composeContentHeight > 0) {
+        val initialHeight = if (pw.isShowing && composeContentHeight > 0) {
             composeContentHeight
         } else {
             ViewDisplayUtils.dpToPx(context, PILL_HEIGHT_DP + SURFACE_BORDER_TOTAL_DP) + outerPaddingPx * 2
@@ -472,15 +483,16 @@ class SelectionToolbar(private val context: Context) {
         lastPlacedWidth = popupWidth
         lastPlacedHeight = popupHeight
 
-        if (popupWindow.isShowing) {
+        val pw = popupWindow ?: return
+        if (pw.isShowing) {
             val targetW = if (composeContentWidth > 0) composeContentWidth else popupWidth
             val targetH = if (composeContentHeight > 0) composeContentHeight else popupHeight
-            popupWindow.update(x, y, targetW, targetH)
+            pw.update(x, y, targetW, targetH)
         } else if (showIfHidden) {
             // Start in WRAP_CONTENT on initial showAtLocation; handleComposeSizeChanged locks exact px next.
-            popupWindow.width = ViewGroup.LayoutParams.WRAP_CONTENT
-            popupWindow.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            popupWindow.showAtLocation(ed, Gravity.NO_GRAVITY, x, y)
+            pw.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            pw.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            pw.showAtLocation(ed, Gravity.NO_GRAVITY, x, y)
         }
     }
 

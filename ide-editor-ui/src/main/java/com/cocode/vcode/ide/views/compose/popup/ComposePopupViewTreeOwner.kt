@@ -141,6 +141,7 @@ class ComposePopupViewTreeOwner {
             }
 
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                propagateOwnersToRoot(composeView, this)
                 // Measure Compose against display-bounded AT_MOST specs so growing content is
                 // never trapped by a smaller PopupWindow layout size from the previous frame.
                 val wMode = MeasureSpec.getMode(widthMeasureSpec)

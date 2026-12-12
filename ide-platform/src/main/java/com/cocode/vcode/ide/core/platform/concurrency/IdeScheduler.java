@@ -82,8 +82,8 @@ public final class IdeScheduler {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.mainDispatcher = Objects.requireNonNull(mainDispatcher, "mainDispatcher");
 
-        // Single-threaded ordered I/O and INDEX lanes serialize file writes, AST swaps, and symbol compaction.
-        this.ioExecutor = Executors.newSingleThreadExecutor(newDaemonFactory("vcode-io", logger));
+        // Bounded I/O pool prevents long-running Git or background scans from stalling active-tab reads and saves.
+        this.ioExecutor = Executors.newFixedThreadPool(3, newDaemonFactory("vcode-io", logger));
         this.computeExecutor = Executors.newFixedThreadPool(2, newDaemonFactory("vcode-compute", logger));
         this.indexExecutor = Executors.newSingleThreadExecutor(r -> newDaemonThread("vcode-index", r, logger));
         this.networkExecutor = new ThreadPoolExecutor(

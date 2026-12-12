@@ -63,16 +63,35 @@ public final class NativeTreeSitterBridge {
         return id != null ? id : LANG_NONE;
     }
 
+    private static final Object LOAD_LOCK = new Object();
+    private static volatile boolean sLoadAttempted = false;
     private static volatile boolean sNativeLoaded = false;
 
     static {
-        try {
-            System.loadLibrary("vcode-treesitter");
-            sNativeLoaded = true;
-        } catch (Throwable ignored) {
-            sNativeLoaded = false;
-        }
         registerGlobalPort();
+    }
+
+    /**
+     * Loads {@code libvcode-treesitter.so} once on first Tree-sitter parse or query.
+     * Safe to call concurrently from background compute/index threads.
+     */
+    public static boolean ensureNativeLoaded() {
+        if (sLoadAttempted) {
+            return sNativeLoaded;
+        }
+        synchronized (LOAD_LOCK) {
+            if (!sLoadAttempted) {
+                try {
+                    System.loadLibrary("vcode-treesitter");
+                    sNativeLoaded = true;
+                } catch (Throwable ignored) {
+                    sNativeLoaded = false;
+                } finally {
+                    sLoadAttempted = true;
+                }
+            }
+            return sNativeLoaded;
+        }
     }
 
     public static void registerGlobalPort() {
@@ -81,16 +100,20 @@ public final class NativeTreeSitterBridge {
 
     private static final TreeSitterNativePort PORT_ADAPTER = new TreeSitterNativePort() {
         @Override public boolean isAvailable() { return NativeTreeSitterBridge.isAvailable(); }
-        @Override public long newParser(int langId) { return nativeNewParser(langId); }
+        @Override public long newParser(int langId) {
+            return ensureNativeLoaded() ? nativeNewParser(langId) : 0L;
+        }
         @Override public long parse(long parserPtr, TextSource source, byte[] utf8Bytes, long oldTreePtr, long cancellationFlagPtr) {
-            return nativeParse(parserPtr, source, utf8Bytes, oldTreePtr, cancellationFlagPtr);
+            return ensureNativeLoaded() ? nativeParse(parserPtr, source, utf8Bytes, oldTreePtr, cancellationFlagPtr) : 0L;
         }
         @Override public void editTree(long treeHandle, int startByte, int oldEndByte, int newEndByte, int startRow, int startColByte, int oldEndRow, int oldEndColByte, int newEndRow, int newEndColByte, byte[] newBytes) {
             nativeEditTree(treeHandle, startByte, oldEndByte, newEndByte, startRow, startColByte, oldEndRow, oldEndColByte, newEndRow, newEndColByte, newBytes);
         }
         @Override public long copyTree(long treePtr) { return nativeCopyTree(treePtr); }
         @Override public long parseWithIncludedRange(long parserPtr, byte[] utf8Bytes, int startByte, int endByte, int startRow, int startColByte, int endRow, int endColByte) {
-            return nativeParseWithIncludedRange(parserPtr, utf8Bytes, startByte, endByte, startRow, startColByte, endRow, endColByte);
+            return ensureNativeLoaded()
+                    ? nativeParseWithIncludedRange(parserPtr, utf8Bytes, startByte, endByte, startRow, startColByte, endRow, endColByte)
+                    : 0L;
         }
         @Override public void flattenToSyntaxTree(long treePtr, @NonNull Object targetTree) { nativeFlattenToSyntaxTree(treePtr, targetTree); }
         @Override public int[] getFoldingRanges(long treePtr) { return nativeGetFoldingRanges(treePtr); }
@@ -111,7 +134,9 @@ public final class NativeTreeSitterBridge {
         @Override public int[] getSyntaxErrors(long treePtr) { return nativeGetSyntaxErrors(treePtr); }
         @Override public void deleteTree(long treePtr) { nativeDeleteTree(treePtr); }
         @Override public void deleteParser(long parserPtr) { nativeDeleteParser(parserPtr); }
-        @Override public long createCancellationFlag() { return nativeCreateCancellationFlag(); }
+        @Override public long createCancellationFlag() {
+            return ensureNativeLoaded() ? nativeCreateCancellationFlag() : 0L;
+        }
         @Override public void setCancellationFlag(long flagPtr, boolean cancelled) { nativeSetCancellationFlag(flagPtr, cancelled); }
         @Override public void deleteCancellationFlag(long flagPtr) { nativeDeleteCancellationFlag(flagPtr); }
         @Override public int getActiveTreeCount() { return nativeGetActiveTreeCount(); }

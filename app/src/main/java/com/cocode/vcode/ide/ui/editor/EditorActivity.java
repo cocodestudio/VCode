@@ -16,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.view.GravityCompat;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
@@ -25,10 +26,10 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.events.ProjectEvent;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
-import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.platform.PtyTransport;
+import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
@@ -42,12 +43,14 @@ import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
 import com.cocode.vcode.ide.ui.editor.viewer.WebPreviewViewer;
 import com.cocode.vcode.ide.ui.filetree.FileTreeFragment;
 import com.cocode.vcode.ide.ui.util.UiUtils;
+import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.utils.ProjectFileRecovery;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
+import com.cocode.vcode.ide.views.DiagnosticBar;
 
 import java.io.File;
 import java.util.List;
@@ -65,6 +68,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     public static final String EXTRA_FROM_INTENT = "extra_from_intent";
 
     private ActivityEditorBinding binding;
+    private EditorChromeViews chromeViews;
     private EditorViewModel viewModel;
     private ViewerManager viewerManager;
     private WorkspaceDialogRouter dialogRouter;
@@ -75,6 +79,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private String pendingOpenFilePath = null;
     private String pendingOpenSourceUri = null;
     private Runnable pendingDrawerAction = null;
+    private boolean hasPausedOnce = false;
+    private boolean hasReportedFullyDrawn = false;
+    private boolean stage2Started = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -100,17 +107,20 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         projectDirectory = new File(projectPath);
         if (projectId == null) projectId = projectDirectory.getName();
-        if (!isFromIntent) ProjectFileRecovery.ensureProjectFilesExist(projectDirectory);
-        else ProjectFileRecovery.purgeAccidentalIntentVCodeDir(projectDirectory);
-
-        if (projectName == null || projectName.equals("Project") || projectName.equals(projectDirectory.getName())) {
-            String resolved = ProjectRepository.getProjectName(projectDirectory);
-            if (!resolved.isEmpty()) projectName = resolved;
+        if (isFromIntent) {
+            final File intentDir = projectDirectory;
+            ExecutorProvider.getInstance().runOnIo(() -> ProjectFileRecovery.purgeAccidentalIntentVCodeDir(intentDir));
         }
-        if (projectName == null) projectName = "Project";
+
+        boolean needsAsyncProjectName = (projectName == null || projectName.equals("Project")
+                || projectName.equals(projectDirectory.getName()));
+        if (projectName == null || projectName.isEmpty()) {
+            projectName = !projectDirectory.getName().isEmpty() ? projectDirectory.getName() : "Project";
+        }
 
         viewModel = new ViewModelProvider(this, new EditorViewModelFactory(this)).get(EditorViewModel.class);
         viewerManager = new ViewerManager();
+        chromeViews = new EditorChromeViews(this, binding);
         initCoordinators();
 
         binding.tvProjectName.setText(projectName);
@@ -119,12 +129,26 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         dialogRouter.setupIndexingProgressCard();
         viewModel.initProject(projectDirectory, projectId, projectName, isFromIntent);
+        if (needsAsyncProjectName && !isFromIntent) {
+            final File dir = projectDirectory;
+            final String initialName = projectName;
+            ExecutorProvider.getInstance().runOnIo(() -> {
+                String resolved = ProjectRepository.getProjectName(dir);
+                if (!resolved.isEmpty() && !resolved.equals(initialName)) {
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            binding.tvProjectName.setText(resolved);
+                            viewModel.setProjectName(resolved);
+                        }
+                    });
+                }
+            });
+        }
 
         setupFragments();
         setupFloatingPreviewStyles();
         setupListeners();
         setupObservers();
-        WorkspaceIndex.getInstance().buildIndex(projectDirectory);
         IdeEventBus.getInstance().publish(new ProjectEvent.ProjectLoadedEvent(projectDirectory, projectName));
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -134,8 +158,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                     binding.drawerLayout.closeDrawer(GravityCompat.START);
                     return;
                 }
-                if (binding.findReplaceBar.getVisibility() == View.VISIBLE) {
-                    binding.findReplaceBar.slideUp();
+                if (chromeViews.isFindReplaceBarVisible()) {
+                    chromeViews.hideFindReplaceBarIfVisible();
                     return;
                 }
                 CodeEditText codeEditText = viewerCoordinator.getActiveCodeEditor();
@@ -152,7 +176,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     }
 
     private void initCoordinators() {
-        dialogRouter = new WorkspaceDialogRouter(this, binding, viewModel, new WorkspaceDialogRouter.Callbacks() {
+        dialogRouter = new WorkspaceDialogRouter(this, binding, chromeViews, viewModel, new WorkspaceDialogRouter.Callbacks() {
             @Override public IFileViewer getActiveViewer() { return viewerCoordinator.getActiveViewer(); }
             @Override public CodeEditText getActiveCodeEditor() { return viewerCoordinator.getActiveCodeEditor(); }
             @Override public boolean isReadOnly() { return viewerCoordinator.isReadOnly(); }
@@ -165,8 +189,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             @Override public void saveCurrentEditorState() { viewerCoordinator.saveCurrentEditorState(); }
             @Override public void schedulePendingDrawerAction(Runnable action) { pendingDrawerAction = action; }
         });
-        viewerCoordinator = new EditorViewerCoordinator(this, binding, viewModel, viewerManager, dialogRouter);
-        keyDispatcher = new EditorKeyDispatcher(this, binding, viewModel, dialogRouter, new EditorKeyDispatcher.Callbacks() {
+        viewerCoordinator = new EditorViewerCoordinator(this, binding, chromeViews, viewModel, viewerManager, dialogRouter);
+        keyDispatcher = new EditorKeyDispatcher(this, binding, chromeViews, viewModel, dialogRouter, new EditorKeyDispatcher.Callbacks() {
             @Override public IFileViewer getActiveViewer() { return viewerCoordinator.getActiveViewer(); }
             @Override public CodeEditText getActiveCodeEditor() { return viewerCoordinator.getActiveCodeEditor(); }
             @Override public void saveCurrentEditorState() { viewerCoordinator.saveCurrentEditorState(); }
@@ -226,7 +250,10 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     private void setupListeners() {
         binding.drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
-            @Override public void onDrawerOpened(@NonNull View drawerView) { viewerCoordinator.saveCurrentEditorState(); }
+            @Override public void onDrawerOpened(@NonNull View drawerView) {
+                viewerCoordinator.saveCurrentEditorState();
+                triggerStage2IfNeeded();
+            }
 
             @Override
             public void onDrawerClosed(@NonNull View drawerView) {
@@ -264,9 +291,10 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             Integer activeIndex = viewModel.getActiveTabIndex().getValue();
             if (activeIndex != null && activeIndex >= 0) viewModel.saveActiveFile();
         });
-        binding.diagnosticBar.setOnClickListener(v -> dialogRouter.showProblemsSheet());
-        binding.diagnosticBar.setOnQuickFixClickListener(dialogRouter::triggerQuickFixAtCursor);
-        binding.diagnosticBar.setOnJumpToNextProblemListener(dialogRouter::jumpToNextProblem);
+        chromeViews.configureDiagnosticBarCallbacks(
+                v -> dialogRouter.showProblemsSheet(),
+                dialogRouter::triggerQuickFixAtCursor,
+                dialogRouter::jumpToNextProblem);
         binding.btnOverflow.setOnClickListener(v -> dialogRouter.showOverflowMenu());
         binding.tabBar.setOnTabClickListener(viewerCoordinator::switchToTab);
         binding.tabBar.setOnTabCloseListener(index -> {
@@ -285,12 +313,14 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         viewModel.getSettingsLiveData().observe(this, settings -> {
             if (settings == null) return;
             int mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
-            if (settings.theme == com.cocode.vcode.ide.data.model.AppSettings.Theme.DARK) {
+            if (settings.theme == AppSettings.Theme.DARK) {
                 mode = AppCompatDelegate.MODE_NIGHT_YES;
-            } else if (settings.theme == com.cocode.vcode.ide.data.model.AppSettings.Theme.LIGHT) {
+            } else if (settings.theme == AppSettings.Theme.LIGHT) {
                 mode = AppCompatDelegate.MODE_NIGHT_NO;
             }
-            AppCompatDelegate.setDefaultNightMode(mode);
+            if (AppCompatDelegate.getDefaultNightMode() != mode) {
+                AppCompatDelegate.setDefaultNightMode(mode);
+            }
 
             IFileViewer activeViewer = viewerCoordinator.getActiveViewer();
             if (activeViewer instanceof CodeFileViewer) {
@@ -304,7 +334,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             }
             binding.tabBar.setAutoSaveOn(settings.autoSave);
             viewerCoordinator.updateDiagnosticBarVisibility();
-            binding.quickSymbolBar.setSymbols(settings.getQuickSymbolsList());
+            chromeViews.setQuickSymbols(settings.getQuickSymbolsList());
             viewerCoordinator.updateQuickSymbolBarVisibility();
             viewerCoordinator.updateToolbarVisibility();
         });
@@ -331,11 +361,15 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                         if (editor != null && !viewerCoordinator.isReadOnly()) editor.requestFocus();
                         if (editor != null) viewerCoordinator.updateQuickSymbolBarVisibility();
                         UiUtils.hideKeyboard(EditorActivity.this);
+                        scheduleFirstFrameDrawn();
                     });
+                } else {
+                    scheduleFirstFrameDrawn();
                 }
             } else {
                 binding.viewerContainer.setVisibility(View.GONE);
                 binding.layoutEmptyEditor.setVisibility(View.VISIBLE);
+                scheduleFirstFrameDrawn();
             }
 
             if (pendingOpenFilePath != null) {
@@ -386,9 +420,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                     binding.viewerContainer.setVisibility(View.GONE);
                 }
                 binding.tabBar.setVisibility(View.GONE);
-                binding.diagnosticBar.setVisibility(View.GONE);
-                binding.quickSymbolBar.setVisibility(View.GONE);
-                binding.quickSymbolBar.bindEditor(null);
+                chromeViews.hideDiagnosticBarIfInflated();
+                chromeViews.hideQuickSymbolBarIfInflated();
                 viewerCoordinator.updateBreadcrumbVisibility();
                 InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
                 if (imm != null) imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
@@ -468,10 +501,36 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         viewModel.getActiveFileDiagnostics().observe(this, counts -> {
             viewerCoordinator.updateDiagnosticBarVisibility();
-            if (binding.diagnosticBar.getVisibility() != View.VISIBLE) return;
-            if (counts != null) binding.diagnosticBar.update(counts[0], counts[1], counts[2]);
-            else binding.diagnosticBar.setLoading();
+            DiagnosticBar bar = chromeViews.getDiagnosticBarIfInflated();
+            if (bar == null || bar.getVisibility() != View.VISIBLE) return;
+            if (counts != null) bar.update(counts[0], counts[1], counts[2]);
+            else bar.setLoading();
         });
+    }
+
+    private void scheduleFirstFrameDrawn() {
+        if (hasReportedFullyDrawn && stage2Started) return;
+        OneShotPreDrawListener.add(binding.getRoot(), () -> {
+            reportFullyDrawnSafe();
+            triggerStage2IfNeeded();
+        });
+    }
+
+    private void reportFullyDrawnSafe() {
+        if (hasReportedFullyDrawn || isFinishing() || isDestroyed()) return;
+        hasReportedFullyDrawn = true;
+        try {
+            reportFullyDrawn();
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    private void triggerStage2IfNeeded() {
+        if (stage2Started || isFinishing() || isDestroyed()) return;
+        stage2Started = true;
+        if (viewModel != null) {
+            viewModel.startStage2BackgroundLoad();
+        }
     }
 
     public void toggleReadOnly() { viewerCoordinator.toggleReadOnly(); }
@@ -512,13 +571,23 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        hasPausedOnce = true;
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (viewModel != null) {
-            viewModel.reloadSettings();
-            viewModel.startFileWatcher();
-            viewModel.refreshFileTree();
-            viewModel.validateOpenFilesWithDisk();
+            if (hasPausedOnce) {
+                viewModel.reloadSettings();
+                viewModel.startFileWatcher();
+                viewModel.refreshFileTree();
+                viewModel.validateOpenFilesWithDisk();
+            } else if (stage2Started) {
+                viewModel.startFileWatcher();
+            }
         }
         IFileViewer activeViewer = viewerCoordinator != null ? viewerCoordinator.getActiveViewer() : null;
         if (activeViewer != null) activeViewer.onResume();

@@ -554,18 +554,23 @@ final class WorkspaceIndexQueryHelper {
         Set<String> cssIds = new HashSet<>();
         Set<String> htmlIds = new HashSet<>();
         Set<String> htmlClasses = new HashSet<>();
-        List<IndexSymbolEntry> allEntries = new ArrayList<>();
-
-        for (IndexSymbolEntry e : store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_CSS_CLASS, 0))) { classNames.add(e.getName()); allEntries.add(e); }
-        for (IndexSymbolEntry e : store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_CSS_CLASS_SCOPED, 0))) { classNames.add(e.getName()); htmlClasses.add(e.getName()); allEntries.add(e); }
-        for (IndexSymbolEntry e : store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_CSS_ID, 0))) { cssIds.add(e.getName()); allEntries.add(e); }
-        for (IndexSymbolEntry e : store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_HTML_ID, 0))) { htmlIds.add(e.getName()); allEntries.add(e); }
-
+        List<IndexSymbolEntry> allEntries = store.query(SegmentSearchQuery.prefix("", 0));
         Map<String, List<CompletionItem>> exportsMap = new HashMap<>();
-        for (IndexSymbolEntry e : store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_JS_EXPORT, 0))) {
-            allEntries.add(e);
+        Map<String, List<CompletionItem>> classMembersMap = new HashMap<>();
+
+        for (IndexSymbolEntry e : allEntries) {
             String key = e.getKey();
-            if (key != null && key.startsWith(SymbolKey.PREFIX_JS_EXPORT)) {
+            if (key == null) continue;
+            if (key.startsWith(SymbolKey.PREFIX_CSS_CLASS)) {
+                classNames.add(e.getName());
+            } else if (key.startsWith(SymbolKey.PREFIX_CSS_CLASS_SCOPED)) {
+                classNames.add(e.getName());
+                htmlClasses.add(e.getName());
+            } else if (key.startsWith(SymbolKey.PREFIX_CSS_ID)) {
+                cssIds.add(e.getName());
+            } else if (key.startsWith(SymbolKey.PREFIX_HTML_ID)) {
+                htmlIds.add(e.getName());
+            } else if (key.startsWith(SymbolKey.PREFIX_JS_EXPORT)) {
                 int hashIdx = key.indexOf('#');
                 if (hashIdx > SymbolKey.PREFIX_JS_EXPORT.length()) {
                     String relPath = key.substring(SymbolKey.PREFIX_JS_EXPORT.length(), hashIdx);
@@ -586,14 +591,7 @@ final class WorkspaceIndexQueryHelper {
                         exportsMap.computeIfAbsent(canon, k -> new ArrayList<>()).add(item);
                     }
                 }
-            }
-        }
-
-        Map<String, List<CompletionItem>> classMembersMap = new HashMap<>();
-        for (IndexSymbolEntry e : store.query(SegmentSearchQuery.prefix(SymbolKey.PREFIX_JS_CLASS, 0))) {
-            allEntries.add(e);
-            String key = e.getKey();
-            if (key != null && key.startsWith(SymbolKey.PREFIX_JS_CLASS)) {
+            } else if (key.startsWith(SymbolKey.PREFIX_JS_CLASS)) {
                 int dotIdx = key.indexOf('.');
                 if (dotIdx > SymbolKey.PREFIX_JS_CLASS.length()) {
                     String className = key.substring(SymbolKey.PREFIX_JS_CLASS.length(), dotIdx);
