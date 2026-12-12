@@ -14,7 +14,7 @@ import com.cocode.vcode.ide.databinding.ActivityCommitDetailsBinding;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
-import com.cocode.vcode.ide.ui.sheets.git.ResetConfirmBottomSheet;
+import com.cocode.vcode.ide.ui.dialogs.ResetCommitDialog;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
@@ -158,9 +158,9 @@ public class CommitDetailsActivity extends BaseActivity {
             String sha = viewModel.getCommitSha().getValue();
             String msg = viewModel.getCommitMessage().getValue();
             if (sha != null) {
-                // Wrap commit info in a mock item for the confirmation dialog
-                CommitItem mockItem = new CommitItem(sha, sha.substring(0, 7), msg != null ? msg : "", "", "");
-                ResetConfirmBottomSheet.newInstance(mockItem).show(getSupportFragmentManager(), "ResetConfirmSheet");
+                String shortSha = sha.length() >= 7 ? sha.substring(0, 7) : sha;
+                ResetCommitDialog.newInstance(sha, shortSha, msg != null ? msg : "")
+                        .show(getSupportFragmentManager(), "ResetCommitDialog");
             }
         });
     }

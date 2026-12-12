@@ -20,13 +20,13 @@ import com.cocode.vcode.ide.ui.git.adapters.BranchAdapter;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.ui.dialogs.MergeConfirmDialog;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem;
 import com.cocode.vcode.ide.ui.sheets.common.IconTintMode;
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle;
 import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitFetchReviewBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.NewBranchBottomSheet;
@@ -298,9 +298,10 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
      * Launches the deletion confirmation dialog for a specific branch.
      */
     private void showDeleteConfirm(BranchItem item) {
-        DeleteBottomSheet.show(
+        UnifiedConfirmDialog.showDelete(
                 getChildFragmentManager(),
-                DeleteBottomSheet.DeleteType.BRANCH,
+                requireContext(),
+                UnifiedConfirmDialog.DeleteType.BRANCH,
                 item.getName(),
                 null,
                 () -> viewModel.deleteBranch(item.getName())

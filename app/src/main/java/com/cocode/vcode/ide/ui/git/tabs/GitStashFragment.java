@@ -16,8 +16,8 @@ import com.cocode.vcode.ide.databinding.FragmentGitStashBinding;
 import com.cocode.vcode.ide.ui.git.adapters.StashAdapter;
 import com.cocode.vcode.ide.git.model.StashItem;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
-import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
 
 /**
@@ -93,9 +93,10 @@ public class GitStashFragment extends Fragment implements StashAdapter.StashList
 
     @Override
     public void onDrop(StashItem item) {
-        DeleteBottomSheet.show(
+        UnifiedConfirmDialog.showDelete(
                 getChildFragmentManager(),
-                DeleteBottomSheet.DeleteType.STASH,
+                requireContext(),
+                UnifiedConfirmDialog.DeleteType.STASH,
                 item.getName(),
                 null,
                 () -> viewModel.stashDrop(item.getId())

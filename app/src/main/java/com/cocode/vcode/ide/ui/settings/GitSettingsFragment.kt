@@ -19,8 +19,8 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.SettingsTextInputRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsToggleRow
+import com.cocode.vcode.ide.ui.dialogs.SshKeyDialog
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets
-import com.cocode.vcode.ide.ui.sheets.git.SshKeyBottomSheet
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.util.concurrent.TimeUnit
 
@@ -114,8 +114,8 @@ class GitSettingsFragment : Fragment() {
                                 title = stringResource(R.string.vcode_ssh_key),
                                 description = stringResource(R.string.vcode_generate_ssh_key_desc),
                                 onClick = {
-                                    SshKeyBottomSheet.newInstance()
-                                        .show(childFragmentManager, "SshKeyBottomSheet")
+                                    SshKeyDialog.newInstance()
+                                        .show(childFragmentManager, "SshKeyDialog")
                                 }
                             )
                         }

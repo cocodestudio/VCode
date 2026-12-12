@@ -33,8 +33,8 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.ui.filetree.helper.FileClipboardHelper;
 import com.cocode.vcode.ide.ui.filetree.helper.FileImportHelper;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
-import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
@@ -488,9 +488,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     }
 
     private void showDeleteDialog(File file) {
-        DeleteBottomSheet.DeleteType type = file.isDirectory() ? DeleteBottomSheet.DeleteType.FOLDER : DeleteBottomSheet.DeleteType.FILE;
-        DeleteBottomSheet.show(
+        UnifiedConfirmDialog.DeleteType type = file.isDirectory()
+                ? UnifiedConfirmDialog.DeleteType.FOLDER
+                : UnifiedConfirmDialog.DeleteType.FILE;
+        UnifiedConfirmDialog.showDelete(
                 getChildFragmentManager(),
+                requireContext(),
                 type,
                 file.getName(),
                 null,

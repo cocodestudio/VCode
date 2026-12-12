@@ -21,8 +21,8 @@ import com.cocode.vcode.ide.databinding.FragmentGitChangesBinding;
 import com.cocode.vcode.ide.ui.git.adapters.GitFilesAdapter;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
-import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
@@ -136,9 +136,10 @@ public class GitChangesFragment extends Fragment implements GitFilesAdapter.GitF
 
         if (binding.btnDiscardAll != null) {
             binding.btnDiscardAll.setOnClickListener(v -> {
-                DeleteBottomSheet.show(
+                UnifiedConfirmDialog.showDelete(
                         getChildFragmentManager(),
-                        DeleteBottomSheet.DeleteType.DISCARD,
+                        requireContext(),
+                        UnifiedConfirmDialog.DeleteType.DISCARD,
                         "",
                         null,
                         () -> viewModel.discardAll()
@@ -257,9 +258,10 @@ public class GitChangesFragment extends Fragment implements GitFilesAdapter.GitF
 
     @Override
     public void onDiscardClick(GitFileItem item) {
-        DeleteBottomSheet.show(
+        UnifiedConfirmDialog.showDelete(
                 getChildFragmentManager(),
-                DeleteBottomSheet.DeleteType.DISCARD,
+                requireContext(),
+                UnifiedConfirmDialog.DeleteType.DISCARD,
                 item.getFileName(),
                 null,
                 () -> viewModel.discardFile(item.getPath())

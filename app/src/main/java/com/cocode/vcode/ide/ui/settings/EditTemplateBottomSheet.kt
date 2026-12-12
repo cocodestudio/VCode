@@ -57,7 +57,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cocode.vcode.ide.R
@@ -297,9 +296,7 @@ fun EditTemplateBottomSheet(
                             Text(
                                 text = ".${normalizedPreview.uppercase(Locale.ROOT)}",
                                 color = colors.onPrimaryContainer,
-                                fontFamily = typography.codeFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp
+                                style = typography.codeBadge.copy(fontWeight = FontWeight.SemiBold)
                             )
                         }
                     }
@@ -319,8 +316,7 @@ fun EditTemplateBottomSheet(
                 Text(
                     text = stringResource(R.string.vcode_template_variables_label),
                     color = colors.textSecondary,
-                    fontFamily = typography.uiFontFamily,
-                    fontSize = 11.sp
+                    style = typography.badge.copy(fontWeight = FontWeight.Normal)
                 )
                 VariableChip(label = "{fileName}")
                 VariableChip(label = "{projectName}")
@@ -370,15 +366,12 @@ fun EditTemplateBottomSheet(
                         Text(
                             text = stringResource(R.string.vcode_open_in_editor),
                             color = colors.textPrimary,
-                            fontFamily = typography.uiFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp
+                            style = typography.rowTitle
                         )
                         Text(
                             text = stringResource(R.string.vcode_open_in_editor_desc),
                             color = colors.textSecondary,
-                            fontFamily = typography.uiFontFamily,
-                            fontSize = 12.sp
+                            style = typography.description
                         )
                     }
                     Icon(
@@ -445,8 +438,7 @@ private fun VariableChip(label: String) {
         Text(
             text = label,
             color = colors.textPrimary,
-            fontFamily = typography.codeFontFamily,
-            fontSize = 11.sp
+            style = typography.codeBadge.copy(fontWeight = FontWeight.Normal)
         )
     }
 }
@@ -484,17 +476,13 @@ private fun DeleteTemplateConfirmDialog(
                     Text(
                         text = stringResource(R.string.vcode_delete_template),
                         color = colors.textPrimary,
-                        fontFamily = typography.uiFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp
+                        style = typography.dialogTitle
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.vcode_delete_template_confirm, templateName),
                         color = colors.textSecondary,
-                        fontFamily = typography.uiFontFamily,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
+                        style = typography.emptyDescription
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(

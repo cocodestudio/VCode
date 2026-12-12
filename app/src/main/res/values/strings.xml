@@ -270,6 +270,9 @@
     <string name="vcode_delete_branch">Delete \'%1$s\' branch?</string>
     <string name="vcode_action_cannot_be_undone">Delete this %s? This can\'t be undone.</string>
     <string name="vcode_action_delete">Delete</string>
+    <string name="vcode_discard_file">Discard \'%1$s\'?</string>
+    <string name="vcode_discard_all_unstaged">Discard all unstaged changes?</string>
+    <string name="vcode_drop_stash">Drop Stash %1$s?</string>
 
 
     <!--    Bottom Sheet: GitHub Login-->
@@ -506,6 +509,7 @@
     <string name="vcode_ssh_public_key">SSH Public Key</string>
     <string name="vcode_ssh_key_desc">Add this key to your Git provider (GitHub, GitLab, etc.) to authenticate via SSH.</string>
     <string name="vcode_generating">Generating...</string>
+    <string name="vcode_ssh_key_load_failed">Failed to load or generate SSH key: %1$s</string>
     <string name="vcode_select_option">Select Option</string>
     <string name="vcode_key">Key</string>
     <string name="vcode_value">Value</string>

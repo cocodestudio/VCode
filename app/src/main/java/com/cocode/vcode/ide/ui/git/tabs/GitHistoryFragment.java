@@ -25,13 +25,13 @@ import com.cocode.vcode.ide.ui.git.adapters.CommitHistoryAdapter;
 import com.cocode.vcode.ide.git.model.CommitItem;
 import com.cocode.vcode.ide.ui.commitdetails.CommitDetailsActivity;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.dialogs.ResetCommitDialog;
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem;
 import com.cocode.vcode.ide.ui.sheets.common.IconTintMode;
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle;
 import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.git.ResetConfirmBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
@@ -178,7 +178,7 @@ public class GitHistoryFragment extends Fragment implements CommitHistoryAdapter
                     if ("revert".equals(id)) {
                         viewModel.revertCommit(item.getSha());
                     } else if ("reset".equals(id)) {
-                        ResetConfirmBottomSheet.newInstance(item).show(getChildFragmentManager(), "reset");
+                        ResetCommitDialog.newInstance(item).show(getChildFragmentManager(), "ResetCommitDialog");
                     } else if ("copy".equals(id)) {
                         ClipboardManager cb = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
                         if (cb != null) {

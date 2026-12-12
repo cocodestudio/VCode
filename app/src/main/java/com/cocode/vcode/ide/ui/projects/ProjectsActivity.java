@@ -48,9 +48,9 @@ import com.cocode.vcode.ide.git.model.CommitInfo;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.editor.EditorActivity;
 import com.cocode.vcode.ide.ui.settings.SettingsActivity;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.editor.KeyboardShortcutsBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.NewProjectBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.CloneRepoBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitHubLoginBottomSheet;
@@ -153,7 +153,14 @@ public class ProjectsActivity extends BaseActivity {
             @Override
             public void onProjectDeleteClick(Project project) {
                 // Confirm and execute project deletion
-                DeleteBottomSheet.show(getSupportFragmentManager(), DeleteBottomSheet.DeleteType.PROJECT, project.getName(), null, () -> viewModel.deleteProject(project));
+                UnifiedConfirmDialog.showDelete(
+                        getSupportFragmentManager(),
+                        ProjectsActivity.this,
+                        UnifiedConfirmDialog.DeleteType.PROJECT,
+                        project.getName(),
+                        null,
+                        () -> viewModel.deleteProject(project)
+                );
             }
         });
 
