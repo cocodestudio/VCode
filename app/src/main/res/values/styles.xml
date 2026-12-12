@@ -160,5 +160,6 @@
 
     <style name="VCode.ModalBottomSheet" parent="Widget.Material3.BottomSheet.Modal">
         <item name="paddingBottomSystemWindowInsets">false</item>
+        <item name="gestureInsetBottomIgnored">true</item>
     </style>
 </resources>

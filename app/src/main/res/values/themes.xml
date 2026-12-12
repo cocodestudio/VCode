@@ -124,7 +124,11 @@
     </style>
 
     <style name="VCode.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="android:windowIsFloating">false</item>
         <item name="enableEdgeToEdge">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
         <item name="bottomSheetStyle">@style/VCode.ModalBottomSheet</item>
         <item name="bottomSheetDragHandleStyle">@style/VCode.Widget.BottomSheetDragHandle</item>
     </style>
