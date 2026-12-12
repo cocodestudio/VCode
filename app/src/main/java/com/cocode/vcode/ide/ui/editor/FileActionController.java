@@ -26,7 +26,7 @@ import com.cocode.vcode.ide.data.watcher.ProjectFileWatcher;
 import com.cocode.vcode.ide.ui.editor.helper.ProjectMetaHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
-import com.cocode.vcode.ide.ui.sheets.editor.ExtractTagsBottomSheet;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.utils.CodeFormatter;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
@@ -431,7 +431,7 @@ public final class FileActionController {
             return;
         }
 
-        ExtractTagsBottomSheet.show(fm, type, (filename, extractType) -> {
+        UnifiedInputPresets.showExtractTags(fm, context, type, (filename, extractType) -> {
             Content.ContentSnapshot snapshot = editor.getContent() != null ? editor.getContent().snapshot() : null;
             int docLen = editor.length();
             ExecutorProvider.getInstance().runOnIo(() -> {

@@ -38,7 +38,10 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.VCodeAlertDialog
 import com.cocode.vcode.ide.ui.settings.components.openExternalUrl
-import com.cocode.vcode.ide.ui.sheets.settings.SettingsOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.common.ActionItem
+import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
+import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.io.File
@@ -216,22 +219,41 @@ class SettingsHomeFragment : Fragment() {
     }
 
     private fun showSettingsOptionsMenu() {
-        val sheet = SettingsOptionsBottomSheet.newInstance(
-            object : SettingsOptionsBottomSheet.SettingsOptionListener {
-                override fun onImportSettings() {
-                    pickSettingsFileLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
-                }
-
-                override fun onExportSettings() {
-                    handleExportSettings()
-                }
-
-                override fun onEditSettingsInEditor() {
-                    openSettingsInEditor()
+        val items = listOf(
+            ActionItem(
+                id = "import",
+                title = getString(R.string.vcode_settings_import),
+                subtitle = getString(R.string.vcode_settings_import_desc),
+                iconRes = R.drawable.ic_folder_open
+            ),
+            ActionItem(
+                id = "export",
+                title = getString(R.string.vcode_settings_export),
+                subtitle = getString(R.string.vcode_settings_export_desc),
+                iconRes = R.drawable.ic_floppy_disk
+            ),
+            ActionItem(
+                id = "edit",
+                title = getString(R.string.vcode_edit_settings_json),
+                subtitle = getString(R.string.vcode_edit_settings_json_desc),
+                iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_code
+            )
+        )
+        val config = OptionsSheetConfig(
+            requestKey = "settings_options",
+            title = getString(R.string.vcode_settings_actions),
+            layoutStyle = OptionsLayoutStyle.LIST,
+            items = items
+        )
+        UnifiedOptionsBottomSheet.newInstance(config)
+            .setOnOptionSelectedListener { id ->
+                when (id) {
+                    "import" -> pickSettingsFileLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                    "export" -> handleExportSettings()
+                    "edit" -> openSettingsInEditor()
                 }
             }
-        )
-        sheet.show(childFragmentManager, "SettingsOptionsBottomSheet")
+            .show(childFragmentManager, "SettingsOptionsBottomSheet")
     }
 
     private fun handleImportSettings(uri: Uri) {

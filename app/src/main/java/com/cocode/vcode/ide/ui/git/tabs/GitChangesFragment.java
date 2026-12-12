@@ -21,9 +21,9 @@ import com.cocode.vcode.ide.databinding.FragmentGitChangesBinding;
 import com.cocode.vcode.ide.ui.git.adapters.GitFilesAdapter;
 import com.cocode.vcode.ide.git.model.GitFileItem;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.diff.DiffViewerActivity;
-import com.cocode.vcode.ide.ui.sheets.git.GitAuthorInfoBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
@@ -184,13 +184,18 @@ public class GitChangesFragment extends Fragment implements GitFilesAdapter.GitF
             boolean amend = binding.cbAmendCommit.isChecked();
             // Verify if author metadata is configured before proceeding with the commit
             if (viewModel.shouldPromptForAuthor()) {
-                GitAuthorInfoBottomSheet authorInfoSheet = new GitAuthorInfoBottomSheet();
-                authorInfoSheet.setListener((name, email) -> {
-                    viewModel.saveLocalAuthor(name, email);
-                    if (amend) viewModel.amendCommit(message);
-                    else viewModel.commit(message);
-                });
-                authorInfoSheet.show(getParentFragmentManager(), "AuthorInfoSheet");
+                UnifiedInputPresets.showGitAuthorInfo(
+                        getParentFragmentManager(),
+                        requireContext(),
+                        "",
+                        "",
+                        null,
+                        (name, email) -> {
+                            viewModel.saveLocalAuthor(name, email);
+                            if (amend) viewModel.amendCommit(message);
+                            else viewModel.commit(message);
+                        }
+                );
             } else {
                 if (amend) viewModel.amendCommit(message);
                 else viewModel.commit(message);

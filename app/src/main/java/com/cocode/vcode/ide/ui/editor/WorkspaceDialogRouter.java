@@ -32,10 +32,8 @@ import com.cocode.vcode.ide.databinding.DialogUnsavedChangesBinding;
 import com.cocode.vcode.ide.databinding.ViewIndexingProgressCardBinding;
 import com.cocode.vcode.ide.ui.editor.helper.EditorMenuHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
-import com.cocode.vcode.ide.ui.sheets.editor.GoToLineBottomSheet;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.editor.ProblemsBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.NewFileBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.NewFolderBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
@@ -150,15 +148,26 @@ final class WorkspaceDialogRouter {
         if (projectName == null || projectName.isEmpty() || projectName.equals(root.getName())) {
             projectName = ProjectRepository.getProjectName(root);
         }
-        NewFileBottomSheet sheet = NewFileBottomSheet.newInstance(root, projectName);
-        sheet.setListener((fileName, initialContent) -> viewModel.createFile(root, fileName, initialContent));
-        sheet.show(activity.getSupportFragmentManager(), "NewFileBottomSheet");
+        UnifiedInputPresets.showNewFile(
+                activity.getSupportFragmentManager(),
+                activity,
+                root,
+                projectName,
+                (fileName, initialContent) -> viewModel.createFile(root, fileName, initialContent)
+        );
     }
 
     void openNewFolderSheetForRoot() {
         File root = viewModel.getProjectRoot();
         if (root != null) {
-            NewFolderBottomSheet.newInstance(root).show(activity.getSupportFragmentManager(), "NewFolderBottomSheet");
+            UnifiedInputPresets.showNewFolder(
+                    activity.getSupportFragmentManager(),
+                    activity,
+                    root,
+                    viewModel.getProjectName(),
+                    root,
+                    folderName -> viewModel.createDirectory(root, folderName)
+            );
         }
     }
 
@@ -186,10 +195,12 @@ final class WorkspaceDialogRouter {
     void showGoToLineDialog() {
         CodeEditText codeEditText = callbacks.getActiveCodeEditor();
         if (codeEditText == null || codeEditText.getText() == null) return;
-        GoToLineBottomSheet sheet = new GoToLineBottomSheet();
-        sheet.setMaxLines(Math.max(1, codeEditText.getLineCount()));
-        sheet.setListener(callbacks::jumpToLine);
-        sheet.show(activity.getSupportFragmentManager(), "GoToLineSheet");
+        UnifiedInputPresets.showGoToLine(
+                activity.getSupportFragmentManager(),
+                activity,
+                Math.max(1, codeEditText.getLineCount()),
+                callbacks::jumpToLine
+        );
     }
 
     void showProblemsSheet() {

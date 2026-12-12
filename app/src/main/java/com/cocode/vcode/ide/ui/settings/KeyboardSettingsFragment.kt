@@ -58,7 +58,10 @@ import com.cocode.vcode.ide.ui.editor.EditorActivity
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSearchBar
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
-import com.cocode.vcode.ide.ui.sheets.settings.KeyboardOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.common.ActionItem
+import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
+import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.io.File
@@ -110,15 +113,49 @@ class KeyboardSettingsFragment : Fragment() {
     }
 
     private fun showOverflowMenu() {
-        val sheet = KeyboardOptionsBottomSheet.newInstance(
-            object : KeyboardOptionsBottomSheet.KeyboardOptionsListener {
-                override fun onResetAllToDefaults() = resetAllToDefaults()
-                override fun onExportKeybindings() = exportKeybindings()
-                override fun onImportKeybindings() = importKeybindings()
-                override fun onEditKeybindingsInEditor() = openKeybindingsInEditor()
-            }
+        val items = listOf(
+            ActionItem(
+                id = "reset",
+                title = getString(R.string.vcode_formatter_reset_defaults),
+                subtitle = getString(R.string.vcode_reset_keybindings_desc),
+                iconRes = R.drawable.ic_rotate_left,
+                isDestructive = true
+            ),
+            ActionItem(
+                id = "export",
+                title = getString(R.string.vcode_export_keybindings),
+                subtitle = getString(R.string.vcode_export_keybindings_desc),
+                iconRes = R.drawable.ic_floppy_disk
+            ),
+            ActionItem(
+                id = "import",
+                title = getString(R.string.vcode_import_keybindings),
+                subtitle = getString(R.string.vcode_import_keybindings_desc),
+                iconRes = R.drawable.ic_folder_open
+            ),
+            ActionItem(
+                id = "edit",
+                title = getString(R.string.vcode_edit_keybindings_json),
+                subtitle = getString(R.string.vcode_edit_keybindings_json_desc),
+                iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_code
+            )
         )
-        sheet.show(childFragmentManager, "KeyboardOptionsBottomSheet")
+        val config = OptionsSheetConfig(
+            requestKey = "keyboard_options",
+            title = getString(R.string.vcode_settings_actions),
+            layoutStyle = OptionsLayoutStyle.LIST,
+            items = items
+        )
+        UnifiedOptionsBottomSheet.newInstance(config)
+            .setOnOptionSelectedListener { id ->
+                when (id) {
+                    "reset" -> resetAllToDefaults()
+                    "export" -> exportKeybindings()
+                    "import" -> importKeybindings()
+                    "edit" -> openKeybindingsInEditor()
+                }
+            }
+            .show(childFragmentManager, "KeyboardOptionsBottomSheet")
     }
 
     private fun resetAllToDefaults() {

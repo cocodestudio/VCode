@@ -48,10 +48,10 @@ import com.cocode.vcode.ide.git.model.CommitInfo;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.editor.EditorActivity;
 import com.cocode.vcode.ide.ui.settings.SettingsActivity;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.editor.KeyboardShortcutsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.NewProjectBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.CloneRepoBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitHubLoginBottomSheet;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
@@ -136,12 +136,18 @@ public class ProjectsActivity extends BaseActivity {
             @Override
             public void onProjectRenameClick(Project project) {
                 // Trigger the rename workflow via a bottom sheet
-                RenameBottomSheet.show(getSupportFragmentManager(), RenameBottomSheet.RenameType.PROJECT, project.getName(), newName -> {
-                    viewModel.renameProject(project, newName);
-                    project.setName(newName);
-                    // Force an immediate UI update for the specific card
-                    adapter.forceItemUpdate(project.getId());
-                });
+                UnifiedInputPresets.showRename(
+                        getSupportFragmentManager(),
+                        ProjectsActivity.this,
+                        UnifiedInputPresets.RenameType.PROJECT,
+                        project.getName(),
+                        newName -> {
+                            viewModel.renameProject(project, newName);
+                            project.setName(newName);
+                            // Force an immediate UI update for the specific card
+                            adapter.forceItemUpdate(project.getId());
+                        }
+                );
             }
 
             @Override

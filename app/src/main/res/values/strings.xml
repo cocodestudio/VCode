@@ -257,9 +257,11 @@
     <string name="symbol_name">SYMBOL NAME</string>
     <string name="e_g_symbol">e.g., myVariable</string>
     <string name="vcode_references_updated">Updated %1$d references</string>
+    <string name="vcode_name_required">Name is required</string>
 
     <!--    Bottom Sheet: Create Folder-->
     <string name="vcode_create_folder">Create Folder</string>
+    <string name="vcode_folder_name_required">Folder name is required</string>
 
     <!--    Bottom Sheet: Delete Project/File/Folder-->
     <string name="vcode_delete_project">Delete \'%s\' project?</string>
@@ -298,11 +300,16 @@
     <string name="vcode_btn_save_and_commit">Save &amp; Commit</string>
     <string name="vcode_btn_save_and_continue">Save &amp; Continue</string>
     <string name="vcode_btn_clear">Clear</string>
+    <string name="vcode_author_email_required">Email address is required</string>
 
     <!--    Bottom Sheet: Go To Line-->
     <string name="vcode_go_to_line">Go to Line</string>
     <string name="vcode_line_number">Line Number</string>
     <string name="vcode_btn_go">Go</string>
+    <string name="vcode_enter_line_number">Enter a line number</string>
+    <string name="vcode_line_out_of_range">Line out of range (%1$d – %2$d)</string>
+    <string name="vcode_invalid_number_format">Invalid number format</string>
+    <string name="vcode_line_range_helper">%1$d – %2$d</string>
 
     <!--    LSP Navigation Actions-->
 

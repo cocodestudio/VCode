@@ -33,11 +33,9 @@ import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.ui.filetree.helper.FileClipboardHelper;
 import com.cocode.vcode.ide.ui.filetree.helper.FileImportHelper;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.NewFileBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.NewFolderBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.CustomPopupMenu;
@@ -477,9 +475,12 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
     }
 
     private void showRenameDialog(File file) {
-        RenameBottomSheet.RenameType type = file.isDirectory() ? RenameBottomSheet.RenameType.FOLDER : RenameBottomSheet.RenameType.FILE;
-        RenameBottomSheet.show(
+        UnifiedInputPresets.RenameType type = file.isDirectory()
+                ? UnifiedInputPresets.RenameType.FOLDER
+                : UnifiedInputPresets.RenameType.FILE;
+        UnifiedInputPresets.showRename(
                 getChildFragmentManager(),
+                requireContext(),
                 type,
                 file.getName(),
                 newName -> viewModel.renameNode(file, newName)
@@ -503,15 +504,26 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         if (projectName == null || projectName.isEmpty() || (viewModel.getProjectRoot() != null && projectName.equals(viewModel.getProjectRoot().getName()))) {
             projectName = ProjectRepository.getProjectName(parentDir != null ? parentDir : viewModel.getProjectRoot());
         }
-        NewFileBottomSheet sheet = NewFileBottomSheet.newInstance(parentDir, projectName);
-        sheet.setListener((fileName, initialContent) -> viewModel.createFile(parentDir, fileName, initialContent));
-        sheet.show(getChildFragmentManager(), "NewFileBottomSheet");
+        UnifiedInputPresets.showNewFile(
+                getChildFragmentManager(),
+                requireContext(),
+                parentDir,
+                projectName,
+                (fileName, initialContent) -> viewModel.createFile(parentDir, fileName, initialContent)
+        );
     }
 
     @Override
     public void onAddFolderClick(File parentDir) {
-        NewFolderBottomSheet sheet = NewFolderBottomSheet.newInstance(parentDir);
-        sheet.show(getChildFragmentManager(), "NewFolderBottomSheet");
+        if (parentDir == null) return;
+        UnifiedInputPresets.showNewFolder(
+                getChildFragmentManager(),
+                requireContext(),
+                viewModel.getProjectRoot(),
+                viewModel.getProjectName(),
+                parentDir,
+                folderName -> viewModel.createDirectory(parentDir, folderName)
+        );
     }
 
     private void showPackageManager() {

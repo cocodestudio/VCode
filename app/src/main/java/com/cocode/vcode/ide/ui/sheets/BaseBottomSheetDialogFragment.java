@@ -32,8 +32,8 @@ public class BaseBottomSheetDialogFragment extends BottomSheetDialogFragment {
             View bottomSheet = bottomSheetDialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bottomSheet != null) {
                 int maxWidth = getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.bottom_sheet_max_width);
+                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
                 if (maxWidth > 0) {
-                    BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
                     behavior.setMaxWidth(maxWidth);
                     ViewGroup.LayoutParams lp = bottomSheet.getLayoutParams();
                     if (lp instanceof CoordinatorLayout.LayoutParams) {
@@ -43,8 +43,14 @@ public class BaseBottomSheetDialogFragment extends BottomSheetDialogFragment {
                     }
                 }
 
+                boolean hasSoftInput = expectsSoftInput() || containsEditText(bottomSheet);
+                if (expectsSoftInput()) {
+                    behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                    behavior.setSkipCollapsed(true);
+                }
+
                 Window window = bottomSheetDialog.getWindow();
-                if (window != null && containsEditText(bottomSheet)) {
+                if (window != null && hasSoftInput) {
                     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                 }
 
@@ -62,6 +68,14 @@ public class BaseBottomSheetDialogFragment extends BottomSheetDialogFragment {
                 ViewCompat.requestApplyInsets(bottomSheet);
             }
         }
+    }
+
+    /**
+     * Subclasses hosting Compose text inputs override this to return {@code true} so
+     * {@code SOFT_INPUT_ADJUST_RESIZE} and expanded sheet state apply without an {@link EditText}.
+     */
+    protected boolean expectsSoftInput() {
+        return false;
     }
 
     private static boolean containsEditText(View view) {

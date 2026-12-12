@@ -10,10 +10,12 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
 
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
+import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.model.Problem;
@@ -24,6 +26,7 @@ import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.views.BreadcrumbView;
@@ -154,12 +157,13 @@ public class CodeFileViewer implements IFileViewer {
                     }
 
                     @Override
-                    public void onRequestSymbolRename(String currentName, java.util.List<com.cocode.vcode.ide.core.lsp.model.LspLocation> locations) {
+                    public void onRequestSymbolRename(String currentName, List<LspLocation> locations) {
                         Context ctx = editorLayout.getContext();
-                        if (ctx instanceof androidx.appcompat.app.AppCompatActivity) {
-                            com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet.show(
-                                    ((androidx.appcompat.app.AppCompatActivity) ctx).getSupportFragmentManager(),
-                                    com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet.RenameType.SYMBOL,
+                        if (ctx instanceof AppCompatActivity) {
+                            UnifiedInputPresets.showRename(
+                                    ((AppCompatActivity) ctx).getSupportFragmentManager(),
+                                    ctx,
+                                    UnifiedInputPresets.RenameType.SYMBOL,
                                     currentName,
                                     newName -> editorLayout.onRenameSymbol(newName, locations)
                             );

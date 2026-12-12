@@ -25,8 +25,8 @@ import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.ui.dialogs.GitErrorDialog;
 import com.cocode.vcode.ide.ui.git.GitActivity;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.git.CreateGitHubRepoBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.git.GitAuthorInfoBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitFetchReviewBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitHubLoginBottomSheet;
@@ -404,13 +404,17 @@ public class GitRemoteFragment extends Fragment {
         }
 
         if ("pull".equals(operation) && viewModel.shouldPromptForAuthor()) {
-            GitAuthorInfoBottomSheet sheet = GitAuthorInfoBottomSheet.newInstance(
-                    "", "", getString(R.string.vcode_btn_save_and_continue));
-            sheet.setListener((name, email) -> {
-                viewModel.saveLocalAuthor(name, email);
-                executeRemoteOperation(operation);
-            });
-            sheet.show(getChildFragmentManager(), "GitAuthorInfoBottomSheet");
+            UnifiedInputPresets.showGitAuthorInfo(
+                    getChildFragmentManager(),
+                    context,
+                    "",
+                    "",
+                    getString(R.string.vcode_btn_save_and_continue),
+                    (name, email) -> {
+                        viewModel.saveLocalAuthor(name, email);
+                        executeRemoteOperation(operation);
+                    }
+            );
             return;
         }
 

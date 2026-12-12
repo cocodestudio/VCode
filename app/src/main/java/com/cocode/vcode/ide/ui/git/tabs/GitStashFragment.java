@@ -16,8 +16,8 @@ import com.cocode.vcode.ide.databinding.FragmentGitStashBinding;
 import com.cocode.vcode.ide.ui.git.adapters.StashAdapter;
 import com.cocode.vcode.ide.git.model.StashItem;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.git.StashMessageBottomSheet;
 import com.cocode.vcode.ide.utils.FontManager;
 
 /**
@@ -61,7 +61,7 @@ public class GitStashFragment extends Fragment implements StashAdapter.StashList
 
     private void setupListeners() {
         binding.btnCreateStash.setOnClickListener(v -> {
-            StashMessageBottomSheet.show(getChildFragmentManager(), message -> {
+            UnifiedInputPresets.showStashMessage(getChildFragmentManager(), requireContext(), message -> {
                 if (message != null && !message.isEmpty()) {
                     viewModel.stashCreate(message);
                 } else {

@@ -56,7 +56,10 @@ import com.cocode.vcode.ide.ui.editor.EditorActivity
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSearchBar
 import com.cocode.vcode.ide.ui.settings.components.VCodeEmptyState
-import com.cocode.vcode.ide.ui.sheets.settings.TemplateOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.common.ActionItem
+import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
+import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.ui.settings.components.VCodeFab
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -179,16 +182,56 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
     }
 
     private fun showOverflowMenu() {
-        val sheet = TemplateOptionsBottomSheet.newInstance(
-            object : TemplateOptionsBottomSheet.TemplateOptionsListener {
-                override fun onNewTemplate() = showEditTemplateDialog(null)
-                override fun onResetAllToDefaults() = resetAllToDefaults()
-                override fun onExportTemplates() = exportTemplates()
-                override fun onImportTemplates() = importTemplates()
-                override fun onEditTemplatesInEditor() = openTemplatesJsonInEditor()
-            }
+        val items = listOf(
+            ActionItem(
+                id = "new",
+                title = getString(R.string.vcode_new_template),
+                subtitle = getString(R.string.vcode_new_template_desc),
+                iconRes = R.drawable.ic_plus
+            ),
+            ActionItem(
+                id = "reset",
+                title = getString(R.string.vcode_formatter_reset_defaults),
+                subtitle = getString(R.string.vcode_reset_templates_desc),
+                iconRes = R.drawable.ic_rotate_left,
+                isDestructive = true
+            ),
+            ActionItem(
+                id = "export",
+                title = getString(R.string.vcode_export_templates),
+                subtitle = getString(R.string.vcode_export_templates_desc),
+                iconRes = R.drawable.ic_floppy_disk
+            ),
+            ActionItem(
+                id = "import",
+                title = getString(R.string.vcode_import_templates),
+                subtitle = getString(R.string.vcode_import_templates_desc),
+                iconRes = R.drawable.ic_file_plus
+            ),
+            ActionItem(
+                id = "edit",
+                title = getString(R.string.vcode_edit_templates_json),
+                subtitle = getString(R.string.vcode_edit_templates_json_desc),
+                iconRes = com.cocode.vcode.ide.editor.ui.R.drawable.ic_code
+            )
         )
-        sheet.show(childFragmentManager, "TemplateOptionsBottomSheet")
+        val config = OptionsSheetConfig(
+            requestKey = "template_options",
+            title = getString(R.string.vcode_settings_actions),
+            layoutStyle = OptionsLayoutStyle.LIST,
+            items = items
+        )
+        UnifiedOptionsBottomSheet.newInstance(config)
+            .setOnOptionSelectedListener { id ->
+                when (id) {
+                    "new" -> showEditTemplateDialog(null)
+                    "reset" -> resetAllToDefaults()
+                    "export" -> exportTemplates()
+                    "import" -> importTemplates()
+                    "edit" -> openTemplatesJsonInEditor()
+                }
+            }
+            .show(childFragmentManager, "TemplateOptionsBottomSheet")
     }
 
     private fun resetAllToDefaults() {

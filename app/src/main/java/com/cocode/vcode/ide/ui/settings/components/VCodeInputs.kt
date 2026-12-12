@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
@@ -54,6 +55,96 @@ fun VCodeTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null
+) {
+    VCodeTextFieldShell(
+        isEmpty = value.isEmpty(),
+        label = label,
+        placeholder = placeholder,
+        helperText = null,
+        errorText = errorText,
+        monospace = monospace,
+        containerColor = containerColor,
+        modifier = modifier,
+        leadingContent = leadingContent,
+        trailingContent = trailingContent
+    ) { textStyle, onFocusChanged ->
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(VCodeTheme.colors.accentPrimary),
+            modifier = fieldModifier
+                .fillMaxWidth()
+                .onFocusChanged { onFocusChanged(it.isFocused) }
+        )
+    }
+}
+
+/**
+ * [TextFieldValue] overload of [VCodeTextField] supporting programmatic selection ranges
+ * and optional helper text below the input container.
+ */
+@Composable
+fun VCodeTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String = "",
+    helperText: String? = null,
+    errorText: String? = null,
+    monospace: Boolean = false,
+    singleLine: Boolean = true,
+    containerColor: Color? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null
+) {
+    VCodeTextFieldShell(
+        isEmpty = value.text.isEmpty(),
+        label = label,
+        placeholder = placeholder,
+        helperText = helperText,
+        errorText = errorText,
+        monospace = monospace,
+        containerColor = containerColor,
+        modifier = modifier,
+        leadingContent = leadingContent,
+        trailingContent = trailingContent
+    ) { textStyle, onFocusChanged ->
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(VCodeTheme.colors.accentPrimary),
+            modifier = fieldModifier
+                .fillMaxWidth()
+                .onFocusChanged { onFocusChanged(it.isFocused) }
+        )
+    }
+}
+
+@Composable
+private fun VCodeTextFieldShell(
+    isEmpty: Boolean,
+    label: String?,
+    placeholder: String,
+    helperText: String?,
+    errorText: String?,
+    monospace: Boolean,
+    containerColor: Color?,
+    modifier: Modifier = Modifier,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    fieldContent: @Composable (textStyle: androidx.compose.ui.text.TextStyle, onFocusChanged: (Boolean) -> Unit) -> Unit
 ) {
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
@@ -98,25 +189,14 @@ fun VCodeTextField(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                if (isEmpty && placeholder.isNotEmpty()) {
                     Text(
                         text = placeholder,
                         color = colors.textHint,
                         style = textStyle.copy(color = colors.textHint)
                     )
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = singleLine,
-                    keyboardOptions = keyboardOptions,
-                    keyboardActions = keyboardActions,
-                    textStyle = textStyle,
-                    cursorBrush = SolidColor(colors.accentPrimary),
-                    modifier = fieldModifier
-                        .fillMaxWidth()
-                        .onFocusChanged { isFocused = it.isFocused }
-                )
+                fieldContent(textStyle) { isFocused = it }
             }
             if (trailingContent != null) {
                 Spacer(modifier = Modifier.width(8.dp))
@@ -128,6 +208,13 @@ fun VCodeTextField(
             Text(
                 text = errorText,
                 color = colors.accentError,
+                style = typography.badge.copy(fontWeight = FontWeight.Normal)
+            )
+        } else if (!helperText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = helperText,
+                color = colors.textHint,
                 style = typography.badge.copy(fontWeight = FontWeight.Normal)
             )
         }

@@ -19,7 +19,7 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.SettingsTextInputRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsToggleRow
-import com.cocode.vcode.ide.ui.sheets.git.GitAuthorInfoBottomSheet
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets
 import com.cocode.vcode.ide.ui.sheets.git.SshKeyBottomSheet
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import java.util.concurrent.TimeUnit
@@ -101,13 +101,13 @@ class GitSettingsFragment : Fragment() {
                                     } else {
                                         getString(R.string.vcode_action_edit)
                                     }
-                                    val sheet = GitAuthorInfoBottomSheet.newInstance(
+                                    UnifiedInputPresets.showGitAuthorInfo(
+                                        childFragmentManager,
+                                        requireContext(),
                                         authorName,
                                         authorEmail,
                                         buttonText
-                                    )
-                                    sheet.setListener { n, e -> viewModel.updateGitCredentials(n, e) }
-                                    sheet.show(childFragmentManager, "GitAuthorInfoBottomSheet")
+                                    ) { n, e -> viewModel.updateGitCredentials(n, e) }
                                 }
                             )
                             SettingsNavigationRow(

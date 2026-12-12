@@ -20,13 +20,21 @@ import com.cocode.vcode.ide.ui.git.adapters.BranchAdapter;
 import com.cocode.vcode.ide.git.model.BranchItem;
 import com.cocode.vcode.ide.ui.dialogs.MergeConfirmDialog;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
+import com.cocode.vcode.ide.ui.sheets.common.ActionItem;
+import com.cocode.vcode.ide.ui.sheets.common.IconTintMode;
+import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle;
+import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.files.DeleteBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.files.RenameBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.git.GitAuthorInfoBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitFetchReviewBottomSheet;
-import com.cocode.vcode.ide.ui.sheets.git.GitOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.NewBranchBottomSheet;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import com.cocode.vcode.ide.utils.FontManager;
 
 /**
@@ -162,21 +170,24 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
 
     @Override
     public void onOverflowClick(BranchItem item, View anchor) {
-        GitOptionsBottomSheet optionsSheet = GitOptionsBottomSheet.newInstance(
-                getString(R.string.vcode_branch_options_title, item.getName()));
+        List<ActionItem> items = new ArrayList<>();
+        Map<String, Runnable> actions = new LinkedHashMap<>();
 
         if (item.isRemote()) {
-            optionsSheet.addOption(getString(R.string.vcode_checkout_as_local), R.drawable.ic_code_branch, () -> {
+            items.add(new ActionItem("checkout_remote", getString(R.string.vcode_checkout_as_local), null, R.drawable.ic_code_branch, IconTintMode.DEFAULT));
+            actions.put("checkout_remote", () -> {
                 viewModel.checkoutRemoteAsBranch(item.getName());
                 Toast.makeText(requireContext(), getString(R.string.vcode_branch_switched_to, item.getName()), Toast.LENGTH_SHORT).show();
             });
-            optionsSheet.addOption(getString(R.string.vcode_inspect_commits), R.drawable.ic_rotate_left, () -> {
-                showRemoteBranchReview(item.getName());
-            });
-            optionsSheet.addOption(getString(R.string.vcode_diff_with_current), com.cocode.vcode.ide.editor.ui.R.drawable.ic_file_lines, () -> {
-                showRemoteBranchReview(item.getName());
-            });
-            optionsSheet.addOption(getString(R.string.vcode_merge_into_current), R.drawable.ic_code_merge, () -> {
+
+            items.add(new ActionItem("inspect_commits", getString(R.string.vcode_inspect_commits), null, R.drawable.ic_rotate_left, IconTintMode.DEFAULT));
+            actions.put("inspect_commits", () -> showRemoteBranchReview(item.getName()));
+
+            items.add(new ActionItem("diff_current", getString(R.string.vcode_diff_with_current), null, com.cocode.vcode.ide.editor.ui.R.drawable.ic_file_lines, IconTintMode.DEFAULT));
+            actions.put("diff_current", () -> showRemoteBranchReview(item.getName()));
+
+            items.add(new ActionItem("merge_remote", getString(R.string.vcode_merge_into_current), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT));
+            actions.put("merge_remote", () -> {
                 String currentActiveHead = viewModel.getCurrentBranch().getValue();
                 if (currentActiveHead == null || currentActiveHead.trim().isEmpty()) {
                     currentActiveHead = "active branch";
@@ -188,38 +199,50 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
                         () -> performMerge(item.getName())
                 );
             });
-            optionsSheet.show(getChildFragmentManager(), "BranchOptionsSheet");
-            return;
+        } else {
+            if (!item.isActive()) {
+                items.add(new ActionItem("checkout", getString(R.string.vcode_checkout_branch), null, R.drawable.ic_right_from_bracket, IconTintMode.DEFAULT));
+                actions.put("checkout", () -> viewModel.checkoutBranch(item.getName()));
+            }
+
+            if (!item.isActive() && adapter.getItemCount() > 1) {
+                items.add(new ActionItem("merge_local", getString(R.string.vcode_merge_into_current), null, R.drawable.ic_code_merge, IconTintMode.DEFAULT));
+                actions.put("merge_local", () -> {
+                    String currentActiveHeadBranch = viewModel.getCurrentBranch().getValue();
+                    if (currentActiveHeadBranch == null || currentActiveHeadBranch.trim().isEmpty()) {
+                        currentActiveHeadBranch = "active head pointer";
+                    }
+                    MergeConfirmDialog.show(
+                            requireContext(),
+                            item.getName(),
+                            currentActiveHeadBranch,
+                            () -> performMerge(item.getName())
+                    );
+                });
+            }
+
+            items.add(new ActionItem("rename", getString(R.string.vcode_rename_branch), null, com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, IconTintMode.DEFAULT));
+            actions.put("rename", () -> showRenameDialog(item));
+
+            if (!item.isActive()) {
+                items.add(new ActionItem("delete", getString(R.string.vcode_action_delete_branch), null, R.drawable.ic_trash, IconTintMode.ERROR, true));
+                actions.put("delete", () -> showDeleteConfirm(item));
+            }
         }
 
-        if (!item.isActive()) {
-            optionsSheet.addOption(getString(R.string.vcode_checkout_branch), R.drawable.ic_right_from_bracket, () -> viewModel.checkoutBranch(item.getName()));
-        }
-
-        // Only allow merging if the item is NOT active AND there are at least 2 local branches
-        if (!item.isActive() && adapter.getItemCount() > 1) {
-            optionsSheet.addOption(getString(R.string.vcode_merge_into_current), R.drawable.ic_code_merge, () -> {
-                String currentActiveHeadBranch = viewModel.getCurrentBranch().getValue();
-                if (currentActiveHeadBranch == null || currentActiveHeadBranch.trim().isEmpty()) {
-                    currentActiveHeadBranch = "active head pointer";
-                }
-
-                // Confirm merge operation before execution
-                MergeConfirmDialog.show(
-                        requireContext(),
-                        item.getName(),
-                        currentActiveHeadBranch,
-                        () -> performMerge(item.getName())
-                );
-            });
-        }
-        optionsSheet.addOption(getString(R.string.vcode_rename_branch), com.cocode.vcode.ide.editor.ui.R.drawable.ic_pen, () -> showRenameDialog(item));
-
-        if (!item.isActive()) {
-            optionsSheet.addOption(getString(R.string.vcode_action_delete_branch), R.drawable.ic_trash, () -> showDeleteConfirm(item));
-        }
-
-        optionsSheet.show(getChildFragmentManager(), "BranchOptionsSheet");
+        OptionsSheetConfig config = new OptionsSheetConfig(
+                "branch_options",
+                getString(R.string.vcode_branch_options_title, item.getName()),
+                null,
+                OptionsLayoutStyle.LIST,
+                items
+        );
+        UnifiedOptionsBottomSheet.newInstance(config)
+                .setOnOptionSelectedListener(id -> {
+                    Runnable action = actions.get(id);
+                    if (action != null) action.run();
+                })
+                .show(getChildFragmentManager(), "BranchOptionsSheet");
     }
 
     private void showRemoteBranchReview(String remoteBranchName) {
@@ -242,13 +265,17 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
      */
     private void performMerge(String branchName) {
         if (viewModel.shouldPromptForAuthor()) {
-            GitAuthorInfoBottomSheet sheet = GitAuthorInfoBottomSheet.newInstance(
-                    "", "", getString(R.string.vcode_btn_save_and_continue));
-            sheet.setListener((name, email) -> {
-                viewModel.saveLocalAuthor(name, email);
-                viewModel.mergeBranch(branchName);
-            });
-            sheet.show(getChildFragmentManager(), "GitAuthorInfoBottomSheet");
+            UnifiedInputPresets.showGitAuthorInfo(
+                    getChildFragmentManager(),
+                    requireContext(),
+                    "",
+                    "",
+                    getString(R.string.vcode_btn_save_and_continue),
+                    (name, email) -> {
+                        viewModel.saveLocalAuthor(name, email);
+                        viewModel.mergeBranch(branchName);
+                    }
+            );
         } else {
             viewModel.mergeBranch(branchName);
         }
@@ -258,9 +285,10 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
      * Launches the rename dialog for a specific branch.
      */
     private void showRenameDialog(BranchItem item) {
-        RenameBottomSheet.show(
+        UnifiedInputPresets.showRename(
                 getChildFragmentManager(),
-                RenameBottomSheet.RenameType.BRANCH,
+                requireContext(),
+                UnifiedInputPresets.RenameType.BRANCH,
                 item.getName(),
                 newName -> viewModel.renameBranch(item.getName(), newName)
         );
