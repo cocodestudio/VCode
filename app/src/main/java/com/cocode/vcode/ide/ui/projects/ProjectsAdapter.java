@@ -418,7 +418,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
                 }
             }
             TextView tv = new TextView(ctx);
-            tv.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_Badge);
+            tv.setTextAppearance(com.cocode.vcode.ide.editor.ui.R.style.VCode_TextAppearance_LanguageBadge);
             tv.setTypeface(FontManager.getInstance().getUiSemiBold(ctx));
             int padX = UiUtils.dpToPx(ctx, 8);
             int padY = UiUtils.dpToPx(ctx, 4);

@@ -95,6 +95,11 @@
         <item name="android:letterSpacing">0.02</item>
     </style>
 
+    <style name="VCode.TextAppearance.LanguageBadge" parent="VCode.TextAppearance.Badge">
+        <item name="android:textSize">9sp</item>
+        <item name="lineHeight">12sp</item>
+    </style>
+
     <style name="VCode.TextAppearance.Code" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:fontFamily">@font/jetbrains_mono_font_family</item>
         <item name="fontFamily">@font/jetbrains_mono_font_family</item>

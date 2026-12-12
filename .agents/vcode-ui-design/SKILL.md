@@ -73,6 +73,7 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
 | Button Label (Filled / Tonal / Outlined) | `Button` | `button` | `13sp` / SemiBold / `18sp` / `textAllCaps = false` | Role-based |
 | TextButton Label | `TextButton` | `textButton` | `12sp` / SemiBold / `16sp` / `textAllCaps = false` | Role-based |
 | Badge / Caption *(Min Floor)* | `Badge` | `badge` | **`11sp`** *(never `<11sp`)* / Medium / `14sp` | Role-based |
+| Project Card Language Badge | `LanguageBadge` | — | `9sp` / Medium / `12sp` *(compact card pill exception)* | Role-based |
 | Code / Mono | `Code` | `code` | `13sp` / Regular / `18sp` (`JetBrains Mono`) | `textPrimary` |
 | Code / Mono Small | `Code.Small` | `codeSmall` | `12sp` / Regular / `16sp` (`JetBrains Mono`) | `textSecondary` |
 | Code / Mono Badge | `Code.Badge` | `codeBadge` | `11sp` / Medium / `14sp` (`JetBrains Mono`) | Role-based |
@@ -115,7 +116,7 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
 - **Segmented Pill Tracks:** `999dp` `vcode_bg_elevated` track with `1dp` `vcode_outline` border (`drawable/vcode_bg_pill_tab_track.xml`) and `999dp` pill segments.
 
 ### G. Chips, Badges & Keycaps
-- **Static Badges & Keycaps:** `6dp` radius (`drawable/vcode_bg_badge_*.xml`, `vcode_bg_keycap.xml`), `11sp` minimum floor.
+- **Static Badges & Keycaps:** `6dp` radius (`drawable/vcode_bg_badge_*.xml`, `vcode_bg_keycap.xml`), `11sp` minimum floor (`VCode.TextAppearance.Badge`; project card file-extension pills use `VCode.TextAppearance.LanguageBadge` at `9sp`).
 - **Interactive Chips:** `999dp` pill (`VCode.Widget.Chip`), `1dp` `vcode_outline` border, `12sp` `Sora` Medium.
 
 ### H. Progress Indicators
