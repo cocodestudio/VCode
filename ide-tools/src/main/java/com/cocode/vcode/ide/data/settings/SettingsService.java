@@ -89,8 +89,8 @@ public class SettingsService {
         @Nullable AuthorProfileStore authorStore;
         @Nullable final IdeScheduler fixedScheduler;
         final DebouncedJob<String> debouncedDiskWriter;
-        @Nullable AppSettings inMemorySnapshot;
-        @Nullable AppSettings cachedSnapshot;
+        @Nullable volatile AppSettings inMemorySnapshot;
+        @Nullable volatile AppSettings cachedSnapshot;
         @Nullable AppSettings pendingDiskSnapshot;
         long latestRevision = 0L;
         long persistedRevision = 0L;
@@ -268,26 +268,23 @@ public class SettingsService {
 
     @Nullable
     public AppSettings getCachedSettings() {
-        synchronized (channel.lock) {
-            if (channel.inMemorySnapshot != null) {
-                return new AppSettings(channel.inMemorySnapshot);
-            }
-            if (channel.cachedSnapshot != null) {
-                return new AppSettings(channel.cachedSnapshot);
-            }
-            return null;
+        AppSettings inMem = channel.inMemorySnapshot;
+        if (inMem != null) {
+            return new AppSettings(inMem);
         }
+        AppSettings cached = channel.cachedSnapshot;
+        return cached != null ? new AppSettings(cached) : null;
     }
 
     @NonNull
     public AppSettings.Theme loadThemeFast() {
-        synchronized (channel.lock) {
-            if (channel.inMemorySnapshot != null) {
-                return channel.inMemorySnapshot.theme;
-            }
-            if (channel.cachedSnapshot != null) {
-                return channel.cachedSnapshot.theme;
-            }
+        AppSettings inMem = channel.inMemorySnapshot;
+        if (inMem != null) {
+            return inMem.theme;
+        }
+        AppSettings cached = channel.cachedSnapshot;
+        if (cached != null) {
+            return cached.theme;
         }
         PreferenceStore prefs = channel.preferenceStore;
         if (prefs == null) {

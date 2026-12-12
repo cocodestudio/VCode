@@ -476,37 +476,48 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     @Override
     public void indexFile(@Nullable File file) {
         if (file == null || indexLock.getReadHoldCount() > 0) return;
+        String uri = file.getAbsolutePath();
+        String canon = LiveOverlayIndex.canonicalize(uri);
+        TextSnapshot existing = live.documents.get(uri);
+        if (existing == null && canon != null) existing = live.documents.get(canon);
+
+        String rel = (projectRoot != null && !projectRoot.isEmpty())
+                ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file).replace('\\', '/')
+                : file.getName();
+
+        // Perform disk reads and symbol extraction outside indexLock.writeLock() so background
+        // indexing never stalls foreground readers on priority-inverted locks.
+        TextSnapshot docToApply = null;
+        ExtractedFileSymbols extractedToApply = null;
+        boolean removeUnopenedDoc = false;
+        if (existing == null || existing.getVersion() <= 0) {
+            String text = live.readFileText(file);
+            if (text == null) return;
+            docToApply = new TextSnapshot(uri, 0, WorkspaceIndexQueryHelper.getLanguageId(file.getName()), text);
+            extractedToApply = LanguageHub.getInstance().extractIndexSymbols(
+                    VfsUri.fromFile(file), rel, docToApply, null);
+            removeUnopenedDoc = !DocumentStore.getInstance().isDocumentOpen(uri);
+        }
+
         Set<String> affectedUris = Collections.emptySet();
         boolean acquired = !indexLock.isWriteLockedByCurrentThread();
         if (acquired) indexLock.writeLock().lock();
         try {
-            String uri = file.getAbsolutePath();
-            String canon = LiveOverlayIndex.canonicalize(uri);
-            TextSnapshot existing = live.documents.get(uri);
-            if (existing == null && canon != null) existing = live.documents.get(canon);
-
-            String rel = (projectRoot != null && !projectRoot.isEmpty())
-                    ? SegmentedSymbolStore.getRelativePath(new File(projectRoot), file).replace('\\', '/')
-                    : file.getName();
-
-            if (existing != null && existing.getVersion() > 0) {
-                ExtractedFileSymbols extracted = live.extractWithSharedCst(uri, rel, existing);
-                live.applyExtractedUnderWriteLock(existing, file, projectRoot, disk.getStore(), extracted);
-                affectedUris = updateCrossFileGraphForExtracted(uri, extracted);
-                return;
-            }
-
-            String text = live.readFileText(file);
-            if (text == null) return;
-            TextSnapshot doc = new TextSnapshot(uri, 0, WorkspaceIndexQueryHelper.getLanguageId(file.getName()), text);
-            ExtractedFileSymbols extracted = LanguageHub.getInstance().extractIndexSymbols(
-                    VfsUri.fromFile(file), rel, doc, null);
-            live.applyExtractedUnderWriteLock(doc, file, projectRoot, disk.getStore(), extracted);
-            affectedUris = updateCrossFileGraphForExtracted(uri, extracted);
-
-            if (!DocumentStore.getInstance().isDocumentOpen(uri)) {
-                live.documents.remove(uri);
-                if (canon != null) live.documents.remove(canon);
+            if (extractedToApply != null) {
+                live.applyExtractedUnderWriteLock(docToApply, file, projectRoot, disk.getStore(), extractedToApply);
+                affectedUris = updateCrossFileGraphForExtracted(uri, extractedToApply);
+                if (removeUnopenedDoc) {
+                    live.documents.remove(uri);
+                    if (canon != null) live.documents.remove(canon);
+                }
+            } else {
+                TextSnapshot latest = live.documents.get(uri);
+                if (latest == null && canon != null) latest = live.documents.get(canon);
+                if (latest != null && latest.getVersion() > 0) {
+                    ExtractedFileSymbols extracted = live.extractWithSharedCst(uri, rel, latest);
+                    live.applyExtractedUnderWriteLock(latest, file, projectRoot, disk.getStore(), extracted);
+                    affectedUris = updateCrossFileGraphForExtracted(uri, extracted);
+                }
             }
         } catch (Exception ignored) {
         } finally {

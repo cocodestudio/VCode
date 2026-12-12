@@ -16,6 +16,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -35,7 +36,15 @@ public final class IdeScheduler {
         COMPUTE,
         IO,
         INDEX,
-        NETWORK
+        NETWORK,
+        DELAY
+    }
+
+    /**
+     * Optional platform hook invoked on each worker thread immediately before executing tasks.
+     */
+    public interface ThreadPriorityInitializer {
+        void onWorkerThreadStart(@NonNull Lane lane);
     }
 
     /**
@@ -79,23 +88,30 @@ public final class IdeScheduler {
     private volatile boolean shutDown = false;
 
     public IdeScheduler(@NonNull IdeLogger logger, @NonNull MainDispatcher mainDispatcher) {
+        this(logger, mainDispatcher, null);
+    }
+
+    public IdeScheduler(@NonNull IdeLogger logger,
+                        @NonNull MainDispatcher mainDispatcher,
+                        @Nullable ThreadPriorityInitializer priorityInitializer) {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.mainDispatcher = Objects.requireNonNull(mainDispatcher, "mainDispatcher");
 
         // Bounded I/O pool prevents long-running Git or background scans from stalling active-tab reads and saves.
-        this.ioExecutor = Executors.newFixedThreadPool(3, newDaemonFactory("vcode-io", logger));
-        this.computeExecutor = Executors.newFixedThreadPool(2, newDaemonFactory("vcode-compute", logger));
-        this.indexExecutor = Executors.newSingleThreadExecutor(r -> newDaemonThread("vcode-index", r, logger));
+        this.ioExecutor = Executors.newFixedThreadPool(3, newDaemonFactory("vcode-io", Lane.IO, logger, priorityInitializer));
+        this.computeExecutor = Executors.newFixedThreadPool(2, newDaemonFactory("vcode-compute", Lane.COMPUTE, logger, priorityInitializer));
+        this.indexExecutor = Executors.newSingleThreadExecutor(r ->
+                newLaneThread("vcode-index", Lane.INDEX, r, logger, priorityInitializer));
         this.networkExecutor = new ThreadPoolExecutor(
                 0,
                 8,
                 60L,
                 TimeUnit.SECONDS,
                 new SynchronousQueue<>(),
-                newDaemonFactory("vcode-net", logger)
+                newDaemonFactory("vcode-net", Lane.NETWORK, logger, priorityInitializer)
         );
         ScheduledThreadPoolExecutor scheduledPool = (ScheduledThreadPoolExecutor)
-                Executors.newScheduledThreadPool(2, newDaemonFactory("vcode-debounce", logger));
+                Executors.newScheduledThreadPool(2, newDaemonFactory("vcode-debounce", Lane.DELAY, logger, priorityInitializer));
         scheduledPool.setRemoveOnCancelPolicy(true);
         this.delayExecutor = scheduledPool;
     }
@@ -125,12 +141,49 @@ public final class IdeScheduler {
         return thread;
     }
 
-    private static ThreadFactory newDaemonFactory(@NonNull String baseName, @NonNull IdeLogger logger) {
+    @NonNull
+    private static Thread newLaneThread(@NonNull String name,
+                                        @NonNull Lane lane,
+                                        @NonNull Runnable target,
+                                        @NonNull IdeLogger logger,
+                                        @Nullable ThreadPriorityInitializer priorityInitializer) {
+        final AtomicBoolean priorityApplied = new AtomicBoolean(false);
+        Thread thread = newDaemonThread(name, () -> {
+            if (priorityInitializer != null && priorityApplied.compareAndSet(false, true)) {
+                try {
+                    priorityInitializer.onWorkerThreadStart(lane);
+                } catch (Throwable ignored) {
+                }
+            }
+            target.run();
+        }, logger);
+        thread.setPriority(javaPriorityForLane(lane));
+        return thread;
+    }
+
+    private static int javaPriorityForLane(@NonNull Lane lane) {
+        switch (lane) {
+            case INDEX:
+                return Thread.MIN_PRIORITY + 1;
+            case IO:
+            case COMPUTE:
+            case NETWORK:
+            case DELAY:
+                return Thread.NORM_PRIORITY - 1;
+            default:
+                return Thread.NORM_PRIORITY;
+        }
+    }
+
+    private static ThreadFactory newDaemonFactory(@NonNull String baseName,
+                                                  @NonNull Lane lane,
+                                                  @NonNull IdeLogger logger,
+                                                  @Nullable ThreadPriorityInitializer priorityInitializer) {
         AtomicInteger counter = new AtomicInteger(1);
         return r -> {
             int idx = counter.getAndIncrement();
             String threadName = baseName + "-" + idx;
-            return newDaemonThread(threadName, r, logger);
+            return newLaneThread(threadName, lane, r, logger, priorityInitializer);
         };
     }
 

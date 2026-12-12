@@ -25,6 +25,8 @@ import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.OneShotPreDrawListener;
+
+import com.cocode.vcode.ide.di.IdeAppGraph;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -473,6 +475,7 @@ public class ProjectsActivity extends BaseActivity {
                     reportFullyDrawn();
                 } catch (SecurityException ignored) {
                 }
+                binding.getRoot().post(() -> IdeAppGraph.getInstance().schedulePostFirstFrameWarmUp());
             }
         });
     }

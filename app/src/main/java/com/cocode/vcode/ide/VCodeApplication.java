@@ -5,7 +5,6 @@ import android.content.Intent;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
-import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.data.repository.SettingsRepository;
 import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.ui.debug.DebugActivity;
@@ -37,17 +36,9 @@ public class VCodeApplication extends Application {
         SettingsRepository repo = appGraph.getSettingsRepository();
         AppCompatDelegate.setDefaultNightMode(repo.loadThemeModeFast());
 
-        // Chain APK stamp check -> language pack init -> static completion warmUp, keybindings, and
-        // full settings load off the main thread.
-        appGraph.getScheduler().runOnCompute(() -> {
-            appGraph.invalidateStaleCompletionCachesIfApkUpdated();
-            appGraph.ensureLanguagesInitialized();
-            StaticCompletionLoader.warmUp();
-        });
-        appGraph.getScheduler().runOnIo(() -> {
-            appGraph.getKeybindingManager().ensureLoaded();
-            repo.loadSettings();
-        });
+        // Only load user settings asynchronously during Application.onCreate(); language/completion
+        // warm-up and keybindings are deferred past the first Activity frame via schedulePostFirstFrameWarmUp().
+        appGraph.getScheduler().runOnIo(repo::loadSettings);
 
         // Setup custom crash handler
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {

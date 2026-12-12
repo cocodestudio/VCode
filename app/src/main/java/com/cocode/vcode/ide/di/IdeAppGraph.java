@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.di;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Process;
 
 import com.cocode.vcode.ide.core.command.CommandRegistry;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
@@ -62,6 +63,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Lightweight manual-DI composition root wiring all pure-Java ports, daemon schedulers,
@@ -74,6 +76,10 @@ public final class IdeAppGraph {
     @Nullable
     private final Context appContext;
     private final Object languageInitLock = new Object();
+    private final Object cacheValidationLock = new Object();
+    private final AtomicBoolean completionCachesValidated = new AtomicBoolean(false);
+    private final ThreadLocal<Boolean> validatingCompletionCaches = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private final AtomicBoolean postFirstFrameWarmUpScheduled = new AtomicBoolean(false);
     private volatile boolean languagesInitialized = false;
     private final IdeLogger logger;
     private final IdeScheduler scheduler;
@@ -165,7 +171,13 @@ public final class IdeAppGraph {
 
         IdeLogger logger = new AndroidIdeLogger();
         IdeScheduler.setDefaultMainDispatcherFactory(AndroidMainDispatcher::new);
-        IdeScheduler scheduler = new IdeScheduler(logger, new AndroidMainDispatcher());
+        IdeScheduler scheduler = new IdeScheduler(logger, new AndroidMainDispatcher(), lane -> {
+            if (lane == IdeScheduler.Lane.INDEX) {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            } else if (lane != IdeScheduler.Lane.UI) {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_LESS_FAVORABLE);
+            }
+        });
         AssetProvider assetProvider = new AndroidAssetProvider(appContext);
         StoragePaths storagePaths = new AndroidStoragePaths(appContext);
         SecretStore secretStore = new AndroidSecretStore(appContext, logger);
@@ -283,6 +295,7 @@ public final class IdeAppGraph {
         PackageManagerService.installInstance(graph.packageManagerService);
         LiveConsoleManager.installInstance(graph.liveConsoleManager);
         ConfigurationRegistry.installSettingsService(graph.getSettingsService());
+        StaticCompletionLoader.setBeforeBinaryCacheAccessHook(graph::invalidateStaleCompletionCachesIfApkUpdated);
     }
 
     @Nullable
@@ -313,12 +326,43 @@ public final class IdeAppGraph {
 
     /**
      * Purges stale binary completion caches if the APK binary changed on disk.
-     * Intended to run off the main thread immediately before {@link StaticCompletionLoader#warmUp()}.
+     * Idempotent and thread-safe so both post-first-frame warm-up and direct editor
+     * cold-launches validate the APK stamp strictly before reading cached completions.
      */
     public void invalidateStaleCompletionCachesIfApkUpdated() {
-        if (appContext != null) {
-            invalidateStaleCompletionCachesIfApkUpdated(appContext);
+        if (completionCachesValidated.get() || Boolean.TRUE.equals(validatingCompletionCaches.get())) {
+            return;
         }
+        synchronized (cacheValidationLock) {
+            if (completionCachesValidated.get()) {
+                return;
+            }
+            validatingCompletionCaches.set(Boolean.TRUE);
+            try {
+                if (appContext != null) {
+                    invalidateStaleCompletionCachesIfApkUpdated(appContext);
+                }
+                completionCachesValidated.set(true);
+            } finally {
+                validatingCompletionCaches.set(Boolean.FALSE);
+            }
+        }
+    }
+
+    /**
+     * Schedules language pack initialization, static completion warm-up, and keybinding loading
+     * once per process after the initial Activity frame has committed.
+     */
+    public void schedulePostFirstFrameWarmUp() {
+        if (!postFirstFrameWarmUpScheduled.compareAndSet(false, true)) {
+            return;
+        }
+        scheduler.runOnCompute(() -> {
+            invalidateStaleCompletionCachesIfApkUpdated();
+            ensureLanguagesInitialized();
+            StaticCompletionLoader.warmUp();
+        });
+        scheduler.runOnIo(keybindingManager::ensureLoaded);
     }
 
     @Nullable
@@ -367,6 +411,7 @@ public final class IdeAppGraph {
         PackageManagerService.resetForTest();
         LiveConsoleManager.resetForTest();
         StaticAssetReader.setAssetProvider(null);
+        StaticCompletionLoader.setBeforeBinaryCacheAccessHook(null);
         SafContentPort.Global.set(null);
         DeviceEnvironmentPort.Global.set(null);
         FileWatcherPort.Global.set(null);

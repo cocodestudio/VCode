@@ -4,11 +4,13 @@ import android.os.Bundle;
 
 import androidx.activity.EdgeToEdge;
 import androidx.annotation.Nullable;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ActivitySettingsBinding;
+import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 
@@ -42,6 +44,8 @@ public class SettingsActivity extends BaseActivity {
                     .replace(R.id.settings_fragment_container, SettingsHomeFragment.newInstance())
                     .commit();
         }
+        OneShotPreDrawListener.add(binding.getRoot(), () ->
+                binding.getRoot().post(() -> IdeAppGraph.getInstance().schedulePostFirstFrameWarmUp()));
     }
 
     /**

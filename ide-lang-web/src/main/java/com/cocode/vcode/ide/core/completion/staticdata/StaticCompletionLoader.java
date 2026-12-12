@@ -57,6 +57,7 @@ public final class StaticCompletionLoader {
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
     private static final int BINARY_CACHE_VERSION = 10;
     private static volatile File customCacheDirForTest;
+    private static volatile Runnable beforeBinaryCacheAccessHook;
     private static final Object lock = new Object();
 
     // --- Unified Specification Models ---
@@ -758,9 +759,10 @@ public final class StaticCompletionLoader {
     /** Deletes persisted binary completion caches so updated bundled assets are re-parsed cleanly. */
     public static void clearBinaryCaches() {
         try {
-            getBinaryCacheFile("v2_html.bin").delete();
-            getBinaryCacheFile("v2_css.bin").delete();
-            getBinaryCacheFile("v2_js.bin").delete();
+            File cacheDir = getCacheDirectory();
+            new File(cacheDir, "v2_html.bin").delete();
+            new File(cacheDir, "v2_css.bin").delete();
+            new File(cacheDir, "v2_js.bin").delete();
         } catch (Throwable ignored) {
         }
     }
@@ -1788,7 +1790,15 @@ public final class StaticCompletionLoader {
         return cacheDir;
     }
 
+    public static void setBeforeBinaryCacheAccessHook(Runnable hook) {
+        beforeBinaryCacheAccessHook = hook;
+    }
+
     private static File getBinaryCacheFile(String fileName) {
+        Runnable hook = beforeBinaryCacheAccessHook;
+        if (hook != null) {
+            hook.run();
+        }
         return new File(getCacheDirectory(), fileName);
     }
 

@@ -34,6 +34,7 @@ import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.databinding.ActivityEditorBinding;
+import com.cocode.vcode.ide.di.IdeAppGraph;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.editor.helper.ServerNotificationHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer;
@@ -513,6 +514,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         OneShotPreDrawListener.add(binding.getRoot(), () -> {
             reportFullyDrawnSafe();
             triggerStage2IfNeeded();
+            binding.getRoot().post(() -> IdeAppGraph.getInstance().schedulePostFirstFrameWarmUp());
         });
     }
 
