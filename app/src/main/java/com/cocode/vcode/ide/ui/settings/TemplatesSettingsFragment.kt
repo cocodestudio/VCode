@@ -60,6 +60,7 @@ import com.cocode.vcode.ide.ui.sheets.common.ActionItem
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
 import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet
+import com.cocode.vcode.ide.ui.sheets.settings.EditTemplateBottomSheet
 import com.cocode.vcode.ide.utils.FileUtils
 import com.cocode.vcode.ide.ui.settings.components.VCodeFab
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
@@ -75,8 +76,6 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
 
     private var templateManager: FileTemplateManager? = null
     private val templatesState = mutableStateOf<List<FileTemplate>>(emptyList())
-    private val isEditDialogOpen = mutableStateOf(false)
-    private val editingTemplateId = mutableStateOf<String?>(null)
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -84,11 +83,7 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
         savedInstanceState: Bundle?
     ): View {
         postponeEnterTransition(300, TimeUnit.MILLISECONDS)
-        if (savedInstanceState != null) {
-            isEditDialogOpen.value = savedInstanceState.getBoolean(STATE_DIALOG_OPEN, false)
-            editingTemplateId.value = savedInstanceState.getString(STATE_EDITING_TEMPLATE_ID)
-        }
-        val manager = FileTemplateManager.getInstance(requireContext()).also {
+        FileTemplateManager.getInstance(requireContext()).also {
             templateManager = it
             it.addListener(this)
             templatesState.value = it.allTemplates
@@ -105,36 +100,34 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
                         onAddTemplate = { showEditTemplateDialog(null) },
                         onTemplateClick = { template -> showEditTemplateDialog(template) }
                     )
-
-                    if (isEditDialogOpen.value) {
-                        val targetTemplate = editingTemplateId.value?.let { id ->
-                            templatesState.value.find { it.id == id }
-                        }
-                        EditTemplateBottomSheet(
-                            template = targetTemplate,
-                            templateManager = manager,
-                            onSaved = { updateList() },
-                            onOpenInEditor = { saved -> openTemplateInEditor(saved) },
-                            onDismiss = {
-                                isEditDialogOpen.value = false
-                                editingTemplateId.value = null
-                            }
-                        )
-                    }
                 }
             }
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_DIALOG_OPEN, isEditDialogOpen.value)
-        outState.putString(STATE_EDITING_TEMPLATE_ID, editingTemplateId.value)
-    }
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         OneShotPreDrawListener.add(view) { startPostponedEnterTransition() }
+        childFragmentManager.setFragmentResultListener(
+            EditTemplateBottomSheet.REQUEST_KEY,
+            viewLifecycleOwner
+        ) { _, bundle ->
+            when (bundle.getString(EditTemplateBottomSheet.RESULT_ACTION)) {
+                EditTemplateBottomSheet.ACTION_SAVED,
+                EditTemplateBottomSheet.ACTION_DELETED -> updateList()
+                EditTemplateBottomSheet.ACTION_OPEN_IN_EDITOR -> {
+                    updateList()
+                    val manager = templateManager ?: return@setFragmentResultListener
+                    val id = bundle.getString(EditTemplateBottomSheet.RESULT_TEMPLATE_ID)
+                    val ext = bundle.getString(EditTemplateBottomSheet.RESULT_TEMPLATE_EXTENSION)
+                    val saved = id?.let { manager.getTemplateById(it) }
+                        ?: ext?.let { manager.getTemplateForExtension(it) }
+                    if (saved != null) {
+                        openTemplateInEditor(saved)
+                    }
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -163,8 +156,9 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
     }
 
     private fun showEditTemplateDialog(template: FileTemplate?) {
-        editingTemplateId.value = template?.id
-        isEditDialogOpen.value = true
+        if (childFragmentManager.findFragmentByTag(TAG_EDIT_TEMPLATE) != null) return
+        EditTemplateBottomSheet.newInstance(template?.extension)
+            .show(childFragmentManager, TAG_EDIT_TEMPLATE)
     }
 
     private fun openTemplateInEditor(template: FileTemplate) {
@@ -309,8 +303,7 @@ class TemplatesSettingsFragment : Fragment(), FileTemplateManager.OnTemplatesCha
     }
 
     companion object {
-        private const val STATE_DIALOG_OPEN = "state_edit_template_dialog_open"
-        private const val STATE_EDITING_TEMPLATE_ID = "state_editing_template_id"
+        private const val TAG_EDIT_TEMPLATE = "EditTemplateBottomSheet"
 
         @JvmStatic
         fun newInstance(): TemplatesSettingsFragment = TemplatesSettingsFragment()
