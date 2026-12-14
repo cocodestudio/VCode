@@ -47,7 +47,7 @@ public final class RemoveBootstrapConfirmDialog {
 
         FontManager fm = FontManager.getInstance();
         binding.tvRemoveTitle.setTypeface(fm.getUiSemiBold(context));
-        binding.tvRemoveDesc.setTypeface(fm.getUiMedium(context));
+        binding.tvRemoveDesc.setTypeface(fm.getUiFont(context));
         binding.btnCancelRemove.setTypeface(fm.getUiSemiBold(context));
         binding.btnConfirmRemove.setTypeface(fm.getUiSemiBold(context));
 

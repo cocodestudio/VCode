@@ -42,7 +42,7 @@ public class NewBranchBottomSheet extends BaseBottomSheetDialogFragment {
         android.content.Context context = requireContext();
         com.cocode.vcode.ide.utils.FontManager fm = com.cocode.vcode.ide.utils.FontManager.getInstance();
         binding.tvNewBranchTitle.setTypeface(fm.getUiSemiBold(context));
-        binding.tvNewBranchSubtitle.setTypeface(fm.getUiMedium(context));
+        binding.tvNewBranchSubtitle.setTypeface(fm.getUiFont(context));
         binding.tvLabelBranchName.setTypeface(fm.getUiSemiBold(context));
         binding.tvLabelBaseBranch.setTypeface(fm.getUiSemiBold(context));
         binding.etBranchName.setTypeface(fm.getUiFont(context));

@@ -13,24 +13,24 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="20dp">
 
         <TextView
             android:id="@+id/tv_dialog_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="?attr/colorOnSurface"
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary"
             tools:text="Change Keybinding: Save All" />
 
         <TextView
             android:id="@+id/tv_dialog_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="8dp"
             android:text="@string/vcode_press_keys_prompt"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            android:textColor="@color/vcode_text_secondary" />
 
         <!-- Interactive Hardware Key Capture Box -->
         <com.google.android.material.card.MaterialCardView

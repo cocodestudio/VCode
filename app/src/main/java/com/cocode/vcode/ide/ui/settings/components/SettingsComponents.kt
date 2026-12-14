@@ -710,7 +710,7 @@ fun <T> SettingsChoiceDialog(
                         color = colors.textPrimary,
                         style = typography.dialogTitle,
                         modifier = Modifier
-                            .padding(start = horizontalGap, end = horizontalGap, bottom = 12.dp)
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
                     )
                     options.forEach { (value, label) ->
                         val isSelected = value == selected
@@ -803,9 +803,9 @@ fun VCodeAlertDialog(
                     Text(
                         text = message,
                         color = colors.textSecondary,
-                        style = typography.emptyDescription
+                        style = typography.description
                     )
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,

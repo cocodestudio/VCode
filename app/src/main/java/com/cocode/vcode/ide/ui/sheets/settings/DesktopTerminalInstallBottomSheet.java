@@ -69,7 +69,7 @@ public class DesktopTerminalInstallBottomSheet extends BaseBottomSheetDialogFrag
         Context ctx = requireContext();
 
         binding.tvSheetTitle.setTypeface(fm.getUiSemiBold(ctx));
-        binding.tvSheetSubtitle.setTypeface(fm.getUiMedium(ctx));
+        binding.tvSheetSubtitle.setTypeface(fm.getUiFont(ctx));
 
         binding.tvRamLabel.setTypeface(fm.getUiMedium(ctx));
         binding.tvRamValue.setTypeface(fm.getUiSemiBold(ctx));

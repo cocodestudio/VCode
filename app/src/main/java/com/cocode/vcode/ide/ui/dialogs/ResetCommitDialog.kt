@@ -209,7 +209,7 @@ private fun ResetCommitDialogContent(
                 color = colors.textPrimary
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Commit preview card
             Surface(

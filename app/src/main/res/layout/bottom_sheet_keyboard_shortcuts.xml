@@ -25,8 +25,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/vcode_keyboard_shortcuts_title"
-            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.ModalTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <ImageView
             android:id="@+id/btn_close"

@@ -45,7 +45,7 @@ public class MergeConfirmDialog {
 
         // Apply branding fonts
         tvTitle.setTypeface(FontManager.getInstance().getUiSemiBold(context));
-        tvDesc.setTypeface(FontManager.getInstance().getUiMedium(context));
+        tvDesc.setTypeface(FontManager.getInstance().getUiFont(context));
         btnCancel.setTypeface(FontManager.getInstance().getUiSemiBold(context));
         btnConfirm.setTypeface(FontManager.getInstance().getUiSemiBold(context));
 

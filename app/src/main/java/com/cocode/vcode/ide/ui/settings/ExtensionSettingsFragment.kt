@@ -222,14 +222,14 @@ private fun ExtensionValueEditDialog(
                     style = typography.dialogTitle
                 )
                 if (item.description.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = item.description,
                         color = colors.textSecondary,
                         style = typography.description
                     )
                 }
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 VCodeTextField(
                     value = text,
                     onValueChange = { text = it },

@@ -44,6 +44,12 @@ public class GitCloneService extends Service {
     private static final String CHANNEL_ID = "git_clone_channel";
     private static final int NOTIFICATION_ID = 1001;
     private static java.lang.ref.WeakReference<CloneListener> sListenerRef;
+    private static volatile boolean sIsCloning;
+    private static volatile String sActiveProjectName = "";
+    private static volatile String sLastTask = "";
+    private static volatile int sLastDone;
+    private static volatile int sLastTotal;
+    private static volatile int sLastPercentage;
     private NotificationManager notificationManager;
     private NotificationCompat.Builder notificationBuilder;
 
@@ -53,6 +59,30 @@ public class GitCloneService extends Service {
 
     public static void setListener(CloneListener listener) {
         sListenerRef = new java.lang.ref.WeakReference<>(listener);
+    }
+
+    public static boolean isCloning() {
+        return sIsCloning;
+    }
+
+    public static String getActiveProjectName() {
+        return sActiveProjectName;
+    }
+
+    public static String getLastTask() {
+        return sLastTask;
+    }
+
+    public static int getLastDone() {
+        return sLastDone;
+    }
+
+    public static int getLastTotal() {
+        return sLastTotal;
+    }
+
+    public static int getLastPercentage() {
+        return sLastPercentage;
     }
 
     public static String parseGitError(Exception e) {
@@ -195,11 +225,21 @@ public class GitCloneService extends Service {
     }
 
     private void performClone(String repoUrl, String projectName, File targetProjectDirectory, String gitUser, String gitToken, String projectId) {
+        sIsCloning = true;
+        sActiveProjectName = projectName != null ? projectName : "";
+        sLastTask = "";
+        sLastDone = 0;
+        sLastTotal = 0;
+        sLastPercentage = 0;
         ExecutorProvider.getInstance().runOnIo(() -> {
             var result = GitRepository.cloneRepo(getFilesDir(), repoUrl, targetProjectDirectory, gitUser, gitToken, new GitRepository.CloneProgressCallback() {
                 @Override
                 public void onProgress(String task, int done, int total) {
                     int percentage = total > 0 ? (int) (((float) done / total) * 100) : 0;
+                    sLastTask = task != null ? task : "";
+                    sLastDone = done;
+                    sLastTotal = total;
+                    sLastPercentage = percentage;
                     updateNotification(task, done, total);
                     CloneListener listener = getListener();
                     if (listener != null) {
@@ -251,6 +291,7 @@ public class GitCloneService extends Service {
                             .putString(targetProjectDirectory.getAbsolutePath() + "_url", repoUrl)
                             .apply();
 
+                    sIsCloning = false;
                     CloneListener listener = getListener();
                     if (listener != null) listener.onSuccess();
                     showCompletionNotification(targetProjectDirectory, true, projectName + " cloned successfully.");
@@ -258,6 +299,7 @@ public class GitCloneService extends Service {
                     IdeLogger.Global.e("VCode", "Error during clone post-processing", e);
                     String traceMessage = parseGitError(e);
                     FileUtils.deleteRecursive(targetProjectDirectory);
+                    sIsCloning = false;
                     CloneListener listener = getListener();
                     if (listener != null) listener.onFailure(traceMessage);
                     showCompletionNotification(targetProjectDirectory, false, traceMessage);
@@ -265,6 +307,7 @@ public class GitCloneService extends Service {
             } else {
                 String errMsg = result.getMessage() != null ? parseGitError(new Exception(result.getMessage())) : "Unknown critical failure.";
                 FileUtils.deleteRecursive(targetProjectDirectory);
+                sIsCloning = false;
                 CloneListener listener = getListener();
                 if (listener != null) listener.onFailure(errMsg);
                 showCompletionNotification(targetProjectDirectory, false, errMsg);

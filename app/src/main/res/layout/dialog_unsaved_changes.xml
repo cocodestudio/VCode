@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="20dp">
 
         <TextView
             android:id="@+id/tv_dialog_title"
@@ -20,20 +20,19 @@
             android:layout_height="wrap_content"
             android:text="@string/vcode_unsaved_changes"
             android:textAlignment="center"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_dialog_desc"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="24dp"
-            android:lineSpacingMultiplier="1.2"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="16dp"
             android:text="@string/vcode_you_have_unsaved_files_save"
             android:textAlignment="center"
-            android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            android:textColor="@color/vcode_text_secondary" />
 
         <LinearLayout
             android:layout_width="match_parent"

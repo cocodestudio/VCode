@@ -237,7 +237,7 @@
     <!--    Bottom Sheet: Create Project-->
     <string name="vcode_create_new_project">Create New Project</string>
     <string name="vcode_configure_workspace_and_building">Pick a template and name your project</string>
-    <string name="project_template">PROJECT TEMPLATE</string>
+    <string name="project_template">Project Template</string>
     <string name="initialize_git_repository">Initialize Git Repository</string>
     <string name="automatically_creates_a_git_folder_nand_initial_commit">Automatically creates a .git folder</string>
 
@@ -245,16 +245,16 @@
     <string name="vcode_rename_project">Rename Project</string>
     <string name="vcode_rename_file">Rename File</string>
     <string name="vcode_rename_folder">Rename Folder</string>
-    <string name="project_name">PROJECT NAME</string>
-    <string name="file_name">FILE NAME</string>
-    <string name="folder_name">FOLDER NAME</string>
+    <string name="project_name">Project Name</string>
+    <string name="file_name">File Name</string>
+    <string name="folder_name">Folder Name</string>
     <string name="e_g_my_awesome_project">e.g., My Awesome Project</string>
     <string name="e_g_index_file">e.g., index.html</string>
     <string name="e_g_assets">e.g., assets</string>
     <string name="vcode_rename_branch">Rename Branch</string>
     <string name="e_g_feature_branch">e.g., feature/login-flow</string>
     <string name="vcode_rename_symbol">Rename Symbol</string>
-    <string name="symbol_name">SYMBOL NAME</string>
+    <string name="symbol_name">Symbol Name</string>
     <string name="e_g_symbol">e.g., myVariable</string>
     <string name="vcode_references_updated">Updated %1$d references</string>
     <string name="vcode_name_required">Name is required</string>
@@ -288,7 +288,7 @@
     <!--    Bottom Sheet: Extract Tags-->
     <string name="vcode_extract_inline_styles">Extract Inline Styles</string>
     <string name="vcode_extract_inline_scripts">Extract Inline Scripts</string>
-    <string name="vcode_target_file_name">TARGET FILE NAME</string>
+    <string name="vcode_target_file_name">Target File Name</string>
     <string name="vcode_action_extract">Extract</string>
     <string name="vcode_hint_extract_styles">e.g., styles.css</string>
     <string name="vcode_hint_extract_scripts">e.g., script.js</string>
@@ -332,12 +332,15 @@
 <!--    Bottom Sheet: Git Clone Repo-->
     <string name="vcode_clone_title">Clone Repository</string>
     <string name="vcode_enter_url_to_clone">Enter a Git repository URL to clone it into your workspace.</string>
-    <string name="vcode_repo_url_label">REPOSITORY URL</string>
+    <string name="vcode_repo_url_label">Repository URL</string>
     <string name="vcode_repo_url_hint">https://github.com/username/repo.git</string>
-    <string name="vcode_project_display_name_label">PROJECT DISPLAY NAME</string>
+    <string name="vcode_project_display_name_label">Project Display Name</string>
     <string name="vcode_project_display_name_hint">e.g., My Cloned App</string>
     <string name="vcode_clone_workspace_btn">Clone Workspace</string>
     <string name="vcode_run_in_background_btn">Run in Background</string>
+    <string name="vcode_repo_url_invalid">Enter a valid Git URL (https://, ssh://, git://, or git@host:repo).</string>
+    <string name="vcode_project_name_invalid">Project name cannot contain /, \\, or ..</string>
+    <string name="vcode_clone_percentage">%1$d%%</string>
 
 <!--    Dialog: Hard Reset Confirmed-->
     <string name="vcode_confirm_hard_reset">Confirm Hard Reset</string>
@@ -381,8 +384,8 @@
     <string name="vcode_github_remote">GitHub Remote</string>
     <string name="vcode_github_account">GitHub Account</string>
     <string name="vcode_remote_url_hint">https://github.com/user/repo.git</string>
-    <string name="vcode_remote_url_label">REMOTE URL</string>
-    <string name="vcode_target_branch_label">TARGET BRANCH</string>
+    <string name="vcode_remote_url_label">Remote URL</string>
+    <string name="vcode_target_branch_label">Target Branch</string>
     <string name="vcode_select_target_branch_hint">Select tracking target branch</string>
     <string name="vcode_action_push">Push</string>
     <string name="vcode_action_fetch">Fetch</string>
@@ -448,8 +451,8 @@
     <!--    Bottom Sheet: Create GitHub Repo-->
     <string name="vcode_create_github_repo">Create a GitHub Repo</string>
     <string name="vcode_create_a_repository_desc">Create a GitHub repo and push this project.</string>
-    <string name="vcode_repository_name_label">REPOSITORY NAME</string>
-    <string name="vcode_description_label">DESCRIPTION</string>
+    <string name="vcode_repository_name_label">Repository Name</string>
+    <string name="vcode_description_label">Description</string>
     <string name="e_g_this_is_my_awesome_creation">e.g., This is my awesome creation!</string>
     <string name="vcode_private_repository">Private Repository</string>
     <string name="vcode_creates_private_repo_desc">Only you can view this repository</string>
@@ -530,7 +533,7 @@
     
     <!-- New Branch -->
     <string name="vcode_create_new_branch_desc">Create a new branch for your work</string>
-    <string name="vcode_branch_name">Branch name</string>
+    <string name="vcode_branch_name">Branch Name</string>
     <string name="vcode_base_branch">Base Branch</string>
 
     <!-- API Tester -->

@@ -194,7 +194,7 @@ fun EditTemplateBottomSheet(
                         } else {
                             stringResource(R.string.vcode_new_template)
                         },
-                        style = MaterialTheme.typography.titleLarge,
+                        style = typography.modalTitle,
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -206,7 +206,7 @@ fun EditTemplateBottomSheet(
                         } else {
                             stringResource(R.string.vcode_new_template_desc)
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = typography.description,
                         color = colors.textSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -482,9 +482,9 @@ private fun DeleteTemplateConfirmDialog(
                     Text(
                         text = stringResource(R.string.vcode_delete_template_confirm, templateName),
                         color = colors.textSecondary,
-                        style = typography.emptyDescription
+                        style = typography.description
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,

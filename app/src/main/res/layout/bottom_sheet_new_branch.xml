@@ -14,22 +14,20 @@
         android:id="@+id/tv_new_branch_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
-        android:layout_marginEnd="0dp"
+        android:layout_marginHorizontal="20dp"
         android:text="@string/vcode_new_branch"
-        android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-        android:textColor="?attr/colorOnSurface" />
+        android:textAppearance="@style/VCode.TextAppearance.ModalTitle"
+        android:textColor="@color/vcode_text_primary" />
 
     <TextView
         android:id="@+id/tv_new_branch_subtitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/vcode_app_gap_horizontal"
+        android:layout_marginHorizontal="20dp"
         android:layout_marginTop="2dp"
-        android:layout_marginEnd="@dimen/vcode_app_gap_horizontal"
         android:text="@string/vcode_create_new_branch_desc"
-        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        android:textAppearance="@style/VCode.TextAppearance.Description"
+        android:textColor="@color/vcode_text_secondary" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"

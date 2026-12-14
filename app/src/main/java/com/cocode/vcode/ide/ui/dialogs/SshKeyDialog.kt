@@ -155,7 +155,7 @@ private fun SshKeyDialogContent(
                 color = colors.textPrimary
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
                 text = stringResource(R.string.vcode_ssh_key_desc),
@@ -163,7 +163,7 @@ private fun SshKeyDialogContent(
                 color = colors.textSecondary
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Surface(
                 shape = RoundedCornerShape(12.dp),

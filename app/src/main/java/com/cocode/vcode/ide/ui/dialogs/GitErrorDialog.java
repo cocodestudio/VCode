@@ -60,7 +60,7 @@ public class GitErrorDialog {
 
         FontManager fm = FontManager.getInstance();
         binding.tvErrorTitle.setTypeface(fm.getUiSemiBold(context));
-        binding.tvErrorDesc.setTypeface(fm.getUiMedium(context));
+        binding.tvErrorDesc.setTypeface(fm.getUiFont(context));
         binding.btnErrorNegative.setTypeface(fm.getUiSemiBold(context));
         binding.btnErrorPositive.setTypeface(fm.getUiSemiBold(context));
 

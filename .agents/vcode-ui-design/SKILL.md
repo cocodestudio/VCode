@@ -96,6 +96,7 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
 
 ### C. Input Fields & Search Bars
 - **Form Inputs:** `48dp` minHeight, `12dp` radius, `bgCard` fill (`bgElevated` inside `bgCard`), `1dp` stateful border (`outline` / `accentPrimary` focused / `accentError` error), `13sp` text.
+  - **Field Labels:** Always use **Title Case / Capitalized** (`FieldLabel`: `12sp` Medium, e.g., `"Repository URL"`, `"Project Name"` — **never** ALL-CAPS). Only `SectionHeader` uses ALL-CAPS.
   - **Compose:** `VCodeTextField` (`app/.../ui/settings/components/VCodeInputs.kt`).
   - **XML:** `style="@style/VCode.Widget.EditText"` or `VCode.Widget.EditText.Mono` (`drawable/vcode_bg_input.xml`).
 - **Search Bars:** `44dp` height, `12dp` radius, `1dp` focus border (`SettingsSearchBar` in `SettingsComponents.kt`; `drawable/vcode_bg_search_bar.xml` in XML).
@@ -136,19 +137,30 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
 
 ## 5. Modals, Popups & Edge-to-Edge Rules
 
+- **Modal Selection Rule (Dialog vs. Bottom Sheet):**
+  - **Use a `20dp` Dialog** (`UnifiedConfirmDialog` or `VCodeAlertDialog` / `DialogFragment` hosting `ComposeView`) for short confirmations (never use a bottom sheet for a 2-line confirmation!), fixed radio-choice confirmations (`ResetCommitDialog`), and read-only info/copy popups without IME (`SshKeyDialog`).
+  - **Use a `24dp` Bottom Sheet** (`UnifiedInputBottomSheet`, `UnifiedOptionsBottomSheet`, or dedicated `BaseBottomSheetDialogFragment` / `ModalBottomSheet`) for IME text input forms, thumb-zone action menus, and scrollable interactive tools (console, problems, project search, wizards).
+- **Reusable Unified Modal Components (Reuse Before Creating New):**
+  - **`UnifiedInputBottomSheet`** (`ui/sheets/common/UnifiedInputBottomSheet.kt` + `UnifiedInputPresets.kt`): Single/dual-field text, numeric, email, rename, and folder-breadcrumb prompts.
+  - **`UnifiedOptionsBottomSheet`** (`ui/sheets/common/UnifiedOptionsBottomSheet.kt`): Config-driven `LIST` and `GRID_3_COL` action/overflow menus.
+  - **`UnifiedConfirmDialog`** (`ui/dialogs/UnifiedConfirmDialog.kt`): All destructive and standard confirmation prompts (`showDelete(...)` or `ConfirmDialogConfig`).
 - **Dialogs:**
-  - `20dp` corners, `bgElevated`, `1dp` `divider`/`vcode_outline` border, `0dp` elevation, capped to `@dimen/dialog_max_width`.
-  - Use `VCodeAlertDialog` (`SettingsComponents.kt`) in Compose or `VCode.AlertDialog` / `20dp` `MaterialCardView` in XML. Never use unstyled `MaterialAlertDialogBuilder` in Compose screens.
+  - `20dp` corners, `bgElevated`, `1dp` `divider`/`vcode_outline` border, `0dp` elevation, `20dp` inner padding (`padding(20.dp)` / `android:padding="20dp"`), capped to `@dimen/dialog_max_width`.
+  - **Standard Dialog Header & Spacing:**
+    - **Title:** `VCodeTheme.typography.dialogTitle` / `@style/VCode.TextAppearance.DialogTitle` (`16sp` Sora SemiBold, `22sp` line height, `textPrimary`).
+    - **Description (optional):** `8dp` top margin (`Spacer(8.dp)` / `layout_marginTop="8dp"`), `VCodeTheme.typography.description` / `@style/VCode.TextAppearance.Description` (`12sp` Sora Regular, `17sp` line height, `textSecondary`).
+    - **Bottom Gap:** `16dp` below the description (or below the title when there is no description) before body content or footer buttons.
+  - Use `UnifiedConfirmDialog` / `VCodeAlertDialog` (`SettingsComponents.kt`) in Compose or `VCode.AlertDialog` / `20dp` `MaterialCardView` in XML. Never use unstyled `MaterialAlertDialogBuilder` in Compose screens.
   - Add `verticalScroll(rememberScrollState())` + `imePadding()` whenever a dialog contains text inputs.
 - **Bottom Sheets:**
   - `24dp` top-left/top-right corners (`drawable/bottom_sheet_background.xml`), `bgSurface`, centered `36dp × 4dp` `outlineVariant` drag handle inside a `48dp` container (`22dp` top / `22dp` bottom padding — `VCode.Widget.BottomSheetDragHandle` in XML, `Modifier.padding(vertical = 22.dp)` in Compose `ModalBottomSheet`).
-  - **Standard Header & Spacing (Reference: `app/src/main/res/layout/bottom_sheet_customize_quick_symbols.xml`):**
-    - `0dp` extra top margin between the `48dp` drag handle (`22dp` bottom gap) and the sheet title (`20dp` horizontal padding).
-    - **Title:** `android:textAppearance="@style/TextAppearance.Material3.TitleLarge"` + `android:textColor="?attr/colorOnSurface"` (or `MaterialTheme.typography.titleLarge` + `colors.textPrimary` in Compose).
-    - **Subheading (optional):** `2dp` top margin (`layout_marginTop="2dp"`), `android:textAppearance="@style/TextAppearance.Material3.BodySmall"` + `android:textColor="?attr/colorOnSurfaceVariant"` (or `MaterialTheme.typography.bodySmall` + `colors.textSecondary` in Compose).
-    - **Bottom Gap:** `12dp` below the subheading (or below the title when there is no subheading) before the first body element.
-  - XML sheets **must** extend `BaseBottomSheetDialogFragment` (handles `@dimen/bottom_sheet_max_width`, `WindowInsetsCompat` `navigationBars() | ime()` padding, and `SOFT_INPUT_ADJUST_RESIZE` when inputs are present).
-  - Compose `ModalBottomSheet` **must** cap `sheetMaxWidth` using `@dimen/bottom_sheet_max_width` on tablets and apply `.navigationBarsPadding().imePadding()`.
+  - **Standard Header & Spacing (Reference: `UnifiedInputBottomSheet.kt` / `CloneRepoBottomSheet.kt`):**
+    - `0dp` extra top margin between the `48dp` drag handle (`22dp` bottom gap) and the sheet title (`20dp` horizontal padding/margin).
+    - **Title:** `VCodeTheme.typography.modalTitle` / `@style/VCode.TextAppearance.ModalTitle` (`18sp` Sora SemiBold, `24sp` line height, `textPrimary`).
+    - **Description / Subheading (optional):** `2dp` top margin (`layout_marginTop="2dp"`), `VCodeTheme.typography.description` / `@style/VCode.TextAppearance.Description` (`12sp` Sora Regular, `17sp` line height, `textSecondary`).
+    - **Bottom Gap:** `12dp` below the description (or below the title when there is no description) before the first body element.
+  - `BaseBottomSheetDialogFragment` is the **sole owner** of `navigationBars() | ime()` bottom padding and `SOFT_INPUT_ADJUST_NOTHING` (subclasses hosting Compose text inputs override `expectsSoftInput() = true` and must NOT add `.imePadding()` / `.navigationBarsPadding()`).
+  - Standalone Compose `ModalBottomSheet` (not inside `BaseBottomSheetDialogFragment`) **must** cap `sheetMaxWidth` using `@dimen/bottom_sheet_max_width` on tablets and apply `.navigationBarsPadding().imePadding()`.
 - **Popups & Context Menus:**
   - `10dp` corners, `popupBackground`, `1dp` `popupBorder`, `2dp` elevation.
   - Use `CustomPopupMenu` (`ide-editor-ui/.../views/CustomPopupMenu.kt`) — **never** platform `PopupMenu` or unstyled `ListPopupWindow`.
@@ -191,7 +203,7 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
 - [ ] Zero raw `android:textSize="...sp"` in XML layouts and zero ad-hoc `fontSize = ...sp` in Compose UI files (`VCode.TextAppearance.*` / `VCodeTheme.typography.*` used everywhere)
 - [ ] Zero text `< 11sp` anywhere
 - [ ] All buttons use unified `40dp` / `13sp` (`12sp` for `TextButton` and all buttons in sheets/dialogs via `VCode.TextAppearance.TextButton` / `useTextButtonTypography = true`) / `24dp` H (`16dp` H for `TextButton`) pill primitives/styles; FABs are `56dp` circles
-- [ ] Inputs (`48dp`, `12dp`, `13sp`), search bars (`44dp`, `12dp`), checkboxes, radios, switches, and M3 progress bars use Phase 1 primitives/styles
-- [ ] Dialogs are `20dp` (`bgElevated` + `1dp` border); Bottom Sheets are `24dp` top corners with drag handle, standard header (`TitleLarge` title + `2dp` + `BodySmall` subheading + `12dp` bottom gap), tablet max-width, and IME/nav-bar insets
+- [ ] Inputs (`48dp`, `12dp`, `13sp`) use **Title Case** `FieldLabel`s (never ALL-CAPS); search bars (`44dp`, `12dp`), checkboxes, radios, switches, and M3 progress bars use Phase 1 primitives/styles
+- [ ] Dialogs are `20dp` (`bgElevated` + `1dp` border, `20dp` padding, `DialogTitle` + `8dp` + `Description` + `16dp`); Bottom Sheets are `24dp` top corners with drag handle, standard header (`20dp` horizontal padding, `ModalTitle` + `2dp` + `Description` + `12dp` bottom gap), tablet max-width, and IME/nav-bar insets
 - [ ] Empty states use a bare `52dp` icon (`textHint`), `16dp` gap, `DialogTitle`/`EmptyDescription` text hierarchy, and no boxed badge containers
 - [ ] Clickable icon hit targets are `40dp`–`48dp` padded; zero hardcoded `#RRGGBB`, zero hardcoded strings, zero `material.icons.*` imports

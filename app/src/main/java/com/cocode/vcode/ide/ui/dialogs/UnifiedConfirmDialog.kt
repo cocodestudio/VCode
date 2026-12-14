@@ -270,7 +270,7 @@ private fun UnifiedConfirmDialogContent(
 
             Text(
                 text = config.message,
-                style = typography.emptyDescription,
+                style = typography.description,
                 color = colors.textSecondary
             )
 

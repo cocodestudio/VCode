@@ -26,8 +26,8 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="20dp"
             android:text="@string/vcode_setting_desktop_terminal"
-            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.ModalTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_sheet_subtitle"
@@ -36,8 +36,8 @@
             android:layout_marginHorizontal="20dp"
             android:layout_marginTop="2dp"
             android:text="@string/vcode_setting_desktop_terminal_desc"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            android:textColor="@color/vcode_text_secondary" />
 
         <androidx.core.widget.NestedScrollView
             android:layout_width="match_parent"

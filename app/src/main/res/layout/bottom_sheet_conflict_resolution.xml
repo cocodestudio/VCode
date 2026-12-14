@@ -17,7 +17,7 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/vcode_app_gap_horizontal">
+        android:paddingHorizontal="20dp">
 
         <ImageView
             android:layout_width="24dp"
@@ -33,8 +33,8 @@
             android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:text="@string/vcode_merge_conflicts"
-            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.ModalTitle"
+            android:textColor="@color/vcode_text_primary" />
 
     </LinearLayout>
 
@@ -43,12 +43,11 @@
         android:id="@+id/tv_conflict_desc"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="@dimen/vcode_app_gap_horizontal"
+        android:layout_marginHorizontal="20dp"
         android:layout_marginTop="2dp"
-        android:lineSpacingMultiplier="1.3"
         android:text="@string/vcode_merge_conflict_desc"
-        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        android:textAppearance="@style/VCode.TextAppearance.Description"
+        android:textColor="@color/vcode_text_secondary" />
 
     <!-- Conflicting files label -->
     <TextView

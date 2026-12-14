@@ -12,14 +12,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="20dp">
 
         <ImageView
             android:id="@+id/iv_merge_icon"
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="12dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_code_merge"
             app:tint="?attr/colorPrimary" />
@@ -30,19 +30,18 @@
             android:layout_height="wrap_content"
             android:text="@string/vcode_merge_branch"
             android:textAlignment="center"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
-            android:textColor="?attr/colorOnSurface" />
+            android:textAppearance="@style/VCode.TextAppearance.DialogTitle"
+            android:textColor="@color/vcode_text_primary" />
 
         <TextView
             android:id="@+id/tv_merge_desc"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="24dp"
-            android:lineSpacingMultiplier="1.2"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="16dp"
             android:textAlignment="center"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textAppearance="@style/VCode.TextAppearance.Description"
+            android:textColor="@color/vcode_text_secondary" />
 
         <LinearLayout
             android:layout_width="match_parent"
