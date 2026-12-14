@@ -574,6 +574,19 @@
 
     <string name="vcode_github_device_flow_instructions">Tap below to open GitHub and authorize this device.</string>
     <string name="vcode_github_device_code_label">Your Device Code</string>
+    <string name="vcode_connect_github">Connect GitHub</string>
+    <string name="vcode_disconnect">Disconnect</string>
+    <string name="vcode_close">Close</string>
+    <string name="vcode_copied_short">Copied</string>
+    <string name="vcode_requesting_device_code">Requesting device code...</string>
+    <string name="vcode_enter_code_on_github">Enter Code on GitHub</string>
+    <string name="vcode_github_code_copied_paste_hint">Code copied to clipboard. Paste it on GitHub to authorize.</string>
+    <string name="vcode_github_device_flow_overview">Sign in via your browser. Your password is never stored in VCode.</string>
+    <string name="vcode_github_return_auto_complete">Returning to VCode completes sign-in automatically.</string>
+    <string name="vcode_github_connected_subtitle">Your account is linked for cloning and remote sync.</string>
+    <string name="vcode_github_network_error">Unable to reach GitHub. Check your internet connection and try again.</string>
+    <string name="vcode_github_rate_limited">Too many sign-in attempts. Wait a moment and try again.</string>
+    <string name="vcode_github_server_unavailable">GitHub is temporarily unavailable. Try again in a moment.</string>
 
     <!-- GitHub Device Flow Notification -->
     <string name="vcode_notification_channel_github_auth">GitHub Authentication</string>

@@ -17,6 +17,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.cocode.vcode.ide.R;
+import com.cocode.vcode.ide.data.git.GitHubAuthSessionManager;
 import com.cocode.vcode.ide.databinding.FragmentGitRemoteBinding;
 import com.cocode.vcode.ide.git.core.GitCredentialStore;
 import com.cocode.vcode.ide.git.core.GitRepository;
@@ -49,6 +50,13 @@ public class GitRemoteFragment extends Fragment {
     private GitCredentialStore credentialStore;
     private String projectPath;
 
+    private final GitHubAuthSessionManager.AuthCompletionListener githubAuthCompletionListener = (username, token) -> {
+        if (!isAdded()) return;
+        viewModel.syncAuthorConfig();
+        refreshAccountUIState();
+        Toast.makeText(requireContext(), getString(R.string.vcode_signed_in_as, username), Toast.LENGTH_SHORT).show();
+    };
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -72,6 +80,20 @@ public class GitRemoteFragment extends Fragment {
         refreshAccountUIState();
         setupBranchDropdown();
         setupActionListeners();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        GitHubAuthSessionManager.addAuthCompletionListener(githubAuthCompletionListener);
+        GitHubAuthSessionManager.resumePendingAuthIfNeeded(requireContext());
+        refreshAccountUIState();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        GitHubAuthSessionManager.removeAuthCompletionListener(githubAuthCompletionListener);
     }
 
     /**
@@ -354,39 +376,12 @@ public class GitRemoteFragment extends Fragment {
      * Launches the GitHub Login bottom sheet for Personal Access Token authentication.
      */
     private void openGitHubLoginSheet() {
-        GitHubLoginBottomSheet.show(getChildFragmentManager(), (token, updater) -> ExecutorProvider.getInstance().runOnIo(() -> {
-            try {
-                // Validate token and retrieve account details from the GitHub API
-                GitHubApiClient client = new GitHubApiClient(token);
-                GitHubApiClient.GitHubUser user = client.validateToken();
-                String username = user.getLogin();
-
-                Context context = getContext();
-                if (context != null) {
-                    credentialStore.saveUsername(context, username);
-                    credentialStore.saveToken(context, token);
-                }
-                viewModel.syncAuthorConfig();
-
-                ExecutorProvider.getInstance().runOnMain(() -> {
-                    try {
-                        updater.onResult(true, null);
-                    } catch (Exception ignored) {
-                    }
-                    if (isAdded()) {
-                        refreshAccountUIState();
-                        Toast.makeText(requireContext(), getString(R.string.vcode_signed_in_as, username), Toast.LENGTH_SHORT).show();
-                    }
-                });
-            } catch (Exception e) {
-                ExecutorProvider.getInstance().runOnMain(() -> {
-                    try {
-                        updater.onResult(false, e.getMessage() != null ? e.getMessage() : "Authentication failed.");
-                    } catch (Exception ignored) {
-                    }
-                });
+        GitHubLoginBottomSheet.show(getChildFragmentManager(), (isConnected, username) -> {
+            if (!isAdded()) return;
+            if (!isConnected) {
+                refreshAccountUIState();
             }
-        }));
+        });
     }
 
     /**

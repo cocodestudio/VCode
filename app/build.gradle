@@ -81,6 +81,7 @@ dependencies {
     implementation libs.window
     implementation libs.slidingpanelayout
     implementation libs.profileinstaller
+    implementation libs.browser
 
     implementation platform(libs.androidx.compose.bom)
     implementation libs.androidx.compose.ui

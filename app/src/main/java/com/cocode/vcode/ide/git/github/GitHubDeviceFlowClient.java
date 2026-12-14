@@ -20,30 +20,58 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class GitHubDeviceFlowClient {
 
     public static final String CLIENT_ID = "Ov23li6GbHl3HBgK3EEG";
+    public static final String ERROR_RATE_LIMITED = "rate_limited";
+    public static final String ERROR_SERVER_UNAVAILABLE = "server_unavailable";
+    public static final String ERROR_NETWORK = "network_error";
 
     private static final String BASE_URL = "https://github.com/login/device/code";
     private static final String TOKEN_URL = "https://github.com/login/oauth/access_token";
+    private static final int CONNECT_TIMEOUT_MS = 15_000;
+    private static final int READ_TIMEOUT_MS = 15_000;
 
     public void requestDeviceCode(DeviceCodeCallback callback) {
         IdeScheduler.getInstance().runOnNetwork(() -> {
+            HttpURLConnection conn = null;
             try {
                 URL url = new URL(BASE_URL);
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Accept", "application/json");
                 conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                conn.setRequestProperty("User-Agent", "VCode-IDE");
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setDoOutput(true);
 
-                String body = "client_id=" + CLIENT_ID + "&scope=repo";
+                byte[] bodyBytes = ("client_id=" + CLIENT_ID + "&scope=repo").getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(bodyBytes.length);
                 try (OutputStream os = conn.getOutputStream()) {
-                    os.write(body.getBytes(StandardCharsets.UTF_8));
+                    os.write(bodyBytes);
                 }
 
-                String response = readResponse(conn);
+                int statusCode = conn.getResponseCode();
+                String response = readResponse(conn, statusCode).trim();
+
+                if (!response.startsWith("{")) {
+                    if (statusCode == 429) {
+                        postError(callback, ERROR_RATE_LIMITED);
+                    } else if (statusCode >= 500) {
+                        postError(callback, ERROR_SERVER_UNAVAILABLE);
+                    } else {
+                        postError(callback, ERROR_NETWORK);
+                    }
+                    return;
+                }
+
                 JSONObject obj = new JSONObject(response);
 
                 if (obj.has("error")) {
-                    postError(callback, obj.optString("error_description", obj.getString("error")));
+                    String err = obj.optString("error", "");
+                    if ("slow_down".equals(err) || "rate_limit_exceeded".equals(err)) {
+                        postError(callback, ERROR_RATE_LIMITED);
+                    } else {
+                        postError(callback, ERROR_SERVER_UNAVAILABLE);
+                    }
                     return;
                 }
 
@@ -57,8 +85,14 @@ public class GitHubDeviceFlowClient {
 
                 IdeScheduler.getInstance().runOnUi(() -> callback.onSuccess(res));
 
+            } catch (IOException e) {
+                postError(callback, ERROR_NETWORK);
             } catch (Exception e) {
-                postError(callback, e.getMessage());
+                postError(callback, ERROR_SERVER_UNAVAILABLE);
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
             }
         });
     }
@@ -105,7 +139,10 @@ public class GitHubDeviceFlowClient {
                         os.write(body.getBytes(StandardCharsets.UTF_8));
                     }
 
-                    String response = readResponse(conn);
+                    String response = readResponse(conn, conn.getResponseCode()).trim();
+                    if (!response.startsWith("{")) {
+                        continue;
+                    }
                     JSONObject obj = new JSONObject(response);
 
                     if (obj.has("error")) {
@@ -140,8 +177,8 @@ public class GitHubDeviceFlowClient {
         });
     }
 
-    private String readResponse(HttpURLConnection conn) throws IOException {
-        InputStream is = (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300)
+    private String readResponse(HttpURLConnection conn, int statusCode) throws IOException {
+        InputStream is = (statusCode >= 200 && statusCode < 300)
                 ? conn.getInputStream() : conn.getErrorStream();
         if (is == null) return "{}";
 

@@ -41,9 +41,8 @@ import com.cocode.vcode.ide.databinding.ActivityProjectsBinding;
 import com.cocode.vcode.ide.core.keybinding.KeyCommand;
 import com.cocode.vcode.ide.core.keybinding.KeybindingManager;
 import com.cocode.vcode.ide.ui.editor.AndroidKeyInputMapper;
-import com.cocode.vcode.ide.git.core.GitCredentialStore;
+import com.cocode.vcode.ide.data.git.GitHubAuthSessionManager;
 import com.cocode.vcode.ide.git.core.GitRepository;
-import com.cocode.vcode.ide.git.github.GitHubApiClient;
 import com.cocode.vcode.ide.git.model.CommitInfo;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
 import com.cocode.vcode.ide.ui.editor.EditorActivity;
@@ -226,7 +225,16 @@ public class ProjectsActivity extends BaseActivity {
 
         IntentFilter filter = new IntentFilter("com.cocode.vcode.ide.ACTION_CLONE_COMPLETE");
         ContextCompat.registerReceiver(this, cloneCompleteReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+
+        GitHubAuthSessionManager.addAuthCompletionListener(githubAuthCompletionListener);
+        GitHubAuthSessionManager.resumePendingAuthIfNeeded(this);
     }
+
+    private final GitHubAuthSessionManager.AuthCompletionListener githubAuthCompletionListener = (username, token) -> {
+        if (!isFinishing() && !isDestroyed()) {
+            Toast.makeText(ProjectsActivity.this, getString(R.string.vcode_signed_in_as, username), Toast.LENGTH_SHORT).show();
+        }
+    };
 
     @Override
     protected void onDestroy() {
@@ -244,6 +252,7 @@ public class ProjectsActivity extends BaseActivity {
     protected void onPause() {
         super.onPause();
         hasPausedSinceCreate = true;
+        GitHubAuthSessionManager.removeAuthCompletionListener(githubAuthCompletionListener);
         try {
             unregisterReceiver(cloneCompleteReceiver);
         } catch (IllegalArgumentException e) {
@@ -376,37 +385,7 @@ public class ProjectsActivity extends BaseActivity {
         }));
 
         // GitHub Authentication workflow
-        binding.iconGithub.setOnClickListener(v -> GitHubLoginBottomSheet.show(getSupportFragmentManager(), (token, updater) -> ExecutorProvider.getInstance().runOnIo(() -> {
-                            try {
-                                // Validate the provided Personal Access Token against the GitHub API
-                                GitHubApiClient client = new GitHubApiClient(token);
-                                GitHubApiClient.GitHubUser user = client.validateToken();
-                                String username = user.getLogin();
-
-                                // Persist credentials securely in the local store
-                                GitCredentialStore store = new GitCredentialStore();
-                                store.saveUsername(ProjectsActivity.this, username);
-                                store.saveToken(ProjectsActivity.this, token);
-
-                                ExecutorProvider.getInstance().runOnMain(() -> {
-                                    try {
-                                        updater.onResult(true, null);
-                                    } catch (Exception ignored) {
-                                    }
-                                    Toast.makeText(ProjectsActivity.this, getString(R.string.vcode_signed_in_as, username), Toast.LENGTH_SHORT).show();
-                                });
-                            } catch (Exception e) {
-                                // Notify the UI of authentication failure
-                                ExecutorProvider.getInstance().runOnMain(() -> {
-                                    try {
-                                        updater.onResult(false, e.getMessage() != null ? e.getMessage() : "Authentication failed.");
-                                    } catch (Exception ignored) {
-                                    }
-                                });
-                            }
-                        })
-                )
-        );
+        binding.iconGithub.setOnClickListener(v -> GitHubLoginBottomSheet.show(getSupportFragmentManager()));
     }
 
     /**
