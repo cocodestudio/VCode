@@ -38,9 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -249,9 +251,12 @@ private fun EditTemplateSheetContent(
         return built
     }
 
+    val nestedScrollInterop = rememberNestedScrollInteropConnection()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .nestedScroll(nestedScrollInterop)
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .background(colors.bgSurface)
             .verticalScroll(rememberScrollState())

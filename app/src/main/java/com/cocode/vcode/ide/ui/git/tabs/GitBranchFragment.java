@@ -18,7 +18,7 @@ import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.FragmentGitBranchBinding;
 import com.cocode.vcode.ide.ui.git.adapters.BranchAdapter;
 import com.cocode.vcode.ide.git.model.BranchItem;
-import com.cocode.vcode.ide.ui.dialogs.MergeConfirmDialog;
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
 import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem;
@@ -192,12 +192,7 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
                 if (currentActiveHead == null || currentActiveHead.trim().isEmpty()) {
                     currentActiveHead = "active branch";
                 }
-                MergeConfirmDialog.show(
-                        requireContext(),
-                        item.getName(),
-                        currentActiveHead,
-                        () -> performMerge(item.getName())
-                );
+                showMergeConfirmDialog(item.getName(), currentActiveHead);
             });
         } else {
             if (!item.isActive()) {
@@ -212,12 +207,7 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
                     if (currentActiveHeadBranch == null || currentActiveHeadBranch.trim().isEmpty()) {
                         currentActiveHeadBranch = "active head pointer";
                     }
-                    MergeConfirmDialog.show(
-                            requireContext(),
-                            item.getName(),
-                            currentActiveHeadBranch,
-                            () -> performMerge(item.getName())
-                    );
+                    showMergeConfirmDialog(item.getName(), currentActiveHeadBranch);
                 });
             }
 
@@ -257,6 +247,21 @@ public class GitBranchFragment extends Fragment implements BranchAdapter.BranchL
                 remoteBranchName,
                 () -> performMerge(remoteBranchName)
         );
+    }
+
+    private void showMergeConfirmDialog(String sourceBranch, String targetBranch) {
+        ConfirmDialogConfig config = new ConfirmDialogConfig(
+                "merge_branch_confirm",
+                getString(R.string.vcode_merge_branch),
+                getString(R.string.vcode_merge_branch_confirm_desc, sourceBranch, targetBranch),
+                getString(R.string.vcode_merge_btn),
+                getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_cancel),
+                false,
+                R.drawable.ic_code_merge
+        );
+        UnifiedConfirmDialog.newInstance(config)
+                .setOnConfirmListener(() -> performMerge(sourceBranch))
+                .show(getChildFragmentManager(), "UnifiedConfirmDialog");
     }
 
     /**

@@ -98,7 +98,8 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
 - **Form Inputs:** `48dp` minHeight, `12dp` radius, `bgCard` fill (`bgElevated` inside `bgCard`), `1dp` stateful border (`outline` / `accentPrimary` focused / `accentError` error), `13sp` text.
   - **Field Labels:** Always use **Title Case / Capitalized** (`FieldLabel`: `12sp` Medium, e.g., `"Repository URL"`, `"Project Name"` — **never** ALL-CAPS). Only `SectionHeader` uses ALL-CAPS.
   - **Compose:** `VCodeTextField` (`app/.../ui/settings/components/VCodeInputs.kt`).
-  - **XML:** `style="@style/VCode.Widget.EditText"` or `VCode.Widget.EditText.Mono` (`drawable/vcode_bg_input.xml`).
+  - **Bottom Sheet Uniform Rule:** All single-line text, search, and replace input fields inside bottom sheets **must** use `VCodeTextField` at the uniform `48dp` height (never `SettingsSearchBar` or custom compact heights like `40dp`/`44dp`) so every bottom sheet shares identical input proportions.
+  - **XML:** `style="@style/VCode.Widget.EditText"` or `style="@style/VCode.Widget.EditText.Mono"` (`drawable/vcode_bg_input.xml`).
 - **Search Bars:** `44dp` height, `12dp` radius, `1dp` focus border (`SettingsSearchBar` in `SettingsComponents.kt`; `drawable/vcode_bg_search_bar.xml` in XML).
 - **Compact Editor Inline Inputs (`FindReplaceBar`):** `36dp` height, `8dp` radius (`ide-editor-ui/res/drawable/vcode_bg_find_input.xml`).
 
@@ -160,6 +161,7 @@ All surfaces use `0dp` elevation + `1dp` hairline borders (`divider` / `@color/v
     - **Description / Subheading (optional):** `2dp` top margin (`layout_marginTop="2dp"`), `VCodeTheme.typography.description` / `@style/VCode.TextAppearance.Description` (`12sp` Sora Regular, `17sp` line height, `textSecondary`).
     - **Bottom Gap:** `12dp` below the description (or below the title when there is no description) before the first body element.
   - `BaseBottomSheetDialogFragment` is the **sole owner** of `navigationBars() | ime()` bottom padding and `SOFT_INPUT_ADJUST_NOTHING` (subclasses hosting Compose text inputs override `expectsSoftInput() = true` and must NOT add `.imePadding()` / `.navigationBarsPadding()`).
+  - **Compose Nested Scroll Interop:** Every Compose-backed `BaseBottomSheetDialogFragment` **must** wire `Modifier.nestedScroll(rememberNestedScrollInteropConnection())` on its root content container (and `.verticalScroll(rememberScrollState())` on fixed headers above a `LazyColumn`) so scrolling back up inside lists never dismisses the sheet while dragging the header still dismisses cleanly.
   - Standalone Compose `ModalBottomSheet` (not inside `BaseBottomSheetDialogFragment`) **must** cap `sheetMaxWidth` using `@dimen/bottom_sheet_max_width` on tablets and apply `.navigationBarsPadding().imePadding()`.
 - **Popups & Context Menus:**
   - `10dp` corners, `popupBackground`, `1dp` `popupBorder`, `2dp` elevation.

@@ -670,7 +670,7 @@ fun SettingsSearchBar(
 }
 
 /**
- * Modal option picker matching VCode's `dialog_custom_list.xml` and `item_custom_list_option.xml`.
+ * Modal option picker matching VCode's 20dp `bgElevated` dialog spec.
  */
 @Composable
 fun <T> SettingsChoiceDialog(

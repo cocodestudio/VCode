@@ -8,7 +8,6 @@ import android.widget.TextView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -19,19 +18,17 @@ import androidx.viewpager2.adapter.FragmentStateAdapter;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.databinding.ActivityGitBinding;
-import com.cocode.vcode.ide.databinding.DialogUncommittedChangesBinding;
 import com.cocode.vcode.ide.ui.base.BaseActivity;
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig;
+import com.cocode.vcode.ide.ui.dialogs.GitErrorDialog;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.git.tabs.GitBranchFragment;
 import com.cocode.vcode.ide.ui.git.tabs.GitChangesFragment;
 import com.cocode.vcode.ide.ui.git.tabs.GitHistoryFragment;
 import com.cocode.vcode.ide.ui.git.tabs.GitRemoteFragment;
 import com.cocode.vcode.ide.utils.FontManager;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayoutMediator;
 
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
-import android.view.ViewGroup;
 import java.io.File;
 
 /**
@@ -164,7 +161,8 @@ public class GitActivity extends BaseActivity {
         viewModel.getErrorMessage().observe(this, errorText -> {
             if (errorText != null && !errorText.trim().isEmpty()) {
                 viewModel.clearErrorMessage();
-                com.cocode.vcode.ide.ui.dialogs.GitErrorDialog.showOperationalError(
+                GitErrorDialog.showOperationalError(
+                        getSupportFragmentManager(),
                         this,
                         "git",
                         new Exception(errorText),
@@ -191,33 +189,18 @@ public class GitActivity extends BaseActivity {
     }
 
     private void showUncommittedChangesDialog() {
-        DialogUncommittedChangesBinding dialogBinding = DialogUncommittedChangesBinding.inflate(getLayoutInflater());
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setView(dialogBinding.getRoot())
-                .setCancelable(true)
-                .create();
-
-        FontManager fm = FontManager.getInstance();
-        dialogBinding.tvDialogTitle.setTypeface(fm.getUiSemiBold(this));
-        dialogBinding.tvDialogDesc.setTypeface(fm.getUiMedium(this));
-        dialogBinding.btnStay.setTypeface(fm.getUiSemiBold(this));
-        dialogBinding.btnLeave.setTypeface(fm.getUiSemiBold(this));
-
-        dialogBinding.btnStay.setOnClickListener(v -> dialog.dismiss());
-        dialogBinding.btnLeave.setOnClickListener(v -> {
-            dialog.dismiss();
-            finish();
-        });
-
-        dialog.show();
-
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenWidth = getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
-            int targetWidth = Math.min((int) (screenWidth * 0.92f), maxWidth);
-            dialog.getWindow().setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        ConfirmDialogConfig config = new ConfirmDialogConfig(
+                "uncommitted_changes_confirm",
+                getString(R.string.vcode_uncommitted_changes),
+                getString(R.string.vcode_you_have_uncommitted_modifications_inside),
+                getString(R.string.vcode_leave),
+                getString(R.string.vcode_stay),
+                true,
+                com.cocode.vcode.ide.editor.ui.R.drawable.ic_triangle_exclamation
+        );
+        UnifiedConfirmDialog.newInstance(config)
+                .setOnConfirmListener(this::finish)
+                .show(getSupportFragmentManager(), "UnifiedConfirmDialog");
     }
 
     /**

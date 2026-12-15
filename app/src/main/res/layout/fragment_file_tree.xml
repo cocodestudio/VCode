@@ -10,7 +10,6 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
         android:orientation="horizontal"
         android:paddingHorizontal="20dp"
         android:paddingVertical="10dp">
@@ -37,33 +36,6 @@
             app:tint="?attr/colorOnSurfaceVariant" />
 
     </LinearLayout>
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_import_files"
-        style="@style/VCode.Widget.Button.Outlined"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp"
-        android:paddingVertical="12dp"
-        android:text="@string/vcode_import_files"
-        android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-        android:textColor="?attr/colorOnSurface"
-        app:cornerRadius="999dp"
-        app:strokeColor="?attr/colorOutline" />
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_import_folder"
-        style="@style/VCode.Widget.Button.Outlined"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp"
-        android:layout_marginBottom="6dp"
-        android:paddingVertical="12dp"
-        android:text="@string/vcode_import_folder"
-        android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-        android:textColor="?attr/colorOnSurface"
-        app:cornerRadius="999dp"
-        app:strokeColor="?attr/colorOutline" />
 
     <View
         android:layout_width="match_parent"

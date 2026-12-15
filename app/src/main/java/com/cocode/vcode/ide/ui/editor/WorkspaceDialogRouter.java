@@ -1,7 +1,6 @@
 package com.cocode.vcode.ide.ui.editor;
 
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
@@ -11,7 +10,6 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 
 import com.cocode.vcode.ide.R;
@@ -28,8 +26,9 @@ import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.databinding.ActivityEditorBinding;
-import com.cocode.vcode.ide.databinding.DialogUnsavedChangesBinding;
 import com.cocode.vcode.ide.databinding.ViewIndexingProgressCardBinding;
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig;
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog;
 import com.cocode.vcode.ide.ui.editor.helper.EditorMenuHelper;
 import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
@@ -38,11 +37,9 @@ import com.cocode.vcode.ide.ui.sheets.files.ProjectSearchBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
-import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.TagExtractor;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.CustomPopupMenu;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.util.List;
@@ -380,46 +377,27 @@ final class WorkspaceDialogRouter {
 
     private void showUnsavedDialog(String title, String desc, String saveLabel, String discardLabel,
                                    Runnable saveAndContinue, Runnable discardAction) {
-        DialogUnsavedChangesBinding dialogBinding = DialogUnsavedChangesBinding.inflate(activity.getLayoutInflater());
-        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-                .setView(dialogBinding.getRoot())
-                .setCancelable(true)
-                .create();
-
-        FontManager fm = FontManager.getInstance();
-        dialogBinding.tvDialogTitle.setTypeface(fm.getUiSemiBold(activity));
-        dialogBinding.tvDialogDesc.setTypeface(fm.getUiMedium(activity));
-        dialogBinding.btnSave.setTypeface(fm.getUiSemiBold(activity));
-        dialogBinding.btnDiscard.setTypeface(fm.getUiSemiBold(activity));
-        dialogBinding.btnCancel.setTypeface(fm.getUiSemiBold(activity));
-
-        dialogBinding.tvDialogTitle.setText(title);
-        dialogBinding.tvDialogDesc.setText(desc);
-        dialogBinding.btnSave.setText(saveLabel);
-        dialogBinding.btnDiscard.setText(discardLabel);
-
-        dialogBinding.btnSave.setOnClickListener(v -> {
-            dialog.dismiss();
-            IFileViewer activeViewer = callbacks.getActiveViewer();
-            if (activeViewer instanceof com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) {
-                ((com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer).flushContentToViewModel();
-            }
-            viewModel.syncAllOpenFilesToIndex();
-            saveAndContinue.run();
-        });
-        dialogBinding.btnDiscard.setOnClickListener(v -> {
-            dialog.dismiss();
-            discardAction.run();
-        });
-        dialogBinding.btnCancel.setOnClickListener(v -> dialog.dismiss());
-
-        dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
-            int maxWidth = activity.getResources().getDimensionPixelSize(com.cocode.vcode.ide.editor.ui.R.dimen.dialog_max_width);
-            dialog.getWindow().setLayout(Math.min((int) (screenWidth * 0.92f), maxWidth), ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        ConfirmDialogConfig config = new ConfirmDialogConfig(
+                "unsaved_changes_confirm",
+                title,
+                desc,
+                saveLabel,
+                activity.getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_cancel),
+                false,
+                0,
+                discardLabel
+        );
+        UnifiedConfirmDialog.newInstance(config)
+                .setOnConfirmListener(() -> {
+                    IFileViewer activeViewer = callbacks.getActiveViewer();
+                    if (activeViewer instanceof com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) {
+                        ((com.cocode.vcode.ide.ui.editor.viewer.CodeFileViewer) activeViewer).flushContentToViewModel();
+                    }
+                    viewModel.syncAllOpenFilesToIndex();
+                    saveAndContinue.run();
+                })
+                .setOnNeutralListener(discardAction::run)
+                .show(activity.getSupportFragmentManager(), "UnifiedConfirmDialog");
     }
 
     void showReferences(@Nullable List<LspLocation> result) {

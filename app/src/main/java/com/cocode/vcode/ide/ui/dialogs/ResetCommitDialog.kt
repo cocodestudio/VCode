@@ -120,10 +120,21 @@ class ResetCommitDialog : DialogFragment() {
             ResetMode.HARD -> {
                 val settings = SettingsRepository(requireContext()).loadSettings()
                 if (settings != null && settings.gitConfirmHardReset) {
-                    HardResetConfirmDialog.show(requireContext()) {
-                        executeReset(commitHash, ResetMode.HARD)
-                        dismissAllowingStateLoss()
-                    }
+                    val config = ConfirmDialogConfig(
+                        requestKey = "hard_reset_confirm",
+                        title = getString(R.string.vcode_confirm_hard_reset),
+                        message = getString(R.string.vcode_confirm_hard_reset_desc),
+                        positiveLabel = getString(R.string.vcode_reset_anyway_btn),
+                        negativeLabel = getString(EditorUiR.string.vcode_action_cancel),
+                        isDestructive = true,
+                        iconRes = EditorUiR.drawable.ic_git
+                    )
+                    UnifiedConfirmDialog.newInstance(config)
+                        .setOnConfirmListener {
+                            executeReset(commitHash, ResetMode.HARD)
+                            dismissAllowingStateLoss()
+                        }
+                        .show(childFragmentManager, "UnifiedConfirmDialog")
                 } else {
                     executeReset(commitHash, ResetMode.HARD)
                     dismiss()

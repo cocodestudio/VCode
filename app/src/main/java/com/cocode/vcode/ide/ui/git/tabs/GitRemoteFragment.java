@@ -27,6 +27,7 @@ import com.cocode.vcode.ide.ui.dialogs.GitErrorDialog;
 import com.cocode.vcode.ide.ui.git.GitActivity;
 import com.cocode.vcode.ide.ui.git.GitViewModel;
 import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputPresets;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.CreateGitHubRepoBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitConflictBottomSheet;
 import com.cocode.vcode.ide.ui.sheets.git.GitFetchReviewBottomSheet;
@@ -237,9 +238,10 @@ public class GitRemoteFragment extends Fragment {
 
     private void showBranchSelectionDialog(List<String> branchNames) {
         String currentSelection = binding.tvTargetBranchSelector.getText().toString();
-        com.cocode.vcode.ide.ui.dialogs.CustomListDialog.show(
-                requireContext(),
-                "Select Target Branch",
+        UnifiedOptionsBottomSheet.showStringPicker(
+                getChildFragmentManager(),
+                "remote_target_branch_picker",
+                getString(R.string.vcode_select_target_branch),
                 branchNames,
                 currentSelection,
                 selected -> {
@@ -518,7 +520,7 @@ public class GitRemoteFragment extends Fragment {
                         toggleFormInputState(true);
                     }
                     if (isAdded() && getContext() != null) {
-                        GitErrorDialog.showOperationalError(requireContext(), operation, e, () -> {
+                        GitErrorDialog.showOperationalError(getChildFragmentManager(), requireContext(), operation, e, () -> {
                             if (getActivity() instanceof GitActivity) {
                                 ((GitActivity) getActivity()).selectTab(0);
                             }

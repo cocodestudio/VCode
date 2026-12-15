@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.editor.viewer;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
@@ -16,6 +17,8 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
+import androidx.fragment.app.FragmentManager;
 
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.language.json.JsonSyntaxHighlighter;
@@ -23,6 +26,7 @@ import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.databinding.ViewerApiTesterBinding;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
 import com.cocode.vcode.ide.utils.CodeFormatter;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FontManager;
@@ -347,12 +351,15 @@ public class ApiTesterViewer implements IFileViewer {
     }
 
     private void showMethodSelector() {
+        FragmentManager fm = findFragmentManager(context);
+        if (fm == null) return;
         List<String> methods = Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE");
         String currentSelection = binding.tvMethod.getText().toString();
 
-        com.cocode.vcode.ide.ui.dialogs.CustomListDialog.show(
-                context,
-                "Select HTTP Method",
+        UnifiedOptionsBottomSheet.showStringPicker(
+                fm,
+                "api_tester_method_picker",
+                context.getString(R.string.vcode_select_http_method),
                 methods,
                 currentSelection,
                 selected -> {
@@ -361,6 +368,17 @@ public class ApiTesterViewer implements IFileViewer {
                     saveStateToVirtualFile();
                 }
         );
+    }
+
+    private FragmentManager findFragmentManager(Context ctx) {
+        Context current = ctx;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof FragmentActivity) {
+                return ((FragmentActivity) current).getSupportFragmentManager();
+            }
+            current = ((ContextWrapper) current).getBaseContext();
+        }
+        return null;
     }
 
     private void executeRequest() {

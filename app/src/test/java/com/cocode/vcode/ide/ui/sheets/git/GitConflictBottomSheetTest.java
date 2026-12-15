@@ -96,10 +96,7 @@ public class GitConflictBottomSheetTest {
         GitConflictBottomSheet sheet = (GitConflictBottomSheet)
                 activity.getSupportFragmentManager().findFragmentByTag("GitConflictBottomSheet");
         assertNotNull("GitConflictBottomSheet must be attached", sheet);
-        View sheetView = sheet.requireView();
-        View acceptOursOption = sheetView.findViewById(R.id.option_accept_ours);
-        assertNotNull(acceptOursOption);
-        acceptOursOption.performClick();
+        sheet.resolveWithForTest(GitRepository.ConflictStrategy.OURS);
 
         pumpTasksUntil(callbackInvoked);
 
@@ -137,7 +134,7 @@ public class GitConflictBottomSheetTest {
         GitConflictBottomSheet sheet = (GitConflictBottomSheet)
                 activity.getSupportFragmentManager().findFragmentByTag("GitConflictBottomSheet");
         assertNotNull(sheet);
-        sheet.requireView().findViewById(R.id.option_accept_theirs).performClick();
+        sheet.resolveWithForTest(GitRepository.ConflictStrategy.THEIRS);
 
         pumpTasksUntil(callbackInvoked);
 
@@ -170,7 +167,7 @@ public class GitConflictBottomSheetTest {
         GitConflictBottomSheet sheet = (GitConflictBottomSheet)
                 activity.getSupportFragmentManager().findFragmentByTag("GitConflictBottomSheet");
         assertNotNull(sheet);
-        sheet.requireView().findViewById(R.id.option_accept_both).performClick();
+        sheet.resolveWithForTest(GitRepository.ConflictStrategy.BOTH);
 
         pumpTasksUntil(callbackInvoked);
 

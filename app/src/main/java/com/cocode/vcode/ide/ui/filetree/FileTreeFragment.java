@@ -27,7 +27,6 @@ import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.FileNode;
 import com.cocode.vcode.ide.databinding.FragmentFileTreeBinding;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
-import com.cocode.vcode.ide.ui.dialogs.ImportDestinationDialog;
 import com.cocode.vcode.ide.ui.editor.EditorViewModel;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
@@ -51,6 +50,8 @@ import java.util.List;
  * on a per-file basis.
  */
 public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTreeListener {
+
+    private static final String KEY_PENDING_IMPORT_DEST = "pending_import_destination";
 
     private FragmentFileTreeBinding binding;
     private EditorViewModel viewModel;
@@ -112,8 +113,6 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         // Apply specialized UI fonts
         FontManager fm = FontManager.getInstance();
         binding.tvFileExplorer.setTypeface(fm.getUiSemiBold(requireContext()));
-        binding.btnImportFiles.setTypeface(fm.getUiMedium(requireContext()));
-        binding.btnImportFolder.setTypeface(fm.getUiMedium(requireContext()));
         binding.tvEmptyFileTreeTitle.setTypeface(fm.getUiSemiBold(requireContext()));
         binding.tvEmptyFileTreeDesc.setTypeface(fm.getUiFont(requireContext()));
 
@@ -142,12 +141,17 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         // Bind to the Activity-scoped EditorViewModel
         viewModel = new ViewModelProvider(requireActivity()).get(EditorViewModel.class);
 
+        if (savedInstanceState != null) {
+            String pendingPath = savedInstanceState.getString(KEY_PENDING_IMPORT_DEST);
+            if (pendingPath != null && !pendingPath.isEmpty()) {
+                selectedImportDestination = new File(pendingPath);
+            }
+        }
+
         setupObservers();
 
         // Wire up interaction listeners
         binding.btnRefresh.setOnClickListener(v -> viewModel.refreshFileTree());
-        binding.btnImportFiles.setOnClickListener(v -> showImportDestinationDialog(() -> importFilesLauncher.launch("*/*")));
-        binding.btnImportFolder.setOnClickListener(v -> showImportDestinationDialog(() -> importFolderLauncher.launch(null)));
 
         setupDrawerListener(view);
     }
@@ -262,22 +266,34 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
         });
     }
 
-    private void showImportDestinationDialog(Runnable onConfirmed) {
-        if (viewModel.getFileTree().getValue() == null || viewModel.getProjectRoot() == null) {
-            Toast.makeText(getContext(), R.string.vcode_project_is_still_loading_please, Toast.LENGTH_SHORT).show();
-            return;
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (selectedImportDestination != null) {
+            outState.putString(KEY_PENDING_IMPORT_DEST, selectedImportDestination.getAbsolutePath());
         }
+    }
 
-        ImportDestinationDialog dialog = ImportDestinationDialog.newInstance(
-                viewModel.getProjectRoot(),
-                viewModel.getProjectName(),
-                viewModel.getFileTree().getValue()
-        );
-        dialog.setListener(destination -> {
-            selectedImportDestination = destination;
-            onConfirmed.run();
-        });
-        dialog.show(getChildFragmentManager(), "ImportDestinationDialog");
+    private void launchImportFiles(@Nullable File targetFile) {
+        selectedImportDestination = resolveImportDestination(targetFile);
+        importFilesLauncher.launch("*/*");
+    }
+
+    private void launchImportFolder(@Nullable File targetFile) {
+        selectedImportDestination = resolveImportDestination(targetFile);
+        importFolderLauncher.launch(null);
+    }
+
+    @Nullable
+    private File resolveImportDestination(@Nullable File targetFile) {
+        if (targetFile == null) {
+            return viewModel != null ? viewModel.getProjectRoot() : null;
+        }
+        if (targetFile.isDirectory()) {
+            return targetFile;
+        }
+        File parent = targetFile.getParentFile();
+        return parent != null ? parent : (viewModel != null ? viewModel.getProjectRoot() : null);
     }
 
 
@@ -315,6 +331,9 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
                 popup.addItem(R.drawable.ic_file_plus, getString(com.cocode.vcode.ide.editor.ui.R.string.vcode_action_paste), () -> performPaste(file));
                 popup.addDivider();
             }
+            popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_import_files), () -> launchImportFiles(file));
+            popup.addItem(R.drawable.ic_folder_plus, getString(R.string.vcode_import_folder), () -> launchImportFolder(file));
+            popup.addDivider();
             popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
             popup.addDivider();
             addFindInFilesPopupItem(popup, file, node);
@@ -335,6 +354,9 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             }
 
             popup.addItem(com.cocode.vcode.ide.editor.ui.R.drawable.ic_copy, getString(R.string.vcode_copy_path), () -> showCopyPathPopup(anchor, file));
+            popup.addDivider();
+            popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_import_files), () -> launchImportFiles(file));
+            popup.addItem(R.drawable.ic_folder_plus, getString(R.string.vcode_import_folder), () -> launchImportFolder(file));
 
             popup.addDivider();
 

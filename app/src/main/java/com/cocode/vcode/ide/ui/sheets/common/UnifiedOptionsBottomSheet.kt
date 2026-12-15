@@ -33,14 +33,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.BundleCompat
+import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.ui.sheets.BaseBottomSheetDialogFragment
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -60,7 +64,7 @@ data class ActionItem @JvmOverloads constructor(
     val id: String,
     val title: String,
     val subtitle: String? = null,
-    @DrawableRes val iconRes: Int,
+    @DrawableRes val iconRes: Int = 0,
     val iconTintMode: IconTintMode = IconTintMode.PRIMARY,
     val isDestructive: Boolean = false,
     val isActive: Boolean = false,
@@ -195,6 +199,35 @@ class UnifiedOptionsBottomSheet : BaseBottomSheetDialogFragment() {
                 }
             }
         }
+
+        @JvmStatic
+        fun showStringPicker(
+            fragmentManager: androidx.fragment.app.FragmentManager,
+            requestKey: String,
+            title: String,
+            options: List<String>,
+            selectedOption: String?,
+            listener: OnOptionSelectedListener
+        ) {
+            val items = options.map { option ->
+                ActionItem(
+                    id = option,
+                    title = option,
+                    iconRes = 0,
+                    iconTintMode = IconTintMode.DEFAULT,
+                    isActive = option == selectedOption
+                )
+            }
+            val config = OptionsSheetConfig(
+                requestKey = requestKey,
+                title = title,
+                layoutStyle = OptionsLayoutStyle.LIST,
+                items = items
+            )
+            newInstance(config)
+                .setOnOptionSelectedListener(listener)
+                .show(fragmentManager, "UnifiedOptionsBottomSheet")
+        }
     }
 }
 
@@ -206,9 +239,12 @@ private fun UnifiedOptionsSheetContent(
     val colors = VCodeTheme.colors
     val typography = VCodeTheme.typography
 
+    val nestedScrollInterop = rememberNestedScrollInteropConnection()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .nestedScroll(nestedScrollInterop)
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .background(colors.bgSurface)
             .verticalScroll(rememberScrollState())
@@ -309,28 +345,37 @@ private fun OptionListRow(
     val typography = VCodeTheme.typography
     val iconTint = when {
         item.isDestructive || item.iconTintMode == IconTintMode.ERROR -> colors.accentError
+        item.isActive -> colors.accentPrimary
         item.iconTintMode == IconTintMode.PRIMARY -> colors.accentPrimary
         else -> colors.textPrimary
     }
-    val titleColor = if (item.isDestructive) colors.accentError else colors.textPrimary
+    val titleColor = when {
+        item.isDestructive -> colors.accentError
+        item.isActive -> colors.onPrimaryContainer
+        else -> colors.textPrimary
+    }
+    val rowBackground = if (item.isActive) colors.primaryContainer else ComposeColor.Transparent
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .clip(RoundedCornerShape(12.dp))
+            .background(rowBackground)
             .alpha(if (item.isEnabled) 1f else 0.45f)
             .clickable(enabled = item.isEnabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(id = item.iconRes),
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        if (item.iconRes != 0) {
+            Icon(
+                painter = painterResource(id = item.iconRes),
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.title,
@@ -344,11 +389,20 @@ private fun OptionListRow(
                 Text(
                     text = item.subtitle,
                     style = typography.description,
-                    color = colors.textSecondary,
+                    color = if (item.isActive) colors.onPrimaryContainer else colors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (item.isActive) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Icon(
+                painter = painterResource(id = R.drawable.ic_check),
+                contentDescription = null,
+                tint = colors.accentPrimary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

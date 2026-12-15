@@ -16,7 +16,9 @@ import androidx.lifecycle.ViewModelProvider
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.core.terminal.userland.UserlandBootstrapManager
 import com.cocode.vcode.ide.data.model.AppSettings
-import com.cocode.vcode.ide.ui.dialogs.RemoveBootstrapConfirmDialog
+import com.cocode.vcode.ide.ui.dialogs.ConfirmDialogConfig
+import com.cocode.vcode.ide.ui.dialogs.UnifiedConfirmDialog
+import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.settings.components.SettingsNavigationRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
@@ -276,35 +278,40 @@ class EditorSettingsFragment : Fragment() {
             return
         }
 
-        RemoveBootstrapConfirmDialog.show(
-            requireContext(),
-            object : RemoveBootstrapConfirmDialog.RemoveBootstrapListener {
-                override fun onConfirmed() {
-                    val appContext = requireContext().applicationContext
-                    ExecutorProvider.getInstance().runOnIo {
-                        manager.uninstallBootstrap(appContext)
-                        ExecutorProvider.getInstance().runOnMain {
-                            if (isAdded) {
-                                desktopTerminalInstalledState.value =
-                                    manager.isInstalled(requireContext())
-                                Toast.makeText(
-                                    requireContext(),
-                                    R.string.vcode_desktop_terminal_removed,
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+        val config = ConfirmDialogConfig(
+            requestKey = "remove_bootstrap_confirm",
+            title = getString(R.string.vcode_remove_desktop_terminal_title),
+            message = getString(R.string.vcode_remove_desktop_terminal_desc),
+            positiveLabel = getString(R.string.vcode_remove_desktop_terminal_confirm),
+            negativeLabel = getString(EditorUiR.string.vcode_action_cancel),
+            isDestructive = true,
+            iconRes = R.drawable.ic_trash
+        )
+        UnifiedConfirmDialog.newInstance(config)
+            .setOnConfirmListener {
+                val appContext = requireContext().applicationContext
+                ExecutorProvider.getInstance().runOnIo {
+                    manager.uninstallBootstrap(appContext)
+                    ExecutorProvider.getInstance().runOnMain {
+                        if (isAdded) {
+                            desktopTerminalInstalledState.value =
+                                manager.isInstalled(requireContext())
+                            Toast.makeText(
+                                requireContext(),
+                                R.string.vcode_desktop_terminal_removed,
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 }
-
-                override fun onCancelled() {
-                    if (isAdded) {
-                        desktopTerminalInstalledState.value =
-                            manager.isInstalled(requireContext())
-                    }
+            }
+            .setOnCancelListener {
+                if (isAdded) {
+                    desktopTerminalInstalledState.value =
+                        manager.isInstalled(requireContext())
                 }
             }
-        )
+            .show(childFragmentManager, "UnifiedConfirmDialog")
     }
 
     companion object {

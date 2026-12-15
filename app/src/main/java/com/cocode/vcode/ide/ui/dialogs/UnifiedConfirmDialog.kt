@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.ui.dialogs
 
 import android.content.Context
+import android.content.DialogInterface
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -39,6 +40,7 @@ import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.settings.components.VCodeDangerButton
 import com.cocode.vcode.ide.ui.settings.components.VCodePrimaryButton
 import com.cocode.vcode.ide.ui.settings.components.VCodeTextButton
+import com.cocode.vcode.ide.ui.settings.components.VCodeTonalButton
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
 
 data class ConfirmDialogConfig @JvmOverloads constructor(
@@ -46,9 +48,10 @@ data class ConfirmDialogConfig @JvmOverloads constructor(
     val title: String,
     val message: String,
     val positiveLabel: String,
-    val negativeLabel: String,
+    val negativeLabel: String? = null,
     val isDestructive: Boolean = false,
-    @DrawableRes val iconRes: Int = 0
+    @DrawableRes val iconRes: Int = 0,
+    val neutralLabel: String? = null
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -56,9 +59,10 @@ data class ConfirmDialogConfig @JvmOverloads constructor(
         title = parcel.readString().orEmpty(),
         message = parcel.readString().orEmpty(),
         positiveLabel = parcel.readString().orEmpty(),
-        negativeLabel = parcel.readString().orEmpty(),
+        negativeLabel = parcel.readString(),
         isDestructive = parcel.readByte() != 0.toByte(),
-        iconRes = parcel.readInt()
+        iconRes = parcel.readInt(),
+        neutralLabel = parcel.readString()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -69,6 +73,7 @@ data class ConfirmDialogConfig @JvmOverloads constructor(
         parcel.writeString(negativeLabel)
         parcel.writeByte(if (isDestructive) 1 else 0)
         parcel.writeInt(iconRes)
+        parcel.writeString(neutralLabel)
     }
 
     override fun describeContents(): Int = 0
@@ -99,10 +104,31 @@ class UnifiedConfirmDialog : DialogFragment() {
         fun onConfirmed()
     }
 
+    fun interface OnNeutralListener {
+        fun onNeutral()
+    }
+
+    fun interface OnCancelListener {
+        fun onCancelled()
+    }
+
     private var onConfirmListener: OnConfirmListener? = null
+    private var onNeutralListener: OnNeutralListener? = null
+    private var onCancelListener: OnCancelListener? = null
+    private var actionHandled = false
 
     fun setOnConfirmListener(listener: OnConfirmListener?): UnifiedConfirmDialog {
         this.onConfirmListener = listener
+        return this
+    }
+
+    fun setOnNeutralListener(listener: OnNeutralListener?): UnifiedConfirmDialog {
+        this.onNeutralListener = listener
+        return this
+    }
+
+    fun setOnCancelListener(listener: OnCancelListener?): UnifiedConfirmDialog {
+        this.onCancelListener = listener
         return this
     }
 
@@ -131,10 +157,27 @@ class UnifiedConfirmDialog : DialogFragment() {
                     if (config != null) {
                         UnifiedConfirmDialogContent(
                             config = config,
-                            onDismiss = { dismiss() },
+                            onNegative = {
+                                if (!actionHandled) {
+                                    actionHandled = true
+                                    emitResult(config.requestKey, false, ACTION_NEGATIVE)
+                                }
+                                dismiss()
+                                onCancelListener?.onCancelled()
+                            },
+                            onNeutral = {
+                                if (!actionHandled) {
+                                    actionHandled = true
+                                    emitResult(config.requestKey, false, ACTION_NEUTRAL)
+                                }
+                                dismiss()
+                                onNeutralListener?.onNeutral()
+                            },
                             onConfirm = {
-                                val result = Bundle().apply { putBoolean(RESULT_CONFIRMED, true) }
-                                parentFragmentManager.setFragmentResult(config.requestKey, result)
+                                if (!actionHandled) {
+                                    actionHandled = true
+                                    emitResult(config.requestKey, true, ACTION_POSITIVE)
+                                }
                                 dismiss()
                                 onConfirmListener?.onConfirmed()
                             }
@@ -145,9 +188,45 @@ class UnifiedConfirmDialog : DialogFragment() {
         }
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        super.onCancel(dialog)
+        notifyCancelledIfNeeded()
+    }
+
+    override fun onDismiss(dialog: DialogInterface) {
+        super.onDismiss(dialog)
+        notifyCancelledIfNeeded()
+    }
+
+    private fun notifyCancelledIfNeeded() {
+        if (actionHandled) return
+        actionHandled = true
+        val config = arguments?.let {
+            BundleCompat.getParcelable(it, ARG_CONFIG, ConfirmDialogConfig::class.java)
+        }
+        if (config != null && isAdded) {
+            emitResult(config.requestKey, false, ACTION_CANCELLED)
+        }
+        onCancelListener?.onCancelled()
+    }
+
+    private fun emitResult(requestKey: String, confirmed: Boolean, action: String) {
+        if (!isAdded) return
+        val result = Bundle().apply {
+            putBoolean(RESULT_CONFIRMED, confirmed)
+            putString(RESULT_ACTION, action)
+        }
+        parentFragmentManager.setFragmentResult(requestKey, result)
+    }
+
     companion object {
         private const val ARG_CONFIG = "arg_confirm_dialog_config"
         const val RESULT_CONFIRMED = "result_confirmed"
+        const val RESULT_ACTION = "result_action"
+        const val ACTION_POSITIVE = "positive"
+        const val ACTION_NEGATIVE = "negative"
+        const val ACTION_NEUTRAL = "neutral"
+        const val ACTION_CANCELLED = "cancelled"
 
         @JvmStatic
         fun newInstance(config: ConfirmDialogConfig): UnifiedConfirmDialog {
@@ -228,7 +307,8 @@ class UnifiedConfirmDialog : DialogFragment() {
 @Composable
 private fun UnifiedConfirmDialogContent(
     config: ConfirmDialogConfig,
-    onDismiss: () -> Unit,
+    onNegative: () -> Unit,
+    onNeutral: () -> Unit,
     onConfirm: () -> Unit
 ) {
     val colors = VCodeTheme.colors
@@ -276,29 +356,68 @@ private fun UnifiedConfirmDialogContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                VCodeTextButton(
-                    text = config.negativeLabel,
-                    onClick = onDismiss,
-                    contentColor = colors.textSecondary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                if (config.isDestructive) {
-                    VCodeDangerButton(
-                        text = config.positiveLabel,
-                        onClick = onConfirm,
+            if (!config.neutralLabel.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (config.isDestructive) {
+                        VCodeDangerButton(
+                            text = config.positiveLabel,
+                            onClick = onConfirm,
+                            modifier = Modifier.fillMaxWidth(),
+                            useTextButtonTypography = true
+                        )
+                    } else {
+                        VCodePrimaryButton(
+                            text = config.positiveLabel,
+                            onClick = onConfirm,
+                            modifier = Modifier.fillMaxWidth(),
+                            useTextButtonTypography = true
+                        )
+                    }
+                    VCodeTonalButton(
+                        text = config.neutralLabel,
+                        onClick = onNeutral,
+                        modifier = Modifier.fillMaxWidth(),
                         useTextButtonTypography = true
                     )
-                } else {
-                    VCodePrimaryButton(
-                        text = config.positiveLabel,
-                        onClick = onConfirm,
-                        useTextButtonTypography = true
-                    )
+                    if (!config.negativeLabel.isNullOrBlank()) {
+                        VCodeTextButton(
+                            text = config.negativeLabel,
+                            onClick = onNegative,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentColor = colors.textSecondary
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!config.negativeLabel.isNullOrBlank()) {
+                        VCodeTextButton(
+                            text = config.negativeLabel,
+                            onClick = onNegative,
+                            contentColor = colors.textSecondary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    if (config.isDestructive) {
+                        VCodeDangerButton(
+                            text = config.positiveLabel,
+                            onClick = onConfirm,
+                            useTextButtonTypography = true
+                        )
+                    } else {
+                        VCodePrimaryButton(
+                            text = config.positiveLabel,
+                            onClick = onConfirm,
+                            useTextButtonTypography = true
+                        )
+                    }
                 }
             }
         }

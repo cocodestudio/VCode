@@ -101,15 +101,23 @@ class KeyboardSettingsFragment : Fragment() {
         }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        childFragmentManager.setFragmentResultListener(EditKeybindingDialog.REQUEST_KEY, this) { _, bundle ->
+            if (bundle.getBoolean(EditKeybindingDialog.RESULT_UPDATED, false)) {
+                refreshTick.intValue++
+            }
+        }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         OneShotPreDrawListener.add(view) { startPostponedEnterTransition() }
     }
 
     private fun showEditKeybindingDialog(command: KeyCommand) {
-        EditKeybindingDialog(requireContext(), command) {
-            refreshTick.intValue++
-        }.show()
+        EditKeybindingDialog.newInstance(command.commandId)
+            .show(childFragmentManager, "EditKeybindingDialog")
     }
 
     private fun showOverflowMenu() {

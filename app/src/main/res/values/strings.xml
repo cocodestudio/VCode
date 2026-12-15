@@ -359,12 +359,13 @@
     <string name="vcode_confirm_replace_all_desc">Replace all matches across %1$d files? This can\'t be undone.</string>
     <string name="vcode_reset_anyway_btn">Reset Anyway</string>
 
-<!--    Dialog: Import Destination-->
-    <string name="vcode_choose_destination">Choose Destination</string>
-
 <!--    Dialog: Merge Confirm-->
     <string name="vcode_merge_branch">Merge Branch</string>
+    <string name="vcode_merge_branch_confirm_desc">Are you sure you want to merge branch \"%1$s\" into \"%2$s\"? This action cannot be undone.</string>
     <string name="vcode_merge_btn">Merge</string>
+    <string name="vcode_select_http_method">Select HTTP Method</string>
+    <string name="vcode_select_target_branch">Select Target Branch</string>
+    <string name="vcode_select_base_branch">Select Base Branch</string>
 
     <!--    Fragment: File Explorer-->
     <string name="vcode_file_explorer">File Explorer</string>
@@ -437,6 +438,7 @@
     <!-- Git Error & Conflict Dialogs -->
     <string name="vcode_git_checkout_conflict_title">Checkout Conflict</string>
     <string name="vcode_git_checkout_conflict_desc">Local changes in these files would be overwritten:\n\n%1$s\n\nCommit, stash, or discard them in Changes first.</string>
+    <string name="vcode_git_checkout_conflict_unknown_file">Modified working tree files</string>
     <string name="vcode_git_auth_failed_title">Authentication Failed</string>
     <string name="vcode_git_auth_failed_desc">Authentication failed. Check your token or SSH key in Git settings.</string>
     <string name="vcode_git_connection_failed_title">Connection Failed</string>
@@ -461,6 +463,7 @@
 
     <!--    Bottom Sheet: Create GitHub Repo-->
     <string name="vcode_create_github_repo">Create a GitHub Repo</string>
+    <string name="vcode_repo_name_required">Repository name is required</string>
     <string name="vcode_create_a_repository_desc">Create a GitHub repo and push this project.</string>
     <string name="vcode_repository_name_label">Repository Name</string>
     <string name="vcode_description_label">Description</string>
@@ -545,6 +548,8 @@
     <!-- New Branch -->
     <string name="vcode_create_new_branch_desc">Create a new branch for your work</string>
     <string name="vcode_branch_name">Branch Name</string>
+    <string name="vcode_branch_name_invalid">Invalid name format (alphanumeric, dots, dashes, underscores)</string>
+    <string name="vcode_search_branches">Search branches</string>
     <string name="vcode_base_branch">Base Branch</string>
 
     <!-- API Tester -->
