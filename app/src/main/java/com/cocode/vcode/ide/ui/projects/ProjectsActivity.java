@@ -123,6 +123,20 @@ public class ProjectsActivity extends BaseActivity {
             });
         };
 
+        getSupportFragmentManager().setFragmentResultListener(
+                NewProjectBottomSheet.REQUEST_KEY,
+                this,
+                (requestKey, result) -> {
+                    String name = result.getString(NewProjectBottomSheet.RESULT_PROJECT_NAME);
+                    String mainFile = result.getString(NewProjectBottomSheet.RESULT_MAIN_FILE);
+                    String templateId = result.getString(NewProjectBottomSheet.RESULT_TEMPLATE_ID);
+                    boolean initGit = result.getBoolean(NewProjectBottomSheet.RESULT_INIT_GIT, true);
+                    if (name != null && !name.isEmpty()) {
+                        viewModel.createProject(name, mainFile, templateId, initGit);
+                    }
+                }
+        );
+
         // Configure the project list adapter with interaction callbacks
         adapter = new ProjectsAdapter(new ProjectsAdapter.ProjectClickListener() {
             @Override
@@ -726,9 +740,7 @@ public class ProjectsActivity extends BaseActivity {
      * Launches the bottom sheet to create a new project.
      */
     private void showNewProjectSheet() {
-        NewProjectBottomSheet.show(getSupportFragmentManager(), (name, mainFile, template, initGit) -> {
-            viewModel.createProject(name, mainFile, template, initGit);
-        });
+        NewProjectBottomSheet.show(getSupportFragmentManager());
     }
 
     /**

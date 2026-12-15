@@ -238,6 +238,17 @@
     <string name="vcode_create_new_project">Create New Project</string>
     <string name="vcode_configure_workspace_and_building">Pick a template and name your project</string>
     <string name="project_template">Project Template</string>
+    <string name="vcode_choose_template">Choose Template</string>
+    <string name="vcode_choose_template_desc">Select a starter layout for your project</string>
+    <string name="vcode_search_templates">Search templates…</string>
+    <string name="vcode_back">Back</string>
+    <string name="vcode_template_blank">Blank</string>
+    <string name="vcode_template_blank_desc">Empty workspace to start from scratch</string>
+    <string name="vcode_template_html">HTML</string>
+    <string name="vcode_template_html_desc">Single HTML5 starter page</string>
+    <string name="vcode_template_web_stack">HTML+CSS+JS</string>
+    <string name="vcode_template_web_stack_desc">Web starter with HTML, CSS, and JavaScript</string>
+    <string name="vcode_clear_input">Clear</string>
     <string name="initialize_git_repository">Initialize Git Repository</string>
     <string name="automatically_creates_a_git_folder_nand_initial_commit">Automatically creates a .git folder</string>
 
