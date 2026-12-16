@@ -109,25 +109,54 @@ function formatPullRequest(event) {
   };
 }
 
-async function main() {
-  const eventName = process.env.GITHUB_EVENT_NAME;
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  if (!eventName || !eventPath || !fs.existsSync(eventPath)) {
-    throw new Error('Missing GITHUB_EVENT_NAME or GITHUB_EVENT_PATH');
+async function fetchReleaseByTag(repo, tag, githubToken) {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'vcode-telegram-notifier',
+  };
+  if (githubToken) {
+    headers.Authorization = `Bearer ${githubToken}`;
   }
 
-  const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
+  const res = await fetch(
+    `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`,
+    { headers }
+  );
+  if (!res.ok) {
+    throw new Error(`Failed to fetch release "${tag}" from ${repo} (${res.status})`);
+  }
+  return res.json();
+}
+
+async function main() {
+  const releaseTag = process.env.RELEASE_TAG?.trim();
+  const repo = process.env.GITHUB_REPOSITORY || 'cocodestudio/VCode';
   let formatted;
 
-  if (eventName === 'release') {
-    formatted = formatRelease(event);
-  } else if (eventName === 'issues') {
-    formatted = formatIssue(event);
-  } else if (eventName === 'pull_request' || eventName === 'pull_request_target') {
-    formatted = formatPullRequest(event);
+  if (releaseTag) {
+    const release = await fetchReleaseByTag(repo, releaseTag, process.env.GITHUB_TOKEN);
+    formatted = formatRelease({
+      release,
+      repository: { full_name: repo },
+    });
   } else {
-    console.log(`Unsupported event "${eventName}", skipping.`);
-    return;
+    const eventName = process.env.GITHUB_EVENT_NAME;
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (!eventName || !eventPath || !fs.existsSync(eventPath)) {
+      throw new Error('Missing GITHUB_EVENT_NAME or GITHUB_EVENT_PATH');
+    }
+
+    const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
+    if (eventName === 'release') {
+      formatted = formatRelease(event);
+    } else if (eventName === 'issues') {
+      formatted = formatIssue(event);
+    } else if (eventName === 'pull_request' || eventName === 'pull_request_target') {
+      formatted = formatPullRequest(event);
+    } else {
+      console.log(`Unsupported event "${eventName}", skipping.`);
+      return;
+    }
   }
 
   const botToken = process.env.TELEGRAM_BOT_TOKEN;

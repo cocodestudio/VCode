@@ -7,6 +7,12 @@ on:
     types: [opened, closed, reopened]
   pull_request_target:
     types: [opened, closed, reopened]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to announce (e.g. v7.1.0)'
+        required: true
+        type: string
 
 jobs:
   notify:
@@ -22,6 +28,8 @@ jobs:
 
       - name: Send Telegram notification
         env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_COMMUNITY_CHAT_ID: ${{ secrets.TELEGRAM_COMMUNITY_CHAT_ID }}
           TELEGRAM_GROUP_CHAT_ID: ${{ secrets.TELEGRAM_GROUP_CHAT_ID }}
