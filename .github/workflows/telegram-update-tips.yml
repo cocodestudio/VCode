@@ -1,0 +1,39 @@
+name: Update Telegram Easter Eggs Catalog
+
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - 'tmp/release_notes/**'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-tips:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Scan release notes & docs for new tips
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node .github/telegram/scripts/update-easter-eggs.mjs
+
+      - name: Commit updated catalog if changed
+        run: |
+          if ! git diff --quiet .github/telegram/easter-eggs.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add .github/telegram/easter-eggs.json
+            git commit -m "chore(telegram): update easter-eggs tips catalog [skip ci]"
+            git push
+          fi

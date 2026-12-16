@@ -1,0 +1,107 @@
+[
+  {
+    "id": "project-settings-overrides",
+    "title": "Per-Project Editor Overrides",
+    "body": "Need 4-space indentation for one repo and 2-space for another? Create a `project_settings.json` file in your project root to override `tabSize`, `insertSpaces`, `autoIndent`, `formatOnSave`, `autoCloseBrackets`, `autoCloseHtmlTags`, `fontSize`, and `wordWrap` for that project alone—without touching your global settings.",
+    "category": "Editor",
+    "source": "docs/PROJECT_SETTINGS_OVERRIDES.md"
+  },
+  {
+    "id": "formatterrc-yaml-jsonc",
+    "title": "Per-Project .formatterrc (YAML or JSONC)",
+    "body": "VCode's built-in code formatter walks upward from your active file to find `.formatterrc`—supporting both YAML and JSONC (with comments & trailing commas). You can even auto-generate one from your current settings via Settings → Editor → Code Formatter → Save to Project .formatterrc.",
+    "category": "Formatting",
+    "source": "docs/CODE_FORMATTER_GUIDE.md"
+  },
+  {
+    "id": "format-selection-atomic-undo",
+    "title": "Format Just a Selection (With Safety Guards)",
+    "body": "You don't have to format an entire file! Highlight the lines you want to clean up, tap the More options (...) button on the floating selection toolbar, and choose Format Selection. Plus, if a file has syntax errors, VCode safely skips formatting and always wraps changes in a single Undo step.",
+    "category": "Formatting",
+    "source": "docs/CODE_FORMATTER_GUIDE.md"
+  },
+  {
+    "id": "edit-settings-json-directly",
+    "title": "Edit settings.json Directly in the Editor",
+    "body": "Prefer editing raw JSON config? In Settings, you can export and open `VCodeProjects/settings.json` directly inside VCode's editor to tweak, back up, or share your IDE configuration.",
+    "category": "Settings",
+    "source": "tmp/release_notes/7.0.2.md"
+  },
+  {
+    "id": "custom-file-templates-placeholders",
+    "title": "Dynamic Placeholders in File Templates",
+    "body": "In Settings → Templates, you can create custom file templates for any extension and use `{fileName}` and `{projectName}` placeholders. When you create a new file with that extension, VCode automatically fills them in for you.",
+    "category": "Productivity",
+    "source": "tmp/release_notes/7.0.2.md"
+  },
+  {
+    "id": "embedded-html-style-script-lsp",
+    "title": "Full CSS & JS Intelligence Inside HTML",
+    "body": "Editing `<style>` or `<script>` blocks—or even inline `style=\"...\"` and `onclick=\"...\"` attributes—inside `.html` files gives you full syntax highlighting, rainbow brackets, autocomplete, and diagnostics powered by embedded language isolation.",
+    "category": "Language Intelligence",
+    "source": "tmp/release_notes/7.0.2.md"
+  },
+  {
+    "id": "cross-language-navigation",
+    "title": "Cross-File & Cross-Language Go-to-Definition",
+    "body": "VCode indexes your workspace across HTML, CSS, JS, and TS. You can jump to definitions across files—including CSS custom properties (`var(--my-color)`), HTML IDs/classes, and JS/TS exports—and rename symbols project-wide.",
+    "category": "Language Intelligence",
+    "source": ".agents/codebase-index/core.md"
+  },
+  {
+    "id": "quick-symbol-bar-customizable",
+    "title": "Customize Your Quick Symbol Bar",
+    "body": "The symbol strip above your keyboard isn't fixed! Head to Settings → Quick Symbols to reorder, add, or remove brackets, operators, and characters to match the exact language you write most.",
+    "category": "Editor",
+    "source": ".agents/codebase-index/ui.md"
+  },
+  {
+    "id": "hardware-keyboard-shortcuts",
+    "title": "Customizable Hardware Keyboard Shortcuts",
+    "body": "Using a Bluetooth or USB keyboard with your phone or tablet? Open Settings → Keyboard to view and customize keybindings for desktop-style navigation, formatting, saving, and tab switching.",
+    "category": "Productivity",
+    "source": ".agents/codebase-index/ui.md"
+  },
+  {
+    "id": "built-in-file-viewers-api-tester",
+    "title": "Built-In Viewers for Fonts, SVGs, CSVs & APIs",
+    "body": "VCode isn't just for text files—tap `.svg`, `.csv`, `.md`, image, or `.ttf`/`.otf` font files in the file tree to open dedicated built-in viewers, or use the integrated API Tester right inside the editor.",
+    "category": "Tooling",
+    "source": ".agents/codebase-index/ui.md"
+  },
+  {
+    "id": "git-word-diff-stash-ssh",
+    "title": "Word-Level Diffs, Stashes & SSH in Built-In Git",
+    "body": "VCode's pure-Java Git engine supports more than basic commits: you can inspect word-level diff highlights, manage Git stashes, switch branches, resolve merge conflicts, and authenticate via SSH keys or GitHub Device Flow.",
+    "category": "Git",
+    "source": "README.md"
+  },
+  {
+    "id": "emmet-abbreviations",
+    "title": "Expand Emmet Shorthand in HTML & JSX",
+    "body": "Write HTML faster on mobile with Emmet! Type an abbreviation like `ul.nav>li.item*3>a` and trigger expansion to generate the full nested tag structure instantly.",
+    "category": "Editor",
+    "source": "README.md"
+  },
+  {
+    "id": "dotfiles-config-highlighting",
+    "title": "Dedicated Highlighting for Dotfiles & Configs",
+    "body": "Files like `.gitignore`, `.gitattributes`, `.gitconfig`, `.env`, `.yaml`, `.toml`, `.prettierrc`, `.eslintrc`, and `.formatterrc` all have dedicated syntax highlighting and bracket matching out of the box.",
+    "category": "Editor",
+    "source": "tmp/release_notes/7.0.2.md"
+  },
+  {
+    "id": "crash-unsaved-recovery",
+    "title": "Automatic Unsaved Edit Recovery",
+    "body": "If Android kills the app or your device runs out of battery before you hit Save, VCode's `ProjectFileRecovery` snapshots unsaved buffer changes so you can recover your work when reopening the project.",
+    "category": "Safety",
+    "source": ".agents/codebase-index/utils.md"
+  },
+  {
+    "id": "pty-linux-terminal",
+    "title": "Real PTY Terminal & Linux Environment",
+    "body": "VCode includes a native PTY-backed terminal (`libvcode-pty.so`) with a dedicated Terminal Key Bar and optional Linux userland environment, letting you run CLI tools and scripts directly inside the IDE.",
+    "category": "Terminal",
+    "source": "README.md"
+  }
+]

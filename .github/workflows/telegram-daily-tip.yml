@@ -1,0 +1,38 @@
+name: Telegram Daily Tip
+
+on:
+  schedule:
+    # Runs daily at 03:30 UTC (09:00 AM IST)
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  post-daily-tip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Send daily "Do you know?" tip
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_COMMUNITY_CHAT_ID: ${{ secrets.TELEGRAM_COMMUNITY_CHAT_ID }}
+        run: node .github/telegram/scripts/send-daily-tip.mjs
+
+      - name: Persist posted tip state
+        run: |
+          if ! git diff --quiet .github/telegram/posted-tips.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add .github/telegram/posted-tips.json
+            git commit -m "chore(telegram): record daily tip state [skip ci]"
+            git push
+          fi
