@@ -28,17 +28,32 @@ VCode is a native Android IDE focused on HTML, CSS, JavaScript, TypeScript, JSON
 <table>
   <tr>
     <td align="center"><img src="previews/projects_screen.jpg" width="180"/><br/><sub>Projects</sub></td>
-    <td align="center"><img src="previews/editor_screen.png" width="180"/><br/><sub>Code Editor</sub></td>
-    <td align="center"><img src="previews/settings_screen.jpg" width="180"/><br/><sub>Settings</sub></td>
+    <td align="center"><img src="previews/editor_screen.jpg" width="180"/><br/><sub>Code Editor</sub></td>
+    <td align="center"><img src="previews/file-explorer.jpg" width="180"/><br/><sub>File Explorer</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="previews/context-menu-on-file-or-folder.jpg" width="180"/><br/><sub>File Context Menu</sub></td>
+    <td align="center"><img src="previews/find-and-replace-floating-dialog.jpg" width="180"/><br/><sub>Find &amp; Replace</sub></td>
+    <td align="center"><img src="previews/quick-fix-popup-menu.jpg" width="180"/><br/><sub>Quick Fix Menu</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="previews/problems-bottom-sheet.jpg" width="180"/><br/><sub>Problems Panel</sub></td>
+    <td align="center"><img src="previews/terminal-tab.jpg" width="180"/><br/><sub>Integrated Terminal</sub></td>
+    <td align="center"><img src="previews/settings-main-menu.jpg" width="180"/><br/><sub>Settings</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="previews/git_changes_screen.jpg" width="180"/><br/><sub>Git Changes</sub></td>
     <td align="center"><img src="previews/git_history_screen.jpg" width="180"/><br/><sub>Commit History</sub></td>
-    <td align="center"><img src="previews/git_remote_screen.jpg" width="180"/><br/><sub>Remote &amp; GitHub</sub></td>
+    <td align="center"><img src="previews/git_branches_screen.jpg" width="180"/><br/><sub>Branch Manager</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="previews/git_branches_screen.jpg" width="180"/><br/><sub>Branch Manager</sub></td>
     <td align="center"><img src="previews/git_stash_screen.jpg" width="180"/><br/><sub>Stash Manager</sub></td>
+    <td align="center"><img src="previews/git_remote_screen.jpg" width="180"/><br/><sub>Git Remote</sub></td>
+    <td align="center"><img src="previews/github-linked-account.jpg" width="180"/><br/><sub>GitHub Account</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="previews/settings-code-formatter.jpg" width="180"/><br/><sub>Code Formatter</sub></td>
+    <td align="center"><img src="previews/settings-keyboard-shortcuts.jpg" width="180"/><br/><sub>Keyboard Shortcuts</sub></td>
   </tr>
 </table>
 </div>
