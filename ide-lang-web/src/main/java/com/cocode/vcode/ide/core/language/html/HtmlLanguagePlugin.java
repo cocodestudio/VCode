@@ -47,7 +47,7 @@ public final class HtmlLanguagePlugin implements LanguagePlugin {
             .extensions("html", "htm")
             .addMimeType("text/html")
             .blockComment("<!--", "-->")
-            .triggerCharacters("<'/\"!=:@-.*+^#&$")
+            .triggerCharacters("<'/\"!=:@-.*+^#&${")
             .identifierPartRegex("[a-zA-Z0-9_:-]")
             .defaultBracketPairs()
             .autoClosePair('<', '>')

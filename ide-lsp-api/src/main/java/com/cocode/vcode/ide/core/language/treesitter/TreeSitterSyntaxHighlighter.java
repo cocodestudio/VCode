@@ -4,6 +4,7 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.highlight.JsDocLineScanner;
 import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentChangeListener;
 import com.cocode.vcode.ide.core.editor.text.ContentLine;
@@ -48,6 +49,8 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
     protected final int colorBooleanOverride;
     protected final int colorColonOverride;
     protected final int colorCommaOverride;
+    private final boolean isJsOrTs;
+    private final JsDocLineScanner.JsDocColors jsDocColors;
 
     private static final int MAX_PENDING_EDITS = 64;
 
@@ -141,6 +144,19 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorColonOverride = 0;
             this.colorCommaOverride = 0;
         }
+        this.isJsOrTs = "javascript".equalsIgnoreCase(languageId)
+                || "js".equalsIgnoreCase(languageId)
+                || "typescript".equalsIgnoreCase(languageId)
+                || "ts".equalsIgnoreCase(languageId);
+        this.jsDocColors = new JsDocLineScanner.JsDocColors(
+                colorComment,
+                colorKeywordOverride != 0 ? colorKeywordOverride : colorKeyword,
+                colorType,
+                colorOperatorOverride != 0 ? colorOperatorOverride : colorOperator,
+                colorStringOverride != 0 ? colorStringOverride : colorString,
+                colorNumberOverride != 0 ? colorNumberOverride : colorNumber,
+                colorBooleanOverride,
+                colorAttribute);
     }
 
     /**
@@ -223,6 +239,19 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             this.colorColonOverride = 0;
             this.colorCommaOverride = 0;
         }
+        this.isJsOrTs = "javascript".equalsIgnoreCase(languageId)
+                || "js".equalsIgnoreCase(languageId)
+                || "typescript".equalsIgnoreCase(languageId)
+                || "ts".equalsIgnoreCase(languageId);
+        this.jsDocColors = new JsDocLineScanner.JsDocColors(
+                colorComment,
+                colorKeywordOverride != 0 ? colorKeywordOverride : colorKeyword,
+                colorType,
+                colorOperatorOverride != 0 ? colorOperatorOverride : colorOperator,
+                colorStringOverride != 0 ? colorStringOverride : colorString,
+                colorNumberOverride != 0 ? colorNumberOverride : colorNumber,
+                colorBooleanOverride,
+                colorAttribute);
     }
 
     @NonNull
@@ -349,6 +378,40 @@ public class TreeSitterSyntaxHighlighter extends SyntaxHighlighter implements Cl
             if (startRow > endRow) continue;
             int color = getColorForType(tokenType);
             if (color == 0) continue;
+
+            if (tokenType == HighlightToken.TYPE_COMMENT && isJsOrTs
+                    && startRow >= 0 && startRow < lineCount
+                    && JsDocLineScanner.isJsDocOpener(content.getLine(startRow), startCol)) {
+                int firstVisible = Math.max(startRow, safeStart);
+                int lastVisible = Math.min(endRow, safeEnd);
+                int typeBraceDepth = 0;
+                if (firstVisible > startRow) {
+                    int startState = content.getLine(firstVisible).getTokenizerStartState();
+                    if ((startState & (1 << 26)) != 0) {
+                        typeBraceDepth = (startState >>> 23) & 0x7;
+                    } else if (firstVisible - startRow <= 64) {
+                        for (int pre = startRow; pre < firstVisible; pre++) {
+                            ContentLine preLine = content.getLine(pre);
+                            int preStart = (pre == startRow) ? Math.max(0, Math.min(startCol, preLine.length())) : 0;
+                            typeBraceDepth = JsDocLineScanner.scanLine(
+                                    pre, preLine, preStart, preLine.length(), typeBraceDepth, jsDocColors, null);
+                        }
+                    }
+                }
+                for (int r = firstVisible; r <= lastVisible; r++) {
+                    if (r < 0 || r >= lineCount) continue;
+                    ContentLine lineObj = content.getLine(r);
+                    int lineLen = lineObj.length();
+                    int sCol = (r == startRow) ? Math.max(0, Math.min(startCol, lineLen)) : 0;
+                    int eCol = (r == endRow) ? Math.max(sCol, Math.min(endCol, lineLen)) : lineLen;
+                    if (eCol > sCol) {
+                        List<HighlightToken> target = lineMap.computeIfAbsent(r, key -> new ArrayList<>());
+                        typeBraceDepth = JsDocLineScanner.scanLine(
+                                r, lineObj, sCol, eCol, typeBraceDepth, jsDocColors, target);
+                    }
+                }
+                continue;
+            }
 
             if (startRow == endRow) {
                 if (startRow >= safeStart && startRow <= safeEnd && startRow < lineCount) {

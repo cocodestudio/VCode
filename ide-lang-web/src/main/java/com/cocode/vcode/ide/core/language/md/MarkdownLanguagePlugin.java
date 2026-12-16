@@ -42,7 +42,7 @@ public final class MarkdownLanguagePlugin implements LanguagePlugin {
             .extensions("md", "markdown")
             .addMimeType("text/markdown")
             .blockComment("<!--", "-->")
-            .triggerCharacters("[(#*`!|-/.\"<")
+            .triggerCharacters("[(#*`!|-/.\"<@{")
             .identifierPartRegex("[a-zA-Z0-9_-]")
             .defaultBracketPairs()
             .supportsFormatting(true)

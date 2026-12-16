@@ -7,6 +7,8 @@ import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsContextScanner;
 import com.cocode.vcode.ide.core.language.js.JsKeywords;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.jsdoc.JsDocCompletionProvider;
+import com.cocode.vcode.ide.core.language.js.jsdoc.JsDocContextDetector;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
@@ -74,6 +76,12 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
     public List<CompletionItem> getSuggestions(String fullText, int cursorPos, @Nullable CompletionRequestContext requestContext) {
         if (fullText == null || cursorPos < 0 || cursorPos > fullText.length())
             return new ArrayList<>();
+
+        JsDocContextDetector.JsDocContext jsDocCtx = JsDocContextDetector.detect(fullText, cursorPos);
+        if (jsDocCtx.kind != JsDocContextDetector.Kind.NONE) {
+            ensureDocumentIndexed(fullText, requestContext);
+            return JsDocCompletionProvider.provide(fullText, cursorPos, jsDocCtx, getCachedTree(), true);
+        }
 
         ensureDocumentIndexed(fullText, requestContext);
 

@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.language.js;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.diagnostic.util.ViewportHighlighter;
 import com.cocode.vcode.ide.core.editor.highlight.HighlightToken;
+import com.cocode.vcode.ide.core.editor.highlight.JsDocLineScanner;
 import com.cocode.vcode.ide.core.language.base.SyntaxColorPalette;
 import com.cocode.vcode.ide.core.language.base.SyntaxHighlighter;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
@@ -39,6 +40,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
     protected final int colorTag;
     protected final int colorAttribute;
     protected final int colorProperty;
+    private final JsDocLineScanner.JsDocColors jsDocColors;
 
     public JsSyntaxHighlighter() {
         this(SyntaxColorPalette.Global.get());
@@ -55,6 +57,9 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         int attrCol = getColor(SyntaxColorPalette.COLOR_HTML_ATTRIBUTE);
         colorAttribute = attrCol != 0 ? attrCol : colorFunction;
         colorProperty = attrCol != 0 ? attrCol : colorFunction;
+        this.jsDocColors = new JsDocLineScanner.JsDocColors(
+                colorComment, colorKeyword, colorType, colorOperator,
+                colorString, colorNumber, colorBoolean, colorAttribute);
     }
 
     /**
@@ -71,6 +76,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         this.colorTag = 0;
         this.colorAttribute = 0;
         this.colorProperty = 0;
+        this.jsDocColors = new JsDocLineScanner.JsDocColors(0, 0, 0, 0, 0, 0, 0, 0);
     }
 
     protected JsSyntaxHighlighter(int comment, int string, int keyword, int number, int function, int booleanCol, int operator) {
@@ -81,6 +87,8 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         this.colorTag = keyword;
         this.colorAttribute = function;
         this.colorProperty = function;
+        this.jsDocColors = new JsDocLineScanner.JsDocColors(
+                comment, keyword, keyword, operator, string, number, booleanCol, function);
     }
 
     /**
@@ -133,11 +141,30 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         return (braceStack & ~mask) | ((Math.max(0, Math.min(depth, 63)) & 0x3F) << shift);
     }
 
-    private static int packFullState(int mode, int templateDepth, int braceStack, boolean inJsDoc) {
+    private static final int JSDOC_FLAG_BIT = 1 << 26;
+    private static final int JSDOC_BRACE_SHIFT = 23;
+    private static final int JSDOC_BRACE_MASK = 0x7;
+
+    public static boolean isInJsDocState(int state) {
+        return (state & JSDOC_FLAG_BIT) != 0;
+    }
+
+    public static int getJsDocTypeBraceDepth(int state) {
+        return isInJsDocState(state) ? ((state >>> JSDOC_BRACE_SHIFT) & JSDOC_BRACE_MASK) : 0;
+    }
+
+    private static int packFullState(int mode, int templateDepth, int braceStack, boolean inJsDoc, int jsDocTypeBraceDepth) {
+        if (inJsDoc) {
+            // Keep bits 0..26 only so JSDoc state survives HtmlSyntaxHighlighter (<< 5) and MarkdownSyntaxHighlighter (<< 4).
+            return (mode & 0x7)
+                    | ((Math.min(templateDepth, 7) & 0x7) << 3)
+                    | ((braceStack & 0x1FFFF) << 6)
+                    | ((Math.max(0, Math.min(jsDocTypeBraceDepth, 7)) & JSDOC_BRACE_MASK) << JSDOC_BRACE_SHIFT)
+                    | JSDOC_FLAG_BIT;
+        }
         return (mode & 0x7)
                 | ((Math.min(templateDepth, 7) & 0x7) << 3)
-                | ((braceStack & 0xFFFFFF) << 6)
-                | (inJsDoc ? (1 << 30) : 0);
+                | ((braceStack & 0xFFFFFF) << 6);
     }
 
     private static boolean isRegexAllowedAfterKeyword(CharSequence cs, int start, int end) {
@@ -254,48 +281,13 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         return false;
     }
 
-    private void emitCommentWithJsDocTags(List<HighlightToken> tokens, String lineStr, int lineIndex, int start, int end, boolean isJsDoc) {
+    private int emitCommentWithJsDocTags(List<HighlightToken> tokens, String lineStr, int lineIndex,
+                                         int start, int end, boolean isJsDoc, int jsDocTypeBraceDepth) {
         if (!isJsDoc || end <= start) {
-            tokens.add(new HighlightToken(lineIndex, start, end, colorComment, false));
-            return;
+            tokens.add(new HighlightToken(lineIndex, start, end, colorComment, HighlightToken.TYPE_COMMENT, false, false, 0, null));
+            return 0;
         }
-        int cursor = start;
-        int k = start;
-        while (k < end) {
-            if (lineStr.charAt(k) == '@' && k + 1 < end && Character.isLetter(lineStr.charAt(k + 1))) {
-                int tagEnd = k + 1;
-                while (tagEnd < end && Character.isLetterOrDigit(lineStr.charAt(tagEnd))) {
-                    tagEnd++;
-                }
-                if (isJsDocTag(lineStr, k + 1, tagEnd)) {
-                    if (k > cursor) {
-                        tokens.add(new HighlightToken(lineIndex, cursor, k, colorComment, false));
-                    }
-                    tokens.add(new HighlightToken(lineIndex, k, tagEnd, colorKeyword, false));
-                    cursor = tagEnd;
-                    k = tagEnd;
-                    continue;
-                }
-            }
-            k++;
-        }
-        if (cursor < end) {
-            tokens.add(new HighlightToken(lineIndex, cursor, end, colorComment, false));
-        }
-    }
-
-    private static boolean isJsDocTag(String s, int start, int end) {
-        int len = end - start;
-        switch (len) {
-            case 3: return match(s, start, end, "see");
-            case 4: return match(s, start, end, "type");
-            case 5: return match(s, start, end, "param");
-            case 6: return match(s, start, end, "return") || match(s, start, end, "throws");
-            case 7: return match(s, start, end, "returns") || match(s, start, end, "typedef") || match(s, start, end, "example");
-            case 8: return match(s, start, end, "template") || match(s, start, end, "override") || match(s, start, end, "readonly");
-            case 10: return match(s, start, end, "deprecated");
-            default: return false;
-        }
+        return JsDocLineScanner.scanLine(lineIndex, lineStr, start, end, jsDocTypeBraceDepth, jsDocColors, tokens);
     }
 
     protected boolean isBoolean(CharSequence cs, int start, int end) {
@@ -315,8 +307,9 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         int len = lineStr.length();
         int mode = getMode(startState);
         int templateDepth = getTemplateDepth(startState);
-        int braceStack = (startState >>> 6) & 0xFFFFFF;
-        boolean inJsDoc = (startState & (1 << 30)) != 0;
+        boolean inJsDoc = isInJsDocState(startState);
+        int braceStack = (startState >>> 6) & (inJsDoc ? 0x1FFFF : 0xFFFFFF);
+        int jsDocTypeBraceDepth = getJsDocTypeBraceDepth(startState);
 
         if (mode == STATE_TEMPLATE_LITERAL && templateDepth == 0) {
             templateDepth = 1;
@@ -336,12 +329,13 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             if (mode == STATE_BLOCK_COMMENT) {
                 int commentEnd = lineStr.indexOf("*/", i);
                 if (commentEnd != -1) {
-                    emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, commentEnd + 2, inJsDoc);
+                    emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, commentEnd + 2, inJsDoc, jsDocTypeBraceDepth);
                     i = commentEnd + 2;
                     inJsDoc = false;
+                    jsDocTypeBraceDepth = 0;
                     mode = (templateDepth > 0 && braceDepth > 0) ? STATE_TEMPLATE_EXPR : (templateDepth > 0 ? STATE_TEMPLATE_LITERAL : STATE_NORMAL);
                 } else {
-                    emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, len, inJsDoc);
+                    jsDocTypeBraceDepth = emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, len, inJsDoc, jsDocTypeBraceDepth);
                     i = len;
                 }
                 continue;
@@ -432,20 +426,20 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
             // Comments
             if (c == '/' && i + 1 < len) {
                 if (lineStr.charAt(i + 1) == '*') {
-                    boolean jsDoc = i + 2 < len && lineStr.charAt(i + 2) == '*';
+                    boolean jsDoc = JsDocLineScanner.isJsDocOpener(lineStr, i);
                     int commentEnd = lineStr.indexOf("*/", i + 2);
                     if (commentEnd != -1) {
-                        emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, commentEnd + 2, jsDoc);
+                        emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, commentEnd + 2, jsDoc, 0);
                         i = commentEnd + 2;
                     } else {
-                        emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, len, jsDoc);
+                        jsDocTypeBraceDepth = emitCommentWithJsDocTags(tokens, lineStr, lineIndex, i, len, jsDoc, 0);
                         mode = STATE_BLOCK_COMMENT;
                         inJsDoc = jsDoc;
                         i = len;
                     }
                     continue;
                 } else if (lineStr.charAt(i + 1) == '/') {
-                    tokens.add(new HighlightToken(lineIndex, i, len, colorComment, false));
+                    tokens.add(new HighlightToken(lineIndex, i, len, colorComment, HighlightToken.TYPE_COMMENT, false, false, 0, null));
                     i = len;
                     continue;
                 }
@@ -856,7 +850,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         }
 
         braceStack = setBraceDepthAt(braceStack, templateDepth, braceDepth);
-        lastLineState = packFullState(mode, templateDepth, braceStack, inJsDoc);
+        lastLineState = packFullState(mode, templateDepth, braceStack, inJsDoc, jsDocTypeBraceDepth);
         return tokens;
     }
 
@@ -865,8 +859,9 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         int len = line.length();
         int mode = getMode(startState);
         int templateDepth = getTemplateDepth(startState);
-        int braceStack = (startState >>> 6) & 0xFFFFFF;
-        boolean inJsDoc = (startState & (1 << 30)) != 0;
+        boolean inJsDoc = isInJsDocState(startState);
+        int braceStack = (startState >>> 6) & (inJsDoc ? 0x1FFFF : 0xFFFFFF);
+        int jsDocTypeBraceDepth = getJsDocTypeBraceDepth(startState);
 
         if (mode == STATE_TEMPLATE_LITERAL && templateDepth == 0) {
             templateDepth = 1;
@@ -888,8 +883,12 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                 if (commentEnd != -1) {
                     i = commentEnd + 2;
                     inJsDoc = false;
+                    jsDocTypeBraceDepth = 0;
                     mode = (templateDepth > 0 && braceDepth > 0) ? STATE_TEMPLATE_EXPR : (templateDepth > 0 ? STATE_TEMPLATE_LITERAL : STATE_NORMAL);
                 } else {
+                    if (inJsDoc) {
+                        jsDocTypeBraceDepth = JsDocLineScanner.scanLine(0, line, i, len, jsDocTypeBraceDepth, jsDocColors, null);
+                    }
                     i = len;
                 }
                 continue;
@@ -967,7 +966,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
 
             if (c == '/' && i + 1 < len) {
                 if (line.charAt(i + 1) == '*') {
-                    boolean jsDoc = i + 2 < len && line.charAt(i + 2) == '*';
+                    boolean jsDoc = JsDocLineScanner.isJsDocOpener(line, i);
                     int commentEnd = -1;
                     for (int k = i + 2; k < len - 1; k++) {
                         if (line.charAt(k) == '*' && line.charAt(k + 1) == '/') {
@@ -980,6 +979,11 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
                     } else {
                         mode = STATE_BLOCK_COMMENT;
                         inJsDoc = jsDoc;
+                        if (jsDoc) {
+                            jsDocTypeBraceDepth = JsDocLineScanner.scanLine(0, line, i, len, 0, jsDocColors, null);
+                        } else {
+                            jsDocTypeBraceDepth = 0;
+                        }
                         i = len;
                     }
                     continue;
@@ -1086,7 +1090,7 @@ public class JsSyntaxHighlighter extends SyntaxHighlighter {
         }
 
         braceStack = setBraceDepthAt(braceStack, templateDepth, braceDepth);
-        return packFullState(mode, templateDepth, braceStack, inJsDoc);
+        return packFullState(mode, templateDepth, braceStack, inJsDoc, jsDocTypeBraceDepth);
     }
 
     // ---------------------------------------------------------------

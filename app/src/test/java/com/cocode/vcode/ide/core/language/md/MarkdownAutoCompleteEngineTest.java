@@ -75,7 +75,7 @@ public class MarkdownAutoCompleteEngineTest {
     @Test
     public void testMarkdownTriggerCharacters() {
         MarkdownAutoCompleteEngine engine = new MarkdownAutoCompleteEngine(null);
-        String expected = "[(#*`!|-/.\"<";
+        String expected = "[(#*`!|-/.\"<@{";
         org.junit.Assert.assertEquals("MarkdownAutoCompleteEngine trigger characters mismatch",
                 expected, engine.getTriggerCharacters());
         org.junit.Assert.assertEquals("AutoCompleteEngine.FileType.MARKDOWN trigger characters mismatch",

@@ -91,6 +91,7 @@ public final class HtmlLspServer implements LspServer {
     private final HtmlAutoCompleteEngine completeEngine;
     private final CssLspServer cssServer;
     private final JsLspServer jsServer;
+    private final TsLspServer tsServer;
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private WorkspaceIndex projectIndex;
@@ -103,6 +104,7 @@ public final class HtmlLspServer implements LspServer {
         this.completeEngine = new HtmlAutoCompleteEngine();
         this.cssServer = new CssLspServer();
         this.jsServer = new JsLspServer();
+        this.tsServer = new TsLspServer();
     }
 
     // -------------------------------------------------------------------------
@@ -114,6 +116,7 @@ public final class HtmlLspServer implements LspServer {
         this.projectIndex = index;
         if (cssServer != null) cssServer.initialize(index);
         if (jsServer != null) jsServer.initialize(index);
+        if (tsServer != null) tsServer.initialize(index);
         ready = true;
     }
 
@@ -122,6 +125,7 @@ public final class HtmlLspServer implements LspServer {
         openDocs.clear();
         if (cssServer != null) cssServer.shutdown();
         if (jsServer != null) jsServer.shutdown();
+        if (tsServer != null) tsServer.shutdown();
         ready = false;
     }
 
@@ -218,6 +222,9 @@ public final class HtmlLspServer implements LspServer {
                 if (vJs != null) {
                     CompletionRequestContext jsCtx = completeEngine.buildEmbeddedJsContext(
                             text, !reg.isModule, doc.getUri(), doc.getVersion());
+                    if (reg.isTypeScript && tsServer != null) {
+                        return tsServer.completion(vJs, pos, jsCtx);
+                    }
                     return jsServer.completion(vJs, pos, jsCtx);
                 }
             }

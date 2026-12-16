@@ -12,6 +12,8 @@ import com.cocode.vcode.ide.core.language.js.completion.JsMemberCompletionProvid
 import com.cocode.vcode.ide.core.language.js.completion.JsScopeCompletionProvider;
 import com.cocode.vcode.ide.core.language.js.completion.JsSemanticModelBuilder;
 import com.cocode.vcode.ide.core.language.js.completion.JsTypeGuardAndAstResolver;
+import com.cocode.vcode.ide.core.language.js.jsdoc.JsDocCompletionProvider;
+import com.cocode.vcode.ide.core.language.js.jsdoc.JsDocContextDetector;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -213,6 +215,11 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
 
         String langId = getLanguageId();
         boolean isTs = "typescript".equals(langId);
+        JsDocContextDetector.JsDocContext jsDocCtx = JsDocContextDetector.detect(fullText, cursorPos);
+        if (jsDocCtx.kind != JsDocContextDetector.Kind.NONE) {
+            return JsDocCompletionProvider.provide(fullText, cursorPos, jsDocCtx, analysis.getSyntaxTree(), isTs);
+        }
+
         boolean isEmbedded = requestContext != null && requestContext.isEmbeddedRegion();
         JsContextScanner.JsContext ctx;
         try (CstLease lease = isEmbedded ? null : acquireActiveCstLease(fullText, langId)) {

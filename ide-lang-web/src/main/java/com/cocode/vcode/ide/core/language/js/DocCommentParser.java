@@ -45,6 +45,9 @@ public final class DocCommentParser {
         public final String returnDoc;
         public final String returnType;
         public final Map<String, String> throwsDocs;
+        public final boolean deprecated;
+        public final String deprecatedMessage;
+        public final List<String> templateParams;
         public final String rawComment;
 
         public DocCommentInfo(String description,
@@ -63,17 +66,35 @@ public final class DocCommentParser {
                               String returnType,
                               Map<String, String> throwsDocs,
                               String rawComment) {
+            this(description, paramDocs, paramTypes, returnDoc, returnType, throwsDocs,
+                    false, "", Collections.emptyList(), rawComment);
+        }
+
+        public DocCommentInfo(String description,
+                              Map<String, String> paramDocs,
+                              Map<String, String> paramTypes,
+                              String returnDoc,
+                              String returnType,
+                              Map<String, String> throwsDocs,
+                              boolean deprecated,
+                              String deprecatedMessage,
+                              List<String> templateParams,
+                              String rawComment) {
             this.description = description != null ? description.trim() : "";
             this.paramDocs = paramDocs != null ? Collections.unmodifiableMap(paramDocs) : Collections.emptyMap();
             this.paramTypes = paramTypes != null ? Collections.unmodifiableMap(paramTypes) : Collections.emptyMap();
             this.returnDoc = returnDoc != null ? returnDoc.trim() : "";
             this.returnType = returnType != null ? returnType.trim() : "";
             this.throwsDocs = throwsDocs != null ? Collections.unmodifiableMap(throwsDocs) : Collections.emptyMap();
+            this.deprecated = deprecated;
+            this.deprecatedMessage = deprecatedMessage != null ? deprecatedMessage.trim() : "";
+            this.templateParams = templateParams != null ? Collections.unmodifiableList(templateParams) : Collections.emptyList();
             this.rawComment = rawComment != null ? rawComment : "";
         }
 
         public boolean isEmpty() {
-            return description.isEmpty() && paramDocs.isEmpty() && returnDoc.isEmpty() && returnType.isEmpty() && throwsDocs.isEmpty();
+            return description.isEmpty() && paramDocs.isEmpty() && returnDoc.isEmpty()
+                    && returnType.isEmpty() && throwsDocs.isEmpty() && !deprecated && templateParams.isEmpty();
         }
 
         /**
@@ -90,8 +111,21 @@ public final class DocCommentParser {
                 sb.append(signatureLine.trim()).append("\n");
                 sb.append("```\n\n");
             }
+            if (deprecated) {
+                sb.append("@deprecated");
+                if (!deprecatedMessage.isEmpty()) {
+                    sb.append(" — ").append(formatInlineLinks(deprecatedMessage));
+                }
+                sb.append("\n\n");
+            }
             if (!description.isEmpty()) {
-                sb.append(description).append("\n\n");
+                sb.append(formatInlineLinks(description)).append("\n\n");
+            }
+            if (!templateParams.isEmpty()) {
+                for (String tp : templateParams) {
+                    sb.append("@template `").append(tp).append("`\n");
+                }
+                sb.append("\n");
             }
             if (!paramDocs.isEmpty()) {
                 for (Map.Entry<String, String> entry : paramDocs.entrySet()) {
@@ -253,6 +287,9 @@ public final class DocCommentParser {
         Map<String, String> paramDocs = new HashMap<>();
         Map<String, String> paramTypes = new HashMap<>();
         Map<String, String> throwsDocs = new HashMap<>();
+        List<String> templateParams = new ArrayList<>();
+        boolean deprecated = false;
+        String deprecatedMessage = "";
         String returnDoc = null;
         String returnType = null;
 
@@ -315,6 +352,35 @@ public final class DocCommentParser {
                     continue;
                 }
 
+                if (trimmed.startsWith("@deprecated")) {
+                    currentTag = "deprecated";
+                    deprecated = true;
+                    String msg = trimmed.substring("@deprecated".length()).trim();
+                    if (!msg.isEmpty()) {
+                        deprecatedMessage = msg;
+                    }
+                    continue;
+                }
+
+                if (trimmed.startsWith("@template") || trimmed.startsWith("@typeParam")) {
+                    currentTag = "template";
+                    int sp = trimmed.indexOf(' ');
+                    if (sp > 0) {
+                        String rest = trimmed.substring(sp + 1).trim();
+                        for (String part : rest.split(",")) {
+                            String p = part.trim();
+                            int tpEnd = 0;
+                            while (tpEnd < p.length() && (Character.isLetterOrDigit(p.charAt(tpEnd)) || p.charAt(tpEnd) == '_')) {
+                                tpEnd++;
+                            }
+                            if (tpEnd > 0) {
+                                templateParams.add(p.substring(0, tpEnd));
+                            }
+                        }
+                    }
+                    continue;
+                }
+
                 currentTag = "other";
                 currentTagContent.append(trimmed);
             } else if (currentTag != null) {
@@ -343,8 +409,49 @@ public final class DocCommentParser {
                 returnDoc,
                 returnType,
                 throwsDocs,
+                deprecated,
+                deprecatedMessage,
+                templateParams,
                 raw
         );
+    }
+
+    private static String formatInlineLinks(String text) {
+        if (text == null || !text.contains("{@")) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        int i = 0;
+        int len = text.length();
+        while (i < len) {
+            int open = text.indexOf("{@", i);
+            if (open < 0) {
+                out.append(text, i, len);
+                break;
+            }
+            int close = text.indexOf('}', open + 2);
+            if (close < 0) {
+                out.append(text, i, len);
+                break;
+            }
+            out.append(text, i, open);
+            String inside = text.substring(open + 2, close).trim();
+            int sp = inside.indexOf(' ');
+            if (sp > 0) {
+                String tag = inside.substring(0, sp);
+                String body = inside.substring(sp + 1).trim();
+                if ("link".equals(tag) || "linkcode".equals(tag) || "linkplain".equals(tag) || "tutorial".equals(tag)) {
+                    int pipe = body.indexOf('|');
+                    String label = (pipe >= 0) ? body.substring(pipe + 1).trim() : body;
+                    out.append('`').append(label).append('`');
+                    i = close + 1;
+                    continue;
+                }
+            }
+            out.append(text, open, close + 1);
+            i = close + 1;
+        }
+        return out.toString();
     }
 
     private static void flushTag(String tag, String paramName, String content,

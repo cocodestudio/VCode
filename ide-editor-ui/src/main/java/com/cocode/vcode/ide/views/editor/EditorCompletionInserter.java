@@ -105,7 +105,8 @@ final class EditorCompletionInserter {
 
             boolean hasLeadingDelimPrefix = !insertText.isEmpty()
                     && (insertText.charAt(0) == '.' || insertText.charAt(0) == '#'
-                    || insertText.charAt(0) == '@' || insertText.charAt(0) == '<' || insertText.charAt(0) == '&');
+                    || insertText.charAt(0) == '@' || insertText.charAt(0) == '<'
+                    || insertText.charAt(0) == '&' || insertText.charAt(0) == '{');
             if (!hasLeadingDelimPrefix && !item.isSnippetChoice() && !item.isSnippet() && item.getReplaceAfterLength() <= 0
                     && (item.getAdditionalTextEdits() == null || item.getAdditionalTextEdits().isEmpty())) {
                 item.setReplaceLength(currentWordLen);
@@ -124,7 +125,8 @@ final class EditorCompletionInserter {
             if (col > 0 && !insertText.isEmpty()) {
                 char firstChar = insertText.charAt(0);
                 char prevChar = linePrefix.charAt(col - 1);
-                if ((firstChar == '.' || firstChar == '#' || firstChar == '@' || firstChar == '&' || firstChar == '<')
+                if ((firstChar == '.' || firstChar == '#' || firstChar == '@' || firstChar == '&'
+                        || firstChar == '<' || firstChar == '{')
                         && prevChar == firstChar) {
                     col--;
                 } else if (firstChar == ':' && prevChar == ':') {
@@ -388,6 +390,47 @@ final class EditorCompletionInserter {
     void handleAutoIndent(@NonNull String text, int newlineIndex) {
         syncIndentEngine();
         if (!state.getConfig().autoIndent || indentEngine == null) return;
+
+        Content fullContent = state.getContent();
+        String fullText = fullContent != null ? fullContent.getText() : text;
+        IndentationEngine.JsDocEnterAction jsDocAction =
+                indentEngine.getJsDocEnterAction(fullText, newlineIndex, state.getFileType());
+        if (jsDocAction != null) {
+            final int insertFlat = newlineIndex + 1;
+            host.postToUi(() -> {
+                host.setApplyingHighlight(true);
+                try {
+                    Content content = state.getContent();
+                    UndoStack.EditorSnapshot snapBefore = host.snapshotAt(state.getCursor(), null);
+                    ContentPosition insertPos = content.positionAt(insertFlat);
+                    if (jsDocAction.deleteAfterCursor > 0) {
+                        int delEndFlat = Math.min(content.totalLength(), insertFlat + jsDocAction.deleteAfterCursor);
+                        ContentPosition delEndPos = content.positionAt(delEndFlat);
+                        String deleted = safeSubstring(content, insertFlat, delEndFlat);
+                        String injection = jsDocAction.insertBeforeCursor + jsDocAction.insertAfterCursor;
+                        content.replace(insertPos.line, insertPos.column,
+                                delEndPos.line, delEndPos.column, injection, EditOrigin.AUTO_CLOSE);
+                        ContentPosition newCursor = content.positionAt(insertFlat + jsDocAction.insertBeforeCursor.length());
+                        host.setCursor(newCursor);
+                        state.getUndoStack().recordReplace(insertPos.line, insertPos.column,
+                                delEndPos.line, delEndPos.column, deleted, injection,
+                                snapBefore, host.snapshotAt(newCursor, null));
+                        host.setSelectionFlat(content.flatOffset(newCursor));
+                    } else {
+                        String injection = jsDocAction.insertBeforeCursor + jsDocAction.insertAfterCursor;
+                        content.insert(insertPos.line, insertPos.column, injection, EditOrigin.AUTO_CLOSE);
+                        ContentPosition newCursor = content.positionAt(insertFlat + jsDocAction.insertBeforeCursor.length());
+                        host.setCursor(newCursor);
+                        state.getUndoStack().recordInsert(insertPos.line, insertPos.column, injection,
+                                snapBefore, host.snapshotAt(newCursor, null));
+                        host.setSelectionFlat(content.flatOffset(newCursor));
+                    }
+                } finally {
+                    host.setApplyingHighlight(false);
+                }
+            });
+            return;
+        }
 
         String innerIndent = indentEngine.getIndentForNewLine(text, newlineIndex, state.getFileType());
         if (innerIndent == null) innerIndent = "";

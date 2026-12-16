@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.lsp.servers;
 
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
 import com.cocode.vcode.ide.core.language.js.JsCstSupport;
 import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
@@ -207,10 +208,19 @@ public final class TsLspServer implements LspServer {
     @Override
     public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos) {
         if (doc == null) return Collections.emptyList();
-        return completionInternal(doc, pos, null);
+        return completionInternal(doc, pos, null, null);
+    }
+
+    public List<CompletionItem> completion(TextSnapshot doc, LspPosition pos, @Nullable CompletionRequestContext reqCtx) {
+        if (doc == null) return Collections.emptyList();
+        return completionInternal(doc, pos, null, reqCtx);
     }
 
     private List<CompletionItem> completionInternal(TextSnapshot doc, LspPosition pos, CancellationToken token) {
+        return completionInternal(doc, pos, token, null);
+    }
+
+    private List<CompletionItem> completionInternal(TextSnapshot doc, LspPosition pos, CancellationToken token, @Nullable CompletionRequestContext overrideCtx) {
         String text = doc.getText();
         if (token != null && token.isCancelled()) return Collections.emptyList();
 
@@ -218,11 +228,13 @@ public final class TsLspServer implements LspServer {
         if (offset < 0) offset = text.length();
 
         autoCompleteEngine.setCurrentFile(new File(doc.getUri()));
-        CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
-                .normalizedUri(doc.getUri())
-                .docVersion(doc.getVersion())
-                .currentFile(new File(doc.getUri()))
-                .build();
+        CompletionRequestContext reqCtx = overrideCtx != null
+                ? overrideCtx
+                : new CompletionRequestContext.Builder()
+                        .normalizedUri(doc.getUri())
+                        .docVersion(doc.getVersion())
+                        .currentFile(new File(doc.getUri()))
+                        .build();
         List<CompletionItem> rawItems = autoCompleteEngine.getSuggestions(text, offset, reqCtx);
         if (rawItems == null || rawItems.isEmpty()) return Collections.emptyList();
 

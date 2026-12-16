@@ -62,7 +62,8 @@ public final class CompletionTriggerController {
                 int col = Math.min(cursorCol, lineLen);
                 char lastChar = col > 0 ? content.charAt(cursorLine, col - 1) : '\0';
                 char prevChar = col >= 2 ? content.charAt(cursorLine, col - 2) : '\0';
-                boolean isTrigger = isTriggerSequence(lastChar, prevChar);
+                boolean isTrigger = isTriggerSequence(lastChar, prevChar)
+                        || (lastChar == '{' && isInsideJsDocAtLineCol(content, cursorLine, col));
                 if (isTrigger && lastChar == '$' && editor.isAutoCompletePopupShowing()) {
                     boolean isTemplate = prevChar == '`' || (col < lineLen && content.charAt(cursorLine, col) == '{');
                     if (!isTemplate) isTrigger = false;
@@ -240,7 +241,9 @@ public final class CompletionTriggerController {
         boolean isUnifiedTrigger = lastChar == '.' || lastChar == ':' || lastChar == '<'
                 || lastChar == '"' || lastChar == '\'' || lastChar == '/' || lastChar == '@' || lastChar == '$'
                 || (lastChar == '(' && ("markdown".equals(langId) || "css".equals(langId) || "html".equals(langId)));
-        boolean isTemplateTrigger = lastChar == '{' && cursorCol >= 2 && content.charAt(cursorLine, cursorCol - 2) == '$';
+        boolean isTemplateTrigger = lastChar == '{'
+                && ((cursorCol >= 2 && content.charAt(cursorLine, cursorCol - 2) == '$')
+                || isInsideJsDocAtLineCol(content, cursorLine, cursorCol));
         boolean isTriggerChar = (triggerChars != null && triggerChars.indexOf(lastChar) >= 0)
                 || isUnifiedTrigger || isTemplateTrigger;
         boolean isIdentifier = isPrefixContinuationChar(lastChar, langId);
@@ -275,13 +278,14 @@ public final class CompletionTriggerController {
                 dismissPopupOnUi(requestVersion);
                 return;
             }
-            final boolean isDotAccess = isJsOrTs && isDotMemberAccess(text, flatCursor);
-            if (isJsOrTs && !isDotAccess && isInsideFunctionDefinition(text, flatCursor)) {
+            final boolean isInsideJsDoc = isJsOrTs && isInsideJsDocComment(text, flatCursor);
+            final boolean isDotAccess = isJsOrTs && !isInsideJsDoc && isDotMemberAccess(text, flatCursor);
+            if (isJsOrTs && !isInsideJsDoc && !isDotAccess && isInsideFunctionDefinition(text, flatCursor)) {
                 dismissPopupOnUi(requestVersion);
                 return;
             }
-            // Bypass argument-kind filtering on dot-member accesses so prototype methods marked SNIPPET survive.
-            final boolean isInsideCallArgs = isJsOrTs && !isDotAccess && isInsideCallArguments(text, flatCursor);
+            // Bypass argument-kind filtering on dot-member accesses and JSDoc blocks so SNIPPET/KEYWORD items survive.
+            final boolean isInsideCallArgs = isJsOrTs && !isInsideJsDoc && !isDotAccess && isInsideCallArguments(text, flatCursor);
 
             LanguageServiceFacade.getInstance().requestCompletion(doc.getUri(), pos, token, new Callback<List<CompletionItem>>() {
                 @Override
@@ -474,7 +478,50 @@ public final class CompletionTriggerController {
     }
 
     public static boolean isTriggerSequence(char lastChar, char prevChar) {
-        return isTriggerChar(lastChar) || (lastChar == '{' && prevChar == '$') || lastChar == '$';
+        return isTriggerChar(lastChar)
+                || (lastChar == '{' && prevChar == '$')
+                || (lastChar == '*' && prevChar == '*')
+                || lastChar == '$';
+    }
+
+    private static boolean isInsideJsDocAtLineCol(@NonNull Content content, int cursorLine, int cursorCol) {
+        int startLine = Math.max(0, cursorLine - 64);
+        int openLine = -1;
+        int openCol = -1;
+        for (int line = cursorLine; line >= startLine; line--) {
+            String lineStr = content.getLine(line).toLineString();
+            int limit = (line == cursorLine) ? Math.min(cursorCol, lineStr.length()) : lineStr.length();
+            int closeIdx = lineStr.lastIndexOf("*/", limit - 1);
+            int openIdx = lineStr.lastIndexOf("/**", limit - 1);
+            if (openIdx >= 0 && openIdx > closeIdx) {
+                if (openIdx + 3 >= lineStr.length()
+                        || (lineStr.charAt(openIdx + 3) != '*' && lineStr.charAt(openIdx + 3) != '/')) {
+                    openLine = line;
+                    openCol = openIdx;
+                }
+                break;
+            }
+            if (closeIdx >= 0) {
+                return false;
+            }
+        }
+        return openLine >= 0 && openCol >= 0;
+    }
+
+    static boolean isInsideJsDocComment(@NonNull String text, int cursor) {
+        if (cursor <= 0 || cursor > text.length()) return false;
+        int scanFrom = Math.max(0, cursor - 4096);
+        int open = text.lastIndexOf("/**", cursor - 1);
+        if (open < scanFrom) return false;
+        if (open + 3 < text.length()) {
+            char fourth = text.charAt(open + 3);
+            if (fourth == '/') return false;
+            if (fourth == '*' && !(open + 4 < text.length() && text.charAt(open + 4) == '/')) {
+                return false;
+            }
+        }
+        int close = text.indexOf("*/", open + 3);
+        return close < 0 || close >= cursor;
     }
 
     public static boolean isPrefixContinuationChar(char c, @Nullable String languageId) {

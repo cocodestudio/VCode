@@ -35,17 +35,23 @@ public final class HtmlEmbeddedProjector {
         public final int endOffset;
         public final String tag;
         public final boolean isModule;
+        public final boolean isTypeScript;
 
         public EmbeddedRegion(int type, int startOffset, int endOffset, String tag) {
-            this(type, startOffset, endOffset, tag, false);
+            this(type, startOffset, endOffset, tag, false, false);
         }
 
         public EmbeddedRegion(int type, int startOffset, int endOffset, String tag, boolean isModule) {
+            this(type, startOffset, endOffset, tag, isModule, false);
+        }
+
+        public EmbeddedRegion(int type, int startOffset, int endOffset, String tag, boolean isModule, boolean isTypeScript) {
             this.type = type;
             this.startOffset = startOffset;
             this.endOffset = endOffset;
             this.tag = tag;
             this.isModule = isModule;
+            this.isTypeScript = isTypeScript;
         }
 
         public boolean contains(int offset) {
@@ -84,13 +90,14 @@ public final class HtmlEmbeddedProjector {
                     if (!hasAttribute(openTag, "src") && isValidScriptType(openTag)) {
                         String scriptType = getAttributeValue(openTag, "type");
                         boolean isJson = isJsonScriptType(scriptType);
-                        boolean isModule = !isJson && scriptType != null && "module".equalsIgnoreCase(scriptType.trim());
+                        boolean isTs = !isJson && isTsScriptOpenTag(openTag);
+                        boolean isModule = !isJson && (isTs || (scriptType != null && "module".equalsIgnoreCase(scriptType.trim())));
                         int contentStart = openTagEnd + 1;
                         int closeTag = indexOfIgnoreCase(html, "</script", contentStart);
                         int contentEnd = (closeTag != -1) ? closeTag : len;
                         regions.add(new EmbeddedRegion(
                                 isJson ? EmbeddedRegion.TYPE_JSON : EmbeddedRegion.TYPE_JS,
-                                contentStart, contentEnd, "script", isModule));
+                                contentStart, contentEnd, "script", isModule, isTs));
                         if (closeTag != -1) {
                             int closeTagEnd = html.indexOf('>', closeTag + 8);
                             p = (closeTagEnd != -1) ? closeTagEnd + 1 : len;
@@ -248,6 +255,7 @@ public final class HtmlEmbeddedProjector {
     }
 
     private static boolean isValidScriptType(String openTag) {
+        if (isTsScriptOpenTag(openTag)) return true;
         String type = getAttributeValue(openTag, "type");
         if (type == null) return true;
         type = type.trim().toLowerCase();
@@ -259,6 +267,24 @@ public final class HtmlEmbeddedProjector {
                 || type.equals("javascript")
                 || type.equals("module")
                 || isJsonScriptType(type);
+    }
+
+    private static boolean isTsScriptOpenTag(String openTag) {
+        String lang = getAttributeValue(openTag, "lang");
+        if (lang != null) {
+            String l = lang.trim().toLowerCase();
+            if ("ts".equals(l) || "tsx".equals(l) || "typescript".equals(l)) {
+                return true;
+            }
+        }
+        String type = getAttributeValue(openTag, "type");
+        if (type != null) {
+            String t = type.trim().toLowerCase();
+            if ("text/typescript".equals(t) || "application/typescript".equals(t)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isJsonScriptType(@Nullable String rawType) {

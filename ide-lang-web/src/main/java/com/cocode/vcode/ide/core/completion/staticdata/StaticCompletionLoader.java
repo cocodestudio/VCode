@@ -42,6 +42,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_DATA_ASSET = "data/html.json";
     public static final String CSS_DATA_ASSET = "data/css.json";
     public static final String JS_DATA_ASSET = "data/javascript.json";
+    public static final String JSDOC_DATA_ASSET = "data/jsdoc.json";
 
     // Backward-compatible asset path constants for test injection
     public static final String JS_KEYWORDS_ASSET = "completions/js_keywords.json";
@@ -64,6 +65,7 @@ public final class StaticCompletionLoader {
     private static volatile HtmlSpecification htmlSpecificationCache;
     private static volatile CssSpecification cssSpecificationCache;
     private static volatile JsSpecification jsSpecificationCache;
+    private static volatile JsDocSpec jsDocSpecificationCache;
 
     // --- Cached raw static state ---
     private static volatile StaticCompletionItem[] jsKeywordsCache;
@@ -127,6 +129,20 @@ public final class StaticCompletionLoader {
             loadJsData();
         }
         return jsSpecificationCache;
+    }
+
+    public static JsDocSpec getJsDocSpecification() {
+        JsDocSpec cached = jsDocSpecificationCache;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (lock) {
+            if (jsDocSpecificationCache == null) {
+                String json = StaticAssetReader.readAsset(JSDOC_DATA_ASSET);
+                jsDocSpecificationCache = JsDocSpec.fromJson(json);
+            }
+            return jsDocSpecificationCache;
+        }
     }
 
     // --- Public Getters (100% Backward Compatible) ----------------------------
@@ -693,6 +709,7 @@ public final class StaticCompletionLoader {
         getJsonSnippetCompletionItems();
         getJsonSnippetIndex();
         getJsonSchemaKeysMap();
+        getJsDocSpecification();
 
         com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine.loadBuiltinTypeTable();
 
@@ -711,6 +728,7 @@ public final class StaticCompletionLoader {
         htmlSpecificationCache = null;
         cssSpecificationCache = null;
         jsSpecificationCache = null;
+        jsDocSpecificationCache = null;
 
         jsKeywordsCache = null;
         htmlTagsCache = null;

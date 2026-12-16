@@ -345,7 +345,7 @@ public class BracketMatcher {
         boolean isClosingTag = false;
 
         while (i < to) {
-            if (outer == 5 || outer == 6) { // STATE_STYLE_CONTENT / STATE_SCRIPT_CONTENT
+            if (outer == 5 || outer == 6 || outer == 20) { // STATE_STYLE_CONTENT / STATE_SCRIPT_CONTENT / STATE_SCRIPT_TS_CONTENT
                 boolean isStyle = (outer == 5);
                 String needle = isStyle ? "</style" : "</script";
                 int closeIdx = findHtmlEmbeddedCloseTag(text, i, to, needle, isStyle, inner);
@@ -391,14 +391,15 @@ public class BracketMatcher {
                 continue;
             }
 
-            boolean inDouble = (outer == 3 || outer == 9 || outer == 11 || outer == 13 || outer == 17);
-            boolean inSingle = (outer == 4 || outer == 10 || outer == 12 || outer == 14 || outer == 18);
+            boolean inDouble = (outer == 3 || outer == 9 || outer == 11 || outer == 13 || outer == 17 || outer == 22);
+            boolean inSingle = (outer == 4 || outer == 10 || outer == 12 || outer == 14 || outer == 18 || outer == 23);
             if (inDouble || inSingle) {
                 char quote = inDouble ? '"' : '\'';
                 mask[i - from] = true;
                 if (text.charAt(i) == quote) {
                     if (outer == 9 || outer == 10) outer = 7;
                     else if (outer == 11 || outer == 12) outer = 8;
+                    else if (outer == 22 || outer == 23) outer = 21;
                     else outer = 2;
                 }
                 i++;

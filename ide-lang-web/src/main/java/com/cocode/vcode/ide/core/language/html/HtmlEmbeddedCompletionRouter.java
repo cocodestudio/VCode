@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsSymbolIndexExtractor;
+import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
@@ -36,6 +37,7 @@ public final class HtmlEmbeddedCompletionRouter {
 
     private final CssAutoCompleteEngine cssEngine;
     private final JsAutoCompleteEngine jsEngine;
+    private TsAutoCompleteEngine tsEngine;
     private File currentFile;
 
     private final List<CompletionItem> cachedHtmlClassItems = new ArrayList<>();
@@ -58,6 +60,9 @@ public final class HtmlEmbeddedCompletionRouter {
         this.lastHtmlJsHash = 0;
         cssEngine.setCurrentFile(file);
         jsEngine.setCurrentFile(file);
+        if (tsEngine != null) {
+            tsEngine.setCurrentFile(file);
+        }
         cssEngine.setScopedHtmlSelectors(null, null);
         cssEngine.setScopedCustomProperties(null);
         jsEngine.setScopedHtmlSymbols(null);
@@ -108,10 +113,21 @@ public final class HtmlEmbeddedCompletionRouter {
             }
             if (vJs != null) {
                 CompletionRequestContext reqCtx = buildEmbeddedJsContext(fullText, !activeRegion.isModule, null, 0);
+                if (activeRegion.isTypeScript) {
+                    return getOrCreateTsEngine().getSuggestions(vJs, cursorPos, reqCtx);
+                }
                 return jsEngine.getSuggestions(vJs, cursorPos, reqCtx);
             }
         }
         return null;
+    }
+
+    private TsAutoCompleteEngine getOrCreateTsEngine() {
+        if (tsEngine == null) {
+            tsEngine = new TsAutoCompleteEngine();
+            tsEngine.setCurrentFile(currentFile);
+        }
+        return tsEngine;
     }
 
     @Nullable
