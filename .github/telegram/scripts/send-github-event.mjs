@@ -1,6 +1,69 @@
 import fs from 'node:fs';
 import { escapeHtml, sendTelegramMessage } from './telegram-api.mjs';
 
+function truncateLines(text, maxLen = 1400) {
+  const clean = String(text ?? '').trim();
+  if (!clean || clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastNewline = sliced.lastIndexOf('\n');
+  const cut = lastNewline > maxLen * 0.5 ? sliced.slice(0, lastNewline) : sliced;
+  return `${cut.trimEnd()}\n…`;
+}
+
+function formatInlineMarkdown(text) {
+  // Split out inline `code` first so asterisks/brackets inside code aren't formatted.
+  const parts = String(text ?? '').split(/(`[^`]+`)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+        return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
+      }
+      let html = escapeHtml(part);
+      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+      html = html.replace(/__([^_]+)__/g, '<b>$1</b>');
+      html = html.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<i>$2</i>');
+      return html;
+    })
+    .join('');
+}
+
+function markdownToTelegramHtml(markdown) {
+  const lines = String(markdown ?? '').split(/\r?\n/);
+  const out = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      out.push('');
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      out.push(`<b>${formatInlineMarkdown(headingMatch[1])}</b>`);
+      continue;
+    }
+
+    const quoteMatch = trimmed.match(/^>\s*(.+)$/);
+    if (quoteMatch) {
+      out.push(`<blockquote>${formatInlineMarkdown(quoteMatch[1])}</blockquote>`);
+      continue;
+    }
+
+    const bulletMatch = rawLine.match(/^(\s*)[-*]\s+(.+)$/);
+    if (bulletMatch) {
+      const indent = bulletMatch[1].length >= 2 ? '  ' : '';
+      out.push(`${indent}• ${formatInlineMarkdown(bulletMatch[2])}`);
+      continue;
+    }
+
+    out.push(formatInlineMarkdown(trimmed));
+  }
+
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function truncate(text, maxLen = 900) {
   const clean = String(text ?? '').trim();
   if (!clean) return '';
@@ -14,7 +77,7 @@ function formatRelease(event) {
   const tag = escapeHtml(rel.tag_name || rel.name || 'New Release');
   const title = escapeHtml(rel.name || rel.tag_name);
   const author = escapeHtml(rel.author?.login || 'maintainer');
-  const body = escapeHtml(truncate(rel.body, 900));
+  const body = markdownToTelegramHtml(truncateLines(rel.body, 1400));
   const assets = Array.isArray(rel.assets) ? rel.assets : [];
   const apkAsset = assets.find((a) => a.name?.endsWith('.apk'));
 
@@ -24,7 +87,7 @@ function formatRelease(event) {
   ];
 
   if (body) {
-    lines.push('', `<b>What’s Changed:</b>\n${body}`);
+    lines.push('', body);
   }
 
   const buttons = [[{ text: '📋 View Release Notes', url: rel.html_url }]];
@@ -131,9 +194,11 @@ async function fetchReleaseByTag(repo, tag, githubToken) {
 async function main() {
   const releaseTag = process.env.RELEASE_TAG?.trim();
   const repo = process.env.GITHUB_REPOSITORY || 'cocodestudio/VCode';
+  let eventLabel = '';
   let formatted;
 
   if (releaseTag) {
+    eventLabel = `release (${releaseTag})`;
     const release = await fetchReleaseByTag(repo, releaseTag, process.env.GITHUB_TOKEN);
     formatted = formatRelease({
       release,
@@ -146,6 +211,7 @@ async function main() {
       throw new Error('Missing GITHUB_EVENT_NAME or GITHUB_EVENT_PATH');
     }
 
+    eventLabel = eventName;
     const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
     if (eventName === 'release') {
       formatted = formatRelease(event);
@@ -178,7 +244,7 @@ async function main() {
       parseMode: 'HTML',
       replyMarkup: formatted.replyMarkup,
     });
-    console.log(`Sent ${eventName} notification to ${target}.`);
+    console.log(`Sent ${eventLabel} notification to ${target}.`);
   }
 }
 
