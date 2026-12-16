@@ -34,7 +34,6 @@ import com.cocode.vcode.ide.utils.LocalWebServer;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.DiagnosticBar;
-import com.cocode.vcode.ide.views.FindReplaceBar;
 import com.cocode.vcode.ide.views.QuickSymbolBar;
 import com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor;
 
@@ -141,10 +140,12 @@ final class EditorViewerCoordinator {
                 () -> {
                     binding.btnRun.setImageResource(R.drawable.ic_play);
                     binding.ivViewPreview.setVisibility(View.GONE);
+                    chromeViews.syncFindReplacePreviewStacking();
                 },
                 () -> {
                     binding.btnRun.setImageResource(R.drawable.ic_stop);
                     binding.ivViewPreview.setVisibility(View.VISIBLE);
+                    chromeViews.syncFindReplacePreviewStacking();
                 });
     }
 
@@ -323,7 +324,15 @@ final class EditorViewerCoordinator {
         } else {
             binding.ivTogglePreview.setVisibility(View.GONE);
         }
-        chromeViews.hideFindReplaceBarIfVisible();
+        chromeViews.syncFindReplacePreviewStacking();
+        if (activeViewer instanceof CodeFileViewer) {
+            FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+            if (findView != null && findView.isActive()) {
+                findView.setEditor(getActiveCodeEditor());
+            }
+        } else {
+            chromeViews.closeFindReplaceIfActive();
+        }
         dialogRouter.updateIndexingCardMargin();
         updateDiagnosticBarVisibility();
     }
@@ -361,13 +370,36 @@ final class EditorViewerCoordinator {
     }
 
     void showFindReplaceBar() {
-        FindReplaceBar bar = chromeViews.getOrInflateFindReplaceBar();
-        if (bar.getVisibility() == View.VISIBLE) {
-            bar.slideUp();
+        openFindReplace(false, true);
+    }
+
+    void openFindReplace(boolean replaceMode, boolean toggleIfExpanded) {
+        CodeEditText codeEditText = getActiveCodeEditor();
+        if (codeEditText == null) return;
+        FloatingFindReplaceView findView = chromeViews.getOrCreateFindReplaceView();
+        findView.setOnBeforeExpand(() -> {
+            dismissEditorPopups();
+            return kotlin.Unit.INSTANCE;
+        });
+        findView.setEditor(codeEditText);
+        if (toggleIfExpanded && findView.isExpanded() && !replaceMode) {
+            findView.close();
+            return;
+        }
+        String selectedText = null;
+        int selStart = codeEditText.getSelectionStart();
+        int selEnd = codeEditText.getSelectionEnd();
+        if (selStart >= 0 && selEnd > selStart && codeEditText.getText() != null) {
+            CharSequence slice = codeEditText.getText().subSequence(selStart, selEnd);
+            String candidate = slice.toString();
+            if (!candidate.contains("\n") && candidate.length() <= 120) {
+                selectedText = candidate;
+            }
+        }
+        if (replaceMode) {
+            findView.openReplace(selectedText);
         } else {
-            CodeEditText codeEditText = getActiveCodeEditor();
-            if (codeEditText != null) bar.setEditor(codeEditText);
-            bar.slideDown();
+            findView.openFind(selectedText);
         }
     }
 

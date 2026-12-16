@@ -159,8 +159,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                     binding.drawerLayout.closeDrawer(GravityCompat.START);
                     return;
                 }
-                if (chromeViews.isFindReplaceBarVisible()) {
-                    chromeViews.hideFindReplaceBarIfVisible();
+                if (chromeViews.isFindReplaceExpanded()) {
+                    FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+                    if (findView != null) findView.collapse();
                     return;
                 }
                 CodeEditText codeEditText = viewerCoordinator.getActiveCodeEditor();
@@ -198,7 +199,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             @Override public void switchToTab(int index) { viewerCoordinator.switchToTab(index); }
             @Override public void handleTabClose(int index) { viewerCoordinator.handleTabClose(index); }
             @Override public void handleRunAction() { viewerCoordinator.handleRunAction(); }
-            @Override public void showFindReplaceBar() { viewerCoordinator.showFindReplaceBar(); }
+            @Override public void showFindBar() { viewerCoordinator.openFindReplace(false, false); }
+            @Override public void showReplaceBar() { viewerCoordinator.openFindReplace(true, false); }
             @Override public void toggleReadOnly() { viewerCoordinator.toggleReadOnly(); }
         });
     }
@@ -430,6 +432,8 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
                 binding.ivTogglePreview.setVisibility(View.GONE);
                 LocalWebServer server = viewerCoordinator.getLocalWebServer();
                 binding.ivViewPreview.setVisibility(server != null && server.isRunning() ? View.VISIBLE : View.GONE);
+                chromeViews.closeFindReplaceIfActive();
+                chromeViews.syncFindReplacePreviewStacking();
                 viewerCoordinator.updateToolbarVisibility();
             }
         });

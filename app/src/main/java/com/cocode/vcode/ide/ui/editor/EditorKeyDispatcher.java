@@ -25,7 +25,6 @@ import com.cocode.vcode.ide.ui.sheets.editor.KeyboardShortcutsBottomSheet;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.TagExtractor;
 import com.cocode.vcode.ide.views.CodeEditText;
-import com.cocode.vcode.ide.views.FindReplaceBar;
 
 import java.util.List;
 
@@ -42,7 +41,8 @@ final class EditorKeyDispatcher {
         void switchToTab(int index);
         void handleTabClose(int index);
         void handleRunAction();
-        void showFindReplaceBar();
+        void showFindBar();
+        void showReplaceBar();
         void toggleReadOnly();
     }
 
@@ -75,8 +75,18 @@ final class EditorKeyDispatcher {
                     binding.drawerLayout.closeDrawer(GravityCompat.START);
                     return true;
                 }
-                if (chromeViews.isFindReplaceBarVisible()) {
-                    chromeViews.hideFindReplaceBarIfVisible();
+                if (chromeViews.isFindReplaceExpanded()) {
+                    FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+                    if (findView != null) findView.collapse();
+                    return true;
+                }
+            }
+
+            if (event.getKeyCode() == KeyEvent.KEYCODE_F3 && chromeViews.isFindReplaceActive()) {
+                FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+                if (findView != null) {
+                    if (event.isShiftPressed()) findView.navigatePrev();
+                    else findView.navigateNext();
                     return true;
                 }
             }
@@ -88,9 +98,9 @@ final class EditorKeyDispatcher {
                 }
             }
 
-            FindReplaceBar findBar = chromeViews.getFindReplaceBarIfInflated();
-            boolean findBarFocused = findBar != null && findBar.getVisibility() == View.VISIBLE
-                    && findBar.hasFocus();
+            FloatingFindReplaceView findView = chromeViews.getFindReplaceViewIfCreated();
+            boolean findBarFocused = findView != null && findView.isExpanded()
+                    && findView.getFloatingCardView().hasFocus();
             CodeEditText focusedEditor = null;
             if (!findBarFocused && activeViewer instanceof CodeFileViewer) {
                 CodeEditText candidate = ((CodeFileViewer) activeViewer).getCodeEditor();
@@ -191,15 +201,11 @@ final class EditorKeyDispatcher {
                 return true;
             }
             case FIND:
-                callbacks.showFindReplaceBar();
+                callbacks.showFindBar();
                 return true;
-            case REPLACE: {
-                CodeEditText codeEditText = callbacks.getActiveCodeEditor();
-                FindReplaceBar findBar = chromeViews.getOrInflateFindReplaceBar();
-                if (codeEditText != null) findBar.setEditor(codeEditText);
-                findBar.focusReplace();
+            case REPLACE:
+                callbacks.showReplaceBar();
                 return true;
-            }
             case GO_TO_LINE:
                 dialogRouter.showGoToLineDialog();
                 return true;

@@ -3,6 +3,8 @@ package com.cocode.vcode.ide.ui.editor;
 import android.content.Context;
 import android.view.View;
 
+import android.view.ViewGroup;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -10,7 +12,6 @@ import com.cocode.vcode.ide.databinding.ActivityEditorBinding;
 import com.cocode.vcode.ide.databinding.ViewIndexingProgressCardBinding;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.views.DiagnosticBar;
-import com.cocode.vcode.ide.views.FindReplaceBar;
 import com.cocode.vcode.ide.views.QuickSymbolBar;
 
 import java.util.List;
@@ -24,7 +25,7 @@ final class EditorChromeViews {
     private final Context context;
     private final ActivityEditorBinding binding;
 
-    @Nullable private FindReplaceBar findReplaceBar;
+    @Nullable private FloatingFindReplaceView findReplaceView;
     @Nullable private DiagnosticBar diagnosticBar;
     @Nullable private QuickSymbolBar quickSymbolBar;
     @Nullable private ViewIndexingProgressCardBinding indexingCardBinding;
@@ -63,28 +64,43 @@ final class EditorChromeViews {
     }
 
     @Nullable
-    FindReplaceBar getFindReplaceBarIfInflated() {
-        return findReplaceBar;
+    FloatingFindReplaceView getFindReplaceViewIfCreated() {
+        return findReplaceView;
     }
 
     @NonNull
-    FindReplaceBar getOrInflateFindReplaceBar() {
-        if (findReplaceBar == null) {
-            View inflated = binding.stubFindReplaceBar.inflate();
-            findReplaceBar = (FindReplaceBar) inflated;
-            findReplaceBar.setVisibility(View.GONE);
+    FloatingFindReplaceView getOrCreateFindReplaceView() {
+        if (findReplaceView == null) {
+            findReplaceView = new FloatingFindReplaceView(context);
+            binding.editorOverlayContainer.addView(
+                    findReplaceView,
+                    new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+            syncFindReplacePreviewStacking();
         }
-        return findReplaceBar;
+        return findReplaceView;
     }
 
-    boolean isFindReplaceBarVisible() {
-        return findReplaceBar != null && findReplaceBar.getVisibility() == View.VISIBLE;
+    boolean isFindReplaceExpanded() {
+        return findReplaceView != null && findReplaceView.isExpanded();
     }
 
-    void hideFindReplaceBarIfVisible() {
-        if (findReplaceBar != null && findReplaceBar.getVisibility() == View.VISIBLE) {
-            findReplaceBar.slideUp();
+    boolean isFindReplaceActive() {
+        return findReplaceView != null && findReplaceView.isActive();
+    }
+
+    void closeFindReplaceIfActive() {
+        if (findReplaceView != null && findReplaceView.isActive()) {
+            findReplaceView.close();
         }
+    }
+
+    void syncFindReplacePreviewStacking() {
+        if (findReplaceView == null) return;
+        boolean toggleVisible = binding.ivTogglePreview.getVisibility() == View.VISIBLE;
+        boolean viewVisible = binding.ivViewPreview.getVisibility() == View.VISIBLE;
+        findReplaceView.updatePreviewFabStacking(toggleVisible, viewVisible);
     }
 
     @Nullable

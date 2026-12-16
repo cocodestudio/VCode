@@ -118,16 +118,10 @@
                 android:background="@color/vcode_bg_surface"
                 android:scrollbars="none" />
 
-            <ViewStub
-                android:id="@+id/stub_find_replace_bar"
-                android:inflatedId="@+id/find_replace_bar"
-                android:layout="@layout/view_find_replace_stub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
         </com.google.android.material.appbar.AppBarLayout>
 
         <FrameLayout
+            android:id="@+id/editor_overlay_container"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"

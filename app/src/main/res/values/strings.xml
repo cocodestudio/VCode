@@ -628,6 +628,13 @@
     <string name="vcode_code_is_already_formatted">Code is already formatted</string>
     <string name="vcode_formatted_successfully">Formatted</string>
     <string name="vcode_find_in_files">Find in Files</string>
+    <string name="vcode_find_collapse">Collapse find and replace</string>
+    <string name="vcode_find_expand">Expand find and replace</string>
+    <string name="vcode_find_prev">Previous match</string>
+    <string name="vcode_find_next">Next match</string>
+    <string name="vcode_find_toggle_replace">Toggle replace</string>
+    <string name="vcode_find_match_count">%1$d / %2$d</string>
+    <string name="vcode_find_no_matches">0 / 0</string>
     <string name="vcode_formatting">Formatting...</string>
     <string name="vcode_cannot_format_a_media_asset">Can\'t format media files.</string>
     <string name="vcode_cannot_format_minified">Can\'t format minified files.</string>
