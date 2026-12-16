@@ -65,7 +65,7 @@ public final class JsonDocumentSymbolProvider implements DocumentSymbolProvider 
                         });
 
                         if (!flatNodes.isEmpty()) {
-                            return buildHierarchy(flatNodes);
+                            return buildHierarchy(flatNodes, snapshot);
                         }
                     }
                 } catch (Throwable ignored) {
@@ -80,7 +80,7 @@ public final class JsonDocumentSymbolProvider implements DocumentSymbolProvider 
     }
 
     @NonNull
-    private static List<DocumentSymbol> buildHierarchy(List<JsonOutlineNode> flatNodes) {
+    private static List<DocumentSymbol> buildHierarchy(List<JsonOutlineNode> flatNodes, TextSnapshot snapshot) {
         List<JsonOutlineNode> rootNodes = new ArrayList<>();
         List<JsonOutlineNode> stack = new ArrayList<>();
 
@@ -99,7 +99,7 @@ public final class JsonDocumentSymbolProvider implements DocumentSymbolProvider 
 
         List<DocumentSymbol> results = new ArrayList<>(rootNodes.size());
         for (JsonOutlineNode root : rootNodes) {
-            results.add(root.toDocumentSymbol());
+            results.add(root.toDocumentSymbol(snapshot));
         }
         return results;
     }
@@ -175,13 +175,14 @@ public final class JsonDocumentSymbolProvider implements DocumentSymbolProvider 
             this.endCol = endCol;
         }
 
-        DocumentSymbol toDocumentSymbol() {
+        DocumentSymbol toDocumentSymbol(TextSnapshot snapshot) {
             LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
+            LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
             List<DocumentSymbol> childSymbols = new ArrayList<>(children.size());
             for (JsonOutlineNode child : children) {
-                childSymbols.add(child.toDocumentSymbol());
+                childSymbols.add(child.toDocumentSymbol(snapshot));
             }
-            return new DocumentSymbol(name, null, kind, null, range, range, childSymbols);
+            return new DocumentSymbol(name, null, kind, null, range, selectionRange, childSymbols);
         }
     }
 }

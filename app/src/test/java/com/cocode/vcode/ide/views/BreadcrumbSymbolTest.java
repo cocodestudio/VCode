@@ -13,6 +13,7 @@ import com.cocode.vcode.ide.core.language.html.HtmlSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.model.FileType;
 
 import org.junit.Test;
@@ -21,14 +22,25 @@ public class BreadcrumbSymbolTest {
 
     @Test
     public void testBreadcrumbSymbolBasics() {
-        BreadcrumbView.BreadcrumbSymbol s1 = new BreadcrumbView.BreadcrumbSymbol("class App", 4, 10, 50);
-        BreadcrumbView.BreadcrumbSymbol s2 = new BreadcrumbView.BreadcrumbSymbol("class App", 4, 10, 50);
+        BreadcrumbView.BreadcrumbSymbol s1 = new BreadcrumbView.BreadcrumbSymbol("class App", 5, 10, 50);
+        BreadcrumbView.BreadcrumbSymbol s2 = new BreadcrumbView.BreadcrumbSymbol("class App", 5, 10, 50);
         assertEquals(s1, s2);
         assertEquals(s1.hashCode(), s2.hashCode());
         assertEquals("class App", s1.getName());
-        assertEquals(4, s1.getKind());
+        assertEquals(5, s1.getKind());
         assertEquals(10, s1.getStartOffset());
         assertEquals(50, s1.getEndOffset());
+        assertEquals(10, s1.getSelectionStartOffset());
+        assertEquals(50, s1.getSelectionEndOffset());
+        assertEquals(0, s1.getDepth());
+
+        BreadcrumbView.BreadcrumbSymbol detailed = new BreadcrumbView.BreadcrumbSymbol(
+                "render()", 6, 100, 200, 109, 115, "void", 2);
+        assertEquals(109, detailed.getSelectionStartOffset());
+        assertEquals(115, detailed.getSelectionEndOffset());
+        assertEquals("void", detailed.getDetail());
+        assertEquals(2, detailed.getDepth());
+        assertEquals(SymbolKind.METHOD, detailed.getSymbolKind());
     }
 
     @Test

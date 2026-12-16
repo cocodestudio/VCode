@@ -59,7 +59,8 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
                                         if (name == null || name.isEmpty()) name = "Rule";
                                         SymbolKind kind = SymbolKind.fromValue(kindVal);
                                         LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
-                                        nativeSymbols.add(new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>()));
+                                        LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
+                                        nativeSymbols.add(new DocumentSymbol(name, null, kind, null, range, selectionRange, new ArrayList<>()));
                                     }
                                 });
                         if (!nativeSymbols.isEmpty()) {
@@ -116,7 +117,8 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
                 String selector = (name != null && !name.isEmpty()) ? name : "rule";
                 List<DocumentSymbol> children = collectDeclarations(tree, nodeId, snapshot, token);
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(selector, null, SymbolKind.CLASS, null, range, range, children));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(selector, null, SymbolKind.CLASS, null, range, selectionRange, children));
                 break;
             }
             case CssSyntaxTree.N_AT_RULE: {
@@ -128,7 +130,8 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
                     child = tree.nodeSibling[child];
                 }
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(atRuleName, null, SymbolKind.NAMESPACE, null, range, range, children));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(atRuleName, null, SymbolKind.NAMESPACE, null, range, selectionRange, children));
                 break;
             }
             case CssSyntaxTree.N_DECLARATION:
@@ -136,7 +139,8 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
                 if (name != null && !name.isEmpty()) {
                     String value = tree.nodeValue[nodeId];
                     LspRange range = createRange(snapshot, start, end);
-                    output.add(new DocumentSymbol(name, value, SymbolKind.PROPERTY, null, range, range, Collections.emptyList()));
+                    LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
+                    output.add(new DocumentSymbol(name, value, SymbolKind.PROPERTY, null, range, selectionRange, Collections.emptyList()));
                 }
                 break;
             }
@@ -172,13 +176,15 @@ public final class CssDocumentSymbolProvider implements DocumentSymbolProvider {
                 }
                 if (propName != null && !propName.isEmpty()) {
                     LspRange range = createRange(snapshot, start, end);
-                    declarations.add(new DocumentSymbol(propName, propValue, SymbolKind.PROPERTY, null, range, range, Collections.emptyList()));
+                    LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, propName);
+                    declarations.add(new DocumentSymbol(propName, propValue, SymbolKind.PROPERTY, null, range, selectionRange, Collections.emptyList()));
                 }
             } else if (type == CssSyntaxTree.N_PROPERTY) {
                 if (name != null && !name.isEmpty()) {
                     String value = tree.nodeValue[child];
                     LspRange range = createRange(snapshot, start, end);
-                    declarations.add(new DocumentSymbol(name, value, SymbolKind.PROPERTY, null, range, range, Collections.emptyList()));
+                    LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
+                    declarations.add(new DocumentSymbol(name, value, SymbolKind.PROPERTY, null, range, selectionRange, Collections.emptyList()));
                 }
             } else if (type == CssSyntaxTree.N_RULE || type == CssSyntaxTree.N_AT_RULE) {
                 // Nested CSS rules (e.g. nested syntax)

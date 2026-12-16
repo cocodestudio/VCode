@@ -51,7 +51,7 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
                         final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
                         TreeSitterNativePort.Global.get().extractSymbols(
                                 lease.nativeTreePtr(), (descriptors, names) -> {
-                                    reconstructHierarchicalSymbols(descriptors, names, nativeSymbols);
+                                    reconstructHierarchicalSymbols(descriptors, names, snapshot, nativeSymbols);
                                 });
                         if (!nativeSymbols.isEmpty()) {
                             return nativeSymbols;
@@ -111,34 +111,39 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
                 String className = (name != null && !name.isEmpty()) ? name : "AnonymousClass";
                 List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(className, null, SymbolKind.CLASS, null, range, range, children));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(className, null, SymbolKind.CLASS, null, range, selectionRange, children));
                 break;
             }
             case JsSyntaxTree.N_FUNC_DECL: {
                 String funcName = (name != null && !name.isEmpty()) ? name : "anonymous";
                 List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(funcName, null, SymbolKind.FUNCTION, null, range, range, children));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(funcName, null, SymbolKind.FUNCTION, null, range, selectionRange, children));
                 break;
             }
             case JsSyntaxTree.N_INTERFACE: {
                 String ifaceName = (name != null && !name.isEmpty()) ? name : "AnonymousInterface";
                 List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(ifaceName, null, SymbolKind.INTERFACE, null, range, range, children));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(ifaceName, null, SymbolKind.INTERFACE, null, range, selectionRange, children));
                 break;
             }
             case JsSyntaxTree.N_ENUM: {
                 String enumName = (name != null && !name.isEmpty()) ? name : "AnonymousEnum";
                 List<DocumentSymbol> children = collectChildren(tree, nodeId, snapshot, token);
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(enumName, null, SymbolKind.ENUM, null, range, range, children));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(enumName, null, SymbolKind.ENUM, null, range, selectionRange, children));
                 break;
             }
             case JsSyntaxTree.N_TYPE_ALIAS: {
                 String typeName = (name != null && !name.isEmpty()) ? name : "Type";
                 LspRange range = createRange(snapshot, start, end);
-                output.add(new DocumentSymbol(typeName, null, SymbolKind.STRUCT, null, range, range, Collections.emptyList()));
+                LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                output.add(new DocumentSymbol(typeName, null, SymbolKind.STRUCT, null, range, selectionRange, Collections.emptyList()));
                 break;
             }
             case JsSyntaxTree.N_VAR_DECL: {
@@ -146,7 +151,8 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
                     boolean isConst = (tree.nodeExtra[nodeId] == JsSyntaxTree.FLAG_CONST);
                     SymbolKind kind = isConst ? SymbolKind.CONSTANT : SymbolKind.VARIABLE;
                     LspRange range = createRange(snapshot, start, end);
-                    output.add(new DocumentSymbol(name, null, kind, null, range, range, Collections.emptyList()));
+                    LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                    output.add(new DocumentSymbol(name, null, kind, null, range, selectionRange, Collections.emptyList()));
                 }
                 break;
             }
@@ -184,21 +190,24 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
                     String methodName = (name != null && !name.isEmpty()) ? name : "method";
                     List<DocumentSymbol> nested = collectChildren(tree, child, snapshot, token);
                     LspRange range = createRange(snapshot, start, end);
-                    children.add(new DocumentSymbol(methodName, null, SymbolKind.METHOD, null, range, range, nested));
+                    LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                    children.add(new DocumentSymbol(methodName, null, SymbolKind.METHOD, null, range, selectionRange, nested));
                     break;
                 }
                 case JsSyntaxTree.N_GETTER:
                 case JsSyntaxTree.N_SETTER: {
                     String propName = (name != null && !name.isEmpty()) ? name : "property";
                     LspRange range = createRange(snapshot, start, end);
-                    children.add(new DocumentSymbol(propName, null, SymbolKind.PROPERTY, null, range, range, Collections.emptyList()));
+                    LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                    children.add(new DocumentSymbol(propName, null, SymbolKind.PROPERTY, null, range, selectionRange, Collections.emptyList()));
                     break;
                 }
                 case JsSyntaxTree.N_PROPERTY:
                 case JsSyntaxTree.N_VAR_DECL: {
                     if (name != null && !name.isEmpty()) {
                         LspRange range = createRange(snapshot, start, end);
-                        children.add(new DocumentSymbol(name, null, SymbolKind.FIELD, null, range, range, Collections.emptyList()));
+                        LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+                        children.add(new DocumentSymbol(name, null, SymbolKind.FIELD, null, range, selectionRange, Collections.emptyList()));
                     }
                     break;
                 }
@@ -231,20 +240,31 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
         return snapshot.toRange(safeStart, safeEnd);
     }
 
-    private static void reconstructHierarchicalSymbols(int[] descriptors, String[] names, List<DocumentSymbol> rootOutput) {
+    private static void reconstructHierarchicalSymbols(int[] descriptors,
+                                                     String[] names,
+                                                     TextSnapshot snapshot,
+                                                     List<DocumentSymbol> rootOutput) {
         if (descriptors == null || names == null) return;
         int count = Math.min(descriptors.length / 8, names.length);
         if (count == 0) return;
 
         class SymbolFrame {
-            final DocumentSymbol symbol;
+            final String name;
+            final SymbolKind kind;
+            final LspRange range;
+            final LspRange selectionRange;
             final int startLine;
             final int startCol;
             final int endLine;
             final int endCol;
+            final List<SymbolFrame> children = new ArrayList<>();
 
-            SymbolFrame(DocumentSymbol symbol, int startLine, int startCol, int endLine, int endCol) {
-                this.symbol = symbol;
+            SymbolFrame(String name, SymbolKind kind, LspRange range, LspRange selectionRange,
+                        int startLine, int startCol, int endLine, int endCol) {
+                this.name = name;
+                this.kind = kind;
+                this.range = range;
+                this.selectionRange = selectionRange;
                 this.startLine = startLine;
                 this.startCol = startCol;
                 this.endLine = endLine;
@@ -256,8 +276,17 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
                 if (eLine > endLine || (eLine == endLine && eCol > endCol)) return false;
                 return true;
             }
+
+            DocumentSymbol toDocumentSymbol() {
+                List<DocumentSymbol> childSymbols = new ArrayList<>(children.size());
+                for (SymbolFrame c : children) {
+                    childSymbols.add(c.toDocumentSymbol());
+                }
+                return new DocumentSymbol(name, null, kind, null, range, selectionRange, childSymbols);
+            }
         }
 
+        List<SymbolFrame> rootFrames = new ArrayList<>();
         List<SymbolFrame> stack = new ArrayList<>();
 
         for (int i = 0; i < count; i++) {
@@ -274,19 +303,24 @@ public final class JsDocumentSymbolProvider implements DocumentSymbolProvider {
 
             SymbolKind kind = SymbolKind.fromValue(kindValue);
             LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
-            DocumentSymbol docSymbol = new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>());
+            LspRange selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, name);
+            SymbolFrame frame = new SymbolFrame(name, kind, range, selectionRange, startLine, startCol, endLine, endCol);
 
             while (!stack.isEmpty() && !stack.get(stack.size() - 1).contains(startLine, startCol, endLine, endCol)) {
                 stack.remove(stack.size() - 1);
             }
 
             if (stack.isEmpty()) {
-                rootOutput.add(docSymbol);
+                rootFrames.add(frame);
             } else {
-                stack.get(stack.size() - 1).symbol.children.add(docSymbol);
+                stack.get(stack.size() - 1).children.add(frame);
             }
 
-            stack.add(new SymbolFrame(docSymbol, startLine, startCol, endLine, endCol));
+            stack.add(frame);
+        }
+
+        for (SymbolFrame root : rootFrames) {
+            rootOutput.add(root.toDocumentSymbol());
         }
     }
 }

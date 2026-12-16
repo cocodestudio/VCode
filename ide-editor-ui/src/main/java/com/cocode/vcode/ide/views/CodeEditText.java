@@ -699,6 +699,28 @@ public class CodeEditText extends View implements CodeEditorTarget, ModalKeyTarg
     public boolean isDocumentationPopupShowing() { return popupCoordinator.isDocumentationPopupShowing(); }
     @Override public boolean isAnyFloatingPopupShowing() { return popupCoordinator.isAnyFloatingPopupShowing(); }
     public void dismissAllFloatingPopups() { popupCoordinator.dismissAllFloatingPopups(); }
+
+    /**
+     * Idempotently dismisses all floating editor overlays (autocomplete, signature hint,
+     * hover/documentation, and LSP navigation toolbar) and cancels pending trigger timers
+     * without mutating text or cursor state.
+     */
+    public void dismissAllPopups() {
+        removeCallbacks(cursorIdleRunnable);
+        if (inputController != null) {
+            inputController.cancelAutoComplete();
+        }
+        if (lspBridge != null) {
+            lspBridge.cancelPendingCompletion();
+        }
+        if (popupCoordinator != null) {
+            popupCoordinator.dismissAutoCompletePopup();
+            popupCoordinator.dismissAllFloatingPopups();
+            if (popupCoordinator.getLspNavigationToolbar() != null) {
+                popupCoordinator.getLspNavigationToolbar().hide();
+            }
+        }
+    }
     public DocumentationPopup getDocumentationPopup() { return documentationPopup; }
     public boolean isAutoCompleteVisible() { return popupCoordinator.isAutoCompleteVisible(); }
     @Override public boolean isAutoCompletePopupShowing() { return isAutoCompleteVisible(); }

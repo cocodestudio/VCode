@@ -9,9 +9,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.LspEditorBridge;
 import com.cocode.vcode.ide.core.lsp.OffsetIndexCache;
 import com.cocode.vcode.ide.core.lsp.model.DocumentSymbol;
@@ -44,6 +47,9 @@ import java.util.Objects;
  */
 public class CodeFileViewer implements IFileViewer {
 
+    private static final long BREADCRUMB_CACHE_HIT_DEBOUNCE_MS = 40L;
+    private static final long BREADCRUMB_PARSE_DEBOUNCE_MS = 160L;
+
     private final Handler jsonValidationHandler = new Handler(Looper.getMainLooper());
     private final Handler breadcrumbHandler = new Handler(Looper.getMainLooper());
     private final LspEditorBridge lspBridge = new LspEditorBridge();
@@ -57,6 +63,12 @@ public class CodeFileViewer implements IFileViewer {
     private EditorViewModel viewModel;
     private IEditorCallback editorCallback;
     private boolean isPositionRestoring = false;
+
+    private String cachedSymbolUri;
+    private long cachedSymbolDocVersion = -1L;
+    private OffsetIndexCache cachedOffsetIndexCache;
+    private List<DocumentSymbol> cachedRootSymbols = Collections.emptyList();
+    private CancellationToken activeSymbolToken;
 
     public boolean isPositionRestoring() {
         return isPositionRestoring;
@@ -103,6 +115,7 @@ public class CodeFileViewer implements IFileViewer {
                     }
                     validateCodeIfRequired();
                 }
+                onCursorMovedDebounced();
             });
             codeEditText.addTextLoadListener(isLoading -> {
                 if (viewModel != null) {
@@ -188,6 +201,9 @@ public class CodeFileViewer implements IFileViewer {
 
         if (file == null) return;
         boolean isDifferentFile = (this.currentFile != file);
+        if (isDifferentFile) {
+            invalidateSymbolCache();
+        }
         this.currentFile = file;
         this.viewModel = viewModel;
 
@@ -388,18 +404,31 @@ public class CodeFileViewer implements IFileViewer {
         flushContentToViewModel();
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
-        if (editorLayout != null && editorLayout.getSelectionToolbar() != null) {
-            editorLayout.getSelectionToolbar().hideImmediate();
+        cancelActiveSymbolRequest();
+        dismissAllPopups();
+    }
+
+    @Override
+    public void dismissAllPopups() {
+        if (editorLayout != null) {
+            if (editorLayout.getSelectionToolbar() != null) {
+                editorLayout.getSelectionToolbar().hideImmediate();
+            }
+            if (editorLayout.getLspNavigationToolbar() != null) {
+                editorLayout.getLspNavigationToolbar().hide();
+            }
         }
-        if (editorLayout != null && editorLayout.getLspNavigationToolbar() != null) {
-            editorLayout.getLspNavigationToolbar().hide();
+        if (codeEditText != null) {
+            codeEditText.dismissAllPopups();
         }
+        lspBridge.cancelPendingCompletion();
     }
 
     @Override
     public void destroy() {
         jsonValidationHandler.removeCallbacksAndMessages(null);
         breadcrumbHandler.removeCallbacksAndMessages(null);
+        invalidateSymbolCache();
         if (editorLayout != null && editorLayout.getSelectionToolbar() != null) {
             editorLayout.getSelectionToolbar().hideImmediate();
         }
@@ -530,12 +559,77 @@ public class CodeFileViewer implements IFileViewer {
         onCursorMovedDebounced();
     }
 
+    @NonNull
+    public List<DocumentSymbol> getCachedDocumentSymbols() {
+        return cachedRootSymbols;
+    }
+
+    @Nullable
+    public OffsetIndexCache getCachedOffsetIndexCache() {
+        return cachedOffsetIndexCache;
+    }
+
+    private long getCurrentContentVersion() {
+        if (codeEditText == null || codeEditText.getContent() == null) {
+            return -1L;
+        }
+        return codeEditText.getContent().getVersion();
+    }
+
+    @VisibleForTesting
+    public boolean isSymbolCacheHit(@NonNull String uri, long contentVersion) {
+        return contentVersion >= 0L
+                && Objects.equals(cachedSymbolUri, uri)
+                && cachedSymbolDocVersion == contentVersion
+                && cachedOffsetIndexCache != null;
+    }
+
+    @VisibleForTesting
+    public void seedSymbolCacheForTest(
+            @NonNull String uri,
+            long contentVersion,
+            @NonNull OffsetIndexCache cache,
+            @NonNull List<DocumentSymbol> symbols) {
+        this.cachedSymbolUri = uri;
+        this.cachedSymbolDocVersion = contentVersion;
+        this.cachedOffsetIndexCache = cache;
+        this.cachedRootSymbols = Collections.unmodifiableList(new ArrayList<>(symbols));
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public CancellationToken getActiveSymbolTokenForTest() {
+        return activeSymbolToken;
+    }
+
+    @VisibleForTesting
+    public void invalidateSymbolCache() {
+        cancelActiveSymbolRequest();
+        cachedSymbolUri = null;
+        cachedSymbolDocVersion = -1L;
+        cachedOffsetIndexCache = null;
+        cachedRootSymbols = Collections.emptyList();
+    }
+
+    private void cancelActiveSymbolRequest() {
+        if (activeSymbolToken != null) {
+            activeSymbolToken.cancel();
+            activeSymbolToken = null;
+        }
+    }
+
     private void onCursorMovedDebounced() {
         if (currentFile == null || codeEditText == null) return;
         if (codeEditText.isSettingText() || isPositionRestoring) return;
 
+        File file = currentFile.getFile();
+        long delayMs = BREADCRUMB_PARSE_DEBOUNCE_MS;
+        if (file != null && isSymbolCacheHit(file.getAbsolutePath(), getCurrentContentVersion())) {
+            delayMs = BREADCRUMB_CACHE_HIT_DEBOUNCE_MS;
+        }
+
         breadcrumbHandler.removeCallbacks(breadcrumbRunnable);
-        breadcrumbHandler.postDelayed(breadcrumbRunnable, 120L);
+        breadcrumbHandler.postDelayed(breadcrumbRunnable, delayMs);
     }
 
     private void resolveBreadcrumbSymbols() {
@@ -546,26 +640,58 @@ public class CodeFileViewer implements IFileViewer {
         if (file == null) return;
 
         final int cursorOffset = Math.max(0, codeEditText.getSelectionStart());
+        final int textLength = Math.max(0, codeEditText.length());
         final String uri = file.getAbsolutePath();
+        final long contentVersion = getCurrentContentVersion();
 
-        LanguageServiceFacade.getInstance().requestDocumentSymbols(uri, new Callback<List<DocumentSymbol>>() {
+        if (isSymbolCacheHit(uri, contentVersion)) {
+            List<BreadcrumbView.BreadcrumbSymbol> symbolChain = buildBreadcrumbChain(
+                    cachedRootSymbols, cachedOffsetIndexCache, cursorOffset, textLength);
+            if (editorCallback != null) {
+                editorCallback.reportBreadcrumbSymbols(file, symbolChain);
+            }
+            return;
+        }
+
+        cancelActiveSymbolRequest();
+        final CancellationToken requestToken = new CancellationToken();
+        activeSymbolToken = requestToken;
+
+        LanguageServiceFacade.getInstance().requestDocumentSymbols(uri, requestToken, new Callback<List<DocumentSymbol>>() {
             @Override
             public void onResult(List<DocumentSymbol> symbols) {
-                if (currentFile == null || !FileUtils.isSameFile(currentFile.getFile(), file)) {
+                if (requestToken.isCancelled()) {
                     return;
                 }
-                if (symbols == null || symbols.isEmpty() || codeEditText == null) {
-                    if (editorCallback != null) {
-                        editorCallback.reportBreadcrumbSymbols(file, Collections.emptyList());
-                    }
+                if (activeSymbolToken == requestToken) {
+                    activeSymbolToken = null;
+                }
+                if (currentFile == null || !FileUtils.isSameFile(currentFile.getFile(), file) || codeEditText == null) {
                     return;
                 }
+
+                List<DocumentSymbol> safeSymbols = (symbols != null && !symbols.isEmpty())
+                        ? Collections.unmodifiableList(new ArrayList<>(symbols))
+                        : Collections.emptyList();
+
+                int liveCursor = Math.max(0, codeEditText.getSelectionStart());
+                int liveLength = Math.max(0, codeEditText.length());
 
                 TextSnapshot snapshot = DocumentStore.getInstance().getSnapshot(uri);
                 OffsetIndexCache cache = (snapshot != null)
                         ? snapshot.getOffsetIndexCache()
                         : new OffsetIndexCache(codeEditText.getText());
-                List<BreadcrumbView.BreadcrumbSymbol> symbolChain = buildBreadcrumbChain(symbols, cache, cursorOffset);
+
+                boolean snapshotMatchesBuffer = snapshot != null && snapshot.getText().length() == liveLength;
+                if (snapshotMatchesBuffer && contentVersion >= 0L && getCurrentContentVersion() == contentVersion) {
+                    cachedSymbolUri = uri;
+                    cachedSymbolDocVersion = contentVersion;
+                    cachedOffsetIndexCache = cache;
+                    cachedRootSymbols = safeSymbols;
+                }
+
+                List<BreadcrumbView.BreadcrumbSymbol> symbolChain = buildBreadcrumbChain(
+                        safeSymbols, cache, liveCursor, liveLength);
                 if (editorCallback != null) {
                     editorCallback.reportBreadcrumbSymbols(file, symbolChain);
                 }
@@ -573,6 +699,12 @@ public class CodeFileViewer implements IFileViewer {
 
             @Override
             public void onError(String errorMessage) {
+                if (requestToken.isCancelled()) {
+                    return;
+                }
+                if (activeSymbolToken == requestToken) {
+                    activeSymbolToken = null;
+                }
                 if (editorCallback != null && currentFile != null && FileUtils.isSameFile(currentFile.getFile(), file)) {
                     editorCallback.reportBreadcrumbSymbols(file, Collections.emptyList());
                 }
@@ -580,34 +712,87 @@ public class CodeFileViewer implements IFileViewer {
         });
     }
 
-    private List<BreadcrumbView.BreadcrumbSymbol> buildBreadcrumbChain(List<DocumentSymbol> symbols, OffsetIndexCache cache, int cursorOffset) {
+    @VisibleForTesting
+    @NonNull
+    public static List<BreadcrumbView.BreadcrumbSymbol> buildBreadcrumbChain(
+            List<DocumentSymbol> symbols,
+            OffsetIndexCache cache,
+            int cursorOffset,
+            int textLength) {
         if (symbols == null || symbols.isEmpty() || cache == null) {
             return Collections.emptyList();
         }
         List<BreadcrumbView.BreadcrumbSymbol> chain = new ArrayList<>();
-        findEnclosingSymbolChain(symbols, cache, cursorOffset, chain);
+        findEnclosingSymbolChain(symbols, cache, cursorOffset, textLength, 0, chain);
         return chain;
     }
 
-    private void findEnclosingSymbolChain(List<DocumentSymbol> symbols, OffsetIndexCache cache, int cursorOffset, List<BreadcrumbView.BreadcrumbSymbol> chain) {
+    private static void findEnclosingSymbolChain(
+            List<DocumentSymbol> symbols,
+            OffsetIndexCache cache,
+            int cursorOffset,
+            int textLength,
+            int depth,
+            List<BreadcrumbView.BreadcrumbSymbol> chain) {
         if (symbols == null || symbols.isEmpty()) return;
+
+        DocumentSymbol best = null;
+        int bestStart = 0;
+        int bestEnd = 0;
+        int bestSpan = Integer.MAX_VALUE;
+        boolean bestStrict = false;
+
         for (DocumentSymbol sym : symbols) {
             if (sym == null || sym.range == null) continue;
-            int startOffset = Math.max(0, cache.toOffset(sym.range.start));
-            int endOffset = Math.max(startOffset, cache.toOffset(sym.range.end));
-            if (startOffset <= cursorOffset && cursorOffset <= endOffset) {
-                String displayName = formatSymbolName(sym);
-                int kindVal = (sym.kind != null) ? sym.kind.getValue() : 13;
-                chain.add(new BreadcrumbView.BreadcrumbSymbol(displayName, kindVal, startOffset, endOffset));
-                if (sym.children != null && !sym.children.isEmpty()) {
-                    findEnclosingSymbolChain(sym.children, cache, cursorOffset, chain);
-                }
-                break;
+            int startOffset = clampOffset(cache.toOffset(sym.range.start), 0, textLength);
+            int endOffset = clampOffset(cache.toOffset(sym.range.end), startOffset, textLength);
+            if (startOffset > cursorOffset || cursorOffset > endOffset) {
+                continue;
             }
+
+            boolean strict = cursorOffset < endOffset;
+            int span = endOffset - startOffset;
+            boolean better = (best == null)
+                    || (strict && !bestStrict)
+                    || (strict == bestStrict && span < bestSpan);
+            if (better) {
+                best = sym;
+                bestStart = startOffset;
+                bestEnd = endOffset;
+                bestSpan = span;
+                bestStrict = strict;
+            }
+        }
+
+        if (best == null) {
+            return;
+        }
+
+        int selStart = bestStart;
+        int selEnd = bestEnd;
+        if (best.selectionRange != null) {
+            selStart = clampOffset(cache.toOffset(best.selectionRange.start), 0, textLength);
+            selEnd = clampOffset(cache.toOffset(best.selectionRange.end), selStart, textLength);
+        }
+
+        String displayName = formatSymbolName(best);
+        int kindVal = (best.kind != null) ? best.kind.getValue() : SymbolKind.VARIABLE.getValue();
+        String detail = (best.detail != null && !best.detail.isEmpty()) ? best.detail : null;
+        chain.add(new BreadcrumbView.BreadcrumbSymbol(
+                displayName, kindVal, bestStart, bestEnd, selStart, selEnd, detail, depth));
+
+        if (best.children != null && !best.children.isEmpty()) {
+            findEnclosingSymbolChain(best.children, cache, cursorOffset, textLength, depth + 1, chain);
         }
     }
 
-    private String formatSymbolName(DocumentSymbol sym) {
+    private static int clampOffset(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static String formatSymbolName(DocumentSymbol sym) {
         if (sym == null) return "";
         String name = sym.name != null ? sym.name.trim() : "";
         if (name.isEmpty()) return "";

@@ -44,7 +44,7 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
                     if (lease != null && !lease.isClosed() && lease.nativeTreePtr() != 0L) {
                         final List<DocumentSymbol> nativeSymbols = new ArrayList<>();
                         TreeSitterNativePort.Global.get().extractSymbols(lease.nativeTreePtr(), (descriptors, names) -> {
-                            reconstructMarkdownSymbols(descriptors, names, nativeSymbols);
+                            reconstructMarkdownSymbols(descriptors, names, snapshot, nativeSymbols);
                         });
 
                         // Reuse cached embedded sub-trees from fenced code blocks
@@ -66,13 +66,14 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
                                     if (sName == null || sName.isEmpty()) sName = "embedded";
                                     SymbolKind kind = SymbolKind.fromValue(sKind);
                                     LspRange r = new LspRange(new LspPosition(sRow, sCol), new LspPosition(eRow, eCol));
+                                    LspRange selRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, r, sName);
                                     DocumentSymbol childSymbol = new DocumentSymbol(
                                             sName + " [" + inj.getLanguageId() + "]",
                                             "[" + inj.getLanguageId() + "]",
                                             kind,
                                             null,
                                             r,
-                                            r,
+                                            selRange,
                                             new ArrayList<>()
                                     );
                                     DocumentSymbol targetParent = findDeepestContainingSymbol(nativeSymbols, sRow, sCol, eRow, eCol);
@@ -110,7 +111,13 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
                     LspPosition startPos = new LspPosition(i, 0);
                     LspPosition endPos = new LspPosition(i, line.length());
                     LspRange range = new LspRange(startPos, endPos);
-                    symbols.add(new DocumentSymbol(title, "H" + hashCount, SymbolKind.STRING, null, range, range, new ArrayList<>()));
+                    int titleStart = title.isEmpty() ? hashCount + 1 : line.indexOf(title, hashCount + 1);
+                    if (titleStart < 0) titleStart = hashCount + 1;
+                    LspRange selectionRange = new LspRange(
+                            new LspPosition(i, titleStart),
+                            new LspPosition(i, titleStart + title.length())
+                    );
+                    symbols.add(new DocumentSymbol(title, "H" + hashCount, SymbolKind.STRING, null, range, selectionRange, new ArrayList<>()));
                 }
             }
 
@@ -120,7 +127,10 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
         }
     }
 
-    private static void reconstructMarkdownSymbols(int[] descriptors, String[] names, List<DocumentSymbol> output) {
+    private static void reconstructMarkdownSymbols(int[] descriptors,
+                                                   String[] names,
+                                                   TextSnapshot snapshot,
+                                                   List<DocumentSymbol> output) {
         if (descriptors == null || names == null) return;
         int count = Math.min(descriptors.length / 8, names.length);
 
@@ -138,7 +148,8 @@ public final class MarkdownDocumentSymbolProvider implements DocumentSymbolProvi
 
             SymbolKind kind = SymbolKind.fromValue(kindVal);
             LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
-            output.add(new DocumentSymbol(name, null, kind, null, range, range, new ArrayList<>()));
+            LspRange selectionRange = DocumentSymbolSelectionHelper.findSubstringSelectionRange(snapshot, range, name);
+            output.add(new DocumentSymbol(name, null, kind, null, range, selectionRange, new ArrayList<>()));
         }
     }
 

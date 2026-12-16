@@ -30,4 +30,5 @@
     <string name="vcode_signature_prev_overload">Previous signature</string>
     <string name="vcode_signature_next_overload">Next signature</string>
     <string name="vcode_snippet_choice">Choice</string>
+    <string name="vcode_breadcrumb_default_project">Project</string>
 </resources>

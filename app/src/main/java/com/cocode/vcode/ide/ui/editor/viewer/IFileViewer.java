@@ -66,4 +66,10 @@ public interface IFileViewer {
     default EditorFile getCurrentFile() {
         return null;
     }
+
+    /**
+     * Dismisses any floating overlays, toolbars, or popups owned by this viewer.
+     */
+    default void dismissAllPopups() {
+    }
 }

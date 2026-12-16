@@ -862,4 +862,14 @@
     <string name="vcode_package_options">Package options</string>
     <string name="vcode_action_edit">Edit</string>
     <string name="vcode_unknown_error">Unknown error</string>
+
+    <!--    Breadcrumb Dropdown-->
+    <string name="vcode_breadcrumb_filter_hint">Filter…</string>
+    <string name="vcode_breadcrumb_tab_files">Files</string>
+    <string name="vcode_breadcrumb_tab_outline">Outline</string>
+    <string name="vcode_breadcrumb_empty_folder">Folder is empty</string>
+    <string name="vcode_breadcrumb_empty_symbols">No symbols found</string>
+    <string name="vcode_breadcrumb_no_matches">No matching items</string>
+    <string name="vcode_breadcrumb_up_folder">Parent folder</string>
+    <string name="vcode_breadcrumb_toggle_filter">Filter</string>
 </resources>

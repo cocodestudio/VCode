@@ -269,6 +269,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         });
 
         binding.btnMenu.setOnClickListener(v -> {
+            viewerCoordinator.dismissBreadcrumbDropdown();
             viewerCoordinator.saveCurrentEditorState();
             UiUtils.hideKeyboard(this);
             CodeEditText codeEditText = viewerCoordinator.getActiveCodeEditor();
@@ -576,6 +577,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     protected void onPause() {
         super.onPause();
         hasPausedOnce = true;
+        if (viewerCoordinator != null) viewerCoordinator.dismissBreadcrumbDropdown();
     }
 
     @Override
@@ -597,6 +599,7 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
     @Override
     protected void onDestroy() {
+        if (viewerCoordinator != null) viewerCoordinator.dismissBreadcrumbDropdown();
         if (dialogRouter != null) dialogRouter.dispose();
         if (projectDirectory != null) IdeEventBus.getInstance().publish(new ProjectEvent.ProjectClosedEvent(projectDirectory));
         super.onDestroy();

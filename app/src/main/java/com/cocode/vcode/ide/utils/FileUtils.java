@@ -425,6 +425,10 @@ public class FileUtils {
             ".git", ".nomedia", ".vcode"
     ));
 
+    public static boolean isHiddenTreeEntry(@Nullable String name) {
+        return name == null || HIDDEN_TREE_DIRS.contains(name);
+    }
+
     private static final Set<String> HEAVY_PRUNED_DIRS = new HashSet<>(Arrays.asList(
             "node_modules", "build", "dist", ".gradle", "__pycache__", ".next", ".nuxt", "target", "vendor"
     ));

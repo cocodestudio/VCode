@@ -116,7 +116,7 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
                         if (!rootNodes.isEmpty()) {
                             List<DocumentSymbol> nativeSymbols = new ArrayList<>();
                             for (HtmlOutlineNode root : rootNodes) {
-                                nativeSymbols.add(root.toDocumentSymbol());
+                                nativeSymbols.add(root.toDocumentSymbol(snapshot));
                             }
                             return nativeSymbols;
                         }
@@ -181,7 +181,8 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
             }
 
             LspRange range = createRange(snapshot, start, end);
-            output.add(new DocumentSymbol(tagName, detail, SymbolKind.FIELD, null, range, range, children));
+            LspRange selectionRange = DocumentSymbolSelectionHelper.findTagSelectionRange(snapshot, range, tagName);
+            output.add(new DocumentSymbol(tagName, detail, SymbolKind.FIELD, null, range, selectionRange, children));
         }
     }
 
@@ -266,13 +267,27 @@ public final class HtmlDocumentSymbolProvider implements DocumentSymbolProvider 
             return true;
         }
 
-        DocumentSymbol toDocumentSymbol() {
+        DocumentSymbol toDocumentSymbol(TextSnapshot snapshot) {
             List<DocumentSymbol> childSymbols = new ArrayList<>();
             for (HtmlOutlineNode c : children) {
-                childSymbols.add(c.toDocumentSymbol());
+                childSymbols.add(c.toDocumentSymbol(snapshot));
             }
             LspRange range = new LspRange(new LspPosition(startLine, startCol), new LspPosition(endLine, endCol));
-            return new DocumentSymbol(name, detail, kind, null, range, range, childSymbols);
+            LspRange selectionRange;
+            if (name.startsWith("<") && name.endsWith(">")) {
+                selectionRange = DocumentSymbolSelectionHelper.findTagSelectionRange(snapshot, range, name);
+            } else {
+                String raw = name;
+                if (raw.startsWith("function ")) {
+                    raw = raw.substring("function ".length());
+                }
+                int bracketIdx = raw.lastIndexOf(" [");
+                if (bracketIdx > 0) {
+                    raw = raw.substring(0, bracketIdx);
+                }
+                selectionRange = DocumentSymbolSelectionHelper.findIdentifierSelectionRange(snapshot, range, raw);
+            }
+            return new DocumentSymbol(name, detail, kind, null, range, selectionRange, childSymbols);
         }
     }
 }

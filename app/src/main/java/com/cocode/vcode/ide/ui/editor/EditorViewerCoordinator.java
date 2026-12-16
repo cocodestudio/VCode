@@ -1,6 +1,8 @@
 package com.cocode.vcode.ide.ui.editor;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -38,7 +40,10 @@ import com.cocode.vcode.ide.views.editor.WorkspaceResourceExecutor;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Coordinates the active file viewer, toolbar/diagnostic/breadcrumb chrome,
@@ -58,6 +63,9 @@ final class EditorViewerCoordinator {
     private boolean isReadOnly = false;
     private WeakReference<CodeEditText> diagnosticEditorRef;
     private final Runnable diagnosticQuickFixListener = this::updateCursorQuickFixCount;
+    private BreadcrumbDropdownPopup breadcrumbDropdown;
+    private List<BreadcrumbView.BreadcrumbSymbol> latestBreadcrumbSymbols = Collections.emptyList();
+    private boolean breadcrumbListenersWired = false;
 
     EditorViewerCoordinator(@NonNull EditorActivity activity,
                             @NonNull ActivityEditorBinding binding,
@@ -79,6 +87,7 @@ final class EditorViewerCoordinator {
     boolean isReadOnly() { return isReadOnly; }
 
     void switchToTab(int index) {
+        dismissBreadcrumbDropdown();
         View currentFocus = activity.getCurrentFocus();
         if (currentFocus != null) {
             InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -262,17 +271,20 @@ final class EditorViewerCoordinator {
     }
 
     void updateBreadcrumbVisibility() {
+        wireBreadcrumbListeners();
         List<EditorFile> files = viewModel.getOpenFiles().getValue();
         Integer index = viewModel.getActiveTabIndex().getValue();
         if (files != null && !files.isEmpty() && index != null && index >= 0 && index < files.size()) {
             EditorFile activeFile = files.get(index);
             if (activeFile.getFileType() == FileType.API_TESTER || activeFile.getFileType() == FileType.TERMINAL) {
+                dismissBreadcrumbDropdown();
                 binding.breadcrumb.setVisibility(View.GONE);
             } else {
                 binding.breadcrumb.setVisibility(View.VISIBLE);
                 binding.breadcrumb.updateBasePath(viewModel.getProjectName(), activeFile.getRelativePath(viewModel.getProjectRoot()));
             }
         } else {
+            dismissBreadcrumbDropdown();
             binding.breadcrumb.setVisibility(View.GONE);
         }
     }
@@ -401,26 +413,128 @@ final class EditorViewerCoordinator {
 
     void reportBreadcrumbSymbols(@Nullable File file, List<BreadcrumbView.BreadcrumbSymbol> symbols) {
         if (file == null) return;
+        wireBreadcrumbListeners();
         List<EditorFile> files = viewModel.getOpenFiles().getValue();
         Integer index = viewModel.getActiveTabIndex().getValue();
         if (files == null || index == null || index < 0 || index >= files.size()) return;
         EditorFile activeFile = files.get(index);
         if (activeFile == null || activeFile.getFile() == null || !FileUtils.isSameFile(activeFile.getFile(), file)) return;
         if (activeFile.getFileType() == FileType.API_TESTER || activeFile.getFileType() == FileType.TERMINAL) {
+            dismissBreadcrumbDropdown();
             binding.breadcrumb.setVisibility(View.GONE);
             return;
         }
+        latestBreadcrumbSymbols = symbols != null ? symbols : Collections.emptyList();
         binding.breadcrumb.setVisibility(View.VISIBLE);
         binding.breadcrumb.setPathAndSymbols(viewModel.getProjectName(),
-                activeFile.getRelativePath(viewModel.getProjectRoot()), symbols, symbol -> {
-            if (activeViewer instanceof CodeFileViewer) {
-                CodeEditText editor = ((CodeFileViewer) activeViewer).getCodeEditor();
-                if (editor != null && symbol.getStartOffset() >= 0 && symbol.getStartOffset() <= editor.length()) {
-                    editor.setSelection(symbol.getStartOffset());
-                    editor.ensureCursorVisible();
+                activeFile.getRelativePath(viewModel.getProjectRoot()), symbols, null);
+    }
+
+    private void wireBreadcrumbListeners() {
+        if (breadcrumbListenersWired) return;
+        breadcrumbListenersWired = true;
+        binding.breadcrumb.setOnPathSegmentClickListener((anchorView, segmentType, relativePath, displayName) -> {
+            List<EditorFile> files = viewModel.getOpenFiles().getValue();
+            Integer index = viewModel.getActiveTabIndex().getValue();
+            File activeFile = (files != null && index != null && index >= 0 && index < files.size())
+                    ? files.get(index).getFile()
+                    : null;
+            Set<File> openFiles = new HashSet<>();
+            if (files != null) {
+                for (EditorFile ef : files) {
+                    if (ef != null && ef.getFile() != null) {
+                        openFiles.add(ef.getFile());
+                    }
+                }
+            }
+            CodeFileViewer codeViewer = (activeViewer instanceof CodeFileViewer) ? (CodeFileViewer) activeViewer : null;
+            ensureBreadcrumbDropdown().showForPath(
+                    anchorView,
+                    segmentType,
+                    relativePath,
+                    viewModel.getProjectRoot(),
+                    viewModel.getProjectName(),
+                    activeFile,
+                    openFiles,
+                    codeViewer,
+                    openedFile -> {
+                        viewModel.openFile(openedFile);
+                        return kotlin.Unit.INSTANCE;
+                    },
+                    offset -> {
+                        jumpToSymbolOffset(offset);
+                        return kotlin.Unit.INSTANCE;
+                    }
+            );
+        });
+        binding.breadcrumb.setOnPathSegmentLongClickListener((segmentType, relativePath, displayName) -> {
+            String pathToCopy = (relativePath != null && !relativePath.isEmpty())
+                    ? relativePath
+                    : (displayName != null ? displayName : viewModel.getProjectName());
+            if (pathToCopy != null && !pathToCopy.isEmpty()) {
+                ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("path", pathToCopy));
+                    Toast.makeText(activity, R.string.vcode_path_copied_to_clipboard, Toast.LENGTH_SHORT).show();
                 }
             }
         });
+        binding.breadcrumb.setOnSymbolClickListener((anchorView, symbol, symbolIndex) -> {
+            if (activeViewer instanceof CodeFileViewer) {
+                ensureBreadcrumbDropdown().showForSymbol(
+                        anchorView,
+                        (CodeFileViewer) activeViewer,
+                        latestBreadcrumbSymbols,
+                        symbolIndex,
+                        offset -> {
+                            jumpToSymbolOffset(offset);
+                            return kotlin.Unit.INSTANCE;
+                        }
+                );
+            } else {
+                jumpToSymbolOffset(symbol.getSelectionStartOffset());
+            }
+        });
+        binding.breadcrumb.setOnSymbolLongClickListener(symbol ->
+                jumpToSymbolOffset(symbol.getSelectionStartOffset()));
+    }
+
+    private BreadcrumbDropdownPopup ensureBreadcrumbDropdown() {
+        if (breadcrumbDropdown == null) {
+            breadcrumbDropdown = new BreadcrumbDropdownPopup(
+                    activity,
+                    binding.breadcrumb,
+                    () -> {
+                        dismissEditorPopups();
+                        return kotlin.Unit.INSTANCE;
+                    });
+        }
+        return breadcrumbDropdown;
+    }
+
+    public void dismissEditorPopups() {
+        if (activeViewer != null) {
+            activeViewer.dismissAllPopups();
+        }
+        dialogRouter.dismissQuickFixPopup();
+    }
+
+    void dismissBreadcrumbDropdown() {
+        if (breadcrumbDropdown != null) {
+            breadcrumbDropdown.dismiss();
+        }
+    }
+
+    private void jumpToSymbolOffset(int offset) {
+        if (activeViewer instanceof CodeFileViewer) {
+            CodeEditText editor = ((CodeFileViewer) activeViewer).getCodeEditor();
+            if (editor != null) {
+                int clamped = Math.max(0, Math.min(offset, editor.length()));
+                editor.setSelection(clamped);
+                editor.ensureCursorVisible();
+                editor.requestFocus();
+            }
+        }
     }
 
     void stopWebServer() {

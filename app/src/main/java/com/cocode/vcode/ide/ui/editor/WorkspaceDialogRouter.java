@@ -305,6 +305,13 @@ final class WorkspaceDialogRouter {
         return activeQuickFixPopup != null && activeQuickFixPopup.isShowing();
     }
 
+    void dismissQuickFixPopup() {
+        if (activeQuickFixPopup != null && activeQuickFixPopup.isShowing()) {
+            activeQuickFixPopup.dismiss();
+        }
+        activeQuickFixPopup = null;
+    }
+
     private void showOrApplyQuickFixes(Problem problem, View anchorView, CodeEditText editor) {
         List<CodeAction> fixes = QuickFixEngine.deduplicateActions(
                 LspEditorBridge.getCodeActionsForProblem(problem, editor));
