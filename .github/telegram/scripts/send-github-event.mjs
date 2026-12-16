@@ -1,13 +1,40 @@
 import fs from 'node:fs';
 import { escapeHtml, sendTelegramMessage } from './telegram-api.mjs';
 
-function truncateLines(text, maxLen = 1400) {
-  const clean = String(text ?? '').trim();
+function smartExcerpt(text, maxLen = 200) {
+  const clean = String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    // Skip top-level version title lines like "# VCode 7.1.0" so the 200-char excerpt
+    // highlights actual changes instead of repeating the release title.
+    .filter((line) => line && !/^#\s+vcode\b/i.test(line))
+    .join('\n')
+    .trim();
+
   if (!clean || clean.length <= maxLen) return clean;
-  const sliced = clean.slice(0, maxLen - 1);
-  const lastNewline = sliced.lastIndexOf('\n');
-  const cut = lastNewline > maxLen * 0.5 ? sliced.slice(0, lastNewline) : sliced;
-  return `${cut.trimEnd()}\n…`;
+
+  const window = clean.slice(0, maxLen);
+  // Prefer ending at a complete sentence if one finishes past ~40% of the budget.
+  const sentenceEnd = Math.max(
+    window.lastIndexOf('. '),
+    window.lastIndexOf('.\n'),
+    window.lastIndexOf('! '),
+    window.lastIndexOf('? ')
+  );
+  if (sentenceEnd >= Math.floor(maxLen * 0.4)) {
+    return window.slice(0, sentenceEnd + 1).trimEnd();
+  }
+
+  // Otherwise break cleanly at the last whitespace before maxLen, avoiding unclosed `code` or **bold**.
+  const lastSpace = window.lastIndexOf(' ');
+  let cut = (lastSpace > 40 ? window.slice(0, lastSpace) : window.slice(0, maxLen - 1)).trimEnd();
+  if ((cut.match(/`/g) || []).length % 2 !== 0) {
+    cut = cut.slice(0, cut.lastIndexOf('`')).trimEnd();
+  }
+  if ((cut.match(/\*\*/g) || []).length % 2 !== 0) {
+    cut = cut.slice(0, cut.lastIndexOf('**')).trimEnd();
+  }
+  return `${cut}…`;
 }
 
 function formatInlineMarkdown(text) {
@@ -74,10 +101,14 @@ function truncate(text, maxLen = 900) {
 function formatRelease(event) {
   const rel = event.release;
   const repo = event.repository?.full_name || 'cocodestudio/VCode';
-  const tag = escapeHtml(rel.tag_name || rel.name || 'New Release');
-  const title = escapeHtml(rel.name || rel.tag_name);
+  const rawTag = rel.tag_name || rel.name || 'New Release';
+  const tag = escapeHtml(rawTag);
+  const title = escapeHtml(rel.name || rawTag);
   const author = escapeHtml(rel.author?.login || 'maintainer');
-  const body = markdownToTelegramHtml(truncateLines(rel.body, 1400));
+  const excerpt = smartExcerpt(rel.body, 200);
+  const body = markdownToTelegramHtml(excerpt);
+  const version = String(rawTag).replace(/^v/i, '');
+  const changelogUrl = `https://github.com/${repo}/blob/master/changelogs/${encodeURIComponent(version)}.md`;
   const assets = Array.isArray(rel.assets) ? rel.assets : [];
   const apkAsset = assets.find((a) => a.name?.endsWith('.apk'));
 
@@ -89,14 +120,16 @@ function formatRelease(event) {
   if (body) {
     lines.push('', body);
   }
+  lines.push('', `📖 <a href="${changelogUrl}">Read full changelog (${escapeHtml(version)})</a>`);
 
-  const buttons = [[{ text: '📋 View Release Notes', url: rel.html_url }]];
+  const buttons = [[{ text: '📋 View Release', url: rel.html_url }]];
   if (apkAsset?.browser_download_url) {
     buttons[0].push({ text: '⬇️ Download APK', url: apkAsset.browser_download_url });
   }
 
   return {
-    targets: ['community', 'group'],
+    // Post only to Community; Telegram's linked Discussion Group auto-forwards it once to Chat.
+    targets: ['community'],
     text: lines.join('\n'),
     replyMarkup: { inline_keyboard: buttons },
   };
