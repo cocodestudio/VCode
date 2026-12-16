@@ -138,6 +138,11 @@
 
     <string name="vcode_settings_section_workspace">Workspace &amp; Editor</string>
     <string name="vcode_settings_section_integrations">Integrations &amp; System</string>
+    <string name="vcode_settings_section_community">Community</string>
+    <string name="vcode_settings_telegram_title">Telegram Community</string>
+    <string name="vcode_settings_telegram_subtitle">Join discussions, get help &amp; share feedback</string>
+    <string name="vcode_settings_github_repo_title">GitHub Repository</string>
+    <string name="vcode_settings_github_repo_subtitle">View source code, report issues &amp; contribute</string>
     <string name="vcode_editor_section_typography">Typography &amp; Indentation</string>
     <string name="vcode_editor_section_typing">Typing &amp; Assistance</string>
     <string name="vcode_editor_section_highlighting">Highlighting &amp; Diagnostics</string>

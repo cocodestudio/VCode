@@ -169,6 +169,31 @@ class SettingsHomeFragment : Fragment() {
                             )
                         }
 
+                        SettingsSection(title = stringResource(R.string.vcode_settings_section_community)) {
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_telegram_title),
+                                description = stringResource(R.string.vcode_settings_telegram_subtitle),
+                                iconRes = R.drawable.ic_telegram,
+                                onClick = {
+                                    openExternalUrl(
+                                        context,
+                                        TELEGRAM_COMMUNITY_URL
+                                    )
+                                }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_github_repo_title),
+                                description = stringResource(R.string.vcode_settings_github_repo_subtitle),
+                                iconRes = R.drawable.ic_github,
+                                onClick = {
+                                    openExternalUrl(
+                                        context,
+                                        GITHUB_REPOSITORY_URL
+                                    )
+                                }
+                            )
+                        }
+
                         SettingsInfoTipCard(
                             title = stringResource(R.string.vcode_settings_override_tip_title),
                             description = stringResource(R.string.vcode_settings_override_tip_desc),
@@ -379,6 +404,10 @@ class SettingsHomeFragment : Fragment() {
     companion object {
         private const val PROJECT_SETTINGS_OVERRIDES_URL =
             "https://github.com/cocodestudio/VCode/blob/master/docs/PROJECT_SETTINGS_OVERRIDES.md"
+        private const val TELEGRAM_COMMUNITY_URL =
+            "https://t.me/vcode_ide_community"
+        private const val GITHUB_REPOSITORY_URL =
+            "https://github.com/cocodestudio/VCode"
 
         @JvmStatic
         fun newInstance(): SettingsHomeFragment = SettingsHomeFragment()
