@@ -1,9 +1,9 @@
-name: Telegram Daily Tip
+name: Telegram Weekly Tip (Manual Dispatch)
 
+# Weekly scheduling is handled by Cloudflare Workers Cron Triggers (tools/telegram-bot/wrangler.toml)
+# for exact 09:00 AM IST Monday delivery without GitHub Actions queue drops.
+# Keep workflow_dispatch here for on-demand manual runs.
 on:
-  schedule:
-    # Runs daily at 03:30 UTC (09:00 AM IST)
-    - cron: '30 3 * * *'
   workflow_dispatch:
 
 permissions:
