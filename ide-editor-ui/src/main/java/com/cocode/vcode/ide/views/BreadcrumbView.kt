@@ -130,6 +130,8 @@ class BreadcrumbView @JvmOverloads constructor(
     private var cachedRelativePath: String? = null
     private var cachedBasePathViewCount: Int = 0
     private var cachedSymbols: List<BreadcrumbSymbol> = emptyList()
+    private var hideRootPath: Boolean = false
+    private var cachedHideRootPath: Boolean = false
 
     private var pathSegmentClickListener: OnPathSegmentClickListener? = null
     private var pathSegmentLongClickListener: OnPathSegmentLongClickListener? = null
@@ -230,6 +232,14 @@ class BreadcrumbView @JvmOverloads constructor(
      * Highlights the active dropdown anchor segment with a rounded container pill,
      * or clears the highlight when passed null.
      */
+    fun setHideRootPath(hide: Boolean) {
+        if (hideRootPath == hide) return
+        hideRootPath = hide
+        cachedProjectName = null
+        cachedRelativePath = null
+        cachedBasePathViewCount = 0
+    }
+
     fun setHighlightedSegment(anchorView: View?) {
         val previous = highlightedSegment
         if (previous === anchorView) return
@@ -274,7 +284,8 @@ class BreadcrumbView @JvmOverloads constructor(
 
         if (cachedProjectName == projectName &&
             cachedRelativePath == relativePath &&
-            cachedSymbols == safeSymbols
+            cachedSymbols == safeSymbols &&
+            cachedHideRootPath == hideRootPath
         ) {
             return
         }
@@ -283,6 +294,7 @@ class BreadcrumbView @JvmOverloads constructor(
 
         val samePath = cachedProjectName == projectName &&
             cachedRelativePath == relativePath &&
+            cachedHideRootPath == hideRootPath &&
             cachedBasePathViewCount > 0 &&
             container.childCount >= cachedBasePathViewCount
 
@@ -315,6 +327,7 @@ class BreadcrumbView @JvmOverloads constructor(
         cachedProjectName = projectName
         cachedRelativePath = relativePath
         cachedSymbols = safeSymbols.toList()
+        cachedHideRootPath = hideRootPath
 
         container.removeAllViews()
 
@@ -326,12 +339,14 @@ class BreadcrumbView @JvmOverloads constructor(
             context.getString(R.string.vcode_breadcrumb_default_project)
         }
 
-        addPathSegment(
-            displayName = projectLabel,
-            relativePath = "",
-            segmentType = SegmentType.PROJECT,
-            isActive = !hasPath && !hasSymbols
-        )
+        if (!hideRootPath || !hasPath) {
+            addPathSegment(
+                displayName = projectLabel,
+                relativePath = "",
+                segmentType = SegmentType.PROJECT,
+                isActive = !hasPath && !hasSymbols
+            )
+        }
 
         if (hasPath) {
             val normalized = relativePath!!.replace('\\', '/')
@@ -343,7 +358,9 @@ class BreadcrumbView @JvmOverloads constructor(
                     pathBuilder.append('/')
                 }
                 pathBuilder.append(part)
-                addDivider()
+                if (!hideRootPath || i > 0) {
+                    addDivider()
+                }
 
                 val isLastPart = i == validParts.lastIndex
                 val segmentType = if (isLastPart) SegmentType.FILE else SegmentType.FOLDER

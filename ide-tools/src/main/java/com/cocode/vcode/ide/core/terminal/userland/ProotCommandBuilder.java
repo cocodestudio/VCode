@@ -182,7 +182,7 @@ final class ProotCommandBuilder {
         prootEnv.put("TERM", "xterm-256color");
         prootEnv.put("LANG", "C.UTF-8");
         prootEnv.put("HOME", "/workspace");
-        prootEnv.put("HISTFILE", "/workspace/.vcode/terminal/history");
+        prootEnv.put("HISTFILE", "/root/.vcode_history");
         prootEnv.put("HISTSIZE", "1000");
         prootEnv.put("HISTFILESIZE", "1000");
         prootEnv.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin");

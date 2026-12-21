@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -44,7 +45,7 @@ public class SegmentedSymbolStoreTest {
     @Before
     public void setUp() throws IOException {
         projectRoot = tempFolder.newFolder("test_vcode_workspace");
-        cacheDir = new File(projectRoot, ".vcode/cache/symbols");
+        cacheDir = WorkspaceStoragePaths.symbolStoreDir(projectRoot);
         cacheDir.mkdirs();
     }
 
@@ -631,7 +632,7 @@ public class SegmentedSymbolStoreTest {
         assertTrue(catalogFile.exists());
         store.close();
 
-        // Inject an orphan segment and a stray .tmp file into .vcode/cache/symbols/
+        // Inject an orphan segment and a stray .tmp file into the app-private symbol store cache
         File orphanSeg = new File(cacheDir, "seg_9999.bin");
         try (FileWriter fw = new FileWriter(orphanSeg)) {
             fw.write("corrupted or orphaned segment data");

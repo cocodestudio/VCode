@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.lsp;
 
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -110,15 +111,15 @@ public class ProjectIndexTest {
         assertTrue("Initial indexing should complete", latch1.getCount() == 0);
 
         // Verify legacy symbols.idx is not created
-        File cacheFile = new File(srcDir, ".vcode/cache/symbols.idx");
+        File cacheDir = WorkspaceStoragePaths.indexCacheDir(srcDir);
+        File cacheFile = new File(cacheDir, "symbols.idx");
         assertFalse("legacy symbols.idx should not be created", cacheFile.exists());
 
         // Clear in-memory indices to simulate fresh session / cold restart
         WorkspaceIndex.getInstance().clear();
         assertTrue("All URIs should be empty after clear", WorkspaceIndex.getInstance().getAllUris().isEmpty());
 
-        // Inject a stray .tmp file into .vcode/cache/
-        File cacheDir = new File(srcDir, ".vcode/cache");
+        // Inject a stray .tmp file into the app-private workspace index cache
         cacheDir.mkdirs();
         File strayTmp = new File(cacheDir, "symbols.idx.9999.tmp");
         try (FileWriter writer = new FileWriter(strayTmp)) {
@@ -152,7 +153,7 @@ public class ProjectIndexTest {
         assertTrue(doc.getText().contains(".app-banner"));
 
         // Verify stray tmp file was purged
-        assertFalse("Stray tmp file in .vcode/cache/ should be cleaned up", strayTmp.exists());
+        assertFalse("Stray tmp file in workspace index cache should be cleaned up", strayTmp.exists());
 
         // Test deleted file pruning: delete app.css
         assertTrue(cssFile.delete());

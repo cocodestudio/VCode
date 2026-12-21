@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.platform.PtySessionProcess;
 import com.cocode.vcode.ide.core.platform.PtyTransport;
 import com.cocode.vcode.ide.core.platform.StoragePaths;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
@@ -396,11 +397,11 @@ public class TerminalSession {
             boolean isUserland = userlandManager.isInstalled();
             String prefixPath = userlandManager.getPrefixDir().getAbsolutePath();
 
-            File terminalDir = new File(new File(projectRoot, ".vcode"), "terminal");
-            if (!terminalDir.exists()) {
+            File hostHistFile = WorkspaceStoragePaths.terminalHistoryFile(projectRoot);
+            File terminalDir = hostHistFile.getParentFile();
+            if (terminalDir != null && !terminalDir.exists()) {
                 terminalDir.mkdirs();
             }
-            File hostHistFile = new File(terminalDir, "history");
 
             Map<String, String> env = new java.util.HashMap<>();
             String currentPath = System.getenv("PATH");

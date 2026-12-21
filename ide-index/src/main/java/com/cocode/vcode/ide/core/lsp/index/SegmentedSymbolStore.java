@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.platform.concurrency.IdeScheduler;
 
 import java.io.File;
@@ -51,7 +52,7 @@ public class SegmentedSymbolStore {
 
     public SegmentedSymbolStore(File projectRoot, BoundedBlockCache blockCache) {
         this.projectRoot = projectRoot;
-        this.cacheDir = new File(projectRoot, ".vcode/cache/symbols");
+        this.cacheDir = WorkspaceStoragePaths.symbolStoreDir(projectRoot);
         if (!cacheDir.exists()) {
             cacheDir.mkdirs();
         }

@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class EditorViewModel extends ViewModel {
 
     private final SettingsRepository settingsRepo;
+    private final ProjectRepository projectRepo;
     private final MutableLiveData<List<EditorFile>> openFilesLiveData = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<Integer> activeTabIndexLiveData = new MutableLiveData<>(-1);
     private final MutableLiveData<Result<Boolean>> fileSaveResult = new MutableLiveData<>();
@@ -61,10 +62,22 @@ public class EditorViewModel extends ViewModel {
     private final MutableLiveData<List<Problem>> problemsLiveData = new MutableLiveData<>(new ArrayList<>());
     private final Map<String, List<Problem>> fileProblemsMap = new HashMap<>();
     private final MutableLiveData<int[]> activeFileDiagnostics = new MutableLiveData<>();
+    private final MutableLiveData<ExternalSaveFallbackEvent> externalSaveFallbackEvent = new MutableLiveData<>();
+
+    public static final class ExternalSaveFallbackEvent {
+        public final EditorFile file;
+        public final boolean readOnly;
+
+        public ExternalSaveFallbackEvent(@Nullable EditorFile file, boolean readOnly) {
+            this.file = file;
+            this.readOnly = readOnly;
+        }
+    }
 
     private File projectRoot;
     private String projectId;
     private String projectName;
+    private boolean isCachedExternalCopy = false;
 
     private final AtomicLong settingsSequence = new AtomicLong(0);
     private final SettingsRepository.OnSettingsChangedListener settingsChangedListener;
@@ -100,6 +113,7 @@ public class EditorViewModel extends ViewModel {
             DefaultVirtualFileSystem.getInstance().setSafContentPort(new AndroidSafContentPort(safeAppContext));
         }
         this.settingsRepo = settingsRepo;
+        this.projectRepo = projectRepo;
 
         this.tabSession = new TabSessionCoordinator(
                 safeAppContext,
@@ -117,6 +131,9 @@ public class EditorViewModel extends ViewModel {
                     @Override public void refreshGitStatuses() { EditorViewModel.this.refreshGitStatuses(); }
                     @Override public void recalculateActiveDiagnostics(String path) { EditorViewModel.this.recalculateActiveDiagnostics(path); }
                     @Override public void flushSettingsSaves() { settingsRepo.flushPendingSaves(); }
+                    @Override public void onExternalSaveFallbackNeeded(@Nullable EditorFile file, boolean readOnly) {
+                        externalSaveFallbackEvent.postValue(new ExternalSaveFallbackEvent(file, readOnly));
+                    }
                 });
         this.fileActions = new FileActionController(
                 safeAppContext, fileTreeLiveData, refactoredFilesLiveData, tabSession);
@@ -145,6 +162,11 @@ public class EditorViewModel extends ViewModel {
 
     public void setSkipDefaultFileOpen(boolean skip) { tabSession.setSkipDefaultFileOpen(skip); }
     public boolean isFromIntent() { return tabSession.isFromIntent(); }
+    public boolean isExternalSingleFileMode() { return tabSession.isExternalSingleFileMode(); }
+    public boolean isCachedExternalCopy() { return isCachedExternalCopy; }
+    public LiveData<ExternalSaveFallbackEvent> getExternalSaveFallbackEvent() { return externalSaveFallbackEvent; }
+    public void clearExternalSaveFallbackEvent() { externalSaveFallbackEvent.setValue(null); }
+    public ProjectRepository getProjectRepository() { return projectRepo; }
 
     public LiveData<List<FileNode>> getFileTree() { return fileTreeLiveData; }
     public File getProjectRoot() { return projectRoot; }
@@ -192,12 +214,42 @@ public class EditorViewModel extends ViewModel {
     }
 
     public void initProject(File root, String pId, String pName, boolean fromIntent) {
+        initProject(root, pId, pName, fromIntent, false, false, EditorFile.ExternalWriteMode.DIRECT_FILE);
+    }
+
+    public void initProject(File root,
+                            String pId,
+                            String pName,
+                            boolean fromIntent,
+                            boolean externalSingleFileMode,
+                            boolean isCachedCopy,
+                            @Nullable EditorFile.ExternalWriteMode writeMode) {
         if (this.projectRoot != null) return;
         this.projectRoot = root;
         this.projectId = pId;
         this.projectName = pName;
-        tabSession.initProject(root, pId, fromIntent);
-        fileActions.initProject(root, this);
+        this.isCachedExternalCopy = isCachedCopy;
+        tabSession.initProject(root, pId, fromIntent, externalSingleFileMode, writeMode);
+        if (!externalSingleFileMode) {
+            fileActions.initProject(root, this);
+        }
+    }
+
+    /**
+     * Opts out of External Single-File Mode for the current session and enables full folder browsing
+     * and indexing on {@code projectRoot} (without creating any {@code .vcode/} folder inside it).
+     */
+    public void exitExternalSingleFileMode() {
+        if (!tabSession.isExternalSingleFileMode() || projectRoot == null) return;
+        tabSession.setExternalSingleFileMode(false);
+        this.isCachedExternalCopy = false;
+        fileActions.initProject(projectRoot, this);
+        fileActions.startStage2FileTreeAndWatcher(this, () -> {
+            if (projectRoot != null) {
+                WorkspaceIndex.getInstance().buildIndex(projectRoot);
+            }
+            refreshGitStatuses();
+        });
     }
 
     public void setProjectName(@Nullable String projectName) {
@@ -209,6 +261,11 @@ public class EditorViewModel extends ViewModel {
     public void startStage2BackgroundLoad() {
         if (projectRoot == null) return;
         tabSession.triggerDeferredTabLoads();
+        if (tabSession.isExternalSingleFileMode()) {
+            // Keep single-file opens instant and isolated: index only the open file in memory.
+            tabSession.syncAllOpenFilesToIndex();
+            return;
+        }
         if (!tabSession.isFromIntent()) {
             ExecutorProvider.getInstance().runOnIo(() ->
                     ProjectFileRecovery.ensureProjectFilesExist(projectRoot));

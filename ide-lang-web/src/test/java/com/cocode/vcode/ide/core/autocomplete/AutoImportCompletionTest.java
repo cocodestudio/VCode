@@ -8,6 +8,7 @@ import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.TextEdit;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 
 import org.junit.After;
 import org.junit.Before;
@@ -44,7 +45,7 @@ public class AutoImportCompletionTest {
     @Before
     public void setUp() throws IOException {
         projectRoot = tempFolder.newFolder("auto_import_workspace");
-        File cacheDir = new File(projectRoot, ".vcode/cache/symbols");
+        File cacheDir = WorkspaceStoragePaths.symbolStoreDir(projectRoot);
         cacheDir.mkdirs();
 
         store = new SegmentedSymbolStore(projectRoot);

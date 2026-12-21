@@ -80,7 +80,7 @@ public class EditorGitHelper {
                                             FileStatus.Type status) {
         if (paths == null) return;
         for (String path : paths) {
-            if (path == null || path.isEmpty() || path.startsWith("node_modules/")) continue;
+            if (path == null || path.isEmpty() || path.startsWith("node_modules/") || path.startsWith(".vcode/")) continue;
             map.put(path, status);
             // Propagate status up to ancestor directory paths so collapsed folders reflect dirty state.
             int slash = path.lastIndexOf('/');

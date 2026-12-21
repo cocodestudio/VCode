@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.core.lsp.index;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 
 import java.io.BufferedInputStream;
@@ -21,15 +22,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Versioned binary snapshot of per-file {@link SymbolEntry} lists stored under
- * {@code .vcode/cache/live_symbols.bin} so repeat project opens hydrate the in-memory index
+ * Versioned binary snapshot of per-file {@link SymbolEntry} lists stored in app-private
+ * workspace cache storage so repeat project opens hydrate the in-memory index
  * without re-reading or re-parsing unchanged source files.
  */
 final class LiveSymbolSnapshotCache {
 
     private static final int MAGIC = 0x56434C53; // "VCLS"
     private static final int VERSION = 1;
-    private static final String CACHE_FILE_NAME = "live_symbols.bin";
 
     private LiveSymbolSnapshotCache() {
     }
@@ -38,7 +38,7 @@ final class LiveSymbolSnapshotCache {
                               @NonNull List<File> candidateFiles,
                               @NonNull LiveOverlayIndex live) {
         if (candidateFiles.isEmpty()) return true;
-        File cacheFile = new File(new File(rootDir, ".vcode/cache"), CACHE_FILE_NAME);
+        File cacheFile = WorkspaceStoragePaths.liveSymbolsFile(rootDir);
         if (!cacheFile.isFile()) return false;
 
         Map<String, CachedFileRecord> records;
@@ -106,10 +106,10 @@ final class LiveSymbolSnapshotCache {
     static void save(@NonNull File rootDir,
                      @NonNull List<File> candidateFiles,
                      @NonNull LiveOverlayIndex live) {
-        File cacheDir = new File(rootDir, ".vcode/cache");
-        if (!cacheDir.exists() && !cacheDir.mkdirs()) return;
-        File cacheFile = new File(cacheDir, CACHE_FILE_NAME);
-        File tmpFile = new File(cacheDir, CACHE_FILE_NAME + "." + Thread.currentThread().getId() + ".tmp");
+        File cacheFile = WorkspaceStoragePaths.liveSymbolsFile(rootDir);
+        File cacheDir = cacheFile.getParentFile();
+        if (cacheDir == null || (!cacheDir.exists() && !cacheDir.mkdirs())) return;
+        File tmpFile = new File(cacheDir, cacheFile.getName() + "." + Thread.currentThread().getId() + ".tmp");
 
         try {
             List<File> toWrite = new ArrayList<>(candidateFiles.size());

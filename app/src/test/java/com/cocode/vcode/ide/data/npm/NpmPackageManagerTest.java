@@ -1,6 +1,7 @@
 package com.cocode.vcode.ide.data.npm;
 
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
@@ -236,7 +237,7 @@ public class NpmPackageManagerTest {
         assertTrue("Should contain const 'PI'", hasPI);
 
         // Verify cache file was written
-        File cacheFile = new File(projectRoot, ".vcode/cache/deps_symbols.idx");
+        File cacheFile = WorkspaceStoragePaths.depsSymbolsFile(projectRoot);
         assertTrue("deps_symbols.idx cache file should exist", cacheFile.exists());
 
         // Clear in-memory symbols and test cold-start cache restore

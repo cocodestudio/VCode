@@ -12,6 +12,7 @@ import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.platform.PlatformFileOps;
 import com.cocode.vcode.ide.core.platform.VfsUri;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.platform.concurrency.DebouncedJob;
@@ -156,7 +157,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                         }
                         queries.loadCachedSymbolsIntoMemory();
                     }
-                    disk.cleanStrayTmpFiles(new File(rootDir, ".vcode/cache"));
+                    disk.cleanStrayTmpFiles(WorkspaceStoragePaths.indexCacheDir(rootDir));
                     if (onComplete != null) scheduler.runOnUi(onComplete);
                     return;
                 }
@@ -174,7 +175,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                 }
                 disk.removeProgressListener(forwarder);
                 LiveSymbolSnapshotCache.save(rootDir, candidateFiles, live);
-                disk.cleanStrayTmpFiles(new File(rootDir, ".vcode/cache"));
+                disk.cleanStrayTmpFiles(WorkspaceStoragePaths.indexCacheDir(rootDir));
                 queries.loadCachedSymbolsIntoMemory();
                 if (onComplete != null) scheduler.runOnUi(onComplete);
             } catch (Throwable t) {
@@ -222,7 +223,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
                     }
                 }
                 LiveSymbolSnapshotCache.save(root, candidateFiles, live);
-                disk.cleanStrayTmpFiles(new File(root, ".vcode/cache"));
+                disk.cleanStrayTmpFiles(WorkspaceStoragePaths.indexCacheDir(root));
                 queries.loadCachedSymbolsIntoMemory();
                 if (onComplete != null) scheduler.runOnUi(onComplete);
             } catch (Throwable ignored) {

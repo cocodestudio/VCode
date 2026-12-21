@@ -255,7 +255,7 @@ final class BootstrapInstaller {
             writer.write("export LANG=\"C.UTF-8\"\n");
             writer.write("export LC_ALL=\"C.UTF-8\"\n");
             writer.write("export HOME=\"${HOME:-/workspace}\"\n");
-            writer.write("export HISTFILE=\"${HISTFILE:-/workspace/.vcode/terminal/history}\"\n");
+            writer.write("export HISTFILE=\"${HISTFILE:-/root/.vcode_history}\"\n");
             writer.write("export HISTSIZE=1000\n");
             writer.write("export HISTFILESIZE=1000\n");
             writer.write("export XDG_CACHE_HOME=\"/root/.cache\"\n");

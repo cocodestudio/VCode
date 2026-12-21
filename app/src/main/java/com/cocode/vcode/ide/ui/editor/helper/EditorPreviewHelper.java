@@ -42,6 +42,11 @@ public class EditorPreviewHelper {
         if (localWebServer == null) {
             localWebServer = new LocalWebServer(viewModel.getProjectRoot());
         }
+        if (viewModel.isExternalSingleFileMode()) {
+            localWebServer.setRestrictedSingleFile(files.get(activeIndex).getFile());
+        } else {
+            localWebServer.setRestrictedSingleFile(null);
+        }
 
         LocalWebServer finalLocalWebServer = localWebServer;
         Runnable startAction = () -> {

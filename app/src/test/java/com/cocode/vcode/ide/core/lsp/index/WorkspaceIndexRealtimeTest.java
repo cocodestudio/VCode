@@ -5,6 +5,7 @@ import android.content.Context;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
 import com.cocode.vcode.ide.core.lsp.SymbolEntry;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.data.model.ProjectState;
 import com.cocode.vcode.ide.data.repository.FileRepository;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
@@ -235,7 +236,7 @@ public class WorkspaceIndexRealtimeTest {
         assertTrue("Baseline symbol must be present before edits",
                 WorkspaceIndexService.getInstance().getJsSymbolsForFile(liveFile).containsKey("stableAlpha"));
 
-        File cacheDir = new File(projectDir, ".vcode/cache/symbols");
+        File cacheDir = WorkspaceStoragePaths.symbolStoreDir(projectDir);
         File[] segmentsBeforeEdit = cacheDir.listFiles((dir, name) -> name.startsWith("seg_") && name.endsWith(".bin"));
         int segCountBefore = segmentsBeforeEdit != null ? segmentsBeforeEdit.length : 0;
 

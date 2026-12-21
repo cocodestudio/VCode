@@ -1,5 +1,7 @@
 package com.cocode.vcode.ide.core.lsp.index;
 
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
+
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -38,7 +40,7 @@ public class WorkspaceSymbolExtractionTest {
     @Before
     public void setUp() throws IOException {
         projectRoot = tempFolder.newFolder("vcode_workspace");
-        File cacheDir = new File(projectRoot, ".vcode/cache/symbols");
+        File cacheDir = WorkspaceStoragePaths.symbolStoreDir(projectRoot);
         cacheDir.mkdirs();
 
         store = new SegmentedSymbolStore(projectRoot);

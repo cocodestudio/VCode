@@ -48,6 +48,10 @@ public class LocalWebServer {
         this.httpServer = new LoopbackHttpServer(documentRoot);
     }
 
+    public void setRestrictedSingleFile(@Nullable File file) {
+        httpServer.setRestrictedSingleFile(file);
+    }
+
     public boolean isRunning() { return httpServer.isRunning(); }
     public int getPort() { return httpServer.getPort(); }
     public void start() { httpServer.start(); }

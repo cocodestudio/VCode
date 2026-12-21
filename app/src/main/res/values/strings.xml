@@ -776,6 +776,25 @@
     <string name="vcode_all_files_saved">All files saved</string>
     <string name="vcode_no_matching_shortcuts">No matching shortcuts found</string>
 
+    <!-- External Single-File Mode -->
+    <string name="vcode_external_file_read_only">Read-only source — use Save As or Copy to Project to keep changes</string>
+    <string name="vcode_external_file_read_only_short">Read-only source</string>
+    <string name="vcode_external_file_linked">Linked to original file</string>
+    <string name="vcode_external_save_failed">Could not save back to the original file</string>
+    <string name="vcode_external_save_as_prompt">This file cannot be overwritten directly. Save a copy to keep your edits.</string>
+    <string name="vcode_action_save_as">Save As…</string>
+    <string name="vcode_action_save_as_desc">Save to a new location on your device</string>
+    <string name="vcode_action_copy_to_project">Copy to VCode Project</string>
+    <string name="vcode_action_copy_to_project_desc">Create a managed project containing this file</string>
+    <string name="vcode_action_open_parent_folder">Open Parent Folder</string>
+    <string name="vcode_action_open_parent_folder_desc">Switch to full workspace view for this folder</string>
+    <string name="vcode_copy_to_project_title">Copy to VCode Project</string>
+    <string name="vcode_copy_to_project_hint">Project name</string>
+    <string name="vcode_copy_to_project_created">Copied to project %1$s</string>
+    <string name="vcode_copy_to_project_failed">Could not create project copy</string>
+    <string name="vcode_save_as_success">Saved copy successfully</string>
+    <string name="vcode_save_as_failed">Could not save file to the selected location</string>
+
     <!-- File Templates -->
     <string name="vcode_settings_category_templates">File Templates</string>
     <string name="vcode_settings_category_templates_desc">Starter templates for new files</string>

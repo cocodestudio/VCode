@@ -282,6 +282,7 @@ final class EditorViewerCoordinator {
                 binding.breadcrumb.setVisibility(View.GONE);
             } else {
                 binding.breadcrumb.setVisibility(View.VISIBLE);
+                binding.breadcrumb.setHideRootPath(viewModel.isExternalSingleFileMode());
                 binding.breadcrumb.updateBasePath(viewModel.getProjectName(), activeFile.getRelativePath(viewModel.getProjectRoot()));
             }
         } else {
@@ -458,6 +459,7 @@ final class EditorViewerCoordinator {
         }
         latestBreadcrumbSymbols = symbols != null ? symbols : Collections.emptyList();
         binding.breadcrumb.setVisibility(View.VISIBLE);
+        binding.breadcrumb.setHideRootPath(viewModel.isExternalSingleFileMode());
         binding.breadcrumb.setPathAndSymbols(viewModel.getProjectName(),
                 activeFile.getRelativePath(viewModel.getProjectRoot()), symbols, null);
     }
@@ -480,6 +482,21 @@ final class EditorViewerCoordinator {
                 }
             }
             CodeFileViewer codeViewer = (activeViewer instanceof CodeFileViewer) ? (CodeFileViewer) activeViewer : null;
+            if (viewModel.isExternalSingleFileMode()) {
+                if (codeViewer != null) {
+                    ensureBreadcrumbDropdown().showForSymbol(
+                            anchorView,
+                            codeViewer,
+                            latestBreadcrumbSymbols,
+                            -1,
+                            offset -> {
+                                jumpToSymbolOffset(offset);
+                                return kotlin.Unit.INSTANCE;
+                            }
+                    );
+                }
+                return;
+            }
             ensureBreadcrumbDropdown().showForPath(
                     anchorView,
                     segmentType,

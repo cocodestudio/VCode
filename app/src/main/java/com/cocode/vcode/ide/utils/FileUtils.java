@@ -739,6 +739,90 @@ public class FileUtils {
      * Infers the file extension from the MIME type when the display name has none
      * (common for WhatsApp, Gmail attachments, etc.).
      */
+    public static final String OPEN_CACHE_DIR_NAME = "vcode_open";
+    public static final long DEFAULT_OPEN_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L;
+
+    /**
+     * Computes a deterministic 12-hex-char SHA-256 hash for a URI string so copied cache
+     * entries never collide when two external URIs share the same display name.
+     */
+    public static String hashUriShort(@NonNull String uriString) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(uriString.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(12);
+            for (int i = 0; i < 6; i++) {
+                int b = hash[i] & 0xFF;
+                if (b < 0x10) hex.append('0');
+                hex.append(Integer.toHexString(b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return String.format(Locale.US, "%012x", uriString.hashCode() & 0xFFFFFFFFFFFFL);
+        }
+    }
+
+    /**
+     * Sweeps orphaned {@code <cacheDir>/vcode_open/<hash>/} directories older than {@code maxAgeMs}.
+     */
+    public static void cleanupStaleOpenCache(@Nullable Context context) {
+        cleanupStaleOpenCache(context, DEFAULT_OPEN_CACHE_MAX_AGE_MS);
+    }
+
+    public static void cleanupStaleOpenCache(@Nullable Context context, long maxAgeMs) {
+        if (context == null) return;
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null) return;
+        File cacheRoot = new File(cacheDir, OPEN_CACHE_DIR_NAME);
+        if (!cacheRoot.isDirectory()) return;
+        File[] sessionDirs = cacheRoot.listFiles();
+        if (sessionDirs == null) return;
+        long cutoff = System.currentTimeMillis() - Math.max(0L, maxAgeMs);
+        for (File dir : sessionDirs) {
+            if (dir != null && dir.lastModified() < cutoff) {
+                deleteRecursive(dir);
+            }
+        }
+    }
+
+    /**
+     * Deletes the per-session cache directory holding {@code file}, guarded so it can only
+     * delete directories strictly inside {@code <cacheDir>/vcode_open/}.
+     */
+    public static boolean deleteOpenCacheSessionDir(@Nullable Context context, @Nullable File file) {
+        if (context == null || file == null) return false;
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null) return false;
+        try {
+            File cacheRoot = new File(cacheDir, OPEN_CACHE_DIR_NAME).getCanonicalFile();
+            String rootPrefix = cacheRoot.getPath().endsWith(File.separator)
+                    ? cacheRoot.getPath() : cacheRoot.getPath() + File.separator;
+            File sessionDir = file.isDirectory() ? file.getCanonicalFile() : file.getParentFile();
+            if (sessionDir == null) return false;
+            File canonicalSession = sessionDir.getCanonicalFile();
+            if (!canonicalSession.getPath().startsWith(rootPrefix)) {
+                return false;
+            }
+            return deleteRecursive(canonicalSession);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static boolean isInsideOpenCache(@Nullable Context context, @Nullable File file) {
+        if (context == null || file == null) return false;
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null) return false;
+        try {
+            String rootPath = new File(cacheDir, OPEN_CACHE_DIR_NAME).getCanonicalPath();
+            String prefix = rootPath.endsWith(File.separator) ? rootPath : rootPath + File.separator;
+            return file.getCanonicalPath().startsWith(prefix);
+        } catch (IOException e) {
+            return file.getAbsolutePath().startsWith(
+                    new File(cacheDir, OPEN_CACHE_DIR_NAME).getAbsolutePath() + File.separator);
+        }
+    }
+
     private static File copyUriToCache(Context context, android.net.Uri uri) {
         // Get the display name from the provider
         String fileName = null;
@@ -769,12 +853,8 @@ public class FileUtils {
         // Sanitize: keep letters, digits, dots, hyphens, and underscores
         fileName = fileName.replaceAll("[^a-zA-Z0-9._\\-]", "_");
 
-        File cacheRoot = new File(context.getCacheDir(), "vcode_open");
-
-        // Each external file gets its own subdirectory named after the file itself.
-        // resolveProjectRoot() will return that subdirectory, so its getName() produces
-        // the actual filename (e.g. "index.html") rather than "vcode_open".
-        File cacheDir = new File(cacheRoot, fileName);
+        File cacheRoot = new File(context.getCacheDir(), OPEN_CACHE_DIR_NAME);
+        File cacheDir = new File(cacheRoot, hashUriShort(uri.toString()));
         if (!cacheDir.exists()) cacheDir.mkdirs();
         File dest = new File(cacheDir, fileName);
 

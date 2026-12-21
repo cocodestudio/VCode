@@ -3,6 +3,7 @@ package com.cocode.vcode.ide.data.repository;
 import android.content.Context;
 import android.os.Build;
 
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import androidx.lifecycle.LiveData;
@@ -501,6 +502,11 @@ public class ProjectRepository {
             File projectDir = new File(FileUtils.getProjectsDir(appContext), project.getId());
             boolean deleted = FileUtils.deleteRecursive(projectDir);
             if (deleted) {
+                FileUtils.deleteRecursive(WorkspaceStoragePaths.indexCacheDir(projectDir));
+                File historyDir = WorkspaceStoragePaths.terminalHistoryFile(projectDir).getParentFile();
+                if (historyDir != null) {
+                    FileUtils.deleteRecursive(historyDir);
+                }
                 metadataCache.invalidate(projectDir.getAbsolutePath());
                 metadataCache.persistIfDirtyAsync();
                 ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(true)));

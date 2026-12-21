@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.lsp.index.SegmentedSymbolStore;
 import com.cocode.vcode.ide.core.lsp.index.SymbolKey;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndexService;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 
 import org.junit.After;
 import org.junit.Before;
@@ -42,7 +43,7 @@ public class DeterministicMemberResolverTest {
     @Before
     public void setUp() throws IOException {
         projectRoot = tempFolder.newFolder("resolver_test_workspace");
-        File cacheDir = new File(projectRoot, ".vcode/cache/symbols");
+        File cacheDir = WorkspaceStoragePaths.symbolStoreDir(projectRoot);
         cacheDir.mkdirs();
 
         store = new SegmentedSymbolStore(projectRoot);

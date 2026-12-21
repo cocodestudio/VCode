@@ -12,6 +12,8 @@ import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -22,6 +24,8 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.ViewModelProvider;
 
+import android.net.Uri;
+
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.events.IdeEventBus;
 import com.cocode.vcode.ide.core.events.ProjectEvent;
@@ -29,9 +33,12 @@ import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.model.Problem;
 import com.cocode.vcode.ide.core.platform.PtyTransport;
+import com.cocode.vcode.ide.core.vfs.VirtualFile;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.EditorFile;
 import com.cocode.vcode.ide.data.model.FileNode;
+import com.cocode.vcode.ide.data.model.Project;
+import com.cocode.vcode.ide.data.model.Result;
 import com.cocode.vcode.ide.data.repository.ProjectRepository;
 import com.cocode.vcode.ide.databinding.ActivityEditorBinding;
 import com.cocode.vcode.ide.di.IdeAppGraph;
@@ -43,17 +50,29 @@ import com.cocode.vcode.ide.ui.editor.viewer.IFileViewer;
 import com.cocode.vcode.ide.ui.editor.viewer.ViewerManager;
 import com.cocode.vcode.ide.ui.editor.viewer.WebPreviewViewer;
 import com.cocode.vcode.ide.ui.filetree.FileTreeFragment;
+import com.cocode.vcode.ide.ui.sheets.common.ActionItem;
+import com.cocode.vcode.ide.ui.sheets.common.IconTintMode;
+import com.cocode.vcode.ide.ui.sheets.common.InputFieldSpec;
+import com.cocode.vcode.ide.ui.sheets.common.InputKind;
+import com.cocode.vcode.ide.ui.sheets.common.InputSheetConfig;
+import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle;
+import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig;
+import com.cocode.vcode.ide.ui.sheets.common.SelectionMode;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedInputBottomSheet;
+import com.cocode.vcode.ide.ui.sheets.common.UnifiedOptionsBottomSheet;
+import com.cocode.vcode.ide.ui.sheets.common.ValidationRule;
 import com.cocode.vcode.ide.ui.util.UiUtils;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
 import com.cocode.vcode.ide.utils.FileUtils;
 import com.cocode.vcode.ide.utils.FontManager;
 import com.cocode.vcode.ide.utils.LocalWebServer;
-import com.cocode.vcode.ide.utils.ProjectFileRecovery;
 import com.cocode.vcode.ide.views.BreadcrumbView;
 import com.cocode.vcode.ide.views.CodeEditText;
 import com.cocode.vcode.ide.views.DiagnosticBar;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -67,6 +86,16 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     public static final String EXTRA_OPEN_FILE_PATH = "extra_open_file_path";
     public static final String EXTRA_SOURCE_URI = "extra_source_uri";
     public static final String EXTRA_FROM_INTENT = "extra_from_intent";
+    public static final String EXTRA_EXTERNAL_SINGLE_FILE = "extra_external_single_file";
+    public static final String EXTRA_IS_CACHED_COPY = "extra_is_cached_copy";
+    public static final String EXTRA_WRITE_MODE = "extra_write_mode";
+
+    private static final String ACTION_SAVE_AS = "external_save_as";
+    private static final String ACTION_COPY_TO_PROJECT = "external_copy_to_project";
+    private static final String ACTION_OPEN_PARENT_FOLDER = "external_open_parent_folder";
+    private static final String REQ_EXTERNAL_ACTIONS = "req_external_file_actions";
+    private static final String REQ_COPY_TO_PROJECT = "req_copy_to_project";
+    private static final String FIELD_PROJECT_NAME = "project_name";
 
     private ActivityEditorBinding binding;
     private EditorChromeViews chromeViews;
@@ -76,6 +105,14 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
     private EditorViewerCoordinator viewerCoordinator;
     private EditorKeyDispatcher keyDispatcher;
     private File projectDirectory;
+    private boolean externalSingleFileMode = false;
+    private boolean isCachedExternalCopy = false;
+    private File externalTargetFile = null;
+    private EditorFile pendingSaveAsFile = null;
+
+    private final ActivityResultLauncher<String> saveAsLauncher = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("*/*"),
+            this::handleSaveAsUriSelected);
 
     private String pendingOpenFilePath = null;
     private String pendingOpenSourceUri = null;
@@ -99,6 +136,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         String projectId = getIntent().getStringExtra(EXTRA_PROJECT_ID);
         String projectName = getIntent().getStringExtra(EXTRA_PROJECT_NAME);
         boolean isFromIntent = getIntent().getBooleanExtra(EXTRA_FROM_INTENT, false);
+        externalSingleFileMode = getIntent().getBooleanExtra(EXTRA_EXTERNAL_SINGLE_FILE, false);
+        isCachedExternalCopy = getIntent().getBooleanExtra(EXTRA_IS_CACHED_COPY, false);
+        EditorFile.ExternalWriteMode initialWriteMode = parseWriteMode(getIntent().getStringExtra(EXTRA_WRITE_MODE));
 
         if (projectPath == null) {
             Toast.makeText(this, R.string.vcode_no_project_path_provided, Toast.LENGTH_SHORT).show();
@@ -108,9 +148,9 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
 
         projectDirectory = new File(projectPath);
         if (projectId == null) projectId = projectDirectory.getName();
-        if (isFromIntent) {
-            final File intentDir = projectDirectory;
-            ExecutorProvider.getInstance().runOnIo(() -> ProjectFileRecovery.purgeAccidentalIntentVCodeDir(intentDir));
+        String openPathExtra = getIntent().getStringExtra(EXTRA_OPEN_FILE_PATH);
+        if (openPathExtra != null && !openPathExtra.isEmpty()) {
+            externalTargetFile = new File(openPathExtra);
         }
 
         boolean needsAsyncProjectName = (projectName == null || projectName.equals("Project")
@@ -129,7 +169,20 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         binding.tvOpenFileFromTree.setTypeface(FontManager.getInstance().getUiFont(this));
 
         dialogRouter.setupIndexingProgressCard();
-        viewModel.initProject(projectDirectory, projectId, projectName, isFromIntent);
+        viewModel.initProject(
+                projectDirectory,
+                projectId,
+                projectName,
+                isFromIntent,
+                externalSingleFileMode,
+                isCachedExternalCopy,
+                initialWriteMode);
+        if (externalSingleFileMode) {
+            binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+            if (initialWriteMode == EditorFile.ExternalWriteMode.READ_ONLY) {
+                Toast.makeText(this, R.string.vcode_external_file_read_only, Toast.LENGTH_LONG).show();
+            }
+        }
         if (needsAsyncProjectName && !isFromIntent) {
             final File dir = projectDirectory;
             final String initialName = projectName;
@@ -276,7 +329,11 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             UiUtils.hideKeyboard(this);
             CodeEditText codeEditText = viewerCoordinator.getActiveCodeEditor();
             if (codeEditText != null) codeEditText.clearFocus();
-            binding.drawerLayout.openDrawer(GravityCompat.START);
+            if (viewModel.isExternalSingleFileMode()) {
+                showExternalFileActionSheet(null);
+            } else {
+                binding.drawerLayout.openDrawer(GravityCompat.START);
+            }
         });
         binding.btnUndo.setOnClickListener(v -> {
             CodeEditText e = viewerCoordinator.getActiveCodeEditor();
@@ -512,6 +569,209 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
             if (counts != null) bar.update(counts[0], counts[1], counts[2]);
             else bar.setLoading();
         });
+
+        viewModel.getExternalSaveFallbackEvent().observe(this, event -> {
+            if (event == null) return;
+            viewModel.clearExternalSaveFallbackEvent();
+            Toast.makeText(this,
+                    event.readOnly ? R.string.vcode_external_save_as_prompt : R.string.vcode_external_save_failed,
+                    Toast.LENGTH_LONG).show();
+            showExternalFileActionSheet(event.file);
+        });
+    }
+
+    private static EditorFile.ExternalWriteMode parseWriteMode(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) return EditorFile.ExternalWriteMode.DIRECT_FILE;
+        try {
+            return EditorFile.ExternalWriteMode.valueOf(raw);
+        } catch (IllegalArgumentException ignored) {
+            return EditorFile.ExternalWriteMode.DIRECT_FILE;
+        }
+    }
+
+    @Nullable
+    private EditorFile getActiveEditorFile() {
+        List<EditorFile> files = viewModel.getOpenFiles().getValue();
+        Integer idx = viewModel.getActiveTabIndex().getValue();
+        if (files == null || idx == null || idx < 0 || idx >= files.size()) return null;
+        return files.get(idx);
+    }
+
+    private void showExternalFileActionSheet(@Nullable EditorFile explicitFile) {
+        EditorFile activeFile = explicitFile != null ? explicitFile : getActiveEditorFile();
+        if (activeFile == null) return;
+
+        String subtitle;
+        EditorFile.ExternalWriteMode mode = activeFile.getExternalWriteMode();
+        if (mode == EditorFile.ExternalWriteMode.READ_ONLY) {
+            subtitle = getString(R.string.vcode_external_file_read_only_short);
+        } else if (mode == EditorFile.ExternalWriteMode.SAF_WRITE_BACK) {
+            subtitle = getString(R.string.vcode_external_file_linked);
+        } else {
+            File parent = activeFile.getFile() != null ? activeFile.getFile().getParentFile() : projectDirectory;
+            subtitle = parent != null ? parent.getAbsolutePath() : activeFile.getFileName();
+        }
+
+        List<ActionItem> items = new ArrayList<>();
+        items.add(new ActionItem(
+                ACTION_SAVE_AS,
+                getString(R.string.vcode_action_save_as),
+                getString(R.string.vcode_action_save_as_desc),
+                R.drawable.ic_floppy_disk,
+                IconTintMode.PRIMARY,
+                false, false, true));
+        items.add(new ActionItem(
+                ACTION_COPY_TO_PROJECT,
+                getString(R.string.vcode_action_copy_to_project),
+                getString(R.string.vcode_action_copy_to_project_desc),
+                R.drawable.ic_folder_plus,
+                IconTintMode.PRIMARY,
+                false, false, true));
+
+        File parentDir = activeFile.getFile() != null ? activeFile.getFile().getParentFile() : projectDirectory;
+        boolean canOpenParent = !viewModel.isCachedExternalCopy()
+                && parentDir != null && parentDir.isDirectory() && parentDir.canRead();
+        if (canOpenParent) {
+            items.add(new ActionItem(
+                    ACTION_OPEN_PARENT_FOLDER,
+                    getString(R.string.vcode_action_open_parent_folder),
+                    getString(R.string.vcode_action_open_parent_folder_desc),
+                    R.drawable.ic_folder_open,
+                    IconTintMode.DEFAULT,
+                    false, false, true));
+        }
+
+        OptionsSheetConfig config = new OptionsSheetConfig(
+                REQ_EXTERNAL_ACTIONS,
+                activeFile.getFileName(),
+                subtitle,
+                OptionsLayoutStyle.LIST,
+                items);
+        UnifiedOptionsBottomSheet.newInstance(config)
+                .setOnOptionSelectedListener(optionId -> {
+                    if (ACTION_SAVE_AS.equals(optionId)) {
+                        IFileViewer viewer = viewerCoordinator.getActiveViewer();
+                        if (viewer instanceof CodeFileViewer) ((CodeFileViewer) viewer).flushContentToViewModel();
+                        pendingSaveAsFile = activeFile;
+                        saveAsLauncher.launch(activeFile.getFileName());
+                    } else if (ACTION_COPY_TO_PROJECT.equals(optionId)) {
+                        showCopyToProjectSheet(activeFile);
+                    } else if (ACTION_OPEN_PARENT_FOLDER.equals(optionId)) {
+                        viewModel.exitExternalSingleFileMode();
+                        binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
+                        viewerCoordinator.updateBreadcrumbVisibility();
+                        binding.drawerLayout.openDrawer(GravityCompat.START);
+                    }
+                })
+                .show(getSupportFragmentManager(), "ExternalFileActions");
+    }
+
+    private void handleSaveAsUriSelected(@Nullable Uri targetUri) {
+        EditorFile file = pendingSaveAsFile;
+        pendingSaveAsFile = null;
+        if (targetUri == null || file == null) return;
+
+        IFileViewer viewer = viewerCoordinator.getActiveViewer();
+        if (viewer instanceof CodeFileViewer) ((CodeFileViewer) viewer).flushContentToViewModel();
+        final String content = file.getContent();
+
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                VirtualFile destVf = VirtualFile.fromUriString(
+                        targetUri.toString(), file.getFileName(), false, 0L, System.currentTimeMillis());
+                FileUtils.atomicWrite(EditorActivity.this, destVf, content);
+                file.setSourceUriString(targetUri.toString());
+                file.setExternalWriteMode(EditorFile.ExternalWriteMode.SAF_WRITE_BACK);
+                if (content.equals(file.getContent())) {
+                    file.markSaved();
+                }
+                ExecutorProvider.getInstance().runOnMain(() -> {
+                    viewModel.notifyFileDirtyStatusChanged();
+                    Toast.makeText(EditorActivity.this, R.string.vcode_save_as_success, Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                ExecutorProvider.getInstance().runOnMain(() ->
+                        Toast.makeText(EditorActivity.this, R.string.vcode_save_as_failed, Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void showCopyToProjectSheet(@NonNull EditorFile activeFile) {
+        IFileViewer viewer = viewerCoordinator.getActiveViewer();
+        if (viewer instanceof CodeFileViewer) ((CodeFileViewer) viewer).flushContentToViewModel();
+
+        String name = activeFile.getFileName();
+        int dot = name.lastIndexOf('.');
+        String defaultProjectName = dot > 0 ? name.substring(0, dot) : name;
+
+        InputFieldSpec field = new InputFieldSpec(
+                FIELD_PROJECT_NAME,
+                getString(R.string.vcode_copy_to_project_hint),
+                getString(R.string.vcode_copy_to_project_hint),
+                defaultProjectName,
+                null,
+                InputKind.TEXT,
+                false,
+                SelectionMode.SELECT_ALL,
+                ValidationRule.nonEmpty(R.string.vcode_copy_to_project_failed));
+
+        InputSheetConfig config = new InputSheetConfig(
+                REQ_COPY_TO_PROJECT,
+                getString(R.string.vcode_copy_to_project_title),
+                activeFile.getFileName(),
+                Collections.singletonList(field),
+                getString(R.string.vcode_action_copy_to_project),
+                null,
+                false,
+                null,
+                false);
+
+        getSupportFragmentManager().setFragmentResultListener(REQ_COPY_TO_PROJECT, this, (key, bundle) -> {
+            String newProjectName = bundle.getString(FIELD_PROJECT_NAME, "").trim();
+            if (newProjectName.isEmpty()) return;
+            copyExternalFileToNewProject(activeFile, newProjectName);
+        });
+        UnifiedInputBottomSheet.newInstance(config).show(getSupportFragmentManager(), "CopyToProject");
+    }
+
+    private void copyExternalFileToNewProject(@NonNull EditorFile activeFile, @NonNull String newProjectName) {
+        final String fileName = activeFile.getFileName();
+        final String content = activeFile.getContent();
+        viewModel.getProjectRepository()
+                .createProject(newProjectName, fileName, "Blank", false, "main")
+                .observe(this, result -> {
+                    if (result == null || !result.isSuccess() || result.getData() == null) {
+                        Toast.makeText(this, R.string.vcode_copy_to_project_failed, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Project created = result.getData();
+                    File projectDir = created.getRootDir();
+                    if (projectDir == null) {
+                        projectDir = new File(FileUtils.getProjectsDir(this), created.getId());
+                    }
+                    final File finalProjectDir = projectDir;
+                    final File targetFile = new File(finalProjectDir, fileName);
+                    ExecutorProvider.getInstance().runOnIo(() -> {
+                        try {
+                            FileUtils.writeFile(targetFile, content);
+                            ExecutorProvider.getInstance().runOnMain(() -> {
+                                Toast.makeText(this,
+                                        getString(R.string.vcode_copy_to_project_created, created.getName()),
+                                        Toast.LENGTH_SHORT).show();
+                                Intent intent = new Intent(this, EditorActivity.class);
+                                intent.putExtra(EXTRA_PROJECT_PATH, finalProjectDir.getAbsolutePath());
+                                intent.putExtra(EXTRA_PROJECT_ID, created.getId());
+                                intent.putExtra(EXTRA_PROJECT_NAME, created.getName());
+                                intent.putExtra(EXTRA_OPEN_FILE_PATH, targetFile.getAbsolutePath());
+                                startActivity(intent);
+                                finish();
+                            });
+                        } catch (Exception e) {
+                            ExecutorProvider.getInstance().runOnMain(() ->
+                                    Toast.makeText(this, R.string.vcode_copy_to_project_failed, Toast.LENGTH_SHORT).show());
+                        }
+                    });
+                });
     }
 
     private void scheduleFirstFrameDrawn() {
@@ -611,6 +871,11 @@ public class EditorActivity extends BaseActivity implements FileTreeFragment.Fil
         ServerNotificationHelper.cancelServerNotification(this);
         if (viewerManager != null) viewerManager.destroyAll();
         PtyTransport.Global.get().reapDeadProcesses();
+        if (isFinishing() && externalSingleFileMode && isCachedExternalCopy && externalTargetFile != null) {
+            final File fileToClean = externalTargetFile;
+            ExecutorProvider.getInstance().runOnIo(() ->
+                    FileUtils.deleteOpenCacheSessionDir(getApplicationContext(), fileToClean));
+        }
     }
 
     @Override public void reportDiagnosticLoading(File file) { if (viewModel != null) viewModel.setDiagnosticLoading(file); }

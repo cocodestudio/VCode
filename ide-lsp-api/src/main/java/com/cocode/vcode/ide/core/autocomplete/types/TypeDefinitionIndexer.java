@@ -1,5 +1,6 @@
 package com.cocode.vcode.ide.core.autocomplete.types;
 
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
@@ -42,12 +43,11 @@ import java.util.regex.Pattern;
  * {@code "types"} / {@code "typings"} entry point from the package manifest (e.g. {@code index.d.ts}),
  * extracts member and export declarations, and registers them directly into {@link WorkspaceIndex}.
  *
- * <p>Caches resolved symbols to {@code .vcode/cache/deps_symbols.idx} for instantaneous cold-start
- * autocomplete in under 2ms.
+ * <p>Caches resolved symbols in app-private workspace storage for fast cold-start
+ * autocomplete without polluting the project root.
  */
 public final class TypeDefinitionIndexer {
 
-    private static final String CACHE_FILE_NAME = ".vcode/cache/deps_symbols.idx";
     private static final String CACHE_VERSION_KEY = "__formatVersion";
     private static final int CACHE_FORMAT_VERSION = 2;
     private static final int MAX_DTS_DEPTH = 4;
@@ -192,10 +192,10 @@ public final class TypeDefinitionIndexer {
     }
 
     /**
-     * Loads pre-indexed dependency symbols from .vcode/cache/deps_symbols.idx on project open.
+     * Loads pre-indexed dependency symbols from app-private workspace cache on project open.
      */
     public static boolean loadCachedDependencySymbols(@NonNull File projectRoot) {
-        File cacheFile = new File(projectRoot, CACHE_FILE_NAME);
+        File cacheFile = WorkspaceStoragePaths.depsSymbolsFile(projectRoot);
         if (!cacheFile.exists()) {
             return false;
         }
@@ -938,7 +938,7 @@ public final class TypeDefinitionIndexer {
                                                            @NonNull String packageName,
                                                            @NonNull List<CompletionItem> members,
                                                            @NonNull List<CompletionItem> exports) {
-        File cacheFile = new File(projectRoot, CACHE_FILE_NAME);
+        File cacheFile = WorkspaceStoragePaths.depsSymbolsFile(projectRoot);
         JSONObject root = new JSONObject();
         if (cacheFile.exists()) {
             try {

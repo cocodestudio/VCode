@@ -408,6 +408,10 @@ final class WorkspaceDialogRouter {
     }
 
     void showReferences(@Nullable List<LspLocation> result) {
+        if (viewModel.isExternalSingleFileMode()) {
+            callbacks.showFindReplaceBar();
+            return;
+        }
         if (result == null || result.isEmpty()) {
             Toast.makeText(activity, com.cocode.vcode.ide.editor.ui.R.string.vcode_no_usages_found, Toast.LENGTH_SHORT).show();
             return;

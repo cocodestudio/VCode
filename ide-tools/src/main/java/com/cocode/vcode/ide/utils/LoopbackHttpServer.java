@@ -41,6 +41,7 @@ final class LoopbackHttpServer {
     private static final int STREAM_BUFFER_BYTES = 8192;
 
     private final File documentRoot;
+    private volatile File restrictedSingleFile;
     private ServerSocket serverSocket;
     private volatile boolean running = false;
     private int port = 8080;
@@ -48,6 +49,10 @@ final class LoopbackHttpServer {
 
     LoopbackHttpServer(@Nullable File documentRoot) {
         this.documentRoot = documentRoot;
+    }
+
+    void setRestrictedSingleFile(@Nullable File file) {
+        this.restrictedSingleFile = file;
     }
 
     boolean isRunning() {
@@ -173,7 +178,8 @@ final class LoopbackHttpServer {
             return;
         }
         if (relPath.isEmpty() || relPath.endsWith("/")) {
-            relPath = relPath + "index.html";
+            File singleFile = restrictedSingleFile;
+            relPath = relPath + (singleFile != null ? singleFile.getName() : "index.html");
         }
 
         DocumentStore docStore = DocumentStore.getInstance();
@@ -187,6 +193,12 @@ final class LoopbackHttpServer {
                     ? rootCanonical : (rootCanonical + File.separator);
 
             if (!targetCanonical.equals(rootCanonical) && !targetCanonical.startsWith(rootPrefix)) {
+                writeResponse(out, "403 Forbidden", "text/plain", new byte[0], sendBody);
+                return;
+            }
+
+            File singleFile = restrictedSingleFile;
+            if (singleFile != null && !targetCanonical.equals(singleFile.getCanonicalPath())) {
                 writeResponse(out, "403 Forbidden", "text/plain", new byte[0], sendBody);
                 return;
             }

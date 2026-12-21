@@ -56,6 +56,7 @@ public final class TabSessionCoordinator {
         void refreshGitStatuses();
         void recalculateActiveDiagnostics(String filePath);
         void flushSettingsSaves();
+        default void onExternalSaveFallbackNeeded(@Nullable EditorFile file, boolean readOnly) {}
     }
 
     private final Context appContext;
@@ -75,6 +76,8 @@ public final class TabSessionCoordinator {
     private ProjectState currentState;
     private boolean skipDefaultFileOpen = false;
     private boolean isFromIntent = false;
+    private boolean externalSingleFileMode = false;
+    private EditorFile.ExternalWriteMode initialExternalWriteMode = EditorFile.ExternalWriteMode.DIRECT_FILE;
     private List<EditorFile> pendingRemainingTabs;
     private boolean deferredTabLoadRequested = false;
 
@@ -105,13 +108,29 @@ public final class TabSessionCoordinator {
     }
 
     public void initProject(File root, String pId, boolean fromIntent) {
+        initProject(root, pId, fromIntent, false, EditorFile.ExternalWriteMode.DIRECT_FILE);
+    }
+
+    public void initProject(File root,
+                            String pId,
+                            boolean fromIntent,
+                            boolean singleFileMode,
+                            @Nullable EditorFile.ExternalWriteMode writeMode) {
         this.projectRoot = root;
         this.projectId = pId;
         this.isFromIntent = fromIntent;
+        this.externalSingleFileMode = singleFileMode;
+        this.initialExternalWriteMode = writeMode != null ? writeMode : EditorFile.ExternalWriteMode.DIRECT_FILE;
         this.pendingRemainingTabs = null;
         this.deferredTabLoadRequested = false;
 
         isEditorLoadingLiveData.setValue(true);
+        if (singleFileMode) {
+            currentState = new ProjectState(projectId);
+            projectStateLiveData.setValue(currentState);
+            isEditorLoadingLiveData.setValue(false);
+            return;
+        }
         ExecutorProvider.getInstance().runOnIo(() -> {
             cleanupLegacyToolFiles(projectRoot);
             ProjectState state = stateRepo.loadStateSync(projectRoot, projectId, isFromIntent);
@@ -140,6 +159,8 @@ public final class TabSessionCoordinator {
 
     public void setSkipDefaultFileOpen(boolean skip) { this.skipDefaultFileOpen = skip; }
     public boolean isFromIntent() { return isFromIntent; }
+    public boolean isExternalSingleFileMode() { return externalSingleFileMode; }
+    public void setExternalSingleFileMode(boolean singleFileMode) { this.externalSingleFileMode = singleFileMode; }
     @Nullable public ProjectState getCurrentState() { return currentState; }
 
     private void restoreTabsFromState(ProjectState state) {
@@ -428,6 +449,9 @@ public final class TabSessionCoordinator {
                 if (sourceUriString != null) {
                     newFile.setSourceUriString(sourceUriString);
                 }
+                if (externalSingleFileMode) {
+                    newFile.setExternalWriteMode(initialExternalWriteMode);
+                }
                 if (currentState != null) {
                     String relativePath = getRelativePath(file);
                     newFile.setScrollY(currentState.getScrollFor(relativePath));
@@ -689,6 +713,62 @@ public final class TabSessionCoordinator {
 
     private void persistFileToDisk(EditorFile ef, List<EditorFile> docs, String contentToSave,
                                    @Nullable Runnable onComplete) {
+        EditorFile.ExternalWriteMode writeMode = ef.getExternalWriteMode();
+        if (writeMode == EditorFile.ExternalWriteMode.READ_ONLY) {
+            String msg = appContext != null
+                    ? appContext.getString(com.cocode.vcode.ide.R.string.vcode_external_file_read_only_short)
+                    : "Read-only source";
+            fileSaveResult.setValue(Result.error(msg));
+            host.onExternalSaveFallbackNeeded(ef, true);
+            return;
+        }
+
+        if (writeMode == EditorFile.ExternalWriteMode.SAF_WRITE_BACK && ef.getSourceUriString() != null) {
+            ExecutorProvider.getInstance().runOnIo(() -> {
+                boolean readOnlyFailure = false;
+                try {
+                    if (ef.getFile() != null) {
+                        FileUtils.writeFile(ef.getFile(), contentToSave);
+                    }
+                    writeBackToSourceUriStrict(ef, contentToSave);
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        if (contentToSave.equals(ef.getContent())) {
+                            ef.markSaved();
+                            if (ef.getFile() != null) {
+                                ef.setLastDiskModified(ef.getFile().lastModified());
+                                ef.setLastDiskSize(ef.getFile().length());
+                            }
+                        }
+                        openFilesLiveData.setValue(new ArrayList<>(docs));
+                        touchCurrentProject();
+                        host.refreshGitStatuses();
+                        WorkspaceIndex.getInstance().updateFileSilently(ef.getFile());
+                        if (ef.getFile() != null) {
+                            String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
+                            LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
+                        }
+                        fileSaveResult.setValue(Result.success(true));
+                        if (onComplete != null) onComplete.run();
+                    });
+                } catch (Exception e) {
+                    if (isSecurityFailure(e)) {
+                        readOnlyFailure = true;
+                        ef.setExternalWriteMode(EditorFile.ExternalWriteMode.READ_ONLY);
+                    }
+                    final boolean finalReadOnly = readOnlyFailure;
+                    String msg = appContext != null
+                            ? appContext.getString(com.cocode.vcode.ide.R.string.vcode_external_save_failed)
+                            : "Could not save back to the original file";
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        openFilesLiveData.setValue(new ArrayList<>(docs));
+                        fileSaveResult.setValue(Result.error(msg));
+                        host.onExternalSaveFallbackNeeded(ef, finalReadOnly);
+                    });
+                }
+            });
+            return;
+        }
+
         LiveData<Result<Boolean>> liveData = fileRepo.writeFile(ef.getFile(), contentToSave);
         liveData.observeForever(new Observer<Result<Boolean>>() {
             @Override
@@ -704,18 +784,47 @@ public final class TabSessionCoordinator {
                     }
                     openFilesLiveData.setValue(new ArrayList<>(docs));
                     touchCurrentProject();
-                    if (ef.getSourceUriString() != null) {
-                        ExecutorProvider.getInstance().runOnIo(() -> writeBackToSourceUri(ef));
-                    }
                     host.refreshGitStatuses();
                     WorkspaceIndex.getInstance().updateFileSilently(ef.getFile());
                     if (ef.getFile() != null) {
                         String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
                         LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
                     }
+                    fileSaveResult.setValue(result);
                     if (onComplete != null) onComplete.run();
+                } else if (ef.getSourceUriString() != null) {
+                    // Direct POSIX write failed (e.g. Scoped Storage); attempt SAF write-back fallback.
+                    ExecutorProvider.getInstance().runOnIo(() -> {
+                        boolean readOnlyFailure = false;
+                        try {
+                            writeBackToSourceUriStrict(ef, contentToSave);
+                            ef.setExternalWriteMode(EditorFile.ExternalWriteMode.SAF_WRITE_BACK);
+                            ExecutorProvider.getInstance().runOnMain(() -> {
+                                if (contentToSave.equals(ef.getContent())) {
+                                    ef.markSaved();
+                                }
+                                openFilesLiveData.setValue(new ArrayList<>(docs));
+                                fileSaveResult.setValue(Result.success(true));
+                                if (onComplete != null) onComplete.run();
+                            });
+                        } catch (Exception e) {
+                            if (isSecurityFailure(e)) {
+                                readOnlyFailure = true;
+                                ef.setExternalWriteMode(EditorFile.ExternalWriteMode.READ_ONLY);
+                            }
+                            final boolean finalReadOnly = readOnlyFailure;
+                            String msg = appContext != null
+                                    ? appContext.getString(com.cocode.vcode.ide.R.string.vcode_external_save_failed)
+                                    : "Could not save back to the original file";
+                            ExecutorProvider.getInstance().runOnMain(() -> {
+                                fileSaveResult.setValue(Result.error(msg));
+                                host.onExternalSaveFallbackNeeded(ef, finalReadOnly);
+                            });
+                        }
+                    });
+                } else {
+                    fileSaveResult.setValue(result);
                 }
-                fileSaveResult.setValue(result);
             }
         });
     }
@@ -750,16 +859,10 @@ public final class TabSessionCoordinator {
                     anySaved = true;
                     anyVirtualSaved = true;
                 } else {
-                    try {
-                        fileRepo.writeFileSync(ef.getFile(), contentToSave);
+                    if (saveSingleEditorFileSync(ef, contentToSave)) {
                         savedOnDisk.put(ef, contentToSave);
-                        if (ef.getFile() != null) {
-                            String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-                            LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
-                        }
                         anySaved = true;
-                        writeBackToSourceUri(ef);
-                    } catch (Exception e) {
+                    } else {
                         allSuccess = false;
                     }
                 }
@@ -808,7 +911,7 @@ public final class TabSessionCoordinator {
     }
 
     public void persistStateAsync() {
-        if (currentState == null || projectRoot == null) return;
+        if (externalSingleFileMode || currentState == null || projectRoot == null) return;
         updateCurrentStateObject();
         stateRepo.saveState(projectRoot, currentState, isFromIntent);
     }
@@ -819,8 +922,10 @@ public final class TabSessionCoordinator {
         AppSettings appSettings = host.getCurrentSettings();
         if (appSettings != null && appSettings.autoSave) saveAllSync();
         else saveDirtyVirtualFilesSync();
-        updateCurrentStateObject();
-        stateRepo.saveStateSync(projectRoot, currentState, isFromIntent);
+        if (!externalSingleFileMode) {
+            updateCurrentStateObject();
+            stateRepo.saveStateSync(projectRoot, currentState, isFromIntent);
+        }
         host.flushSettingsSaves();
     }
 
@@ -845,16 +950,9 @@ public final class TabSessionCoordinator {
                     if (currentState != null) currentState.setVirtualFile(ef.getRelativePath(projectRoot), ef.getContent());
                     anySaved = true;
                 } else {
-                    try {
-                        fileRepo.writeFileSync(ef.getFile(), ef.getContent());
+                    if (saveSingleEditorFileSync(ef, ef.getContent())) {
                         ef.markSaved();
-                        if (ef.getFile() != null) {
-                            String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
-                            LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
-                        }
                         anySaved = true;
-                        writeBackToSourceUri(ef);
-                    } catch (Exception ignored) {
                     }
                 }
             }
@@ -862,15 +960,71 @@ public final class TabSessionCoordinator {
         if (anySaved) touchCurrentProject();
     }
 
-    private void writeBackToSourceUri(EditorFile ef) {
-        if (ef == null || ef.getSourceUriString() == null || appContext == null) return;
-        try {
-            VirtualFile sourceVf = VirtualFile.fromUriString(
-                    ef.getSourceUriString(), ef.getFileName(), false, 0L, System.currentTimeMillis());
-            FileUtils.atomicWrite(appContext, sourceVf, ef.getContent());
-        } catch (Exception e) {
-            android.util.Log.w("VCode", "SAF write-back skipped or failed: " + ef.getSourceUriString(), e);
+    private boolean saveSingleEditorFileSync(EditorFile ef, String contentToSave) {
+        EditorFile.ExternalWriteMode writeMode = ef.getExternalWriteMode();
+        if (writeMode == EditorFile.ExternalWriteMode.READ_ONLY) {
+            return false;
         }
+        if (writeMode == EditorFile.ExternalWriteMode.SAF_WRITE_BACK && ef.getSourceUriString() != null) {
+            try {
+                if (ef.getFile() != null) {
+                    FileUtils.writeFile(ef.getFile(), contentToSave);
+                }
+                writeBackToSourceUriStrict(ef, contentToSave);
+                notifyDidSave(ef);
+                return true;
+            } catch (Exception e) {
+                if (isSecurityFailure(e)) {
+                    ef.setExternalWriteMode(EditorFile.ExternalWriteMode.READ_ONLY);
+                }
+                return false;
+            }
+        }
+        try {
+            if (ef.getFile() == null) return false;
+            FileUtils.writeFile(ef.getFile(), contentToSave);
+            notifyDidSave(ef);
+            return true;
+        } catch (Exception posixError) {
+            if (ef.getSourceUriString() != null) {
+                try {
+                    writeBackToSourceUriStrict(ef, contentToSave);
+                    ef.setExternalWriteMode(EditorFile.ExternalWriteMode.SAF_WRITE_BACK);
+                    notifyDidSave(ef);
+                    return true;
+                } catch (Exception safError) {
+                    if (isSecurityFailure(safError)) {
+                        ef.setExternalWriteMode(EditorFile.ExternalWriteMode.READ_ONLY);
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
+    private void notifyDidSave(EditorFile ef) {
+        if (ef.getFile() != null) {
+            String lang = ef.getFileType() != null ? ef.getFileType().getLspLanguageId() : "plaintext";
+            LanguageServiceFacade.getInstance().didSave(ef.getFile().getAbsolutePath(), lang);
+        }
+    }
+
+    private void writeBackToSourceUriStrict(EditorFile ef, String content) throws Exception {
+        if (ef == null || ef.getSourceUriString() == null || appContext == null) {
+            throw new java.io.IOException("No source URI available for write-back");
+        }
+        VirtualFile sourceVf = VirtualFile.fromUriString(
+                ef.getSourceUriString(), ef.getFileName(), false, 0L, System.currentTimeMillis());
+        FileUtils.atomicWrite(appContext, sourceVf, content);
+    }
+
+    private static boolean isSecurityFailure(@Nullable Throwable error) {
+        Throwable cursor = error;
+        while (cursor != null) {
+            if (cursor instanceof SecurityException) return true;
+            cursor = cursor.getCause();
+        }
+        return false;
     }
 
     public void touchCurrentProject() {

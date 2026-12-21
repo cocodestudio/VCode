@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.lsp.presentation;
 
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.types.TypeDefinitionIndexer;
+import com.cocode.vcode.ide.core.platform.WorkspaceStoragePaths;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.lsp.index.IndexSymbolEntry;
@@ -206,7 +207,7 @@ public class CompletionPresentationTest {
     @Test
     public void stalePrePhase2DepsCacheIsRejectedCleanlyWithoutCrashing() throws Exception {
         File root = tempFolder.getRoot();
-        File cacheFile = new File(root, ".vcode/cache/deps_symbols.idx");
+        File cacheFile = WorkspaceStoragePaths.depsSymbolsFile(root);
         assertTrue(cacheFile.getParentFile().mkdirs());
         // Pre-Phase-2 v1 cache without __formatVersion header
         String legacyCache = "{\"lodash\":{\"members\":[{\"label\":\"debounce\",\"insertText\":\"debounce(|)\",\"detail\":\"lodash (npm)\",\"type\":\"FUNCTION\"}],\"exports\":[]}}";

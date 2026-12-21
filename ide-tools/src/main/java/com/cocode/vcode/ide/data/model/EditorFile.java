@@ -14,6 +14,12 @@ import java.util.Set;
  */
 public class EditorFile {
 
+    public enum ExternalWriteMode {
+        DIRECT_FILE,
+        SAF_WRITE_BACK,
+        READ_ONLY
+    }
+
     private String id;
     private File file;
     private volatile String content;
@@ -37,6 +43,7 @@ public class EditorFile {
      * Stored as a String (not Uri) to avoid Android-specific types in the data model.
      */
     private String sourceUriString;
+    private ExternalWriteMode externalWriteMode = ExternalWriteMode.DIRECT_FILE;
 
     public EditorFile() {
     }
@@ -213,6 +220,14 @@ public class EditorFile {
 
     public void setSourceUriString(String sourceUriString) {
         this.sourceUriString = sourceUriString;
+    }
+
+    public ExternalWriteMode getExternalWriteMode() {
+        return externalWriteMode != null ? externalWriteMode : ExternalWriteMode.DIRECT_FILE;
+    }
+
+    public void setExternalWriteMode(ExternalWriteMode externalWriteMode) {
+        this.externalWriteMode = externalWriteMode != null ? externalWriteMode : ExternalWriteMode.DIRECT_FILE;
     }
 
     public long getLastDiskModified() {
