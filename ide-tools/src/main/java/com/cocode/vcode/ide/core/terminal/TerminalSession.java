@@ -89,10 +89,100 @@ public class TerminalSession {
     private final java.util.List<TerminalSessionListener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private TerminalSessionListener legacyListener = null;
     private final AtomicInteger sessionGeneration = new AtomicInteger(0);
+    private final AtomicInteger lastNotifiedExitGen = new AtomicInteger(0);
     private final AtomicBoolean isStarting = new AtomicBoolean(false);
     private final AtomicBoolean outputNotifyPending = new AtomicBoolean(false);
     private volatile boolean destroyRequested = false;
     private volatile boolean isUserlandSession = false;
+
+    private static final String[] SAFE_ANDROID_ENV_KEYS = {
+            "ANDROID_ROOT",
+            "ANDROID_DATA",
+            "ANDROID_STORAGE",
+            "EXTERNAL_STORAGE",
+            "TZ"
+    };
+
+    private static final String[] BLOCKED_HOST_ENV_KEYS = {
+            "LD_PRELOAD",
+            "BOOTCLASSPATH",
+            "DEX2OATBOOTCLASSPATH",
+            "SYSTEMSERVERCLASSPATH",
+            "LD_CONFIG_FILE",
+            "ANDROID_ART_ROOT"
+    };
+
+    @NonNull
+    static Map<String, String> buildBaseEnvironment(@NonNull Map<String, String> hostEnv,
+                                                    @NonNull File projectRoot,
+                                                    @NonNull File histFile,
+                                                    @NonNull String resolvedProjectName,
+                                                    @NonNull String prefixPath) {
+        Map<String, String> env = new java.util.HashMap<>();
+        for (String key : SAFE_ANDROID_ENV_KEYS) {
+            String value = hostEnv.get(key);
+            if (value != null && !value.isEmpty()) {
+                env.put(key, value);
+            }
+        }
+        String currentPath = hostEnv.get("PATH");
+        env.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:"
+                + (currentPath != null ? currentPath : "/system/bin:/system/xbin") + ":" + prefixPath + "/bin");
+        env.put("HOME", projectRoot.getAbsolutePath());
+        env.put("HISTFILE", histFile.getAbsolutePath());
+        env.put("HISTSIZE", "1000");
+        env.put("HISTFILESIZE", "1000");
+        env.put("TERM", "xterm-256color");
+        env.put("LANG", "en_US.UTF-8");
+        env.put("LC_ALL", "en_US.UTF-8");
+        env.put("VCODE_PROJECT_NAME", resolvedProjectName);
+        env.put("PYTHONUNBUFFERED", "1");
+        env.put("GIT_DISCOVERY_ACROSS_FILESYSTEM", "1");
+        env.put("GIT_CONFIG_PARAMETERS", "'safe.directory=*'");
+        env.put("PS1", resolvedProjectName + ":~$ ");
+        for (String blocked : BLOCKED_HOST_ENV_KEYS) {
+            env.remove(blocked);
+        }
+        return env;
+    }
+
+    @NonNull
+    static List<String> buildFallbackShellCommand(@Nullable List<String> hostCmdList) {
+        List<String> fallbackCmd = new ArrayList<>();
+        if (hostCmdList != null && !hostCmdList.isEmpty() && new File(hostCmdList.get(0)).exists()) {
+            for (int i = 0; i < hostCmdList.size(); i++) {
+                String arg = hostCmdList.get(i);
+                // Replace bare login flag with interactive flag when running without a PTY.
+                if (i > 0 && "-l".equals(arg)) {
+                    fallbackCmd.add("-i");
+                } else {
+                    fallbackCmd.add(arg);
+                }
+            }
+            if (!fallbackCmd.contains("-i")) {
+                String exe = fallbackCmd.get(0);
+                if (!exe.toLowerCase(java.util.Locale.US).endsWith("cmd.exe")) {
+                    fallbackCmd.add("-i");
+                }
+            }
+            return fallbackCmd;
+        }
+        String fallbackShell = "/system/bin/sh";
+        if (!new File(fallbackShell).exists()) {
+            if (new File("/bin/sh").exists()) {
+                fallbackShell = "/bin/sh";
+            } else if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.US).contains("win")) {
+                fallbackShell = "cmd.exe";
+            } else {
+                fallbackShell = "sh";
+            }
+        }
+        fallbackCmd.add(fallbackShell);
+        if (!"cmd.exe".equals(fallbackShell)) {
+            fallbackCmd.add("-i");
+        }
+        return fallbackCmd;
+    }
 
     public void setModifierResetListener(@Nullable Runnable listener) {
         this.modifierResetListener = listener;
@@ -403,24 +493,10 @@ public class TerminalSession {
                 terminalDir.mkdirs();
             }
 
-            Map<String, String> env = new java.util.HashMap<>();
-            String currentPath = System.getenv("PATH");
-            env.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:"
-                    + (currentPath != null ? currentPath : "/system/bin:/system/xbin") + ":" + prefixPath + "/bin");
-            env.put("HOME", projectRoot.getAbsolutePath());
-            env.put("HISTFILE", hostHistFile.getAbsolutePath());
-            env.put("HISTSIZE", "1000");
-            env.put("HISTFILESIZE", "1000");
-            env.put("TERM", "xterm-256color");
-            env.put("LANG", "en_US.UTF-8");
-            env.put("LC_ALL", "en_US.UTF-8");
             String resolvedProjectName = (projectName != null && !projectName.trim().isEmpty())
                     ? projectName.trim() : "vcode";
-            env.put("VCODE_PROJECT_NAME", resolvedProjectName);
-            env.put("PYTHONUNBUFFERED", "1");
-            env.put("GIT_DISCOVERY_ACROSS_FILESYSTEM", "1");
-            env.put("GIT_CONFIG_PARAMETERS", "'safe.directory=*'");
-            env.put("PS1", resolvedProjectName + ":~$ ");
+            Map<String, String> env = buildBaseEnvironment(
+                    System.getenv(), projectRoot, hostHistFile, resolvedProjectName, prefixPath);
             ensureHostProfile(resolvedProjectName, projectRoot, hostHistFile, env);
 
             PtySessionProcess p = null;
@@ -468,6 +544,11 @@ public class TerminalSession {
                     }
                 } catch (Throwable t) {
                     p = null;
+                    String reason = t.getMessage() != null && !t.getMessage().trim().isEmpty()
+                            ? t.getMessage().trim() : t.getClass().getSimpleName();
+                    emulator.appendOutput("\r\n[VCode Terminal] Desktop shell unavailable (" + reason
+                            + "), falling back to system shell...\r\n");
+                    notifyOutput();
                 }
             }
 
@@ -483,7 +564,7 @@ public class TerminalSession {
                     }
                 }
                 hostCmdList = userlandManager.buildHostShellCommand(currentDir);
-                hostEnv = userlandManager.buildExecutionEnvironment(env);
+                hostEnv = userlandManager.buildExecutionEnvironment(env, hostCmdList);
 
                 String[] envArr = new String[hostEnv.size()];
                 int idx = 0;
@@ -508,27 +589,15 @@ public class TerminalSession {
             }
 
             if (p == null) {
-                // Secondary fallback if native PTY fails
-                List<String> fallbackCmd = new ArrayList<>();
-                if (hostCmdList != null && !hostCmdList.isEmpty() && new File(hostCmdList.get(0)).exists()) {
-                    fallbackCmd.addAll(hostCmdList);
-                } else {
-                    String fallbackShell = "/system/bin/sh";
-                    if (!new File(fallbackShell).exists()) {
-                        if (new File("/bin/sh").exists()) {
-                            fallbackShell = "/bin/sh";
-                        } else if (System.getProperty("os.name", "").toLowerCase().contains("win")) {
-                            fallbackShell = "cmd.exe";
-                        } else {
-                            fallbackShell = "sh";
-                        }
-                    }
-                    fallbackCmd.add(fallbackShell);
-                }
+                emulator.appendOutput("\r\n[VCode Terminal] PTY unavailable, starting basic shell...\r\n");
+                notifyOutput();
+                List<String> fallbackCmd = buildFallbackShellCommand(hostCmdList);
                 ProcessBuilder shPb = new ProcessBuilder(fallbackCmd);
                 shPb.directory(currentDir);
                 shPb.redirectErrorStream(true);
-                shPb.environment().putAll(hostEnv != null ? hostEnv : env);
+                Map<String, String> fallbackEnv = hostEnv != null ? hostEnv : env;
+                shPb.environment().clear();
+                shPb.environment().putAll(fallbackEnv);
                 fallbackProc = shPb.start();
             }
 
@@ -660,7 +729,18 @@ public class TerminalSession {
                     }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            if (sessionGeneration.get() == expectedGen && !destroyRequested) {
+                String msg = e.getMessage() != null && !e.getMessage().trim().isEmpty()
+                        ? e.getMessage().trim() : e.getClass().getSimpleName();
+                synchronized (this) {
+                    if (sessionGeneration.get() == expectedGen && !destroyRequested) {
+                        emulator.appendOutput("\r\n[VCode Terminal] Stream error: " + msg + "\r\n");
+                    }
+                }
+                notifyOutput();
+                notifyProcessTerminatedOnce(expectedGen, -1);
+            }
         } finally {
             if (sessionGeneration.get() == expectedGen) {
                 isRunning = false;
@@ -775,14 +855,39 @@ public class TerminalSession {
         return available < expectedLen ? idx : length;
     }
 
-    private static String filterLinkerWarning(String text) {
+    static String filterLinkerWarning(String text) {
         if (text == null || text.isEmpty()) return "";
         if (text.contains("failed to find generated linker configuration")) {
             text = text.replace("WARNING: linker: Warning: failed to find generated linker configuration from \"/linkerconfig/ld.config.txt\"\r\n", "")
                        .replace("WARNING: linker: Warning: failed to find generated linker configuration from \"/linkerconfig/ld.config.txt\"\n", "")
                        .replace("WARNING: linker: Warning: failed to find generated linker configuration from \"/linkerconfig/ld.config.txt\"", "");
         }
+        if (text.contains("unused DT entry: unknown processor-specific")) {
+            String[] lines = text.split("(?<=\\n)");
+            StringBuilder out = new StringBuilder(text.length());
+            for (String line : lines) {
+                if (line.contains("WARNING: linker:")
+                        && line.contains("unused DT entry: unknown processor-specific")) {
+                    continue;
+                }
+                out.append(line);
+            }
+            text = out.toString();
+        }
         return text;
+    }
+
+    private void notifyProcessTerminatedOnce(int expectedGen, int exitCode) {
+        if (lastNotifiedExitGen.getAndSet(expectedGen) == expectedGen) {
+            return;
+        }
+        IdeScheduler.getInstance().runOnUi(() -> {
+            if (sessionGeneration.get() == expectedGen) {
+                for (TerminalSessionListener l : listeners) {
+                    l.onProcessTerminated(exitCode);
+                }
+            }
+        });
     }
 
     private void waitForExit(int expectedGen) {
@@ -797,13 +902,15 @@ public class TerminalSession {
             }
             if (sessionGeneration.get() == expectedGen) {
                 isRunning = false;
-                IdeScheduler.getInstance().runOnUi(() -> {
-                    if (sessionGeneration.get() == expectedGen) {
-                        for (TerminalSessionListener l : listeners) {
-                            l.onProcessTerminated(exitCode);
+                if (exitCode != 0 && !destroyRequested) {
+                    synchronized (this) {
+                        if (sessionGeneration.get() == expectedGen && !destroyRequested) {
+                            emulator.appendOutput("\r\n[Process exited with code " + exitCode + "]\r\n");
                         }
                     }
-                });
+                    notifyOutput();
+                }
+                notifyProcessTerminatedOnce(expectedGen, exitCode);
             }
         } catch (Exception ignored) {
         } finally {

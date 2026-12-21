@@ -306,6 +306,12 @@ public final class UserlandBootstrapManager {
     }
 
     @NonNull
+    public Map<String, String> buildExecutionEnvironment(@Nullable Map<String, String> baseEnv,
+                                                         @Nullable List<String> command) {
+        return prootBuilder.buildExecutionEnvironment(environment(), baseEnv, command);
+    }
+
+    @NonNull
     public Map<String, String> buildExecutionEnvironment(@Nullable Object context,
                                                          @Nullable Map<String, String> baseEnv) {
         return buildExecutionEnvironment(baseEnv);

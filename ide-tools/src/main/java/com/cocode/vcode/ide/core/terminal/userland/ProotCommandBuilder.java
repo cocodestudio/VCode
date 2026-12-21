@@ -204,26 +204,50 @@ final class ProotCommandBuilder {
     @NonNull
     Map<String, String> buildExecutionEnvironment(@NonNull UserlandEnvironment env,
                                                   @Nullable Map<String, String> baseEnv) {
+        return buildExecutionEnvironment(env, baseEnv, null);
+    }
+
+    @NonNull
+    Map<String, String> buildExecutionEnvironment(@NonNull UserlandEnvironment env,
+                                                  @Nullable Map<String, String> baseEnv,
+                                                  @Nullable List<String> command) {
         Map<String, String> out = baseEnv != null ? new HashMap<>(baseEnv) : new HashMap<>();
-        String nativeLibDir = env.getNativeLibraryDir();
         File prefixDir = env.getPrefixDir();
+        out.put("PREFIX", prefixDir.getAbsolutePath());
+        out.remove("LD_PRELOAD");
+
+        if (isPlainSystemShellCommand(command)) {
+            // Avoid polluting /system/bin/sh and system utilities with app native or userland libs.
+            out.remove("LD_LIBRARY_PATH");
+            return out;
+        }
+
+        String nativeLibDir = env.getNativeLibraryDir();
         String systemLibDir = new File("/system/lib64").exists() ? "/system/lib64" : "/system/lib";
         StringBuilder ldLibraryPath = new StringBuilder();
         if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
             ldLibraryPath.append(nativeLibDir);
         }
-        String[] extraLibs = {
-                new File(prefixDir, "lib").getAbsolutePath(),
-                new File(prefixDir, "usr/lib").getAbsolutePath(),
-                systemLibDir
-        };
-        for (String p : extraLibs) {
+        String prefixLib = new File(prefixDir, "lib").getAbsolutePath();
+        for (String p : new String[]{prefixLib, systemLibDir}) {
             if (ldLibraryPath.length() > 0) ldLibraryPath.append(':');
             ldLibraryPath.append(p);
         }
         out.put("LD_LIBRARY_PATH", ldLibraryPath.toString());
-        out.put("PREFIX", prefixDir.getAbsolutePath());
-        out.remove("LD_PRELOAD");
         return out;
+    }
+
+    private static boolean isPlainSystemShellCommand(@Nullable List<String> command) {
+        if (command == null || command.isEmpty()) {
+            return false;
+        }
+        String argv0 = command.get(0);
+        if (argv0 == null) {
+            return false;
+        }
+        return "/system/bin/sh".equals(argv0)
+                || "/bin/sh".equals(argv0)
+                || "sh".equals(argv0)
+                || "cmd.exe".equals(argv0);
     }
 }

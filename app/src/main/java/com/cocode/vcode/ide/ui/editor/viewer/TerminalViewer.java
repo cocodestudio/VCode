@@ -71,7 +71,7 @@ public class TerminalViewer implements IFileViewer {
                     binding.terminalView.updateTheme();
                     binding.terminalView.requestFocus();
                 }
-                updateStatusIndicator(session.isRunning());
+                updateStatusIndicatorConnecting();
                 saveStateToVirtualFile();
             }
         });
@@ -172,9 +172,21 @@ public class TerminalViewer implements IFileViewer {
             binding.terminalView.attachSession(session);
             binding.terminalView.updateTheme();
             binding.terminalKeyBar.updateTheme();
-            updateStatusIndicator(session.isRunning());
+            if (session.isRunning()) {
+                updateStatusIndicator(true);
+            } else {
+                updateStatusIndicatorConnecting();
+            }
             binding.terminalView.post(() -> binding.terminalView.requestFocus());
         }
+    }
+
+    private void updateStatusIndicatorConnecting() {
+        if (binding == null || context == null) return;
+        binding.statusDot.getBackground().setColorFilter(
+                ContextCompat.getColor(context, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_hint),
+                PorterDuff.Mode.SRC_IN
+        );
     }
 
     private void updateStatusIndicator(boolean running) {
