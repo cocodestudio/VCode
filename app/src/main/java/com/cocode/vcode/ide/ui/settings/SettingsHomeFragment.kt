@@ -38,6 +38,8 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
 import com.cocode.vcode.ide.ui.settings.components.SettingsSection
 import com.cocode.vcode.ide.ui.settings.components.VCodeAlertDialog
 import com.cocode.vcode.ide.ui.settings.components.openExternalUrl
+import com.cocode.vcode.ide.ui.settings.components.openPlayStoreListing
+import com.cocode.vcode.ide.ui.settings.components.shareAppLink
 import com.cocode.vcode.ide.ui.sheets.common.ActionItem
 import com.cocode.vcode.ide.ui.sheets.common.OptionsLayoutStyle
 import com.cocode.vcode.ide.ui.sheets.common.OptionsSheetConfig
@@ -191,6 +193,18 @@ class SettingsHomeFragment : Fragment() {
                                         GITHUB_REPOSITORY_URL
                                     )
                                 }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_rate_title),
+                                description = stringResource(R.string.vcode_settings_rate_subtitle),
+                                iconRes = R.drawable.ic_star,
+                                onClick = { openPlayStoreListing(context) }
+                            )
+                            SettingsNavigationRow(
+                                title = stringResource(R.string.vcode_settings_share_title),
+                                description = stringResource(R.string.vcode_settings_share_subtitle),
+                                iconRes = R.drawable.ic_link,
+                                onClick = { shareAppLink(context) }
                             )
                         }
 

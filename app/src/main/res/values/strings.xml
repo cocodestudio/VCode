@@ -143,6 +143,12 @@
     <string name="vcode_settings_telegram_subtitle">Join discussions, get help &amp; share feedback</string>
     <string name="vcode_settings_github_repo_title">GitHub Repository</string>
     <string name="vcode_settings_github_repo_subtitle">View source code, report issues &amp; contribute</string>
+    <string name="vcode_settings_rate_title">Rate VCode on Google Play</string>
+    <string name="vcode_settings_rate_subtitle">Support the project by leaving a rating &amp; review</string>
+    <string name="vcode_settings_share_title">Share VCode</string>
+    <string name="vcode_settings_share_subtitle">Invite friends &amp; developers to try VCode</string>
+    <string name="vcode_share_app_chooser_title">Share VCode</string>
+    <string name="vcode_share_app_text">Check out VCode — an open-source native Android web IDE with Tree-sitter, cross-file LSP, Git &amp; terminal: %1$s</string>
     <string name="vcode_editor_section_typography">Typography &amp; Indentation</string>
     <string name="vcode_editor_section_typing">Typing &amp; Assistance</string>
     <string name="vcode_editor_section_highlighting">Highlighting &amp; Diagnostics</string>

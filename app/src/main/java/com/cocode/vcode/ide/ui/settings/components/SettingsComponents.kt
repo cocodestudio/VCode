@@ -996,3 +996,33 @@ fun openExternalUrl(context: Context, url: String) {
         Toast.makeText(context, R.string.vcode_no_browser_app_found_to, Toast.LENGTH_SHORT).show()
     }
 }
+
+/**
+ * Launches Google Play directly on the app's listing, falling back to the browser URL when the Play Store app is unavailable.
+ */
+fun openPlayStoreListing(context: Context) {
+    val packageName = context.packageName
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")))
+    } catch (_: ActivityNotFoundException) {
+        openExternalUrl(context, "https://play.google.com/store/apps/details?id=$packageName")
+    }
+}
+
+/**
+ * Opens Android's share sheet with a pre-filled invite and Play Store link for VCode.
+ */
+fun shareAppLink(context: Context) {
+    val playUrl = "https://play.google.com/store/apps/details?id=${context.packageName}"
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.vcode_share_app_text, playUrl))
+    }
+    try {
+        context.startActivity(
+            Intent.createChooser(shareIntent, context.getString(R.string.vcode_share_app_chooser_title))
+        )
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.vcode_no_browser_app_found_to, Toast.LENGTH_SHORT).show()
+    }
+}
