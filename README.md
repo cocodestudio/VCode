@@ -11,8 +11,9 @@
 [![Min SDK](https://img.shields.io/badge/Min_SDK-24%20(Android%207.0)-orange.svg)]()
 [![Java & Kotlin](https://img.shields.io/badge/Language-Java%20%7C%20Kotlin%20%7C%20Compose-red.svg)]()
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Telegram Community](https://img.shields.io/badge/Telegram-Community-26A5E4.svg?logo=telegram)](https://t.me/vcode_ide_community)
 
-[**Download on Google Play**](https://play.google.com/store/apps/details?id=com.cocode.vcode.ide)
+[**Download on Google Play**](https://play.google.com/store/apps/details?id=com.cocode.vcode.ide) · [**Join Telegram Community**](https://t.me/vcode_ide_community) · [**Latest GitHub Releases**](https://github.com/cocodestudio/VCode/releases)
 
 </div>
 
@@ -21,6 +22,12 @@
 ## Overview
 
 VCode is a native Android IDE focused on HTML, CSS, JavaScript, TypeScript, JSON, and Markdown workflows. Rather than wrapping a WebView editor, it separates a pure-JVM IDE core (text buffer, VFS, workspace indexing, language servers, Git, and dev server) from an Android UI layer built with a custom Canvas editor (`CodeEditText`) and Jetpack Compose overlays.
+
+### Why VCode?
+- **Native speed, not a WebView:** Custom Canvas rendering with viewport culling stays fast even on large files.
+- **Desktop-class intelligence on-device:** Native Tree-sitter parsing plus cross-file autocomplete, signature help, hover docs, diagnostics, and one-tap quick fixes.
+- **Complete local-first workflow:** Built-in JGit (visual diffs + 3-way merge conflict resolver), rootless Linux PTY terminal, and local web preview with live console.
+- **100% Open Source & Zero Ads:** Licensed under Apache-2.0 with no ads, no tracking bloat, and no paywalled editor basics.
 
 ## Screenshots
 
@@ -152,5 +159,6 @@ Distributed under the **Apache License 2.0**. See [LICENSE](LICENSE) for details
 
 ## Contact
 
+- **Telegram Community**: [Join VCode IDE Community](https://t.me/vcode_ide_community)
 - **Bug Reports & Feature Requests**: [GitHub Issues](https://github.com/cocodestudio/VCode/issues)
 - **Google Play**: [VCode on Play Store](https://play.google.com/store/apps/details?id=com.cocode.vcode.ide)
