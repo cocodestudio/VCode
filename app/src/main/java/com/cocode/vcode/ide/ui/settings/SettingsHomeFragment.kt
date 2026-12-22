@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
+import com.cocode.vcode.ide.FeatureFlags
 import com.cocode.vcode.ide.R
 import com.cocode.vcode.ide.data.model.AppSettings
 import com.cocode.vcode.ide.data.settings.SettingsJsonSerializer
@@ -163,12 +164,14 @@ class SettingsHomeFragment : Fragment() {
                                 iconRes = EditorUiR.drawable.ic_gear,
                                 onClick = { navigateTo(GeneralSettingsFragment.newInstance()) }
                             )
-                            SettingsNavigationRow(
-                                title = stringResource(R.string.vcode_settings_category_extensions),
-                                description = stringResource(R.string.vcode_settings_category_extensions_desc),
-                                iconRes = R.drawable.ic_box,
-                                onClick = { navigateTo(ExtensionSettingsFragment.newInstance()) }
-                            )
+                            if (FeatureFlags.ENABLE_EXTENSIONS_SETTINGS) {
+                                SettingsNavigationRow(
+                                    title = stringResource(R.string.vcode_settings_category_extensions),
+                                    description = stringResource(R.string.vcode_settings_category_extensions_desc),
+                                    iconRes = R.drawable.ic_box,
+                                    onClick = { navigateTo(ExtensionSettingsFragment.newInstance()) }
+                                )
+                            }
                         }
 
                         SettingsSection(title = stringResource(R.string.vcode_settings_section_community)) {

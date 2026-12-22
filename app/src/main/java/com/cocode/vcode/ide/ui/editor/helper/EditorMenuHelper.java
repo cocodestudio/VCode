@@ -5,6 +5,7 @@ import android.widget.Toast;
 
 import androidx.fragment.app.FragmentManager;
 
+import com.cocode.vcode.ide.FeatureFlags;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.core.language.api.LanguageHub;
 import com.cocode.vcode.ide.core.model.FileType;
@@ -99,14 +100,16 @@ public class EditorMenuHelper {
         options.add(new ActionItem("terminal", activity.getString(R.string.vcode_terminal), null, com.cocode.vcode.ide.editor.ui.R.drawable.ic_terminal, IconTintMode.DEFAULT));
         actions.put("terminal", viewModel::openTerminal);
 
-        options.add(new ActionItem("packages", activity.getString(R.string.vcode_package_manager), null, R.drawable.ic_box, IconTintMode.DEFAULT));
-        actions.put("packages", () -> {
-            if (viewModel.getProjectRoot() != null) {
-                com.cocode.vcode.ide.ui.packages.PackageManagerActivity.start(activity, viewModel.getProjectRoot());
-            } else {
-                Toast.makeText(activity, R.string.vcode_error_project_directory_not_loaded, Toast.LENGTH_SHORT).show();
-            }
-        });
+        if (FeatureFlags.ENABLE_PACKAGE_MANAGER) {
+            options.add(new ActionItem("packages", activity.getString(R.string.vcode_package_manager), null, R.drawable.ic_box, IconTintMode.DEFAULT));
+            actions.put("packages", () -> {
+                if (viewModel.getProjectRoot() != null) {
+                    com.cocode.vcode.ide.ui.packages.PackageManagerActivity.start(activity, viewModel.getProjectRoot());
+                } else {
+                    Toast.makeText(activity, R.string.vcode_error_project_directory_not_loaded, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
 
         options.add(new ActionItem("api_tester", "API Tester", null, com.cocode.vcode.ide.editor.ui.R.drawable.ic_globe, IconTintMode.DEFAULT));
         actions.put("api_tester", viewModel::openApiTester);

@@ -22,6 +22,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.cocode.vcode.ide.FeatureFlags;
 import com.cocode.vcode.ide.R;
 import com.cocode.vcode.ide.data.model.AppSettings;
 import com.cocode.vcode.ide.data.model.FileNode;
@@ -334,11 +335,13 @@ public class FileTreeFragment extends Fragment implements FileTreeAdapter.FileTr
             popup.addItem(R.drawable.ic_file_plus, getString(R.string.vcode_import_files), () -> launchImportFiles(file));
             popup.addItem(R.drawable.ic_folder_plus, getString(R.string.vcode_import_folder), () -> launchImportFolder(file));
             popup.addDivider();
-            popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
-            popup.addDivider();
+            if (FeatureFlags.ENABLE_PACKAGE_MANAGER) {
+                popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
+                popup.addDivider();
+            }
             addFindInFilesPopupItem(popup, file, node);
         } else {
-            if ("package.json".equals(file.getName())) {
+            if (FeatureFlags.ENABLE_PACKAGE_MANAGER && "package.json".equals(file.getName())) {
                 popup.addItem(R.drawable.ic_box, getString(R.string.vcode_package_manager), this::showPackageManager);
                 popup.addDivider();
             }
