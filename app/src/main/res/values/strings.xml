@@ -45,7 +45,6 @@
     <string name="vcode_setting_code_formatter">Code Formatter</string>
     <string name="vcode_setting_code_formatter_desc">Line width, quotes, commas, and .formatterrc</string>
     <string name="vcode_formatter_reset_defaults">Reset to Defaults</string>
-    <string name="vcode_formatter_project_rc_banner">Using project .formatterrc rules</string>
     <string name="vcode_formatter_tip_title">Per-project formatting</string>
     <string name="vcode_formatter_tip_desc">Override formatting per project with a .formatterrc file</string>
     <string name="vcode_formatter_tip_action">Read formatter guide</string>

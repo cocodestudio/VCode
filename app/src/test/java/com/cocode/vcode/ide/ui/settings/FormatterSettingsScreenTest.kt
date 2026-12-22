@@ -17,7 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30])
@@ -32,17 +31,13 @@ class FormatterSettingsScreenTest {
     }
 
     @Test
-    fun composeScreenRendersInLightAndDarkThemesWithProjectBanner() {
-        val projectRoot = tempFolder.newFolder("project")
-        File(projectRoot, ".formatterrc").writeText("semi: false\n")
-
+    fun composeScreenRendersInLightAndDarkThemes() {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val composeView = ComposeView(activity)
         composeView.setContent {
             VCodeTheme(darkTheme = true) {
                 FormatterSettingsScreen(
                     settings = AppSettings(),
-                    projectRoot = projectRoot,
                     onUpdateSettings = {},
                     onResetDefaults = {},
                     onBack = {}
@@ -64,7 +59,6 @@ class FormatterSettingsScreenTest {
                         formatSingleQuote = true
                         formatSemi = false
                     },
-                    projectRoot = null,
                     onUpdateSettings = {},
                     onResetDefaults = {},
                     onBack = {}

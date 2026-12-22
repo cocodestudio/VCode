@@ -56,9 +56,7 @@ import com.cocode.vcode.ide.core.language.html.HtmlFormatter
 import com.cocode.vcode.ide.core.language.js.JsFormatter
 import com.cocode.vcode.ide.core.language.json.JsonFormatter
 import com.cocode.vcode.ide.core.language.md.MarkdownFormatter
-import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex
 import com.cocode.vcode.ide.data.model.AppSettings
-import com.cocode.vcode.ide.editor.ui.R as EditorUiR
 import com.cocode.vcode.ide.ui.settings.components.SettingsChoiceDialog
 import com.cocode.vcode.ide.ui.settings.components.SettingsInfoTipCard
 import com.cocode.vcode.ide.ui.settings.components.SettingsScreenScaffold
@@ -68,7 +66,6 @@ import com.cocode.vcode.ide.ui.settings.components.SettingsStepperRow
 import com.cocode.vcode.ide.ui.settings.components.SettingsToggleRow
 import com.cocode.vcode.ide.ui.settings.components.openExternalUrl
 import com.cocode.vcode.ide.views.compose.theme.VCodeTheme
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -89,9 +86,6 @@ class FormatterSettingsFragment : Fragment() {
         viewModel = ViewModelProvider(requireActivity())[SettingsViewModel::class.java]
         viewModel.settingsLiveData.value?.let { settingsState.value = AppSettings(it) }
 
-        val indexRoot = WorkspaceIndex.getInstance().projectRoot
-        val projectRoot = indexRoot?.takeIf { it.isNotBlank() }?.let { File(it) }
-
         return ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
@@ -111,7 +105,6 @@ class FormatterSettingsFragment : Fragment() {
 
                     FormatterSettingsScreen(
                         settings = current,
-                        projectRoot = projectRoot,
                         onUpdateSettings = updateAndSave,
                         onResetDefaults = {
                             val defaults = AppSettings(current).apply {
@@ -195,7 +188,6 @@ private data class ChoiceDialogState<T>(
 @Composable
 fun FormatterSettingsScreen(
     settings: AppSettings,
-    projectRoot: File?,
     onUpdateSettings: (AppSettings) -> Unit,
     onResetDefaults: () -> Unit,
     onBack: () -> Unit
@@ -207,9 +199,6 @@ fun FormatterSettingsScreen(
     var previewLang by remember { mutableStateOf(PreviewLanguage.JS) }
     var activeChoiceDialog by remember { mutableStateOf<ChoiceDialogState<Any>?>(null) }
 
-    val hasProjectRc = remember(projectRoot) {
-        projectRoot != null && File(projectRoot, ".formatterrc").exists()
-    }
     val activeOptions = remember(settings) {
         settings.toGlobalFormatterOverlay().mergeOnto(FormatterOptions.DEFAULT)
     }
@@ -234,36 +223,6 @@ fun FormatterSettingsScreen(
             }
         }
     ) {
-        if (hasProjectRc) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.primaryContainer,
-                border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.25f)),
-                shadowElevation = 0.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = EditorUiR.drawable.ic_info),
-                        contentDescription = null,
-                        tint = colors.accentPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.vcode_formatter_project_rc_banner),
-                        color = colors.onPrimaryContainer,
-                        style = typography.fieldLabel,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
         // Live Preview Card (16dp radius, 1dp hairline border, pill-track language switcher)
         Surface(
             shape = RoundedCornerShape(16.dp),
