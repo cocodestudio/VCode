@@ -31,6 +31,7 @@ public final class SegmentedDiskIndex {
         void onExtracted(@NonNull File file, @NonNull String relPath, int fileId, @NonNull ExtractedFileSymbols symbols);
     }
 
+    private final Object storeLock = new Object();
     private volatile SegmentedSymbolStore segmentedStore;
 
     @Nullable
@@ -59,21 +60,23 @@ public final class SegmentedDiskIndex {
      * closing any previous project store first so file channels are released immediately.
      */
     public boolean ensureStoreForRoot(@NonNull File rootDir) {
-        String newRootCanon = canonicalPathOrAbs(rootDir);
-        SegmentedSymbolStore current = this.segmentedStore;
-        File existingRoot = current != null ? current.getProjectRoot() : null;
-        String existingCanon = existingRoot != null ? canonicalPathOrAbs(existingRoot) : null;
-        boolean sameStoreRoot = current != null
-                && ((newRootCanon != null && newRootCanon.equals(existingCanon))
-                || (existingRoot != null && existingRoot.getAbsolutePath().equals(rootDir.getAbsolutePath())));
-        if (!sameStoreRoot) {
-            if (current != null) {
-                current.close();
+        synchronized (storeLock) {
+            String newRootCanon = canonicalPathOrAbs(rootDir);
+            SegmentedSymbolStore current = this.segmentedStore;
+            File existingRoot = current != null ? current.getProjectRoot() : null;
+            String existingCanon = existingRoot != null ? canonicalPathOrAbs(existingRoot) : null;
+            boolean sameStoreRoot = current != null
+                    && ((newRootCanon != null && newRootCanon.equals(existingCanon))
+                    || (existingRoot != null && existingRoot.getAbsolutePath().equals(rootDir.getAbsolutePath())));
+            if (!sameStoreRoot) {
+                if (current != null) {
+                    current.close();
+                }
+                this.segmentedStore = new SegmentedSymbolStore(rootDir);
+                return true;
             }
-            this.segmentedStore = new SegmentedSymbolStore(rootDir);
-            return true;
+            return false;
         }
-        return false;
     }
 
     public boolean isIndexUpToDate(@NonNull File rootDir, @NonNull List<File> candidateFiles) {
@@ -232,8 +235,11 @@ public final class SegmentedDiskIndex {
     }
 
     public void close() {
-        SegmentedSymbolStore store = this.segmentedStore;
-        this.segmentedStore = null;
+        SegmentedSymbolStore store;
+        synchronized (storeLock) {
+            store = this.segmentedStore;
+            this.segmentedStore = null;
+        }
         if (store != null) {
             store.close();
         }

@@ -299,6 +299,7 @@ public class SegmentedSymbolStore {
 
             if (!processedDirtyFiles.isEmpty()) {
                 synchronized (indexLock) {
+                    if (closed) return;
                     int segId = catalog.allocateNextSegmentId();
                     File segFile = new File(cacheDir, String.format(Locale.US, "seg_%04d.bin", segId));
 
@@ -341,8 +342,9 @@ public class SegmentedSymbolStore {
      * from the catalog, avoiding any directory traversals or stat calls on unchanged project files.
      */
     public void indexDirtyFiles(File projectRoot, Collection<File> dirtyFiles, Collection<File> deletedFiles, SymbolExtractor extractor) {
-        if (projectRoot == null || extractor == null) return;
+        if (closed || projectRoot == null || extractor == null) return;
         synchronized (indexLock) {
+            if (closed) return;
             boolean catalogModified = false;
             Set<Integer> affectedSegments = new HashSet<>();
             if (deletedFiles != null && !deletedFiles.isEmpty()) {

@@ -27,6 +27,7 @@ import java.io.File;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * GitViewModel manages the business logic and state for Git operations.
@@ -46,6 +47,7 @@ public class GitViewModel extends AndroidViewModel {
     private final MutableLiveData<List<BranchItem>> localBranches = new MutableLiveData<>();
     private final MutableLiveData<List<BranchItem>> remoteBranches = new MutableLiveData<>();
     private final MutableLiveData<String> currentBranch = new MutableLiveData<>();
+    private final MutableLiveData<AheadBehindInfo> aheadBehind = new MutableLiveData<>(null);
     private final MutableLiveData<List<com.cocode.vcode.ide.git.model.StashItem>> stashes = new MutableLiveData<>();
 
     // UI state indicators
@@ -180,24 +182,56 @@ public class GitViewModel extends AndroidViewModel {
                 }
                 stashes.postValue(stashItems);
 
-                // Update the current branch name based on the repository state
-                boolean foundActive = false;
+                String activeBranchName = null;
                 if (locals != null) {
                     for (BranchItem branch : locals) {
                         if (branch.isActive()) {
-                            currentBranch.postValue(branch.getName());
-                            foundActive = true;
+                            activeBranchName = branch.getName();
                             break;
                         }
                     }
                 }
-                if (!foundActive) {
-                    currentBranch.postValue(repository.getCurrentBranchName());
+                if (activeBranchName == null || activeBranchName.isEmpty()) {
+                    activeBranchName = repository.getCurrentBranchName();
                 }
+                currentBranch.postValue(activeBranchName);
+
+                // Compute ahead/behind counts when a matching origin tracking ref exists.
+                AheadBehindInfo syncInfo = null;
+                if (activeBranchName != null && !activeBranchName.isEmpty() && remotes != null) {
+                    String trackingRef = "origin/" + activeBranchName;
+                    boolean hasTracking = false;
+                    for (BranchItem remote : remotes) {
+                        if (trackingRef.equals(remote.getName())) {
+                            hasTracking = true;
+                            break;
+                        }
+                    }
+                    if (hasTracking) {
+                        try {
+                            GitRepository.BranchComparison cmp = repository.getBranchComparison(activeBranchName, trackingRef);
+                            if (cmp != null) {
+                                syncInfo = new AheadBehindInfo(cmp.getAheadCount(), cmp.getBehindCount());
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                aheadBehind.postValue(syncInfo);
             } catch (Exception e) {
                 postError("State synchronization refresh failed: " + e.getMessage());
             }
         });
+    }
+
+    public static final class AheadBehindInfo {
+        public final int ahead;
+        public final int behind;
+
+        public AheadBehindInfo(int ahead, int behind) {
+            this.ahead = ahead;
+            this.behind = behind;
+        }
     }
 
     public static class AuthorInfo {
@@ -366,6 +400,43 @@ public class GitViewModel extends AndroidViewModel {
 
     public void fetch(String remoteUrl, String pat) {
         runAction(() -> repository.fetch(remoteUrl, pat));
+    }
+
+    /**
+     * Pushes the target branch to the remote repository off the main thread so callers
+     * do not need to invoke {@link GitRepository#push} directly.
+     */
+    public void push(String remoteUrl,
+                     String pat,
+                     String branch,
+                     @Nullable Runnable onSuccess,
+                     @Nullable Consumer<Exception> onError) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            isLoading.setValue(true);
+        } else {
+            isLoading.postValue(true);
+        }
+        ExecutorProvider.getInstance().runOnIo(() -> {
+            try {
+                repository.push(remoteUrl, pat, branch);
+                refreshAll();
+                if (onSuccess != null) {
+                    ExecutorProvider.getInstance().runOnMain(onSuccess);
+                }
+            } catch (Exception e) {
+                if (onError != null) {
+                    ExecutorProvider.getInstance().runOnMain(() -> onError.accept(e));
+                } else {
+                    postError(e.getMessage());
+                }
+            } finally {
+                isLoading.postValue(false);
+            }
+        });
+    }
+
+    public void updateAheadBehind(int ahead, int behind) {
+        aheadBehind.postValue(new AheadBehindInfo(ahead, behind));
     }
 
     public void revertCommit(String commitSha) {
@@ -560,6 +631,10 @@ public class GitViewModel extends AndroidViewModel {
 
     public LiveData<String> getCurrentBranch() {
         return currentBranch;
+    }
+
+    public LiveData<AheadBehindInfo> getAheadBehind() {
+        return aheadBehind;
     }
 
     public LiveData<String> getLogOutput() {

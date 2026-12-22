@@ -391,15 +391,44 @@
     <string name="vcode_commits_you_make_appear_here">Your commits will appear here.</string>
     <string name="vcode_search_commits">Search commits</string>
     <string name="vcode_head_badge">HEAD</string>
+    <string name="vcode_git_no_matching_commits">No matching commits</string>
+    <string name="vcode_git_no_matching_commits_desc">Try a different message, author, or SHA</string>
+    <string name="vcode_git_commit_options_title">Commit %1$s</string>
+    <string name="vcode_git_action_revert">Revert</string>
+    <string name="vcode_git_action_reset_to_here">Reset to here</string>
+    <string name="vcode_git_action_copy_sha">Copy SHA</string>
+    <string name="vcode_git_more_options">More options</string>
+    <string name="vcode_git_clear_search">Clear search</string>
+    <string name="vcode_git_expand_section">Expand section</string>
+    <string name="vcode_git_collapse_section">Collapse section</string>
 
     <!--    Fragment: Git Changes-->
     <string name="vcode_staged_changes_label">Staged Changes</string>
     <string name="vcode_unstaged_changes_label">Unstaged Changes</string>
+    <string name="vcode_git_changes_tracked_label">Changes</string>
+    <string name="vcode_git_untracked_label">Untracked Files</string>
+    <string name="vcode_git_conflicted_label">Conflicted</string>
     <string name="vcode_btn_stage_all">Stage All</string>
     <string name="vcode_btn_unstage_all">Unstage All</string>
+    <string name="vcode_git_action_stage">Stage</string>
+    <string name="vcode_git_action_unstage">Unstage</string>
+    <string name="vcode_git_action_discard">Discard</string>
+    <string name="vcode_git_action_discard_all">Discard All</string>
+    <string name="vcode_git_action_resolve">Resolve</string>
+    <string name="vcode_git_conflicts_banner_title">Merge conflicts</string>
+    <string name="vcode_git_conflicts_banner_desc">%1$d files need conflict resolution</string>
+    <string name="vcode_git_conflicts_banner_desc_one">1 file needs conflict resolution</string>
     <string name="vcode_hint_commit_message_description">Commit message description...</string>
     <string name="vcode_amend_last_commit">Amend last commit</string>
     <string name="vcode_action_commit">Commit</string>
+    <string name="vcode_action_amend">Amend</string>
+    <string name="vcode_git_tab_changes">Changes</string>
+    <string name="vcode_git_tab_history">History</string>
+    <string name="vcode_git_tab_branches">Branches</string>
+    <string name="vcode_git_tab_remote">Remote</string>
+    <string name="vcode_git_tab_stash">Stash</string>
+    <string name="vcode_git_back">Back</string>
+    <string name="vcode_git_refresh">Refresh</string>
 
     <!--    Fragment: Git Remote-->
     <string name="vcode_action_link_account">Link Account</string>
@@ -415,6 +444,27 @@
     <string name="vcode_action_pull">Pull</string>
     <string name="vcode_review_remote_changes">Review Remote Changes</string>
     <string name="vcode_review_incoming_changes">Review Incoming Changes (%1$d)</string>
+    <string name="vcode_git_connected_badge">Connected</string>
+    <string name="vcode_git_not_connected">Not connected</string>
+    <string name="vcode_git_link_github_cta">Link GitHub</string>
+    <string name="vcode_git_disconnect_account">Disconnect account</string>
+    <string name="vcode_git_disconnect_github_title">Disconnect GitHub?</string>
+    <string name="vcode_git_disconnect_github_desc">You will need to sign in again to clone or sync private repositories.</string>
+    <string name="vcode_git_disconnect_btn">Disconnect</string>
+    <string name="vcode_git_remote_config_label">Remote Configuration</string>
+    <string name="vcode_git_sync_actions_label">Sync Actions</string>
+    <string name="vcode_git_open_in_browser">Open in browser</string>
+    <string name="vcode_git_review_short">Review</string>
+    <string name="vcode_git_remote_url_empty_error">Enter a remote URL first.</string>
+    <string name="vcode_git_branch_required_error">Select a target branch first.</string>
+    <string name="vcode_git_creating_github_repo">Creating GitHub repository…</string>
+    <string name="vcode_git_create_repo_failed">Failed to create repository: %1$s</string>
+    <string name="vcode_git_sync_running">Running %1$s…</string>
+    <string name="vcode_git_push_success">Push completed successfully.</string>
+    <string name="vcode_git_pull_conflicts_status">Merge conflicts detected — resolve them to complete the pull.</string>
+    <string name="vcode_git_conflicts_resolved_status">Conflicts resolved. Stage and commit the changes.</string>
+    <string name="vcode_git_operation_error_status">Error: %1$s</string>
+    <string name="vcode_git_unknown_error">Unknown error</string>
 
     <!--    Fragment: Git Branch-->
     <string name="vcode_current_branch_label">CURRENT BRANCH</string>
@@ -429,6 +479,14 @@
     <string name="vcode_inspect_commits">Inspect Commits</string>
     <string name="vcode_diff_with_current">Diff with Current Branch</string>
     <string name="vcode_branch_switched_to">Switched to branch %1$s</string>
+    <string name="vcode_git_branch_current_title">Current Branch</string>
+    <string name="vcode_git_branch_active_badge">Active</string>
+    <string name="vcode_git_branch_local_label">Local Branches</string>
+    <string name="vcode_git_search_branches">Search branches</string>
+    <string name="vcode_git_no_matching_branches">No matching branches</string>
+    <string name="vcode_git_no_matching_branches_desc">Try a different branch name</string>
+    <string name="vcode_git_action_copy_branch_name">Copy branch name</string>
+    <string name="vcode_git_branch_name_copied">Branch name copied.</string>
 
     <!--    Bottom Sheet: Git Fetch Review-->
     <string name="vcode_incoming_commits_badge">%1$d incoming</string>
@@ -471,6 +529,9 @@
     <!--    Fragment: Git Stash-->
     <string name="vcode_no_stashes_yet">No Stashes Yet</string>
     <string name="vcode_stash_saves_changes_desc">Temporarily save uncommitted changes so you can switch branches.</string>
+    <string name="vcode_git_action_pop">Pop</string>
+    <string name="vcode_git_action_apply">Apply</string>
+    <string name="vcode_git_action_drop">Drop</string>
 
     <!--    Bottom Sheet: Create GitHub Repo-->
     <string name="vcode_create_github_repo">Create a GitHub Repo</string>

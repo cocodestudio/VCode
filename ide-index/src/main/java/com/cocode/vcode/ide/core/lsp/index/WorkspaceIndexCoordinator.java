@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -54,6 +55,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     private final AtomicBoolean isBuilding = new AtomicBoolean(false);
     private final AtomicBoolean isIncrementalScanRunning = new AtomicBoolean(false);
     private final AtomicBoolean needsIncrementalRescan = new AtomicBoolean(false);
+    private final AtomicLong indexGeneration = new AtomicLong(0L);
     private final IdeScheduler scheduler;
     private final DebouncedJob<String> liveBufferDebouncer;
     private volatile String projectRoot;
@@ -124,10 +126,16 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             return;
         }
 
+        final long gen = indexGeneration.get();
         scheduler.runOnIndex(() -> {
             try {
+                if (gen != indexGeneration.get()) return;
                 if (disk.ensureStoreForRoot(rootDir)) {
                     clearInMemorySymbols();
+                }
+                if (gen != indexGeneration.get()) {
+                    disk.close();
+                    return;
                 }
                 projectRoot = rootDir.getAbsolutePath();
 
@@ -206,31 +214,42 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
             return;
         }
         projectRoot = root.getAbsolutePath();
+        final long gen = indexGeneration.get();
 
         scheduler.runOnIndex(() -> {
             try {
+                if (gen != indexGeneration.get()) return;
                 ensureSegmentedStoreUnderWriteLock(root);
+                if (gen != indexGeneration.get()) {
+                    disk.close();
+                    return;
+                }
                 List<File> candidateFiles = new ArrayList<>();
                 queries.collectCandidateFiles(root, candidateFiles);
                 queries.pruneDeletedFiles();
 
+                if (gen != indexGeneration.get()) return;
                 disk.indexFiles(root, candidateFiles, true, live::hasLiveModifiedDocument,
                         (file, relPath, fileId, extracted) -> applyDiskExtractedToLive(file, fileId, extracted));
                 for (File f : candidateFiles) {
+                    if (gen != indexGeneration.get()) return;
                     if (!live.fileSymbols.containsKey(f.getAbsolutePath())
                             && !live.persistentRecords.containsKey(f.getAbsolutePath())) {
                         indexFile(f);
                     }
                 }
+                if (gen != indexGeneration.get()) return;
                 LiveSymbolSnapshotCache.save(root, candidateFiles, live);
                 disk.cleanStrayTmpFiles(WorkspaceStoragePaths.indexCacheDir(root));
                 queries.loadCachedSymbolsIntoMemory();
                 if (onComplete != null) scheduler.runOnUi(onComplete);
             } catch (Throwable ignored) {
             } finally {
-                isIncrementalScanRunning.set(false);
-                if (needsIncrementalRescan.getAndSet(false)) {
-                    indexProjectIncremental(root, null);
+                if (gen == indexGeneration.get()) {
+                    isIncrementalScanRunning.set(false);
+                    if (needsIncrementalRescan.getAndSet(false)) {
+                        indexProjectIncremental(root, null);
+                    }
                 }
             }
         });
@@ -304,6 +323,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
 
     @Override
     public void close() {
+        indexGeneration.incrementAndGet();
         liveBufferDebouncer.cancelAll();
         disk.close();
     }
@@ -316,6 +336,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
         boolean acquired = !indexLock.isWriteLockedByCurrentThread();
         if (acquired) indexLock.writeLock().lock();
         try {
+            indexGeneration.incrementAndGet();
             projectRoot = null;
             isBuilding.set(false);
             isIncrementalScanRunning.set(false);

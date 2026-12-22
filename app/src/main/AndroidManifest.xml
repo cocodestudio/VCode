@@ -40,7 +40,6 @@
         <activity
             android:name=".ui.git.GitActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.projects.ProjectsActivity"
