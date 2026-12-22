@@ -206,6 +206,7 @@ public class WorkspaceIndexService implements WorkspaceIndex {
     @NonNull @Override public Map<String, CompletionItem> getJsSymbolsForFile(@Nullable String uri) { return coordinator.getJsSymbolsForFile(uri); }
     @NonNull @Override public Map<String, CompletionItem> getJsSymbolsForFile(@Nullable File file) { return coordinator.getJsSymbolsForFile(file); }
     @NonNull @Override public List<CompletionItem> getJsFileExports(@Nullable String uri) { return coordinator.getJsFileExports(uri); }
+    @Nullable @Override public String readLiveOrDiskText(@Nullable File file) { return coordinator.readLiveOrDiskText(file); }
 
     public static class ExportRef extends WorkspaceIndex.ExportRef {
         public ExportRef(String name, String sourceUri) { super(name, sourceUri); }

@@ -53,6 +53,10 @@ public final class JsDocumentAnalysis {
     private final List<CompletionItem> genericSymbols;
     private final int textHash;
     private final int textLength;
+    private final List<JsDocumentAnalysis> linkedAnalyses;
+    private final int linkedScriptsFingerprint;
+    @Nullable
+    private final String sourceText;
     private volatile boolean frozen;
 
     public JsDocumentAnalysis(@Nullable ScopeTree scopeTree,
@@ -68,6 +72,28 @@ public final class JsDocumentAnalysis {
                               @Nullable List<CompletionItem> genericSymbols,
                               int textHash,
                               int textLength) {
+        this(scopeTree, varTypeMap, bufferObjectShapes, classicScriptMode,
+                scopedHtmlSymbols, scopedHtmlIds, scopedHtmlClasses,
+                syntaxTree, tokens, bufferDeclarations, genericSymbols,
+                textHash, textLength, null, 0, null);
+    }
+
+    public JsDocumentAnalysis(@Nullable ScopeTree scopeTree,
+                              @NonNull Map<String, String> varTypeMap,
+                              @NonNull Map<String, List<String>> bufferObjectShapes,
+                              boolean classicScriptMode,
+                              @Nullable List<CompletionItem> scopedHtmlSymbols,
+                              @Nullable List<CompletionItem> scopedHtmlIds,
+                              @Nullable List<CompletionItem> scopedHtmlClasses,
+                              @Nullable JsSyntaxTree syntaxTree,
+                              @Nullable TokenStream tokens,
+                              @Nullable Map<String, CompletionItem> bufferDeclarations,
+                              @Nullable List<CompletionItem> genericSymbols,
+                              int textHash,
+                              int textLength,
+                              @Nullable List<JsDocumentAnalysis> linkedAnalyses,
+                              int linkedScriptsFingerprint,
+                              @Nullable String sourceText) {
         this.scopeTree = scopeTree;
         this.varTypeMap = Collections.unmodifiableMap(new ConcurrentHashMap<>(varTypeMap));
         Map<String, List<String>> sealedShapes = new ConcurrentHashMap<>();
@@ -98,6 +124,11 @@ public final class JsDocumentAnalysis {
                 : Collections.emptyList();
         this.textHash = textHash;
         this.textLength = textLength;
+        this.linkedAnalyses = linkedAnalyses != null && !linkedAnalyses.isEmpty()
+                ? Collections.unmodifiableList(new ArrayList<>(linkedAnalyses))
+                : Collections.emptyList();
+        this.linkedScriptsFingerprint = linkedScriptsFingerprint;
+        this.sourceText = sourceText;
         this.frozen = true;
     }
 
@@ -197,6 +228,65 @@ public final class JsDocumentAnalysis {
 
     public int getTextLength() {
         return textLength;
+    }
+
+    @NonNull
+    public List<JsDocumentAnalysis> getLinkedAnalyses() {
+        return linkedAnalyses;
+    }
+
+    public int getLinkedScriptsFingerprint() {
+        return linkedScriptsFingerprint;
+    }
+
+    @Nullable
+    public String getSourceText() {
+        return sourceText;
+    }
+
+    /**
+     * Checks whether {@code name} is declared as a top-level binding in any linked classic script.
+     */
+    public boolean isDeclaredInLinkedScripts(@Nullable String name) {
+        if (name == null || name.isEmpty() || linkedAnalyses.isEmpty()) return false;
+        for (int i = linkedAnalyses.size() - 1; i >= 0; i--) {
+            JsDocumentAnalysis la = linkedAnalyses.get(i);
+            if (la == null) continue;
+            if (la.varTypeMap.containsKey(name)
+                    || la.bufferObjectShapes.containsKey(name)
+                    || la.bufferDeclarations.containsKey(name)) {
+                return true;
+            }
+            if (la.scopeTree != null && la.scopeTree.symbols.containsKey(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the linked classic script analysis that declares {@code name} most recently
+     * (reverse document order, matching classic browser script shadowing semantics).
+     */
+    @Nullable
+    public JsDocumentAnalysis findLinkedAnalysisDeclaring(@Nullable String name) {
+        if (name == null || name.isEmpty() || linkedAnalyses.isEmpty()) return null;
+        for (int i = linkedAnalyses.size() - 1; i >= 0; i--) {
+            JsDocumentAnalysis la = linkedAnalyses.get(i);
+            if (la == null) continue;
+            if (la.syntaxTree != null && la.scopeTree != null) {
+                int[] resolved = la.scopeTree.lookupSymbol(name, 0);
+                if (resolved != null && resolved[1] > 0) {
+                    return la;
+                }
+            }
+            if (la.varTypeMap.containsKey(name)
+                    || la.bufferObjectShapes.containsKey(name)
+                    || la.bufferDeclarations.containsKey(name)) {
+                return la;
+            }
+        }
+        return null;
     }
 
     /**

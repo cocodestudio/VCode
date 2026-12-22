@@ -85,8 +85,9 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
 
         ensureDocumentIndexed(fullText, requestContext);
 
+        boolean isEmbedded = requestContext != null && requestContext.isEmbeddedRegion();
         JsContextScanner.JsContext ctx;
-        try (CstLease lease = acquireActiveCstLease(fullText, "typescript")) {
+        try (CstLease lease = isEmbedded ? null : acquireActiveCstLease(fullText, "typescript")) {
             ctx = CstContextResolver.resolveJsContextFromLease(lease, fullText, cursorPos, true);
         }
 

@@ -323,6 +323,13 @@ public interface WorkspaceIndex {
     @NonNull
     List<CompletionItem> getJsFileExports(@Nullable String uri);
 
+    @Nullable
+    default String readLiveOrDiskText(@Nullable File file) {
+        if (file == null) return null;
+        TextSnapshot snap = getDocument(file.getAbsolutePath());
+        return snap != null ? snap.getText() : null;
+    }
+
     default boolean isExportedSymbolConsumedExternally(@Nullable String originUri,
                                                        @Nullable String symbolName,
                                                        boolean isDefault) {

@@ -6,6 +6,7 @@ import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.CompletionRequestContext;
 import com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.js.JsSymbolIndexExtractor;
+import com.cocode.vcode.ide.core.language.js.LinkedScriptSource;
 import com.cocode.vcode.ide.core.language.ts.TsAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
@@ -46,6 +47,8 @@ public final class HtmlEmbeddedCompletionRouter {
     private int lastHtmlSelectorsHash = 0;
 
     private final List<CompletionItem> cachedHtmlJsSymbols = new ArrayList<>();
+    private final List<LinkedScriptSource> cachedLinkedScripts = new ArrayList<>();
+    private int cachedLinkedScriptsFingerprint = 0;
     private int lastHtmlJsHash = 0;
     private String lastHtmlJsPath = null;
 
@@ -58,6 +61,8 @@ public final class HtmlEmbeddedCompletionRouter {
         this.currentFile = file;
         this.lastHtmlSelectorsHash = 0;
         this.lastHtmlJsHash = 0;
+        this.cachedLinkedScripts.clear();
+        this.cachedLinkedScriptsFingerprint = 0;
         cssEngine.setCurrentFile(file);
         jsEngine.setCurrentFile(file);
         if (tsEngine != null) {
@@ -107,7 +112,7 @@ public final class HtmlEmbeddedCompletionRouter {
         } else if (activeRegion.type == HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS) {
             String vJs = activeRegion.isModule
                     ? HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion)
-                    : HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS);
+                    : HtmlEmbeddedProjector.projectVirtualText(fullText, embeddedRegions, HtmlEmbeddedProjector.EmbeddedRegion.TYPE_JS, activeRegion);
             if (vJs == null) {
                 vJs = HtmlEmbeddedProjector.projectVirtualText(fullText, activeRegion);
             }
@@ -152,9 +157,11 @@ public final class HtmlEmbeddedCompletionRouter {
             CompletionRequestContext reqCtx = new CompletionRequestContext.Builder()
                     .currentFile(currentFile)
                     .classicScriptMode(true)
-                    .scopedHtmlSymbols(cachedHtmlJsSymbols)
-                    .scopedHtmlIds(cachedHtmlIdItems)
-                    .scopedHtmlClasses(cachedHtmlClassItems)
+                    .scopedHtmlSymbols(new ArrayList<>(cachedHtmlJsSymbols))
+                    .scopedHtmlIds(new ArrayList<>(cachedHtmlIdItems))
+                    .scopedHtmlClasses(new ArrayList<>(cachedHtmlClassItems))
+                    .linkedScripts(new ArrayList<>(cachedLinkedScripts))
+                    .linkedScriptsFingerprint(cachedLinkedScriptsFingerprint)
                     .build();
             List<CompletionItem> jsItems = new ArrayList<>(jsEngine.getSuggestions(typedValue, typedValue.length(), reqCtx));
             // Do not pollute dot-member accesses inside inline event handlers (e.g. onclick="fn(event.|)")
@@ -201,15 +208,19 @@ public final class HtmlEmbeddedCompletionRouter {
                                                            @Nullable String normalizedUri,
                                                            int docVersion) {
         ensureHtmlSelectorsResolved(fullText);
-        ensureHtmlJsSymbolsResolved(fullText);
+        if (classicScriptMode) {
+            ensureHtmlJsSymbolsResolved(fullText);
+        }
         return new CompletionRequestContext.Builder()
                 .normalizedUri(normalizedUri)
                 .docVersion(docVersion)
                 .currentFile(currentFile)
                 .classicScriptMode(classicScriptMode)
-                .scopedHtmlSymbols(new ArrayList<>(cachedHtmlJsSymbols))
+                .scopedHtmlSymbols(classicScriptMode ? new ArrayList<>(cachedHtmlJsSymbols) : Collections.emptyList())
                 .scopedHtmlIds(new ArrayList<>(cachedHtmlIdItems))
                 .scopedHtmlClasses(new ArrayList<>(cachedHtmlClassItems))
+                .linkedScripts(classicScriptMode ? new ArrayList<>(cachedLinkedScripts) : Collections.emptyList())
+                .linkedScriptsFingerprint(classicScriptMode ? cachedLinkedScriptsFingerprint : 0)
                 .embeddedRegion(true)
                 .build();
     }
@@ -326,14 +337,38 @@ public final class HtmlEmbeddedCompletionRouter {
         if (fullText == null) {
             return;
         }
-        List<File> linkedFiles = extractLinkedJsFiles(fullText, currentFile);
-        int linkedVersionHash = 1;
-        for (File lf : linkedFiles) {
-            if (lf != null && lf.exists()) {
-                linkedVersionHash = 31 * linkedVersionHash + Long.hashCode(lf.lastModified());
+        List<HtmlAutoCompleteEngine.LinkedJsScript> linkedScriptRefs = extractLinkedJsScripts(fullText, currentFile);
+        List<LinkedScriptSource> liveClassicSources = new ArrayList<>();
+        Set<String> seenCanonical = new HashSet<>();
+        WorkspaceIndex index = WorkspaceIndex.getInstance();
+        for (HtmlAutoCompleteEngine.LinkedJsScript ref : linkedScriptRefs) {
+            if (ref == null || ref.isModule || ref.file == null) {
+                continue;
             }
+            if (liveClassicSources.size() >= LinkedScriptSource.MAX_LINKED_SCRIPTS) {
+                break;
+            }
+            String canonPath;
+            try {
+                canonPath = ref.file.getCanonicalPath();
+            } catch (Exception e) {
+                canonPath = ref.file.getAbsolutePath();
+            }
+            if (!seenCanonical.add(canonPath)) {
+                continue;
+            }
+            // Read live open editor buffer first so unsaved edits invalidate caches immediately.
+            String text = index.readLiveOrDiskText(ref.file);
+            if (text == null || text.isEmpty() || text.length() > LinkedScriptSource.MAX_LINKED_SCRIPT_BYTES) {
+                continue;
+            }
+            String lowerName = ref.file.getName().toLowerCase(Locale.ROOT);
+            boolean isTs = ref.isTypeScript || lowerName.endsWith(".ts") || lowerName.endsWith(".tsx");
+            liveClassicSources.add(new LinkedScriptSource(canonPath, ref.file, text, isTs));
         }
-        int docHash = 31 * fullText.hashCode() + linkedVersionHash;
+
+        int linkedFingerprint = LinkedScriptSource.computeFingerprint(liveClassicSources);
+        int docHash = 31 * fullText.hashCode() + linkedFingerprint;
         String filePath = currentFile != null ? currentFile.getAbsolutePath() : null;
         if (docHash == lastHtmlJsHash
                 && (filePath == null ? lastHtmlJsPath == null : filePath.equals(lastHtmlJsPath))) {
@@ -341,12 +376,16 @@ public final class HtmlEmbeddedCompletionRouter {
         }
         lastHtmlJsHash = docHash;
         lastHtmlJsPath = filePath;
+        cachedLinkedScripts.clear();
+        cachedLinkedScripts.addAll(liveClassicSources);
+        cachedLinkedScriptsFingerprint = linkedFingerprint;
         cachedHtmlJsSymbols.clear();
 
         Map<String, CompletionItem> combinedSymbols = new LinkedHashMap<>();
         Set<String> visitedFiles = new HashSet<>();
-        for (File linkedFile : linkedFiles) {
-            WorkspaceIndex.getInstance().collectJsSymbolsRecursively(linkedFile, combinedSymbols, visitedFiles);
+        for (LinkedScriptSource src : liveClassicSources) {
+            JsSymbolIndexExtractor.extractSymbolsFromJsText(src.getContent(), combinedSymbols, src.getFile().getName());
+            index.collectJsSymbolsRecursively(src.getFile(), combinedSymbols, visitedFiles);
         }
         extractEmbeddedScriptSymbols(fullText, combinedSymbols);
 
@@ -518,11 +557,13 @@ public final class HtmlEmbeddedCompletionRouter {
                 String src = extractAttributeValue(tagContent, "src");
                 if (src != null && !src.trim().isEmpty()) {
                     String type = extractAttributeValue(tagContent, "type");
-                    if (isJavaScriptType(type)) {
+                    String lang = extractAttributeValue(tagContent, "lang");
+                    boolean isTs = isTypeScriptScriptTag(type, lang);
+                    if (isTs || isJavaScriptType(type)) {
                         boolean isModule = type != null && "module".equalsIgnoreCase(type.trim());
                         File resolved = resolveLocalResource(src, currentHtmlFile, parentDir);
                         if (resolved != null && seen.add(resolved.getAbsolutePath() + "#" + isModule)) {
-                            scripts.add(new HtmlAutoCompleteEngine.LinkedJsScript(resolved, isModule));
+                            scripts.add(new HtmlAutoCompleteEngine.LinkedJsScript(resolved, isModule, isTs));
                         }
                     }
                 }
@@ -541,7 +582,24 @@ public final class HtmlEmbeddedCompletionRouter {
         String t = type.trim().toLowerCase(Locale.ROOT);
         return t.equals("text/javascript") || t.equals("application/javascript")
                 || t.equals("module") || t.equals("text/ecmascript")
-                || t.equals("application/ecmascript") || t.equals("javascript");
+                || t.equals("application/ecmascript") || t.equals("javascript")
+                || t.equals("text/typescript") || t.equals("application/typescript");
+    }
+
+    public static boolean isTypeScriptScriptTag(@Nullable String type, @Nullable String lang) {
+        if (lang != null) {
+            String l = lang.trim().toLowerCase(Locale.ROOT);
+            if ("ts".equals(l) || "tsx".equals(l) || "typescript".equals(l)) {
+                return true;
+            }
+        }
+        if (type != null) {
+            String t = type.trim().toLowerCase(Locale.ROOT);
+            if ("text/typescript".equals(t) || "application/typescript".equals(t)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static String extractAttributeValue(String tagContent, String attrName) {

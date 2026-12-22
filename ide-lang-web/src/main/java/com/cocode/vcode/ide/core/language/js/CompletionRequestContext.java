@@ -28,6 +28,8 @@ public final class CompletionRequestContext {
     private final List<CompletionItem> scopedHtmlIds;
     private final List<CompletionItem> scopedHtmlClasses;
     private final boolean embeddedRegion;
+    private final List<LinkedScriptSource> linkedScripts;
+    private final int linkedScriptsFingerprint;
 
     private CompletionRequestContext(@Nullable String normalizedUri,
                                      int docVersion,
@@ -36,7 +38,9 @@ public final class CompletionRequestContext {
                                      @Nullable List<CompletionItem> scopedHtmlSymbols,
                                      @Nullable List<CompletionItem> scopedHtmlIds,
                                      @Nullable List<CompletionItem> scopedHtmlClasses,
-                                     boolean embeddedRegion) {
+                                     boolean embeddedRegion,
+                                     @Nullable List<LinkedScriptSource> linkedScripts,
+                                     int linkedScriptsFingerprint) {
         this.normalizedUri = normalizedUri;
         this.docVersion = docVersion;
         this.currentFile = currentFile;
@@ -51,6 +55,12 @@ public final class CompletionRequestContext {
                 ? Collections.unmodifiableList(new ArrayList<>(scopedHtmlClasses))
                 : Collections.emptyList();
         this.embeddedRegion = embeddedRegion;
+        this.linkedScripts = linkedScripts != null && !linkedScripts.isEmpty()
+                ? Collections.unmodifiableList(new ArrayList<>(linkedScripts))
+                : Collections.emptyList();
+        this.linkedScriptsFingerprint = linkedScriptsFingerprint != 0
+                ? linkedScriptsFingerprint
+                : LinkedScriptSource.computeFingerprint(this.linkedScripts);
     }
 
     @Nullable
@@ -90,6 +100,15 @@ public final class CompletionRequestContext {
         return embeddedRegion;
     }
 
+    @NonNull
+    public List<LinkedScriptSource> getLinkedScripts() {
+        return linkedScripts;
+    }
+
+    public int getLinkedScriptsFingerprint() {
+        return linkedScriptsFingerprint;
+    }
+
     public static final class Builder {
         private String normalizedUri;
         private int docVersion = -1;
@@ -99,6 +118,8 @@ public final class CompletionRequestContext {
         private List<CompletionItem> scopedHtmlIds;
         private List<CompletionItem> scopedHtmlClasses;
         private boolean embeddedRegion = false;
+        private List<LinkedScriptSource> linkedScripts;
+        private int linkedScriptsFingerprint = 0;
 
         public Builder() {
         }
@@ -112,6 +133,8 @@ public final class CompletionRequestContext {
             this.scopedHtmlIds = prototype.scopedHtmlIds;
             this.scopedHtmlClasses = prototype.scopedHtmlClasses;
             this.embeddedRegion = prototype.embeddedRegion;
+            this.linkedScripts = prototype.linkedScripts;
+            this.linkedScriptsFingerprint = prototype.linkedScriptsFingerprint;
         }
 
         public Builder setNormalizedUri(@Nullable String normalizedUri) {
@@ -189,6 +212,16 @@ public final class CompletionRequestContext {
             return this;
         }
 
+        public Builder linkedScripts(@Nullable List<LinkedScriptSource> linkedScripts) {
+            this.linkedScripts = linkedScripts;
+            return this;
+        }
+
+        public Builder linkedScriptsFingerprint(int linkedScriptsFingerprint) {
+            this.linkedScriptsFingerprint = linkedScriptsFingerprint;
+            return this;
+        }
+
         @NonNull
         public CompletionRequestContext build() {
             return new CompletionRequestContext(
@@ -199,7 +232,9 @@ public final class CompletionRequestContext {
                     scopedHtmlSymbols,
                     scopedHtmlIds,
                     scopedHtmlClasses,
-                    embeddedRegion
+                    embeddedRegion,
+                    linkedScripts,
+                    linkedScriptsFingerprint
             );
         }
     }

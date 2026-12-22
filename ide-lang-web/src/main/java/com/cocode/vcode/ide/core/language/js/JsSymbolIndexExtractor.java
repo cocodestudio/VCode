@@ -506,9 +506,10 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
             int line = SymbolSyntaxUtils.computeLineNumber(text, tree.nodeStart[i]) + lineOffset;
             String defaultDetail = resolveGlobalDetail(tree, i, type);
             String detail = signatures.getOrDefault(name, defaultDetail);
+            String inferredType = (type == JsSyntaxTree.N_VAR_DECL) ? inferSimpleGlobalType(text, tree, i) : null;
             String docSummary = docSummaries.get(name);
-            String packedDetail = (docSummary != null && !docSummary.isEmpty())
-                    ? IndexSymbolEntry.formatDetail(detail, null, docSummary)
+            String packedDetail = (inferredType != null || (docSummary != null && !docSummary.isEmpty()))
+                    ? IndexSymbolEntry.formatDetail(detail, inferredType, docSummary)
                     : detail;
             String key = SymbolKey.jsGlobal(cleanRel, name);
             globals.add(new IndexSymbolEntry(
@@ -516,6 +517,40 @@ public final class JsSymbolIndexExtractor implements SymbolIndexExtractor {
                     IndexSymbolEntry.FLAG_NONE, fileId, line, packedDetail, docSummary));
         }
         return globals;
+    }
+
+    @Nullable
+    private static String inferSimpleGlobalType(@NonNull String text, @NonNull JsSyntaxTree tree, int nodeIdx) {
+        String ann = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[nodeIdx] : null;
+        if (ann != null && !ann.isEmpty()
+                && !ann.startsWith("@IMPORT:")
+                && !ann.startsWith("@REQUIRE:")
+                && !ann.startsWith("@REQUIRE_PROP:")) {
+            return ann;
+        }
+        int start = tree.nodeStart[nodeIdx];
+        if (start < 0 || start >= text.length()) return null;
+        int end = (tree.nodeEnd[nodeIdx] > start) ? Math.min(tree.nodeEnd[nodeIdx], text.length()) : Math.min(start + 256, text.length());
+        int eq = text.indexOf('=', start);
+        if (eq < 0 || eq >= end) return null;
+        int p = eq + 1;
+        while (p < end && Character.isWhitespace(text.charAt(p))) p++;
+        if (p >= end) return null;
+        char c = text.charAt(p);
+        if (c == '"' || c == '\'' || c == '`') return "@STRING";
+        if (c == '[') return "@ARRAY";
+        if (Character.isDigit(c) || (c == '-' && p + 1 < end && Character.isDigit(text.charAt(p + 1)))) return "@NUMBER";
+        if (text.startsWith("true", p) || text.startsWith("false", p)) return "@BOOLEAN";
+        if (text.startsWith("new ", p)) {
+            int clsStart = p + 4;
+            while (clsStart < end && Character.isWhitespace(text.charAt(clsStart))) clsStart++;
+            int clsEnd = clsStart;
+            while (clsEnd < end && isIdentPart(text.charAt(clsEnd))) clsEnd++;
+            if (clsEnd > clsStart) {
+                return text.substring(clsStart, clsEnd);
+            }
+        }
+        return null;
     }
 
     private static String resolveGlobalDetail(@NonNull JsSyntaxTree tree, int nodeIdx, int type) {

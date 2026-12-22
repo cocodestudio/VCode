@@ -938,6 +938,7 @@ public final class WorkspaceIndexCoordinator implements WorkspaceIndex {
     @NonNull @Override public Map<String, CompletionItem> getJsSymbolsForFile(@Nullable File file) { return queries.getJsSymbolsForFile(file); }
     @NonNull @Override public Map<String, CompletionItem> getJsSymbolsForFile(@Nullable String uri) { return queries.getJsSymbolsForFile(uri); }
     @NonNull @Override public List<CompletionItem> getJsFileExports(@Nullable String uri) { return queries.getJsFileExports(uri); }
+    @Nullable @Override public String readLiveOrDiskText(@Nullable File file) { return live.readFileText(file); }
 
     @NonNull
     List<IndexSymbolEntry> extractSegmentSymbolsForFile(@NonNull File file, @NonNull String relPath, int fileId,

@@ -10,6 +10,7 @@ import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
 import com.cocode.vcode.ide.core.language.js.JsTypeInference;
+import com.cocode.vcode.ide.core.language.js.LinkedScriptSource;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
@@ -53,15 +54,18 @@ public final class JsSemanticModelBuilder {
             @Nullable File currentFile) {
         int textLength = text != null ? text.length() : 0;
         int textHash = text != null ? (text.hashCode() ^ (textLength << 16)) : 0;
+        int linkedFp = requestContext != null ? requestContext.getLinkedScriptsFingerprint() : 0;
+        String linkedSuffix = linkedFp != 0 ? ("#ls:" + linkedFp) : "";
         if (requestContext != null && requestContext.getNormalizedUri() != null && !requestContext.getNormalizedUri().isEmpty()) {
             return requestContext.getNormalizedUri() + "#" + requestContext.getDocVersion() + "#"
                     + textLength + "#" + textHash
-                    + (requestContext.isClassicScriptMode() ? ":classic" : ":mod");
+                    + (requestContext.isClassicScriptMode() ? ":classic" : ":mod")
+                    + linkedSuffix;
         }
         String path = (requestContext != null && requestContext.getCurrentFile() != null)
                 ? requestContext.getCurrentFile().getAbsolutePath()
                 : (currentFile != null ? currentFile.getAbsolutePath() : "");
-        return path + "#" + textLength + "#" + textHash;
+        return path + "#" + textLength + "#" + textHash + linkedSuffix;
     }
 
     public static void clearAnalysisCache() {
@@ -81,9 +85,12 @@ public final class JsSemanticModelBuilder {
             @NonNull Function<String, CstLease> cstLeaseAcquirer) {
         String cacheKey = resolveAnalysisCacheKey(text, requestContext, currentFile);
         boolean reqClassic = requestContext != null ? requestContext.isClassicScriptMode() : fallbackClassicMode;
+        int reqLinkedFp = requestContext != null ? requestContext.getLinkedScriptsFingerprint() : 0;
 
         JsDocumentAnalysis cached = ANALYSIS_CACHE.get(cacheKey);
-        if (cached != null && cached.matchesSource(text) && cached.isClassicScriptMode() == reqClassic) {
+        if (cached != null && cached.matchesSource(text)
+                && cached.isClassicScriptMode() == reqClassic
+                && cached.getLinkedScriptsFingerprint() == reqLinkedFp) {
             return cached;
         }
 
@@ -296,10 +303,42 @@ public final class JsSemanticModelBuilder {
         List<CompletionItem> scopedHtmlClasses = (requestContext != null && requestContext.getScopedHtmlClasses() != null)
                 ? requestContext.getScopedHtmlClasses() : fallbackHtmlClasses;
 
+        List<LinkedScriptSource> linkedSources = (classicScriptMode && requestContext != null)
+                ? requestContext.getLinkedScripts() : Collections.emptyList();
+        int linkedFingerprint = (classicScriptMode && requestContext != null)
+                ? requestContext.getLinkedScriptsFingerprint() : 0;
+        List<JsDocumentAnalysis> linkedAnalyses = Collections.emptyList();
+        if (!linkedSources.isEmpty()) {
+            linkedAnalyses = new ArrayList<>(linkedSources.size());
+            for (LinkedScriptSource src : linkedSources) {
+                if (src == null || src.getContent().isEmpty()) continue;
+                String linkedKey = src.getCanonicalPath() + "#linked#" + src.getContentHash() + ":classic";
+                JsDocumentAnalysis linked = ANALYSIS_CACHE.get(linkedKey);
+                if (linked == null || !linked.matchesSource(src.getContent())) {
+                    linked = buildDocumentAnalysis(
+                            src.getContent(), null, src.getFile(), true,
+                            Collections.emptyList(), scopedHtmlIds, scopedHtmlClasses,
+                            builtinItems, unused -> null)
+                            .freeze();
+                    ANALYSIS_CACHE.put(linkedKey, linked);
+                }
+                linkedAnalyses.add(linked);
+            }
+            // Merge linked classic scripts' types in document order without clobbering active buffer bindings.
+            // Reverse order gives later scripts priority over earlier ones, matching classic browser semantics.
+            for (int i = linkedAnalyses.size() - 1; i >= 0; i--) {
+                JsDocumentAnalysis la = linkedAnalyses.get(i);
+                for (Map.Entry<String, String> e : la.getVarTypeMap().entrySet()) {
+                    varTypeMap.putIfAbsent(e.getKey(), e.getValue());
+                }
+            }
+        }
+
         return new JsDocumentAnalysis(
                 scopeTree, varTypeMap, bufferObjectShapes, classicScriptMode,
                 scopedHtmlSymbols, scopedHtmlIds, scopedHtmlClasses,
-                syntaxTree, tokens, bufferDeclarations, genericSymbols, textHash, textLength);
+                syntaxTree, tokens, bufferDeclarations, genericSymbols, textHash, textLength,
+                linkedAnalyses, linkedFingerprint, text);
     }
 
     private void ensureClassDeclarationsIndexed(JsSyntaxTree tree, String text, @Nullable ConcurrentHashMap<String, String> varTypeMap) {

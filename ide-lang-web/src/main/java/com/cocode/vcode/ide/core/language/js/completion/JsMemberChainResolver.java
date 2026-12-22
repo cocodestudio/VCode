@@ -175,6 +175,19 @@ public final class JsMemberChainResolver {
             if (isUserAstType(state.inferredType) && state.activeTree != null) {
                 String activeText = state.activeTree == cachedTree ? text : state.activeSource;
                 String memberType = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(state.activeTree, state.inferredType, memberName, currentFile, activeText);
+                if (memberType == null && !analysis.getLinkedAnalyses().isEmpty()) {
+                    for (int li = analysis.getLinkedAnalyses().size() - 1; li >= 0; li--) {
+                        JsDocumentAnalysis la = analysis.getLinkedAnalyses().get(li);
+                        if (la.getSyntaxTree() == null || la.getSyntaxTree() == state.activeTree) continue;
+                        memberType = JsTypeGuardAndAstResolver.resolveMemberTypeFromAst(
+                                la.getSyntaxTree(), state.inferredType, memberName, currentFile, la.getSourceText());
+                        if (memberType != null) {
+                            state.activeTree = la.getSyntaxTree();
+                            state.activeSource = la.getSourceText();
+                            break;
+                        }
+                    }
+                }
                 if (memberType != null) {
                     String norm = JsTypeGuardAndAstResolver.normalizeTypeScriptType(memberType);
                     state.inferredType = norm;
@@ -967,6 +980,17 @@ public final class JsMemberChainResolver {
             List<CompletionItem> dynItems = collectDynamicPropItems(baseToken, word, analysis.getVarTypeMap());
             String activeText = state.activeTree == analysis.getSyntaxTree() ? text : state.activeSource;
             List<CompletionItem> typeItems = getTypeMembers(state.activeTree, inferredType, word, activeText);
+            if (typeItems.isEmpty() && isUserAstType(inferredType) && !analysis.getLinkedAnalyses().isEmpty()) {
+                for (int li = analysis.getLinkedAnalyses().size() - 1; li >= 0; li--) {
+                    JsDocumentAnalysis la = analysis.getLinkedAnalyses().get(li);
+                    if (la.getSyntaxTree() == null || la.getSyntaxTree() == state.activeTree) continue;
+                    List<CompletionItem> linkedItems = getTypeMembers(la.getSyntaxTree(), inferredType, word, la.getSourceText());
+                    if (!linkedItems.isEmpty()) {
+                        typeItems = linkedItems;
+                        break;
+                    }
+                }
+            }
             if (!typeItems.isEmpty() || !dynItems.isEmpty()) {
                 List<CompletionItem> merged = mergeUniqueMemberLists(typeItems, dynItems);
                 if (inferredType.startsWith("@UNION_TYPES:") && (word == null || word.isEmpty())) {

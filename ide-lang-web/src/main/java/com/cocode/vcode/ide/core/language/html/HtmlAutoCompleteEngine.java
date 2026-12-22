@@ -763,10 +763,16 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
     public static final class LinkedJsScript {
         public final File file;
         public final boolean isModule;
+        public final boolean isTypeScript;
 
         public LinkedJsScript(File file, boolean isModule) {
+            this(file, isModule, false);
+        }
+
+        public LinkedJsScript(File file, boolean isModule, boolean isTypeScript) {
             this.file = file;
             this.isModule = isModule;
+            this.isTypeScript = isTypeScript;
         }
     }
 

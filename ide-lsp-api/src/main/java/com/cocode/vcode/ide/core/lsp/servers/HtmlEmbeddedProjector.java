@@ -91,7 +91,7 @@ public final class HtmlEmbeddedProjector {
                         String scriptType = getAttributeValue(openTag, "type");
                         boolean isJson = isJsonScriptType(scriptType);
                         boolean isTs = !isJson && isTsScriptOpenTag(openTag);
-                        boolean isModule = !isJson && (isTs || (scriptType != null && "module".equalsIgnoreCase(scriptType.trim())));
+                        boolean isModule = !isJson && scriptType != null && "module".equalsIgnoreCase(scriptType.trim());
                         int contentStart = openTagEnd + 1;
                         int closeTag = indexOfIgnoreCase(html, "</script", contentStart);
                         int contentEnd = (closeTag != -1) ? closeTag : len;
@@ -372,6 +372,22 @@ public final class HtmlEmbeddedProjector {
      */
     @Nullable
     public static String projectVirtualText(@Nullable String html, @Nullable List<EmbeddedRegion> regions, int targetType) {
+        return projectVirtualText(html, regions, targetType, null);
+    }
+
+    /**
+     * Projects HTML source into a space-padded virtual string for the requested embedded type,
+     * preserving 1:1 line, column, and UTF-16 offset alignment.
+     *
+     * <p>For classic JS regions, performs offset-preserving lexical balance repair on sibling
+     * (non-active) blocks so an unclosed quote, block comment, or delimiter in an earlier
+     * {@code <script>} cannot swallow or corrupt completions inside {@code activeRegion}.
+     */
+    @Nullable
+    public static String projectVirtualText(@Nullable String html,
+                                            @Nullable List<EmbeddedRegion> regions,
+                                            int targetType,
+                                            @Nullable EmbeddedRegion activeRegion) {
         if (html == null || html.isEmpty()) return null;
         char[] mask = new char[html.length()];
         for (int i = 0; i < html.length(); i++) {
@@ -424,29 +440,181 @@ public final class HtmlEmbeddedProjector {
                 }
             }
 
-            for (EmbeddedRegion r : effectiveRegions) {
-                if (r.type == targetType) {
-                    int s = Math.max(0, Math.min(r.startOffset, html.length()));
-                    int e = Math.max(s, Math.min(r.endOffset, html.length()));
+            int count = effectiveRegions.size();
+            for (int ri = 0; ri < count; ri++) {
+                EmbeddedRegion r = effectiveRegions.get(ri);
+                if (r.type != targetType) continue;
+
+                int s = Math.max(0, Math.min(r.startOffset, html.length()));
+                int e = Math.max(s, Math.min(r.endOffset, html.length()));
+                boolean isActive = activeRegion != null
+                        && r.startOffset == activeRegion.startOffset
+                        && r.endOffset == activeRegion.endOffset;
+
+                if (targetType == EmbeddedRegion.TYPE_JS && !r.isModule && !isActive && count > 1) {
+                    // Find start of next projected classic JS region to measure available blank gap.
+                    int nextStart = mask.length;
+                    for (int nj = ri + 1; nj < count; nj++) {
+                        EmbeddedRegion next = effectiveRegions.get(nj);
+                        if (next.type == EmbeddedRegion.TYPE_JS && !next.isModule) {
+                            nextStart = Math.max(e, Math.min(next.startOffset, mask.length));
+                            break;
+                        }
+                    }
+
+                    String repair = computeClosingRepair(html, s, e);
+                    if (repair == null || !writeRepairIntoGap(mask, e, nextStart, repair)) {
+                        // Unrecoverable imbalance in this sibling block: keep it blanked so it cannot
+                        // swallow or corrupt completions in the active script block.
+                        continue;
+                    }
                     for (int k = s; k < e; k++) {
                         mask[k] = html.charAt(k);
                     }
-                    if (s <= e) {
-                        hasRegion = true;
-                    }
+                    hasRegion = true;
+                    continue;
+                }
 
-                    // For classic scripts, write ';' right at r.endOffset (pointing to '<' of </script>),
-                    // strictly outside the script body [r.startOffset, r.endOffset), to prevent ASI / statement bleed
-                    // across multi-script blocks without shifting a single line, column, or UTF-16 index.
-                    if (targetType == EmbeddedRegion.TYPE_JS && !r.isModule) {
-                        if (r.endOffset < mask.length && mask[r.endOffset] == ' ') {
-                            mask[r.endOffset] = ';';
-                        }
+                for (int k = s; k < e; k++) {
+                    mask[k] = html.charAt(k);
+                }
+                if (s <= e) {
+                    hasRegion = true;
+                }
+
+                // For classic scripts, write ';' right at r.endOffset (pointing to '<' of </script>),
+                // strictly outside the script body [r.startOffset, r.endOffset), to prevent ASI / statement bleed
+                // across multi-script blocks without shifting a single line, column, or UTF-16 index.
+                if (targetType == EmbeddedRegion.TYPE_JS && !r.isModule) {
+                    if (r.endOffset < mask.length && mask[r.endOffset] == ' ') {
+                        mask[r.endOffset] = ';';
                     }
                 }
             }
         }
         return hasRegion ? new String(mask) : null;
+    }
+
+    private static final int MAX_REPAIR_DELIMITERS = 8;
+
+    /**
+     * Scans a classic JS region for unclosed block comments, strings, template literals,
+     * and up to {@value #MAX_REPAIR_DELIMITERS} unclosed delimiters ({@code {}, (), []}).
+     * Returns the minimal closing sequence ending with {@code ';'}, or {@code null} if
+     * the imbalance exceeds the repair cap.
+     */
+    @Nullable
+    private static String computeClosingRepair(@NonNull String html, int start, int end) {
+        char[] stack = new char[MAX_REPAIR_DELIMITERS];
+        int top = 0;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+        char inQuote = 0;
+        boolean escaped = false;
+
+        for (int i = start; i < end; i++) {
+            char c = html.charAt(i);
+            if (inLineComment) {
+                if (c == '\n' || c == '\r') {
+                    inLineComment = false;
+                }
+                continue;
+            }
+            if (inBlockComment) {
+                if (c == '*' && i + 1 < end && html.charAt(i + 1) == '/') {
+                    inBlockComment = false;
+                    i++;
+                }
+                continue;
+            }
+            if (inQuote != 0) {
+                if (escaped) {
+                    escaped = false;
+                    continue;
+                }
+                if (c == '\\') {
+                    escaped = true;
+                    continue;
+                }
+                if (c == inQuote) {
+                    inQuote = 0;
+                }
+                continue;
+            }
+
+            if (c == '/' && i + 1 < end) {
+                char next = html.charAt(i + 1);
+                if (next == '/') {
+                    inLineComment = true;
+                    i++;
+                    continue;
+                }
+                if (next == '*') {
+                    inBlockComment = true;
+                    i++;
+                    continue;
+                }
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                inQuote = c;
+                continue;
+            }
+            if (c == '{' || c == '(' || c == '[') {
+                if (top >= MAX_REPAIR_DELIMITERS) {
+                    return null;
+                }
+                stack[top++] = c;
+            } else if (c == '}' || c == ')' || c == ']') {
+                if (top > 0) {
+                    char expected = (stack[top - 1] == '{') ? '}' : (stack[top - 1] == '(' ? ')' : ']');
+                    if (c == expected) {
+                        top--;
+                    }
+                }
+            }
+        }
+
+        if (!inBlockComment && inQuote == 0 && top == 0) {
+            return ";";
+        }
+        StringBuilder sb = new StringBuilder(top + 4);
+        if (inBlockComment) {
+            sb.append("*/");
+        }
+        if (inQuote != 0) {
+            sb.append(inQuote);
+        }
+        for (int i = top - 1; i >= 0; i--) {
+            char open = stack[i];
+            sb.append(open == '{' ? '}' : (open == '(' ? ')' : ']'));
+        }
+        sb.append(';');
+        return sb.toString();
+    }
+
+    /**
+     * Writes {@code repair} into blank {@code ' '} slots in {@code mask[gapStart..gapEnd)}
+     * without overwriting newlines or carriage returns. Returns {@code false} (with no
+     * partial mutation) if there are not enough free spaces in the gap.
+     */
+    private static boolean writeRepairIntoGap(char[] mask, int gapStart, int gapEnd, @NonNull String repair) {
+        int needed = repair.length();
+        int available = 0;
+        for (int i = gapStart; i < gapEnd && available < needed; i++) {
+            if (mask[i] == ' ') {
+                available++;
+            }
+        }
+        if (available < needed) {
+            return false;
+        }
+        int written = 0;
+        for (int i = gapStart; i < gapEnd && written < needed; i++) {
+            if (mask[i] == ' ') {
+                mask[i] = repair.charAt(written++);
+            }
+        }
+        return true;
     }
 
     /**

@@ -227,6 +227,44 @@ public final class JsMemberCompletionProvider {
             return CompletionRanker.filterAndRank(buildShapeItems(bufferShape), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
         }
 
+        // Cross-script classic <script src="..."> single-receiver fallback (reverse document order).
+        // Runs before DOT_METHODS so user declarations in app.js shadow built-in Window properties.
+        if (!objectIsMethod && !analysis.getLinkedAnalyses().isEmpty()) {
+            JsDocumentAnalysis linkedOwner = analysis.findLinkedAnalysisDeclaring(objectToken);
+            if (linkedOwner != null) {
+                JsSyntaxTree lTree = linkedOwner.getSyntaxTree();
+                ScopeTree lScope = linkedOwner.getScopeTree();
+                if (lTree != null && lScope != null) {
+                    int[] lRes = lScope.lookupSymbol(objectToken, 0);
+                    if (lRes != null && lRes[1] > 0 && lRes[1] < lTree.nodeCount) {
+                        int lDecl = lRes[1];
+                        if (lTree.nodeType[lDecl] == JsSyntaxTree.N_CLASS_DECL) {
+                            String className = lTree.nodeName[lDecl];
+                            if (className == null || className.isEmpty()) className = objectToken;
+                            boolean isInstance = isNewConstructorReceiverBeforeDot(text, dotPos, objectToken);
+                            return CompletionRanker.filterAndRank(
+                                    JsClassMemberResolver.buildClassMemberItems(lTree, lDecl, className, !isInstance, false),
+                                    word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                        } else if (lTree.nodeType[lDecl] == JsSyntaxTree.N_ENUM) {
+                            List<CompletionItem> enumMembers = JsClassMemberResolver.getEnumMembers(lTree, lDecl, word);
+                            if (!enumMembers.isEmpty()) return CompletionRanker.filterAndRank(enumMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                        } else if (lTree.nodeType[lDecl] == JsSyntaxTree.N_INTERFACE) {
+                            List<CompletionItem> ifaceMembers = JsClassMemberResolver.getInterfaceMembers(lTree, lDecl, word);
+                            if (!ifaceMembers.isEmpty()) return CompletionRanker.filterAndRank(ifaceMembers, word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                        }
+                        String[] lShape = lTree.shapeTable.get(lDecl);
+                        if (lShape != null && lShape.length > 0) {
+                            return CompletionRanker.filterAndRank(buildShapeItems(lShape), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                        }
+                    }
+                }
+                List<String> lBufShape = linkedOwner.getBufferObjectShape(objectToken);
+                if (lBufShape != null && !lBufShape.isEmpty()) {
+                    return CompletionRanker.filterAndRank(buildShapeItems(lBufShape), word, CompletionRanker.DEFAULT_MAX_SUGGESTIONS);
+                }
+            }
+        }
+
         if (!objectIsMethod) {
             Matcher objLitMatcher = Pattern.compile(
                     "(?:const|let|var)\\s+" + Pattern.quote(objectToken) + "\\s*=\\s*\\{", Pattern.MULTILINE
@@ -244,6 +282,7 @@ public final class JsMemberCompletionProvider {
         }
 
         boolean shadowedInScope = varTypeMap.containsKey(objectToken)
+                || analysis.isDeclaredInLinkedScripts(objectToken)
                 || (cachedTree != null && cachedScopeTree != null
                 && cachedScopeTree.lookupSymbol(objectToken, cachedScopeTree.findScopeAt(dotPos, cachedTree), dotPos, cachedTree) != null);
         if (!shadowedInScope) {
@@ -366,6 +405,7 @@ public final class JsMemberCompletionProvider {
         }
 
         boolean baseShadowedInScope = varTypeMap.containsKey(baseToken)
+                || analysis.isDeclaredInLinkedScripts(baseToken)
                 || (cachedTree != null && cachedScopeTree != null
                 && cachedScopeTree.lookupSymbol(baseToken, cachedScopeTree.findScopeAt(dotPos, cachedTree), dotPos, cachedTree) != null);
         String literalOrBuiltinBase = baseShadowedInScope ? null : mapLiteralOrBuiltinBaseToken(baseToken);
@@ -444,6 +484,41 @@ public final class JsMemberCompletionProvider {
                     } else {
                         state.inferredType = ann;
                     }
+                }
+            }
+        }
+
+        // Fall back to linked classic <script src="..."> analyses when baseToken is not declared in the active buffer.
+        if (state.inferredType == null && !analysis.getLinkedAnalyses().isEmpty()) {
+            JsDocumentAnalysis linkedOwner = analysis.findLinkedAnalysisDeclaring(baseToken);
+            if (linkedOwner != null) {
+                JsSyntaxTree lTree = linkedOwner.getSyntaxTree();
+                ScopeTree lScope = linkedOwner.getScopeTree();
+                String lSrc = linkedOwner.getSourceText();
+                if (lTree != null && lScope != null) {
+                    int[] lRes = lScope.lookupSymbol(baseToken, 0);
+                    if (lRes != null && lRes[1] > 0 && lRes[1] < lTree.nodeCount) {
+                        int lDecl = lRes[1];
+                        state.activeTree = lTree;
+                        state.activeSource = lSrc;
+                        state.activeNodeId = lDecl;
+                        if (lTree.nodeType[lDecl] == JsSyntaxTree.N_CLASS_DECL) {
+                            state.inferredType = baseToken;
+                        } else if (lTree.shapeTable.containsKey(lDecl)) {
+                            state.inferredType = "@INLINE_SHAPE_NODE:" + lDecl;
+                        } else {
+                            int objLit = JsChainResolver.findChildObjectLiteral(lTree, lDecl);
+                            if (objLit > 0) {
+                                state.activeNodeId = objLit;
+                                state.inferredType = "@INLINE_SHAPE_NODE:" + objLit;
+                            } else if (lTree.nodeTypeAnn[lDecl] != null && !lTree.nodeTypeAnn[lDecl].isEmpty()) {
+                                state.inferredType = lTree.nodeTypeAnn[lDecl];
+                            }
+                        }
+                    }
+                }
+                if (state.inferredType == null) {
+                    state.inferredType = linkedOwner.getVarType(baseToken);
                 }
             }
         }
