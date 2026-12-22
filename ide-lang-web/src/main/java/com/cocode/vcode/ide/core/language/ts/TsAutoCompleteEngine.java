@@ -80,7 +80,9 @@ public class TsAutoCompleteEngine extends JsAutoCompleteEngine {
         JsDocContextDetector.JsDocContext jsDocCtx = JsDocContextDetector.detect(fullText, cursorPos);
         if (jsDocCtx.kind != JsDocContextDetector.Kind.NONE) {
             ensureDocumentIndexed(fullText, requestContext);
-            return JsDocCompletionProvider.provide(fullText, cursorPos, jsDocCtx, getCachedTree(), true);
+            return JsDocCompletionProvider.provide(
+                    fullText, cursorPos, jsDocCtx, getCachedTree(), true,
+                    requestContext != null ? requestContext.getLinkedScripts() : null);
         }
 
         ensureDocumentIndexed(fullText, requestContext);

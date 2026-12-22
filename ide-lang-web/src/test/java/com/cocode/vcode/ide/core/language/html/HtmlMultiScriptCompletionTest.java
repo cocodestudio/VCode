@@ -274,4 +274,48 @@ public class HtmlMultiScriptCompletionTest {
         assertTrue("Embedded <script lang=\"ts\"> should resolve p.handle from types.ts, got: " + members,
                 members.contains("handle"));
     }
+
+    @Test
+    public void crossScriptJsDocTypedefAndSymbolLinksRespectModuleIsolation() throws IOException {
+        writeFile("app.js",
+                "/** @typedef {{ id: number, name: string }} User */\n"
+                        + "class ApiService {\n"
+                        + "  fetch() {}\n"
+                        + "}\n");
+        writeFile("mod.js",
+                "/** @typedef {{ secret: string }} SecretType */\n");
+        File htmlFile = writeFile("index.html", "");
+
+        Set<String> paramUser = labels(completeAtMarker(htmlFile,
+                "<script src=\"app.js\"></script>\n"
+                        + "<script>\n"
+                        + "/** @param {Us| */\n"
+                        + "</script>"));
+        assertTrue("Cross-script JSDoc @param {Us should suggest User, got: " + paramUser,
+                paramUser.contains("User"));
+
+        Set<String> paramApi = labels(completeAtMarker(htmlFile,
+                "<script src=\"app.js\"></script>\n"
+                        + "<script>\n"
+                        + "/** @param {Api| */\n"
+                        + "</script>"));
+        assertTrue("Cross-script JSDoc @param {Api should suggest ApiService, got: " + paramApi,
+                paramApi.contains("ApiService"));
+
+        Set<String> linkApi = labels(completeAtMarker(htmlFile,
+                "<script src=\"app.js\"></script>\n"
+                        + "<script>\n"
+                        + "/** {@link Api| */\n"
+                        + "</script>"));
+        assertTrue("Cross-script JSDoc {@link Api should suggest ApiService, got: " + linkApi,
+                linkApi.contains("ApiService"));
+
+        Set<String> moduleLeak = labels(completeAtMarker(htmlFile,
+                "<script type=\"module\" src=\"mod.js\"></script>\n"
+                        + "<script>\n"
+                        + "/** @param {Sec| */\n"
+                        + "</script>"));
+        assertFalse("Module @typedef SecretType must not leak into classic inline JSDoc",
+                moduleLeak.contains("SecretType"));
+    }
 }

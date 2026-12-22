@@ -217,7 +217,9 @@ public class JsAutoCompleteEngine extends AutoCompleteEngine {
         boolean isTs = "typescript".equals(langId);
         JsDocContextDetector.JsDocContext jsDocCtx = JsDocContextDetector.detect(fullText, cursorPos);
         if (jsDocCtx.kind != JsDocContextDetector.Kind.NONE) {
-            return JsDocCompletionProvider.provide(fullText, cursorPos, jsDocCtx, analysis.getSyntaxTree(), isTs);
+            return JsDocCompletionProvider.provide(
+                    fullText, cursorPos, jsDocCtx, analysis.getSyntaxTree(), isTs,
+                    requestContext != null ? requestContext.getLinkedScripts() : null);
         }
 
         boolean isEmbedded = requestContext != null && requestContext.isEmbeddedRegion();

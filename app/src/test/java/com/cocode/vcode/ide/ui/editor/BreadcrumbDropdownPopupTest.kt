@@ -261,11 +261,17 @@ class BreadcrumbDropdownPopupTest {
     fun codeEditTextDismissAllPopupsIsIdempotentAndPreservesTextAndCursor() {
         val editor = CodeEditText(activity)
         editor.setText("const value = 42;")
+        // setText() parses lines on IdeScheduler's compute pool before posting back to the main looper.
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (editor.isSettingText && System.currentTimeMillis() < deadline) {
+            ShadowLooper.idleMainLooper()
+        }
         ShadowLooper.idleMainLooper()
         editor.setSelection(6, 11)
 
         editor.dismissAllPopups()
         editor.dismissAllPopups()
+        ShadowLooper.idleMainLooper()
 
         assertEquals("const value = 42;", editor.textAsString)
         assertEquals(6, editor.selectionStart)

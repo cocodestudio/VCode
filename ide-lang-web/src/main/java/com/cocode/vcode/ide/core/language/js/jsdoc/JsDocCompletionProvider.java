@@ -3,7 +3,10 @@ package com.cocode.vcode.ide.core.language.js.jsdoc;
 import com.cocode.vcode.ide.core.completion.staticdata.JsDocSpec;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.language.api.CompletionRanker;
+import com.cocode.vcode.ide.core.language.js.JsLexer;
+import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.LinkedScriptSource;
 import com.cocode.vcode.ide.core.lsp.index.WorkspaceIndex;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
@@ -36,6 +39,16 @@ public final class JsDocCompletionProvider {
                                                @NonNull JsDocContextDetector.JsDocContext ctx,
                                                @Nullable JsSyntaxTree tree,
                                                boolean isTypeScript) {
+        return provide(fullText, cursorPos, ctx, tree, isTypeScript, null);
+    }
+
+    @NonNull
+    public static List<CompletionItem> provide(@NonNull String fullText,
+                                               int cursorPos,
+                                               @NonNull JsDocContextDetector.JsDocContext ctx,
+                                               @Nullable JsSyntaxTree tree,
+                                               boolean isTypeScript,
+                                               @Nullable List<LinkedScriptSource> linkedScripts) {
         if (ctx.kind == JsDocContextDetector.Kind.NONE || ctx.kind == JsDocContextDetector.Kind.PROSE) {
             return Collections.emptyList();
         }
@@ -51,13 +64,13 @@ public final class JsDocCompletionProvider {
             case TAG_KEYWORD_VALUE:
                 return provideTagValues(spec, ctx);
             case TYPE_EXPR:
-                return provideTypes(spec, fullText, cursorPos, ctx, tree);
+                return provideTypes(spec, fullText, cursorPos, ctx, tree, linkedScripts);
             case PARAM_NAME:
                 return provideParamNames(fullText, ctx, tree);
             case TEMPLATE_NAME:
                 return provideTemplateNames(fullText, ctx);
             case SYMBOL_LINK:
-                return provideSymbolLinks(fullText, cursorPos, ctx, tree);
+                return provideSymbolLinks(fullText, cursorPos, ctx, tree, linkedScripts);
             default:
                 return Collections.emptyList();
         }
@@ -187,7 +200,8 @@ public final class JsDocCompletionProvider {
                                                      String fullText,
                                                      int cursorPos,
                                                      JsDocContextDetector.JsDocContext ctx,
-                                                     @Nullable JsSyntaxTree tree) {
+                                                     @Nullable JsSyntaxTree tree,
+                                                     @Nullable List<LinkedScriptSource> linkedScripts) {
         String query = ctx.prefix.toLowerCase(Locale.ROOT);
         int replaceLen = ctx.prefix.length();
         Map<String, CompletionItem> items = new LinkedHashMap<>();
@@ -226,7 +240,26 @@ public final class JsDocCompletionProvider {
             }
         }
 
-        // 3. Project-wide workspace classes/types
+        // 3. Linked classic <script src="..."> @typedef / @callback & type declarations
+        if (linkedScripts != null && !linkedScripts.isEmpty()) {
+            for (int li = linkedScripts.size() - 1; li >= 0; li--) {
+                LinkedScriptSource src = linkedScripts.get(li);
+                if (src == null || src.getContent().isEmpty()) continue;
+                String content = src.getContent();
+                String origin = src.getFile().getName();
+                for (String linkedType : JsDocContextDetector.extractLocalJsDocTypes(content, content.length())) {
+                    if (!matchesQuery(linkedType, query) || items.containsKey(linkedType)) continue;
+                    CompletionItem ci = new CompletionItem(linkedType, linkedType, origin, CompletionItem.Type.VALUE, 0);
+                    ci.setReplaceLength(replaceLen);
+                    CompletionPresentationNormalizer.applyOrigin(ci, null, origin);
+                    ci.setSortScore(108);
+                    items.put(linkedType, ci);
+                }
+                addLinkedTreeSymbols(content, origin, query, replaceLen, true, items, 105, 0);
+            }
+        }
+
+        // 4. Project-wide workspace classes/types
         try {
             Set<String> projectClasses = WorkspaceIndex.getInstance().getAllClassNames();
             if (projectClasses != null) {
@@ -333,7 +366,8 @@ public final class JsDocCompletionProvider {
     private static List<CompletionItem> provideSymbolLinks(String fullText,
                                                            int cursorPos,
                                                            JsDocContextDetector.JsDocContext ctx,
-                                                           @Nullable JsSyntaxTree tree) {
+                                                           @Nullable JsSyntaxTree tree,
+                                                           @Nullable List<LinkedScriptSource> linkedScripts) {
         String query = ctx.prefix.toLowerCase(Locale.ROOT);
         int replaceLen = ctx.prefix.length();
         boolean typesOnly = "@extends".equals(ctx.tagName) || "@augments".equals(ctx.tagName)
@@ -378,6 +412,27 @@ public final class JsDocCompletionProvider {
             }
         }
 
+        if (linkedScripts != null && !linkedScripts.isEmpty()) {
+            for (int li = linkedScripts.size() - 1; li >= 0; li--) {
+                LinkedScriptSource src = linkedScripts.get(li);
+                if (src == null || src.getContent().isEmpty()) continue;
+                String content = src.getContent();
+                String origin = src.getFile().getName();
+                if (!typesOnly) {
+                    for (String linkedType : JsDocContextDetector.extractLocalJsDocTypes(content, content.length())) {
+                        if (matchesQuery(linkedType, query) && !items.containsKey(linkedType)) {
+                            CompletionItem ci = new CompletionItem(linkedType, linkedType, origin, CompletionItem.Type.VALUE, 0);
+                            ci.setReplaceLength(replaceLen);
+                            CompletionPresentationNormalizer.applyOrigin(ci, null, origin);
+                            ci.setSortScore(112);
+                            items.put(linkedType, ci);
+                        }
+                    }
+                }
+                addLinkedTreeSymbols(content, origin, query, replaceLen, typesOnly, items, 108, 102);
+            }
+        }
+
         try {
             Set<String> projectClasses = WorkspaceIndex.getInstance().getAllClassNames();
             if (projectClasses != null) {
@@ -397,6 +452,41 @@ public final class JsDocCompletionProvider {
         List<CompletionItem> result = new ArrayList<>(items.values());
         CompletionRanker.sortByRank(result);
         return clampSuggestions(result);
+    }
+
+    private static void addLinkedTreeSymbols(@NonNull String content,
+                                             @NonNull String origin,
+                                             @NonNull String lowerQuery,
+                                             int replaceLen,
+                                             boolean typesOnly,
+                                             @NonNull Map<String, CompletionItem> items,
+                                             int typeScore,
+                                             int valueScore) {
+        JsSyntaxTree linkedTree;
+        try {
+            linkedTree = JsParser.parseTopLevel(content, JsLexer.tokenize(content));
+        } catch (Throwable ignored) {
+            return;
+        }
+        if (linkedTree == null) return;
+        for (int i = 1; i < linkedTree.nodeCount; i++) {
+            int type = linkedTree.nodeType[i];
+            String name = linkedTree.nodeName[i];
+            if (name == null || name.isEmpty() || items.containsKey(name)) continue;
+
+            boolean isTypeDecl = type == JsSyntaxTree.N_CLASS_DECL || type == JsSyntaxTree.N_INTERFACE
+                    || type == JsSyntaxTree.N_TYPE_ALIAS || type == JsSyntaxTree.N_ENUM;
+            boolean isCallableOrVar = type == JsSyntaxTree.N_FUNC_DECL || type == JsSyntaxTree.N_VAR_DECL;
+            if (typesOnly && !isTypeDecl) continue;
+            if (!isTypeDecl && !isCallableOrVar) continue;
+            if (!matchesQuery(name, lowerQuery)) continue;
+
+            CompletionItem ci = new CompletionItem(name, name, origin, CompletionItem.Type.VALUE, 0);
+            ci.setReplaceLength(replaceLen);
+            CompletionPresentationNormalizer.applyOrigin(ci, null, origin);
+            ci.setSortScore(isTypeDecl ? typeScore : valueScore);
+            items.put(name, ci);
+        }
     }
 
     private static boolean matchesQuery(String label, String lowerQuery) {
