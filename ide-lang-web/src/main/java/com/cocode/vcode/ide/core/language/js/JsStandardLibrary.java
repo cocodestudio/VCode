@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -141,16 +142,25 @@ public class JsStandardLibrary {
                 return null;
             }
 
+            // Never expose non-callable properties (e.g. document.body, Math.PI, Symbol.dispose) as signatures
+            JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+            if (spec != null && spec.getLspProperty(container, method) != null) {
+                return null;
+            }
+
             // Look up direct container object (e.g. console, Math, document, JSON, URL)
             Map<String, SignatureInfo> cMap = SIGNATURES_BY_CONTAINER.get(container);
             if (cMap != null && cMap.containsKey(method)) {
                 return cMap.get(method);
             }
 
-            // Look up inferred receiver type
+            // Look up inferred receiver type FIRST to avoid cross-type collisions (e.g. at/slice/includes)
             if (receiverType != null && !receiverType.isEmpty()) {
                 String protoContainer = mapTypeToContainer(receiverType);
                 if (protoContainer != null) {
+                    if (spec != null && spec.getLspProperty(protoContainer, method) != null) {
+                        return null;
+                    }
                     Map<String, SignatureInfo> pMap = SIGNATURES_BY_CONTAINER.get(protoContainer);
                     if (pMap != null && pMap.containsKey(method)) {
                         return pMap.get(method);
@@ -184,10 +194,27 @@ public class JsStandardLibrary {
         }
     }
 
+    public static boolean isDeprecatedGlobal(String name) {
+        JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+        return spec != null && spec.isDeprecatedGlobal(name);
+    }
+
+    public static boolean isDeprecatedMember(String container, String memberName) {
+        JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+        return spec != null && spec.isDeprecatedMember(container, memberName);
+    }
+
+    public static JsSpecification.PropertyMemberInfo getPropertyMember(String container, String memberName) {
+        JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+        return spec != null ? spec.getLspProperty(container, memberName) : null;
+    }
+
     private static String mapTypeToContainer(String type) {
         if (type == null) return null;
-        switch (type.toUpperCase()) {
+        String upper = type.toUpperCase(Locale.ROOT);
+        switch (upper) {
             case "@ARRAY":
+            case "@ARRAY_OF_STRING":
             case "ARRAY":
                 return "__array__";
             case "@STRING":
@@ -196,39 +223,98 @@ public class JsStandardLibrary {
             case "@NUMBER":
             case "NUMBER":
                 return "__number__";
-            case "@DATE":
-            case "DATE":
-                return "__date__";
+            case "@BOOLEAN":
+            case "BOOLEAN":
+                return "__boolean__";
+            case "@PROMISE":
+            case "PROMISE":
+                return "__promise__";
             case "@MAP":
             case "MAP":
                 return "__map__";
             case "@SET":
             case "SET":
                 return "__set__";
-            case "@PROMISE":
-            case "PROMISE":
-                return "__promise__";
-            case "ELEMENT":
-            case "HTMLELEMENT":
-                return "__element__";
-            case "RESPONSE":
-                return "__response__";
-            case "EVENT":
-                return "__event__";
-            case "CLASSLIST":
-                return "__classlist__";
-            case "STYLE":
-                return "__style__";
-            case "CANVASCONTEXT":
-                return "__canvascontext__";
-            case "FILEREADER":
-                return "__filereader__";
-            case "@BOOLEAN":
-            case "BOOLEAN":
-                return "__boolean__";
+            case "@DATE":
+            case "DATE":
+                return "__date__";
             case "@REGEXP":
             case "REGEXP":
                 return "__regexp__";
+            case "@DOM_ELEMENT":
+            case "ELEMENT":
+            case "HTMLELEMENT":
+                return "__element__";
+            case "@NODE_LIST":
+            case "NODELIST":
+                return "__nodelist__";
+            case "@RESPONSE":
+            case "RESPONSE":
+                return "__response__";
+            case "@EVENT":
+            case "EVENT":
+                return "__event__";
+            case "@DOM_TOKEN_LIST":
+            case "CLASSLIST":
+            case "DOMTOKENLIST":
+                return "__classlist__";
+            case "@CSS_STYLE_DECL":
+            case "STYLE":
+            case "CSSSTYLEDECLARATION":
+                return "__style__";
+            case "CANVASCONTEXT":
+            case "CANVASRENDERINGCONTEXT2D":
+                return "__canvascontext__";
+            case "@BLOB":
+            case "BLOB":
+                return "__blob__";
+            case "@FILE":
+            case "FILE":
+                return "__file__";
+            case "FILEREADER":
+                return "__filereader__";
+            case "@URLSEARCHPARAMS":
+            case "URLSEARCHPARAMS":
+                return "__urlsearchparams__";
+            case "@HEADERS":
+            case "HEADERS":
+                return "__headers__";
+            case "@REQUEST":
+            case "REQUEST":
+                return "__request__";
+            case "@ABORT_CONTROLLER":
+            case "ABORTCONTROLLER":
+                return "__abortcontroller__";
+            case "@ABORT_SIGNAL":
+            case "ABORTSIGNAL":
+                return "__abortsignal__";
+            case "@TYPED_ARRAY":
+            case "TYPEDARRAY":
+            case "UINT8ARRAY":
+            case "INT8ARRAY":
+            case "UINT8CLAMPEDARRAY":
+            case "INT16ARRAY":
+            case "UINT16ARRAY":
+            case "INT32ARRAY":
+            case "UINT32ARRAY":
+            case "FLOAT16ARRAY":
+            case "FLOAT32ARRAY":
+            case "FLOAT64ARRAY":
+            case "BIGINT64ARRAY":
+            case "BIGUINT64ARRAY":
+                return "__typedarray__";
+            case "@BIGINT":
+            case "BIGINT":
+                return "__bigint__";
+            case "@SYMBOL":
+            case "SYMBOL":
+                return "__symbol__";
+            case "@FUNCTION":
+            case "FUNCTION":
+                return "__function__";
+            case "@ITERATOR":
+            case "ITERATOR":
+                return "__iterator__";
             default:
                 return null;
         }

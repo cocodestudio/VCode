@@ -93,6 +93,29 @@ final class JsBuiltinReturnInference {
                 String m = JsTypeInference.getWord(source, stream, methodTok);
                 if ("isArray".equals(m)) return "@BOOLEAN";
                 if ("from".equals(m) || "of".equals(m)) return "@ARRAY";
+                if ("fromAsync".equals(m)) return "@PROMISE";
+            }
+        }
+        if ("Iterator".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
+            int methodTok = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, dotOrParen), end);
+            if (methodTok < end) {
+                String m = JsTypeInference.getWord(source, stream, methodTok);
+                if ("from".equals(m)) return "@ITERATOR";
+            }
+        }
+        if ("AbortSignal".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
+            int methodTok = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, dotOrParen), end);
+            if (methodTok < end) {
+                String m = JsTypeInference.getWord(source, stream, methodTok);
+                if ("abort".equals(m) || "timeout".equals(m) || "any".equals(m)) return "@ABORT_SIGNAL";
+            }
+        }
+        if ("URL".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
+            int methodTok = JsTypeInference.skipWs(stream, JsTypeInference.skipToken(stream, dotOrParen), end);
+            if (methodTok < end) {
+                String m = JsTypeInference.getWord(source, stream, methodTok);
+                if ("canParse".equals(m)) return "@BOOLEAN";
+                if ("parse".equals(m)) return "@URL";
             }
         }
         if ("Object".equals(id) && dotOrParen < end && source.charAt(stream.tokenStart[dotOrParen]) == '.') {
@@ -132,7 +155,7 @@ final class JsBuiltinReturnInference {
                     }
                     return "@PROMISE";
                 }
-                if ("reject".equals(m) || "all".equals(m)
+                if ("reject".equals(m) || "all".equals(m) || "try".equals(m)
                         || "allSettled".equals(m) || "race".equals(m) || "any".equals(m)) {
                     return "@PROMISE";
                 }
@@ -217,6 +240,10 @@ final class JsBuiltinReturnInference {
                 String recvType = JsTypeInference.inferFromTokens(source, stream, start, dotTok, tree, scopeTree, varTypeMap);
                 if (!isBuiltinMethodCompatibleWithReceiver(methodName, recvType)) {
                     return null;
+                }
+                if (("filter".equals(methodName) || "map".equals(methodName) || "flatMap".equals(methodName))
+                        && ("@ITERATOR".equals(recvType) || "iterator".equalsIgnoreCase(recvType))) {
+                    return "@ITERATOR";
                 }
                 if (("slice".equals(methodName) || "concat".equals(methodName))
                         && recvType != null
@@ -332,6 +359,22 @@ final class JsBuiltinReturnInference {
                     case "json": return "@JSON_DATA";
                     case "blob": return "@PROMISE_OF_TS:@BLOB";
                     case "text": return "@PROMISE_OF_TS:@STRING";
+                    case "bytes": return "@PROMISE";
+                    case "signal": return "@ABORT_SIGNAL";
+                    case "union":
+                    case "intersection":
+                    case "difference":
+                    case "symmetricDifference":
+                        return "@SET";
+                    case "isSubsetOf":
+                    case "isSupersetOf":
+                    case "isDisjointFrom":
+                        return "@BOOLEAN";
+                    case "take":
+                    case "drop":
+                        return "@ITERATOR";
+                    case "toArray":
+                        return "@ARRAY";
                     default: return null;
                 }
             }
@@ -429,6 +472,8 @@ final class JsBuiltinReturnInference {
                 || "@MAP".equals(recvType) || recvType.startsWith("@MAP_OF:")
                 || "@FORMDATA".equals(recvType) || "@HEADERS".equals(recvType)
                 || "@URLSEARCHPARAMS".equals(recvType) || "@DOM_TOKEN_LIST".equals(recvType);
+        boolean isIterator = "@ITERATOR".equals(recvType) || "iterator".equalsIgnoreCase(recvType);
+        boolean isAbortController = "@ABORT_CONTROLLER".equals(recvType) || "abortcontroller".equalsIgnoreCase(recvType);
         boolean isDom = "@DOM_ELEMENT".equals(recvType) || recvType.startsWith("@DOM_ELEMENT:")
                 || "@DOCUMENT".equals(recvType) || "@NODE_LIST".equals(recvType)
                 || "@DOM_TOKEN_LIST".equals(recvType);
@@ -491,8 +536,10 @@ final class JsBuiltinReturnInference {
             case "every":
             case "filter":
             case "map":
-            case "flat":
             case "flatMap":
+                return isArray || isIterator;
+
+            case "flat":
             case "reverse":
             case "sort":
             case "splice":
@@ -515,7 +562,25 @@ final class JsBuiltinReturnInference {
             case "json":
             case "text":
             case "blob":
+            case "bytes":
                 return isResponseLike;
+
+            case "signal":
+                return isAbortController;
+
+            case "union":
+            case "intersection":
+            case "difference":
+            case "symmetricDifference":
+            case "isSubsetOf":
+            case "isSupersetOf":
+            case "isDisjointFrom":
+                return isCollection;
+
+            case "take":
+            case "drop":
+            case "toArray":
+                return isIterator;
 
             case "getElementById":
             case "querySelector":

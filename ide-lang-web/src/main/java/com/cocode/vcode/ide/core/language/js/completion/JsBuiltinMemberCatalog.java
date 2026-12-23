@@ -38,6 +38,7 @@ public final class JsBuiltinMemberCatalog {
         loadBuiltinTypeTable();
     }
 
+    // Fallback DOM/Event property names not yet modeled as lspMembers/prototypes entries in javascript.json.
     public static final Set<String> KNOWN_PROPERTY_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "classList", "style", "dataset", "innerHTML", "outerHTML", "textContent", "innerText", "outerText",
             "id", "className", "tagName", "localName", "parentElement", "parentNode", "children", "childNodes",
@@ -47,7 +48,7 @@ public final class JsBuiltinMemberCatalog {
             "clientTop", "clientLeft", "scrollWidth", "scrollHeight", "scrollTop", "scrollLeft", "hidden",
             "isConnected", "slot", "assignedSlot", "value", "type", "checked", "disabled", "readOnly", "name",
             "form", "min", "max", "step", "placeholder", "required", "maxLength", "minLength", "currentTime",
-            "duration", "paused", "muted", "volume", "src", "playbackRate", "length", "size",
+            "duration", "paused", "muted", "volume", "src", "playbackRate",
             "ok", "status", "statusText", "headers", "url", "redirected",
             "target", "currentTarget", "bubbles", "cancelable", "composed", "timeStamp", "isTrusted",
             "defaultPrevented", "eventPhase", "clientX", "clientY", "pageX", "pageY", "key", "code", "keyCode",
@@ -403,15 +404,20 @@ public final class JsBuiltinMemberCatalog {
     public static List<CompletionItem> buildMemberList(String ns, String[] methods, String word, CompletionItem.Type defaultType) {
         if (methods == null) return new ArrayList<>();
         List<CompletionItem> items = new ArrayList<>();
+        JsSpecification spec = StaticCompletionLoader.getJsSpecification();
         for (String rawMethod : methods) {
             String m = rawMethod.trim();
             if (m.isEmpty()) continue;
-            boolean isProp = KNOWN_PROPERTY_NAMES.contains(m);
+            JsSpecification.PropertyMemberInfo propInfo = spec != null ? spec.getLspProperty(ns, m) : null;
+            boolean isProp = propInfo != null
+                    || (spec != null && spec.isKnownPropertyName(m))
+                    || KNOWN_PROPERTY_NAMES.contains(m);
             boolean isConstant = isProp || m.equals(m.toUpperCase()) || "length".equals(m) || "size".equals(m)
                     || Character.isUpperCase(m.charAt(0));
 
-            JsStandardLibrary.SignatureInfo sig = JsStandardLibrary.getBuiltinSignature(ns != null ? ns + "." + m : m, ns);
-            if (sig == null) {
+            JsStandardLibrary.SignatureInfo sig = isProp ? null
+                    : JsStandardLibrary.getBuiltinSignature(ns != null ? ns + "." + m : m, ns);
+            if (!isProp && sig == null) {
                 sig = JsStandardLibrary.getBuiltinSignature(m, ns);
             }
 
@@ -424,6 +430,9 @@ public final class JsBuiltinMemberCatalog {
             if (isConstant) {
                 insert = m;
                 type = CompletionItem.Type.VALUE;
+                if (propInfo != null && !propInfo.doc.isEmpty()) {
+                    doc = propInfo.doc;
+                }
             } else if (sig != null && sig.getSnippetTemplate() != null && !sig.getSnippetTemplate().isEmpty()) {
                 insert = sig.getSnippetTemplate();
                 type = CompletionItem.Type.SNIPPET;
@@ -450,11 +459,22 @@ public final class JsBuiltinMemberCatalog {
             if (richDoc != null && !richDoc.isEmpty()) {
                 doc = richDoc;
             }
+            boolean isDeprecated = (propInfo != null && propInfo.deprecated)
+                    || (spec != null && spec.isDeprecatedMember(ns, m));
+            if (isDeprecated) {
+                if (doc == null || doc.isEmpty()) {
+                    doc = "@deprecated";
+                } else if (!doc.contains("@deprecated")) {
+                    doc = "@deprecated\n\n" + doc;
+                }
+                ci.setProximityBoost(-1000);
+            } else {
+                ci.setProximityBoost(("length".equals(m) || "size".equals(m)) ? 160 : 140);
+            }
             if (doc != null && !doc.isEmpty()) {
                 ci.setDocumentation(doc);
                 StreamingCompletionReader.registerDocumentation("js_member", m, doc);
             }
-            ci.setProximityBoost(("length".equals(m) || "size".equals(m)) ? 160 : 140);
             ci.setReplaceLength(word != null ? word.length() : 0);
             items.add(ci);
         }

@@ -568,13 +568,13 @@
     {
       "label": "setTimeout",
       "insertText": "setTimeout(() => {\n\t$0\n}, ${1:1000});",
-      "detail": "Built-in",
+      "detail": "Delayed execution",
       "type": "SNIPPET"
     },
     {
       "label": "setInterval",
       "insertText": "setInterval(() => {\n\t$0\n}, ${1:1000});",
-      "detail": "Built-in",
+      "detail": "Repeated execution",
       "type": "SNIPPET"
     },
     {
@@ -998,18 +998,6 @@
       "type": "SNIPPET"
     },
     {
-      "label": "setTimeout",
-      "insertText": "setTimeout(() => {\n\t$0\n}, ${1:1000});",
-      "detail": "Delayed execution",
-      "type": "SNIPPET"
-    },
-    {
-      "label": "setInterval",
-      "insertText": "setInterval(() => {\n\t$0\n}, ${1:1000});",
-      "detail": "Repeated execution",
-      "type": "SNIPPET"
-    },
-    {
       "label": "destructure object",
       "insertText": "const { ${1:property} } = ${2:object};",
       "detail": "Destructuring",
@@ -1086,6 +1074,24 @@
       "insertText": "function throttle(fn, limit = 300) {\n  let inThrottle;\n  return (...args) => {\n    if (!inThrottle) {\n      fn(...args);\n      inThrottle = true;\n      setTimeout(() => inThrottle = false, limit);\n    }\n  };\n}",
       "detail": "Utility",
       "type": "SNIPPET"
+    },
+    {
+      "label": "using",
+      "insertText": "using ${1:resource} = ${2:expression};",
+      "detail": "Explicit resource management",
+      "type": "KEYWORD"
+    },
+    {
+      "label": "import.meta",
+      "insertText": "import.meta",
+      "detail": "Module metadata object",
+      "type": "KEYWORD"
+    },
+    {
+      "label": "new.target",
+      "insertText": "new.target",
+      "detail": "Constructor call target",
+      "type": "KEYWORD"
     }
   ],
   "globals": [
@@ -1275,7 +1281,29 @@
     "NodeFilter",
     "CSSStyleDeclaration",
     "setImmediate",
-    "clearImmediate"
+    "clearImmediate",
+    "Iterator",
+    "Temporal",
+    "Float16Array",
+    "SuppressedError",
+    "AggregateError",
+    "FinalizationRegistry",
+    "reportError",
+    "atob",
+    "btoa",
+    "createImageBitmap",
+    "requestIdleCallback",
+    "cancelIdleCallback",
+    "getComputedStyle",
+    "matchMedia",
+    "URLPattern",
+    "CookieStore",
+    "ToggleEvent",
+    "SubmitEvent",
+    "ClipboardEvent",
+    "DragEvent",
+    "PromiseRejectionEvent",
+    "caches"
   ],
   "nodeGlobals": [
     "require",
@@ -1323,128 +1351,6 @@
     "openCursor",
     "transaction"
   ],
-  "namespaces": {
-    "Math": {
-      "doc": "Math built-in namespace for mathematical constants and functions.",
-      "members": [
-        {
-          "name": "floor",
-          "signature": "(x: number): number",
-          "doc": "Returns the largest integer less than or equal to x."
-        },
-        {
-          "name": "ceil",
-          "signature": "(x: number): number",
-          "doc": "Returns the smallest integer greater than or equal to x."
-        },
-        {
-          "name": "round",
-          "signature": "(x: number): number",
-          "doc": "Returns the value rounded to the nearest integer."
-        },
-        {
-          "name": "abs",
-          "signature": "(x: number): number",
-          "doc": "Returns the absolute value of x."
-        },
-        {
-          "name": "max",
-          "signature": "(...values: number[]): number",
-          "doc": "Returns the highest of given numbers."
-        },
-        {
-          "name": "min",
-          "signature": "(...values: number[]): number",
-          "doc": "Returns the lowest of given numbers."
-        },
-        {
-          "name": "random",
-          "signature": "(): number",
-          "doc": "Returns a pseudo-random number between 0 and 1."
-        },
-        {
-          "name": "PI",
-          "signature": "number",
-          "doc": "Ratio of circumference of a circle to diameter (~3.14159)."
-        },
-        {
-          "name": "E",
-          "signature": "number",
-          "doc": "Base of natural logarithms, Euler's number (~2.718)."
-        }
-      ]
-    },
-    "JSON": {
-      "doc": "JSON built-in namespace for JavaScript Object Notation parsing and serialization.",
-      "members": [
-        {
-          "name": "parse",
-          "signature": "(text: string, reviver?: (key: string, value: any) => any): any",
-          "doc": "Converts a JSON string into an object."
-        },
-        {
-          "name": "stringify",
-          "signature": "(value: any, replacer?: any, space?: string | number): string",
-          "doc": "Converts a JavaScript value to a JSON string."
-        },
-        {
-          "name": "rawJSON",
-          "signature": "(text: string): { rawJSON: string }",
-          "doc": "Creates a raw JSON wrapper serialized verbatim without extra escaping."
-        },
-        {
-          "name": "isRawJSON",
-          "signature": "(value: any): boolean",
-          "doc": "Checks whether a value is a raw JSON object produced by JSON.rawJSON()."
-        }
-      ]
-    },
-    "console": {
-      "doc": "The console object provides access to the browser's debugging console.",
-      "members": [
-        {
-          "name": "log",
-          "signature": "(...data: any[]): void",
-          "doc": "Outputs a message to the web console."
-        },
-        {
-          "name": "error",
-          "signature": "(...data: any[]): void",
-          "doc": "Outputs an error message to the web console."
-        },
-        {
-          "name": "warn",
-          "signature": "(...data: any[]): void",
-          "doc": "Outputs a warning message to the web console."
-        },
-        {
-          "name": "info",
-          "signature": "(...data: any[]): void",
-          "doc": "Outputs an informational message to the web console."
-        },
-        {
-          "name": "debug",
-          "signature": "(...data: any[]): void",
-          "doc": "Outputs a debug message to the web console."
-        },
-        {
-          "name": "table",
-          "signature": "(tabularData?: any, properties?: string[]): void",
-          "doc": "Displays tabular data as a table."
-        },
-        {
-          "name": "time",
-          "signature": "(label?: string): void",
-          "doc": "Starts a timer."
-        },
-        {
-          "name": "timeEnd",
-          "signature": "(label?: string): void",
-          "doc": "Stops a timer and logs the elapsed time."
-        }
-      ]
-    }
-  },
   "prototypes": {
     "array": [
       {
@@ -1675,9 +1581,9 @@
       },
       {
         "name": "length",
-        "signature": "number – array length",
-        "doc": "",
-        "snippetTemplate": "length()"
+        "signature": "length: number",
+        "doc": "Reflects the number of elements in the array.",
+        "snippetTemplate": "length"
       },
       {
         "name": "group",
@@ -2121,6 +2027,12 @@
         "signature": "(isSupersetOf): any",
         "doc": "Standard set.isSupersetOf method.",
         "snippetTemplate": "isSupersetOf(${1:isSupersetOf})"
+      },
+      {
+        "name": "isDisjointFrom",
+        "signature": "isDisjointFrom(other: SetLike): boolean",
+        "doc": "Returns true if this Set has no elements in common with the given set-like object.",
+        "snippetTemplate": "isDisjointFrom(${1:other})"
       }
     ],
     "date": [
@@ -2331,6 +2243,24 @@
         "signature": "(lastIndex): any",
         "doc": "Standard regexp.lastIndex method.",
         "snippetTemplate": "lastIndex(${1:lastIndex})"
+      },
+      {
+        "name": "hasIndices",
+        "signature": "hasIndices: boolean",
+        "doc": "Boolean indicating whether the 'd' flag is set to generate match substring indices.",
+        "snippetTemplate": "hasIndices"
+      },
+      {
+        "name": "unicodeSets",
+        "signature": "unicodeSets: boolean",
+        "doc": "Boolean indicating whether the 'v' flag (extended Unicode sets) is enabled.",
+        "snippetTemplate": "unicodeSets"
+      },
+      {
+        "name": "dotAll",
+        "signature": "dotAll: boolean",
+        "doc": "Boolean indicating whether the 's' flag is set so '.' matches newline characters.",
+        "snippetTemplate": "dotAll"
       }
     ],
     "element": [
@@ -2963,6 +2893,60 @@
         "signature": "(playbackRate): any",
         "doc": "Standard element.playbackRate method.",
         "snippetTemplate": "playbackRate(${1:playbackRate})"
+      },
+      {
+        "name": "checkVisibility",
+        "signature": "checkVisibility(options?): boolean",
+        "doc": "Checks whether the element is visible considering CSS display, visibility, and content-visibility.",
+        "snippetTemplate": "checkVisibility()"
+      },
+      {
+        "name": "showPopover",
+        "signature": "showPopover(options?): void",
+        "doc": "Shows a popover element by adding it to the browser's top layer.",
+        "snippetTemplate": "showPopover()"
+      },
+      {
+        "name": "hidePopover",
+        "signature": "hidePopover(): void",
+        "doc": "Hides an open popover element by removing it from the top layer.",
+        "snippetTemplate": "hidePopover()"
+      },
+      {
+        "name": "togglePopover",
+        "signature": "togglePopover(options?): boolean",
+        "doc": "Toggles a popover element between hidden and showing states in the top layer.",
+        "snippetTemplate": "togglePopover()"
+      },
+      {
+        "name": "popover",
+        "signature": "popover: 'auto' | 'manual' | null",
+        "doc": "Gets or sets the element's popover behavior state.",
+        "snippetTemplate": "popover"
+      },
+      {
+        "name": "inert",
+        "signature": "inert: boolean",
+        "doc": "Indicates whether the element and its descendants ignore user input and assistive tech.",
+        "snippetTemplate": "inert"
+      },
+      {
+        "name": "getAttributeNames",
+        "signature": "getAttributeNames(): string[]",
+        "doc": "Returns an array of all attribute names currently present on the element.",
+        "snippetTemplate": "getAttributeNames()"
+      },
+      {
+        "name": "replaceWith",
+        "signature": "replaceWith(...nodes): void",
+        "doc": "Replaces this element in its parent's children list with the given nodes or strings.",
+        "snippetTemplate": "replaceWith(${1:node})"
+      },
+      {
+        "name": "shadowRoot",
+        "signature": "shadowRoot: ShadowRoot | null",
+        "doc": "Returns the open ShadowRoot attached to this element, or null if none is attached.",
+        "snippetTemplate": "shadowRoot"
       }
     ],
     "nodelist": [
@@ -3081,6 +3065,18 @@
         "signature": "(redirected): any",
         "doc": "Standard response.redirected method.",
         "snippetTemplate": "redirected(${1:redirected})"
+      },
+      {
+        "name": "bytes",
+        "signature": "bytes(): Promise<Uint8Array>",
+        "doc": "Reads the response body stream to completion and resolves to a Uint8Array of bytes.",
+        "snippetTemplate": "bytes()"
+      },
+      {
+        "name": "body",
+        "signature": "body: ReadableStream<Uint8Array> | null",
+        "doc": "Returns a ReadableStream of the response body contents, or null if empty.",
+        "snippetTemplate": "body"
       }
     ],
     "event": [
@@ -3611,6 +3607,24 @@
         "signature": "(textBaseline): any",
         "doc": "Standard canvascontext.textBaseline method.",
         "snippetTemplate": "textBaseline(${1:textBaseline})"
+      },
+      {
+        "name": "roundRect",
+        "signature": "roundRect(x, y, width, height, radii?): void",
+        "doc": "Adds a rounded rectangle subpath to the current canvas path.",
+        "snippetTemplate": "roundRect(${1:x}, ${2:y}, ${3:width}, ${4:height}, ${5:radii})"
+      },
+      {
+        "name": "reset",
+        "signature": "reset(): void",
+        "doc": "Resets the canvas rendering context, backing buffer, transform, and state to defaults.",
+        "snippetTemplate": "reset()"
+      },
+      {
+        "name": "createConicGradient",
+        "signature": "createConicGradient(startAngle, x, y): CanvasGradient",
+        "doc": "Creates a gradient rotated around a central point at the specified starting angle.",
+        "snippetTemplate": "createConicGradient(${1:startAngle}, ${2:x}, ${3:y})"
       }
     ],
     "blob": [
@@ -4234,6 +4248,112 @@
         "doc": "Returns a string representing the source code of the function.",
         "snippetTemplate": "toString()"
       }
+    ],
+    "iterator": [
+      {
+        "name": "map",
+        "signature": "map(callbackFn): Iterator",
+        "doc": "Returns a new iterator helper yielding values transformed by callbackFn.",
+        "snippetTemplate": "map((${1:value}) => ${2:value})"
+      },
+      {
+        "name": "filter",
+        "signature": "filter(callbackFn): Iterator",
+        "doc": "Returns a new iterator helper yielding only elements that pass the predicate.",
+        "snippetTemplate": "filter((${1:value}) => ${2:true})"
+      },
+      {
+        "name": "take",
+        "signature": "take(limit: number): Iterator",
+        "doc": "Returns a new iterator helper yielding at most the specified number of elements.",
+        "snippetTemplate": "take(${1:limit})"
+      },
+      {
+        "name": "drop",
+        "signature": "drop(limit: number): Iterator",
+        "doc": "Returns a new iterator helper skipping the specified number of leading elements.",
+        "snippetTemplate": "drop(${1:limit})"
+      },
+      {
+        "name": "flatMap",
+        "signature": "flatMap(callbackFn): Iterator",
+        "doc": "Maps each element to an iterable and yields the flattened values lazily.",
+        "snippetTemplate": "flatMap((${1:value}) => ${2:value})"
+      },
+      {
+        "name": "reduce",
+        "signature": "reduce(callbackFn, initialValue?): any",
+        "doc": "Reduces all values produced by the iterator into a single accumulated value.",
+        "snippetTemplate": "reduce((${1:acc}, ${2:value}) => ${3:acc}, ${4:initialValue})"
+      },
+      {
+        "name": "toArray",
+        "signature": "toArray(): any[]",
+        "doc": "Consumes the iterator and returns a new Array containing all yielded elements.",
+        "snippetTemplate": "toArray()"
+      },
+      {
+        "name": "forEach",
+        "signature": "forEach(callbackFn): void",
+        "doc": "Executes the provided callback once for each element yielded by the iterator.",
+        "snippetTemplate": "forEach((${1:value}) => {\n\t$0\n})"
+      },
+      {
+        "name": "some",
+        "signature": "some(callbackFn): boolean",
+        "doc": "Returns true if at least one yielded element satisfies the predicate.",
+        "snippetTemplate": "some((${1:value}) => ${2:true})"
+      },
+      {
+        "name": "every",
+        "signature": "every(callbackFn): boolean",
+        "doc": "Returns true if all yielded elements satisfy the predicate.",
+        "snippetTemplate": "every((${1:value}) => ${2:true})"
+      },
+      {
+        "name": "find",
+        "signature": "find(callbackFn): any",
+        "doc": "Returns the first yielded element that satisfies the predicate, or undefined.",
+        "snippetTemplate": "find((${1:value}) => ${2:true})"
+      }
+    ],
+    "abortsignal": [
+      {
+        "name": "aborted",
+        "signature": "aborted: boolean",
+        "doc": "Read-only boolean indicating whether the associated request or operation has been aborted.",
+        "snippetTemplate": "aborted"
+      },
+      {
+        "name": "reason",
+        "signature": "reason: any",
+        "doc": "Read-only value providing the reason why the signal was aborted.",
+        "snippetTemplate": "reason"
+      },
+      {
+        "name": "onabort",
+        "signature": "onabort: ((ev: Event) => any) | null",
+        "doc": "Event handler property invoked when the abort event fires on this signal.",
+        "snippetTemplate": "onabort"
+      },
+      {
+        "name": "throwIfAborted",
+        "signature": "throwIfAborted(): void",
+        "doc": "Throws the signal's abort reason immediately if the signal has already been aborted.",
+        "snippetTemplate": "throwIfAborted()"
+      },
+      {
+        "name": "addEventListener",
+        "signature": "addEventListener(type, listener, options?): void",
+        "doc": "Registers a listener for the abort event on this AbortSignal.",
+        "snippetTemplate": "addEventListener('abort', (${1:event}) => {\n\t$0\n})"
+      },
+      {
+        "name": "removeEventListener",
+        "signature": "removeEventListener(type, listener, options?): void",
+        "doc": "Removes a previously registered event listener from this AbortSignal.",
+        "snippetTemplate": "removeEventListener('abort', ${1:listener})"
+      }
     ]
   },
   "dotMethods": {
@@ -4295,7 +4415,8 @@
       "hypot",
       "clz32",
       "imul",
-      "fround"
+      "fround",
+      "f16round"
     ],
     "JSON": [
       "parse",
@@ -4306,7 +4427,8 @@
     "Array": [
       "from",
       "isArray",
-      "of"
+      "of",
+      "fromAsync"
     ],
     "Object": [
       "keys",
@@ -4327,7 +4449,8 @@
       "hasOwn",
       "fromEntries",
       "is",
-      "groupBy"
+      "groupBy",
+      "getOwnPropertyDescriptor"
     ],
     "Promise": [
       "all",
@@ -4336,7 +4459,8 @@
       "reject",
       "allSettled",
       "any",
-      "withResolvers"
+      "withResolvers",
+      "try"
     ],
     "Number": [
       "isFinite",
@@ -4370,7 +4494,9 @@
     "Set": [],
     "WeakMap": [],
     "WeakSet": [],
-    "RegExp": [],
+    "RegExp": [
+      "escape"
+    ],
     "Symbol": [
       "iterator",
       "asyncIterator",
@@ -4378,7 +4504,10 @@
       "toPrimitive",
       "toStringTag",
       "for",
-      "keyFor"
+      "keyFor",
+      "dispose",
+      "asyncDispose",
+      "species"
     ],
     "Reflect": [
       "apply",
@@ -4441,7 +4570,11 @@
       "elementFromPoint",
       "exitFullscreen",
       "exitPointerLock",
-      "scrollingElement"
+      "scrollingElement",
+      "startViewTransition",
+      "fonts",
+      "adoptedStyleSheets",
+      "pictureInPictureElement"
     ],
     "window": [
       "location",
@@ -4589,7 +4722,8 @@
     "URL": [
       "createObjectURL",
       "revokeObjectURL",
-      "canParse"
+      "canParse",
+      "parse"
     ],
     "URLSearchParams": [
       "append",
@@ -4734,7 +4868,9 @@
       "ListFormat",
       "Segmenter",
       "DisplayNames",
-      "Locale"
+      "Locale",
+      "DurationFormat",
+      "supportedValuesOf"
     ],
     "TextEncoder": [
       "encode",
@@ -4752,6 +4888,17 @@
     ],
     "XMLSerializer": [
       "serializeToString"
+    ],
+    "Iterator": [
+      "from"
+    ],
+    "Error": [
+      "isError"
+    ],
+    "AbortSignal": [
+      "abort",
+      "timeout",
+      "any"
     ]
   },
   "eventNames": [
@@ -4959,219 +5106,256 @@
       {
         "name": "getElementById",
         "detail": "getElementById(id)",
-        "doc": "Returns element by ID",
+        "doc": "Returns the Element whose id property matches the specified string, or null.",
         "kind": "fn",
         "snippetTemplate": "getElementById('${1:id}')"
       },
       {
         "name": "querySelector",
         "detail": "querySelector(selector)",
-        "doc": "First matching element",
+        "doc": "Returns the first Element matching the given CSS selector, or null.",
         "kind": "fn",
         "snippetTemplate": "querySelector('${1:selector}')"
       },
       {
         "name": "querySelectorAll",
         "detail": "querySelectorAll(selector)",
-        "doc": "NodeList of matches",
+        "doc": "Returns a static NodeList of all elements matching the CSS selector.",
         "kind": "fn",
         "snippetTemplate": "querySelectorAll('${1:selector}')"
       },
       {
         "name": "createElement",
         "detail": "createElement(tag)",
-        "doc": "Creates HTML element",
+        "doc": "Creates and returns a new HTML element specified by tag name.",
         "kind": "fn",
         "snippetTemplate": "createElement('${1:tagName}')"
       },
       {
         "name": "createTextNode",
         "detail": "createTextNode(text)",
-        "doc": "Creates text node",
+        "doc": "Creates and returns a new Text node with the given string data.",
         "kind": "fn",
         "snippetTemplate": "createTextNode('${1:text}')"
       },
       {
         "name": "addEventListener",
         "detail": "addEventListener(type, handler)",
-        "doc": "Adds event listener",
+        "doc": "Registers an event listener on the document for the specified event type.",
         "kind": "fn",
         "snippetTemplate": "addEventListener('${1|click,keydown,keyup,change,input,submit,mouseenter,mouseleave|}', (${2:event}) => {\n\t$0\n})"
       },
       {
         "name": "removeEventListener",
         "detail": "removeEventListener(type, handler)",
-        "doc": "Removes event listener",
+        "doc": "Removes a previously registered event listener from the document.",
         "kind": "fn",
         "snippetTemplate": "removeEventListener('${1:event}', ${2:handler})"
       },
       {
         "name": "getElementsByClassName",
         "detail": "getElementsByClassName(name)",
-        "doc": "Find by class name",
+        "doc": "Returns a live HTMLCollection of elements with the given class name.",
         "kind": "fn",
         "snippetTemplate": "getElementsByClassName('${1:className}')"
       },
       {
         "name": "getElementsByTagName",
         "detail": "getElementsByTagName(tag)",
-        "doc": "Find by tag name",
+        "doc": "Returns a live HTMLCollection of elements with the given tag name.",
         "kind": "fn",
         "snippetTemplate": "getElementsByTagName('${1:tagName}')"
       },
       {
         "name": "write",
         "detail": "write(content)",
-        "doc": "Write to document",
+        "doc": "Deprecated. Writes HTML directly to the document stream; use DOM APIs instead.",
         "kind": "fn",
-        "snippetTemplate": "write(${1:content})"
+        "snippetTemplate": "write(${1:content})",
+        "deprecated": true
       },
       {
         "name": "close",
         "detail": "close()",
-        "doc": "Close document stream",
+        "doc": "Finishes writing to a document stream opened with document.open().",
         "kind": "fn",
         "snippetTemplate": "close()"
       },
       {
         "name": "body",
         "detail": "HTMLBodyElement",
-        "doc": "",
+        "doc": "Returns the <body> or <frameset> node of the current document.",
         "kind": "prop"
       },
       {
         "name": "head",
         "detail": "HTMLHeadElement",
-        "doc": "",
+        "doc": "Returns the <head> element of the current document.",
         "kind": "prop"
       },
       {
         "name": "title",
         "detail": "string",
-        "doc": "",
+        "doc": "Gets or sets the title of the current document shown in the browser tab.",
         "kind": "prop"
       },
       {
         "name": "URL",
         "detail": "string – current URL",
-        "doc": "",
+        "doc": "Returns the document location URL as a read-only string.",
         "kind": "prop"
       },
       {
         "name": "cookie",
         "detail": "string – cookies",
-        "doc": "",
+        "doc": "Gets or sets the cookies associated with the current document.",
         "kind": "prop"
       },
       {
         "name": "readyState",
         "detail": "string – loading state",
-        "doc": "",
+        "doc": "Describes the loading state of the document (loading, interactive, or complete).",
         "kind": "prop"
       },
       {
         "name": "documentElement",
         "detail": "HTMLElement – root element",
-        "doc": "",
+        "doc": "Returns the root element of the document (typically the <html> element).",
         "kind": "prop"
+      },
+      {
+        "name": "execCommand",
+        "detail": "execCommand(commandName, showDefaultUI?, valueArg?)",
+        "doc": "Deprecated. Runs a command on the active editable region; prefer modern Clipboard and Selection APIs.",
+        "kind": "fn",
+        "deprecated": true,
+        "snippetTemplate": "execCommand('${1:copy}')"
+      },
+      {
+        "name": "startViewTransition",
+        "detail": "startViewTransition(updateCallback?)",
+        "doc": "Starts a new View Transition to animate DOM state changes smoothly.",
+        "kind": "fn",
+        "snippetTemplate": "startViewTransition(() => {\n\t$0\n})"
+      },
+      {
+        "name": "fonts",
+        "detail": "FontFaceSet",
+        "doc": "Returns the FontFaceSet interface for loading and inspecting document fonts.",
+        "kind": "prop",
+        "snippetTemplate": "fonts"
+      },
+      {
+        "name": "adoptedStyleSheets",
+        "detail": "CSSStyleSheet[]",
+        "doc": "Array of constructable CSSStyleSheet objects shared with the document.",
+        "kind": "prop",
+        "snippetTemplate": "adoptedStyleSheets"
+      },
+      {
+        "name": "pictureInPictureElement",
+        "detail": "Element | null",
+        "doc": "Returns the Element currently presented in Picture-in-Picture mode, or null.",
+        "kind": "prop",
+        "snippetTemplate": "pictureInPictureElement"
       }
     ],
     "console": [
       {
         "name": "log",
         "detail": "log(...data)",
-        "doc": "General log",
+        "doc": "Outputs a general message or formatted values to the web console.",
         "kind": "fn",
         "snippetTemplate": "log(${1:message})"
       },
       {
         "name": "warn",
         "detail": "warn(...data)",
-        "doc": "Warning log",
+        "doc": "Outputs a warning message with warning styling to the web console.",
         "kind": "fn",
         "snippetTemplate": "warn(${1:message})"
       },
       {
         "name": "error",
         "detail": "error(...data)",
-        "doc": "Error log",
+        "doc": "Outputs an error message with error styling to the web console.",
         "kind": "fn",
         "snippetTemplate": "error(${1:message})"
       },
       {
         "name": "info",
         "detail": "info(...data)",
-        "doc": "Info log",
+        "doc": "Outputs an informational message to the web console.",
         "kind": "fn",
         "snippetTemplate": "info(${1:message})"
       },
       {
         "name": "debug",
         "detail": "debug(...data)",
-        "doc": "Debug log",
+        "doc": "Outputs a debug-level message to the web console.",
         "kind": "fn",
         "snippetTemplate": "debug(${1:message})"
       },
       {
         "name": "table",
         "detail": "table(data)",
-        "doc": "Tabular output",
+        "doc": "Displays tabular array or object data as an interactive console table.",
         "kind": "fn",
         "snippetTemplate": "table(${1:data})"
       },
       {
         "name": "group",
         "detail": "group(label)",
-        "doc": "Start group",
+        "doc": "Creates a new inline expanded group in the web console output.",
         "kind": "fn",
         "snippetTemplate": "group(${1:label})"
       },
       {
         "name": "groupEnd",
         "detail": "groupEnd()",
-        "doc": "End group",
+        "doc": "Exits the current inline group in the web console output.",
         "kind": "fn",
         "snippetTemplate": "groupEnd()"
       },
       {
         "name": "time",
         "detail": "time(label)",
-        "doc": "Start timer",
+        "doc": "Starts a named console timer to measure elapsed execution time.",
         "kind": "fn",
         "snippetTemplate": "time('${1:label}')"
       },
       {
         "name": "timeEnd",
         "detail": "timeEnd(label)",
-        "doc": "Stop timer",
+        "doc": "Stops a named console timer and logs the elapsed duration.",
         "kind": "fn",
         "snippetTemplate": "timeEnd('${1:label}')"
       },
       {
         "name": "count",
         "detail": "count(label)",
-        "doc": "Count calls",
+        "doc": "Logs the number of times this count() call has been invoked with the label.",
         "kind": "fn",
         "snippetTemplate": "count(${1:label})"
       },
       {
         "name": "clear",
         "detail": "clear()",
-        "doc": "Clear console",
+        "doc": "Clears the web console output if the environment permits.",
         "kind": "fn",
         "snippetTemplate": "clear()"
       },
       {
         "name": "assert",
         "detail": "assert(condition, msg)",
-        "doc": "Assert condition",
+        "doc": "Logs an error message to the console if the assertion evaluates to false.",
         "kind": "fn",
         "snippetTemplate": "assert(${1:condition}, ${2:message})"
       },
       {
         "name": "dir",
         "detail": "dir(obj)",
-        "doc": "List properties",
+        "doc": "Displays an interactive listing of the properties of a JavaScript object.",
         "kind": "fn",
         "snippetTemplate": "dir(${1:obj})"
       }
@@ -5180,154 +5364,161 @@
       {
         "name": "floor",
         "detail": "Math.floor(x)",
-        "doc": "Round down",
+        "doc": "Returns the largest integer less than or equal to the given number.",
         "kind": "fn",
         "snippetTemplate": "floor(${1:x})"
       },
       {
         "name": "ceil",
         "detail": "Math.ceil(x)",
-        "doc": "Round up",
+        "doc": "Returns the smallest integer greater than or equal to the given number.",
         "kind": "fn",
         "snippetTemplate": "ceil(${1:x})"
       },
       {
         "name": "round",
         "detail": "Math.round(x)",
-        "doc": "Round to nearest",
+        "doc": "Returns the value of a number rounded to the nearest integer.",
         "kind": "fn",
         "snippetTemplate": "round(${1:x})"
       },
       {
         "name": "random",
         "detail": "Math.random()",
-        "doc": "Random 0–1",
+        "doc": "Returns a pseudo-random floating-point number in the range [0, 1).",
         "kind": "fn",
         "snippetTemplate": "random()"
       },
       {
         "name": "max",
         "detail": "Math.max(...values)",
-        "doc": "Maximum value",
+        "doc": "Returns the largest of zero or more supplied numeric arguments.",
         "kind": "fn",
         "snippetTemplate": "max(${1:values})"
       },
       {
         "name": "min",
         "detail": "Math.min(...values)",
-        "doc": "Minimum value",
+        "doc": "Returns the smallest of zero or more supplied numeric arguments.",
         "kind": "fn",
         "snippetTemplate": "min(${1:values})"
       },
       {
         "name": "abs",
         "detail": "Math.abs(x)",
-        "doc": "Absolute value",
+        "doc": "Returns the absolute (non-negative) value of the given number.",
         "kind": "fn",
         "snippetTemplate": "abs(${1:x})"
       },
       {
         "name": "sqrt",
         "detail": "Math.sqrt(x)",
-        "doc": "Square root",
+        "doc": "Returns the non-negative square root of the given number.",
         "kind": "fn",
         "snippetTemplate": "sqrt(${1:x})"
       },
       {
         "name": "pow",
         "detail": "Math.pow(base, exp)",
-        "doc": "Power",
+        "doc": "Returns the value of a base raised to the specified exponent power.",
         "kind": "fn",
         "snippetTemplate": "pow(${1:base}, ${2:exponent})"
       },
       {
         "name": "log",
         "detail": "Math.log(x)",
-        "doc": "Natural log",
+        "doc": "Returns the natural logarithm (base e) of the given number.",
         "kind": "fn",
         "snippetTemplate": "log(${1:message})"
       },
       {
         "name": "log2",
         "detail": "Math.log2(x)",
-        "doc": "Log base 2",
+        "doc": "Returns the base-2 logarithm of the given number.",
         "kind": "fn",
         "snippetTemplate": "log2(${1:x})"
       },
       {
         "name": "log10",
         "detail": "Math.log10(x)",
-        "doc": "Log base 10",
+        "doc": "Returns the base-10 logarithm of the given number.",
         "kind": "fn",
         "snippetTemplate": "log10(${1:x})"
       },
       {
         "name": "sin",
         "detail": "Math.sin(x)",
-        "doc": "Sine",
+        "doc": "Returns the sine of a number given in radians.",
         "kind": "fn",
         "snippetTemplate": "sin(${1:x})"
       },
       {
         "name": "cos",
         "detail": "Math.cos(x)",
-        "doc": "Cosine",
+        "doc": "Returns the cosine of a number given in radians.",
         "kind": "fn",
         "snippetTemplate": "cos(${1:x})"
       },
       {
         "name": "tan",
         "detail": "Math.tan(x)",
-        "doc": "Tangent",
+        "doc": "Returns the tangent of a number given in radians.",
         "kind": "fn",
         "snippetTemplate": "tan(${1:x})"
       },
       {
         "name": "sign",
         "detail": "Math.sign(x)",
-        "doc": "Sign (-1/0/1)",
+        "doc": "Returns 1, -1, 0, -0, or NaN indicating the sign of a number.",
         "kind": "fn",
         "snippetTemplate": "sign(${1:x})"
       },
       {
         "name": "trunc",
         "detail": "Math.trunc(x)",
-        "doc": "Integer part",
+        "doc": "Returns the integer part of a number by removing fractional digits.",
         "kind": "fn",
         "snippetTemplate": "trunc(${1:x})"
       },
       {
         "name": "hypot",
         "detail": "Math.hypot(...values)",
-        "doc": "Hypotenuse",
+        "doc": "Returns the square root of the sum of squares of its arguments.",
         "kind": "fn",
         "snippetTemplate": "hypot(${1:values})"
       },
       {
         "name": "PI",
         "detail": "number – 3.14159...",
-        "doc": "",
+        "doc": "Ratio of the circumference of a circle to its diameter (~3.14159).",
         "kind": "prop"
       },
       {
         "name": "E",
         "detail": "number – 2.71828...",
-        "doc": "",
+        "doc": "Euler's number, the base of natural logarithms (~2.71828).",
         "kind": "prop"
+      },
+      {
+        "name": "f16round",
+        "detail": "f16round(x)",
+        "doc": "Returns the nearest 16-bit half-precision floating-point representation of a number.",
+        "kind": "fn",
+        "snippetTemplate": "f16round(${1:x})"
       }
     ],
     "JSON": [
       {
         "name": "parse",
         "detail": "JSON.parse(text)",
-        "doc": "JSON string → object",
+        "doc": "Parses a JSON string and constructs the JavaScript value or object.",
         "kind": "fn",
         "snippetTemplate": "parse(${1:text})"
       },
       {
         "name": "stringify",
         "detail": "JSON.stringify(value, replacer, space)",
-        "doc": "Object → JSON string",
+        "doc": "Serializes a JavaScript value or object to a JSON-formatted string.",
         "kind": "fn",
         "snippetTemplate": "stringify(${1:value}, null, ${2:2})"
       },
@@ -5357,7 +5548,7 @@
       {
         "name": "values",
         "detail": "Object.values(obj)",
-        "doc": "Array of own values",
+        "doc": "Returns an array of an object's own enumerable string-keyed property values.",
         "kind": "fn",
         "snippetTemplate": "values(${1:obj})"
       },
@@ -5371,102 +5562,116 @@
       {
         "name": "assign",
         "detail": "Object.assign(target, ...sources)",
-        "doc": "Merge objects",
+        "doc": "Copies all enumerable own properties from source objects to a target object.",
         "kind": "fn",
         "snippetTemplate": "assign(${1:target}, ${2:sources})"
       },
       {
         "name": "freeze",
         "detail": "Object.freeze(obj)",
-        "doc": "Make immutable",
+        "doc": "Freezes an object so existing properties cannot be added, removed, or modified.",
         "kind": "fn",
         "snippetTemplate": "freeze(${1:obj})"
       },
       {
         "name": "isFrozen",
         "detail": "Object.isFrozen(obj)",
-        "doc": "Check if frozen",
+        "doc": "Determines whether the given object has been frozen with Object.freeze().",
         "kind": "fn",
         "snippetTemplate": "isFrozen(${1:obj})"
       },
       {
         "name": "create",
         "detail": "Object.create(proto)",
-        "doc": "Create with prototype",
+        "doc": "Creates a new object using an existing object as its prototype.",
         "kind": "fn",
         "snippetTemplate": "create(${1:proto})"
       },
       {
         "name": "defineProperty",
         "detail": "Object.defineProperty(obj, prop, descriptor)",
-        "doc": "Define property",
+        "doc": "Defines or modifies a property directly on an object with a descriptor.",
         "kind": "fn",
         "snippetTemplate": "defineProperty(${1:obj}, ${2:prop}, ${3:descriptor})"
       },
       {
         "name": "getOwnPropertyNames",
         "detail": "Object.getOwnPropertyNames(obj)",
-        "doc": "All own property names",
+        "doc": "Returns an array of all own string property names (including non-enumerable).",
         "kind": "fn",
         "snippetTemplate": "getOwnPropertyNames(${1:obj})"
       },
       {
         "name": "fromEntries",
         "detail": "Object.fromEntries(entries)",
-        "doc": "Entries → object",
+        "doc": "Transforms a list of key-value pairs into a plain JavaScript object.",
         "kind": "fn",
         "snippetTemplate": "fromEntries(${1:entries})"
       },
       {
         "name": "hasOwn",
         "detail": "Object.hasOwn(obj, key)",
-        "doc": "Has own property",
+        "doc": "Returns true if the object has the specified property as its own property.",
         "kind": "fn",
         "snippetTemplate": "hasOwn(${1:obj}, ${2:key})"
+      },
+      {
+        "name": "getOwnPropertyDescriptor",
+        "detail": "getOwnPropertyDescriptor(obj, prop)",
+        "doc": "Returns a property descriptor for an own property of the specified object, or undefined.",
+        "kind": "fn",
+        "snippetTemplate": "getOwnPropertyDescriptor(${1:obj}, '${2:prop}')"
       }
     ],
     "Array": [
       {
         "name": "from",
         "detail": "Array.from(iterable)",
-        "doc": "Create from iterable",
+        "doc": "Creates a shallow-copied Array from an iterable or array-like object.",
         "kind": "fn",
         "snippetTemplate": "from(${1:iterable})"
       },
       {
         "name": "isArray",
         "detail": "Array.isArray(value)",
-        "doc": "Check if array",
+        "doc": "Determines whether the passed value is an Array instance.",
         "kind": "fn",
         "snippetTemplate": "isArray(${1:value})"
       },
       {
         "name": "of",
         "detail": "Array.of(...items)",
-        "doc": "Create from arguments",
+        "doc": "Creates a new Array instance from a variable number of arguments.",
         "kind": "fn",
         "snippetTemplate": "of(${1:items})"
+      },
+      {
+        "name": "fromAsync",
+        "detail": "fromAsync(asyncIterable, mapFn?, thisArg?)",
+        "doc": "Creates a Promise that resolves to a new Array from an async iterable, iterable, or array-like object.",
+        "kind": "fn",
+        "snippetTemplate": "fromAsync(${1:iterable})"
       }
     ],
     "Promise": [
       {
         "name": "resolve",
         "detail": "Promise.resolve(value)",
-        "doc": "Fulfilled promise",
+        "doc": "Returns a Promise object that is resolved with the given value.",
         "kind": "fn",
         "snippetTemplate": "resolve(${1:value})"
       },
       {
         "name": "reject",
         "detail": "Promise.reject(reason)",
-        "doc": "Rejected promise",
+        "doc": "Returns a Promise object that is rejected with the given reason.",
         "kind": "fn",
         "snippetTemplate": "reject(${1:reason})"
       },
       {
         "name": "all",
         "detail": "Promise.all([...promises])",
-        "doc": "Wait for all",
+        "doc": "Fulfills when all input promises fulfill, or rejects on the first rejection.",
         "kind": "fn",
         "snippetTemplate": "all(${1:...promises})"
       },
@@ -5480,58 +5685,65 @@
       {
         "name": "race",
         "detail": "Promise.race([...promises])",
-        "doc": "First to settle",
+        "doc": "Settles with the state and value of the first input promise to settle.",
         "kind": "fn",
         "snippetTemplate": "race(${1:...promises})"
       },
       {
         "name": "any",
         "detail": "Promise.any([...promises])",
-        "doc": "First to fulfill",
+        "doc": "Fulfills as soon as any input promise fulfills; rejects with AggregateError if all reject.",
         "kind": "fn",
         "snippetTemplate": "any(${1:...promises})"
+      },
+      {
+        "name": "try",
+        "detail": "try(func, ...args)",
+        "doc": "Takes a callback of any kind and wraps its synchronous return value or thrown error in a Promise.",
+        "kind": "fn",
+        "snippetTemplate": "try(() => ${1:expression})"
       }
     ],
     "localStorage": [
       {
         "name": "getItem",
         "detail": "getItem(key)",
-        "doc": "Read value",
+        "doc": "Returns the value associated with the key in localStorage, or null.",
         "kind": "fn",
         "snippetTemplate": "getItem('${1:key}')"
       },
       {
         "name": "setItem",
         "detail": "setItem(key, value)",
-        "doc": "Write value",
+        "doc": "Adds or updates a key/value pair in persistent localStorage.",
         "kind": "fn",
         "snippetTemplate": "setItem('${1:key}', ${2:value})"
       },
       {
         "name": "removeItem",
         "detail": "removeItem(key)",
-        "doc": "Delete entry",
+        "doc": "Removes the entry for the specified key from localStorage.",
         "kind": "fn",
         "snippetTemplate": "removeItem('${1:key}')"
       },
       {
         "name": "clear",
         "detail": "clear()",
-        "doc": "Clear all",
+        "doc": "Removes all key/value pairs currently stored in localStorage.",
         "kind": "fn",
         "snippetTemplate": "clear()"
       },
       {
         "name": "key",
         "detail": "key(index)",
-        "doc": "Get key by index",
+        "doc": "Returns the name of the nth key in localStorage, or null.",
         "kind": "fn",
         "snippetTemplate": "key(${1:index})"
       },
       {
         "name": "length",
         "detail": "number – entries count",
-        "doc": "",
+        "doc": "Returns the number of key/value pairs stored in localStorage.",
         "kind": "prop"
       }
     ],
@@ -5539,42 +5751,42 @@
       {
         "name": "getItem",
         "detail": "getItem(key)",
-        "doc": "Read value",
+        "doc": "Returns the value associated with the key in sessionStorage, or null.",
         "kind": "fn",
         "snippetTemplate": "getItem('${1:key}')"
       },
       {
         "name": "setItem",
         "detail": "setItem(key, value)",
-        "doc": "Write value",
+        "doc": "Adds or updates a key/value pair in tab-scoped sessionStorage.",
         "kind": "fn",
         "snippetTemplate": "setItem('${1:key}', ${2:value})"
       },
       {
         "name": "removeItem",
         "detail": "removeItem(key)",
-        "doc": "Delete entry",
+        "doc": "Removes the entry for the specified key from sessionStorage.",
         "kind": "fn",
         "snippetTemplate": "removeItem('${1:key}')"
       },
       {
         "name": "clear",
         "detail": "clear()",
-        "doc": "Clear all",
+        "doc": "Removes all key/value pairs currently stored in sessionStorage.",
         "kind": "fn",
         "snippetTemplate": "clear()"
       },
       {
         "name": "key",
         "detail": "key(index)",
-        "doc": "Get key by index",
+        "doc": "Returns the name of the nth key in sessionStorage, or null.",
         "kind": "fn",
         "snippetTemplate": "key(${1:index})"
       },
       {
         "name": "length",
         "detail": "number – entries count",
-        "doc": "",
+        "doc": "Returns the number of key/value pairs stored in sessionStorage.",
         "kind": "prop"
       }
     ],
@@ -5582,138 +5794,138 @@
       {
         "name": "setTimeout",
         "detail": "setTimeout(fn, ms)",
-        "doc": "Delayed call",
+        "doc": "Schedules a function or callback to execute once after a delay in milliseconds.",
         "kind": "fn",
         "snippetTemplate": "setTimeout(() => {\n\t$0\n}, ${1:1000});"
       },
       {
         "name": "setInterval",
         "detail": "setInterval(fn, ms)",
-        "doc": "Repeating call",
+        "doc": "Repeatedly invokes a function with a fixed time delay between calls.",
         "kind": "fn",
         "snippetTemplate": "setInterval(() => {\n\t$0\n}, ${1:1000});"
       },
       {
         "name": "clearTimeout",
         "detail": "clearTimeout(id)",
-        "doc": "Cancel timeout",
+        "doc": "Cancels a timeout previously established by calling setTimeout().",
         "kind": "fn",
         "snippetTemplate": "clearTimeout(${1:timerId})"
       },
       {
         "name": "clearInterval",
         "detail": "clearInterval(id)",
-        "doc": "Cancel interval",
+        "doc": "Cancels a repeating action previously established by setInterval().",
         "kind": "fn",
         "snippetTemplate": "clearInterval(${1:timerId})"
       },
       {
         "name": "fetch",
         "detail": "fetch(url, options)",
-        "doc": "HTTP request",
+        "doc": "Initiates an asynchronous HTTP request and returns a Promise resolving to Response.",
         "kind": "fn",
         "snippetTemplate": "fetch(${1:url}, ${2:options})"
       },
       {
         "name": "alert",
         "detail": "alert(message)",
-        "doc": "Show alert",
+        "doc": "Displays a modal dialog box with an optional message and an OK button.",
         "kind": "fn",
         "snippetTemplate": "alert(${1:message})"
       },
       {
         "name": "confirm",
         "detail": "confirm(message)",
-        "doc": "Show confirm",
+        "doc": "Displays a modal dialog with OK and Cancel buttons, returning a boolean.",
         "kind": "fn",
         "snippetTemplate": "confirm(${1:message})"
       },
       {
         "name": "prompt",
         "detail": "prompt(message, default)",
-        "doc": "Show input",
+        "doc": "Displays a modal dialog requesting text input from the user.",
         "kind": "fn",
         "snippetTemplate": "prompt(${1:message}, ${2:default})"
       },
       {
         "name": "addEventListener",
         "detail": "addEventListener(type, handler)",
-        "doc": "Listen to events",
+        "doc": "Registers an event listener on the global window for the given event type.",
         "kind": "fn",
         "snippetTemplate": "addEventListener('${1|click,keydown,keyup,change,input,submit,mouseenter,mouseleave|}', (${2:event}) => {\n\t$0\n})"
       },
       {
         "name": "scrollTo",
         "detail": "scrollTo(x, y)",
-        "doc": "Scroll to position",
+        "doc": "Scrolls the document to a specific set of coordinates in the viewport.",
         "kind": "fn",
         "snippetTemplate": "scrollTo(${1:x}, ${2:y})"
       },
       {
         "name": "open",
         "detail": "open(url, target)",
-        "doc": "Open window",
+        "doc": "Opens a specified resource into a new or existing browsing context or tab.",
         "kind": "fn",
         "snippetTemplate": "open(${1:url}, ${2:target})"
       },
       {
         "name": "localStorage",
         "detail": "Storage object",
-        "doc": "",
+        "doc": "Provides access to the origin-scoped persistent Storage object.",
         "kind": "prop"
       },
       {
         "name": "sessionStorage",
         "detail": "Storage object",
-        "doc": "",
+        "doc": "Provides access to the tab-scoped session Storage object.",
         "kind": "prop"
       },
       {
         "name": "location",
         "detail": "Location object",
-        "doc": "",
+        "doc": "Returns the Location object with information about the current URL.",
         "kind": "prop"
       },
       {
         "name": "history",
         "detail": "History object",
-        "doc": "",
+        "doc": "Returns a reference to the History object for session navigation.",
         "kind": "prop"
       },
       {
         "name": "navigator",
         "detail": "Navigator object",
-        "doc": "",
+        "doc": "Returns the Navigator object describing the user agent and device capabilities.",
         "kind": "prop"
       },
       {
         "name": "document",
         "detail": "Document object",
-        "doc": "",
+        "doc": "Returns a reference to the Document object contained in the window.",
         "kind": "prop"
       },
       {
         "name": "innerWidth",
         "detail": "number – viewport width",
-        "doc": "",
+        "doc": "Returns the interior width of the window layout viewport in pixels.",
         "kind": "prop"
       },
       {
         "name": "innerHeight",
         "detail": "number – viewport height",
-        "doc": "",
+        "doc": "Returns the interior height of the window layout viewport in pixels.",
         "kind": "prop"
       },
       {
         "name": "scrollX",
         "detail": "number – horizontal scroll",
-        "doc": "",
+        "doc": "Returns the number of pixels the document is currently scrolled horizontally.",
         "kind": "prop"
       },
       {
         "name": "scrollY",
         "detail": "number – vertical scroll",
-        "doc": "",
+        "doc": "Returns the number of pixels the document is currently scrolled vertically.",
         "kind": "prop"
       }
     ],
@@ -5945,7 +6157,7 @@
       {
         "name": "length",
         "detail": "number – array length",
-        "doc": "",
+        "doc": "Reflects the number of elements in the array.",
         "kind": "prop"
       }
     ],
@@ -7653,6 +7865,13 @@
         "doc": "Returns a boolean indicating whether or not a valid URL can be constructed from the given url and base",
         "kind": "fn",
         "snippetTemplate": "canParse(${1:url}, ${2:base})"
+      },
+      {
+        "name": "parse",
+        "detail": "parse(url, base?)",
+        "doc": "Parses a URL string and returns a URL object, or null if the input is invalid (never throws).",
+        "kind": "fn",
+        "snippetTemplate": "parse(${1:url})"
       }
     ],
     "URLSearchParams": [
@@ -7941,6 +8160,111 @@
         "kind": "fn",
         "snippetTemplate": "ownKeys(${1:target})"
       }
+    ],
+    "Set": [
+      {
+        "name": "isDisjointFrom",
+        "detail": "isDisjointFrom(other)",
+        "doc": "Returns true if this Set shares no elements with the given set-like object.",
+        "kind": "fn",
+        "snippetTemplate": "isDisjointFrom(${1:other})"
+      }
+    ],
+    "RegExp": [
+      {
+        "name": "escape",
+        "detail": "escape(str)",
+        "doc": "Escapes any potential regular expression syntax characters in a string for literal matching.",
+        "kind": "fn",
+        "snippetTemplate": "escape(${1:str})"
+      }
+    ],
+    "Intl": [
+      {
+        "name": "DurationFormat",
+        "detail": "DurationFormat(locales?, options?)",
+        "doc": "Constructs a locale-sensitive formatter for durations such as hours, minutes, and seconds.",
+        "kind": "fn",
+        "snippetTemplate": "DurationFormat('${1:en}', { ${2:style: 'long'} })"
+      },
+      {
+        "name": "supportedValuesOf",
+        "detail": "supportedValuesOf(key)",
+        "doc": "Returns an array of supported calendar, collation, currency, numberingSystem, timeZone, or unit values.",
+        "kind": "fn",
+        "snippetTemplate": "supportedValuesOf('${1:timeZone}')"
+      }
+    ],
+    "Symbol": [
+      {
+        "name": "dispose",
+        "detail": "Symbol.dispose: unique symbol",
+        "doc": "Well-known symbol specifying a synchronous resource cleanup method for 'using' declarations.",
+        "kind": "prop",
+        "snippetTemplate": "dispose"
+      },
+      {
+        "name": "asyncDispose",
+        "detail": "Symbol.asyncDispose: unique symbol",
+        "doc": "Well-known symbol specifying an asynchronous cleanup method for 'await using' declarations.",
+        "kind": "prop",
+        "snippetTemplate": "asyncDispose"
+      },
+      {
+        "name": "species",
+        "detail": "Symbol.species: unique symbol",
+        "doc": "Well-known symbol specifying a constructor function used to create derived objects.",
+        "kind": "prop",
+        "snippetTemplate": "species"
+      }
+    ],
+    "Error": [
+      {
+        "name": "isError",
+        "detail": "isError(value)",
+        "doc": "Returns true if the given value is an Error instance across realms, false otherwise.",
+        "kind": "fn",
+        "snippetTemplate": "isError(${1:value})"
+      }
+    ],
+    "Response": [
+      {
+        "name": "bytes",
+        "detail": "bytes(): Promise<Uint8Array>",
+        "doc": "Reads the response body stream and resolves with a Uint8Array.",
+        "kind": "fn",
+        "snippetTemplate": "bytes()"
+      },
+      {
+        "name": "body",
+        "detail": "ReadableStream<Uint8Array> | null",
+        "doc": "Read-only ReadableStream exposing the raw bytes of the response body.",
+        "kind": "prop",
+        "snippetTemplate": "body"
+      }
+    ],
+    "AbortSignal": [
+      {
+        "name": "abort",
+        "detail": "abort(reason?)",
+        "doc": "Returns an AbortSignal instance that is already marked as aborted with the optional reason.",
+        "kind": "fn",
+        "snippetTemplate": "abort(${1:reason})"
+      },
+      {
+        "name": "timeout",
+        "detail": "timeout(ms)",
+        "doc": "Returns an AbortSignal that automatically aborts after the given number of milliseconds.",
+        "kind": "fn",
+        "snippetTemplate": "timeout(${1:5000})"
+      },
+      {
+        "name": "any",
+        "detail": "any(signals)",
+        "doc": "Returns a composite AbortSignal that aborts when any of the provided signals abort.",
+        "kind": "fn",
+        "snippetTemplate": "any([${1:signal}])"
+      }
     ]
   },
   "builtinTypes": {
@@ -8057,7 +8381,14 @@
       "values": "@ARRAY",
       "entries": "@ARRAY",
       "forEach": "@UNDEFINED",
-      "add": "@SET"
+      "add": "@SET",
+      "union": "@SET",
+      "intersection": "@SET",
+      "difference": "@SET",
+      "symmetricDifference": "@SET",
+      "isSubsetOf": "@BOOLEAN",
+      "isSupersetOf": "@BOOLEAN",
+      "isDisjointFrom": "@BOOLEAN"
     },
     "@REGEXP": {
       "test": "@BOOLEAN",
@@ -8143,6 +8474,20 @@
       "name": "@STRING",
       "length": "@NUMBER",
       "toString": "@STRING"
+    },
+    "@ITERATOR": {
+      "map": "@ITERATOR",
+      "filter": "@ITERATOR",
+      "take": "@ITERATOR",
+      "drop": "@ITERATOR",
+      "flatMap": "@ITERATOR",
+      "toArray": "@ARRAY",
+      "some": "@BOOLEAN",
+      "every": "@BOOLEAN"
+    },
+    "@ABORT_SIGNAL": {
+      "throwIfAborted": "@VOID",
+      "aborted": "@BOOLEAN"
     }
   },
   "builtins": [
@@ -8359,7 +8704,8 @@
         "sqrt",
         "tan",
         "tanh",
-        "trunc"
+        "trunc",
+        "f16round"
       ],
       "instanceMethods": [],
       "constants": [
@@ -8399,7 +8745,8 @@
         "race",
         "reject",
         "resolve",
-        "withResolvers"
+        "withResolvers",
+        "try"
       ],
       "instanceMethods": [
         "catch",
@@ -8425,7 +8772,8 @@
         "has",
         "keys",
         "set",
-        "values"
+        "values",
+        "size"
       ],
       "constants": []
     },
@@ -8539,11 +8887,18 @@
       "kind": "CLASS",
       "detail": "RegExp constructor",
       "documentation": "Used for matching text with a pattern.",
-      "staticMethods": [],
+      "staticMethods": [
+        "escape"
+      ],
       "instanceMethods": [
         "exec",
         "test",
-        "toString"
+        "toString",
+        "hasIndices",
+        "unicodeSets",
+        "dotAll",
+        "sticky",
+        "flags"
       ],
       "constants": []
     },
@@ -8554,7 +8909,16 @@
       "documentation": "Provides language-sensitive string comparison, number formatting, and date and time formatting.",
       "staticMethods": [
         "getCanonicalLocales",
-        "supportedValuesOf"
+        "supportedValuesOf",
+        "DateTimeFormat",
+        "NumberFormat",
+        "RelativeTimeFormat",
+        "ListFormat",
+        "PluralRules",
+        "Segmenter",
+        "Collator",
+        "DisplayNames",
+        "DurationFormat"
       ],
       "instanceMethods": [],
       "constants": []
@@ -8629,7 +8993,14 @@
       "documentation": "Built-in object whose constructor returns a symbol primitive.",
       "staticMethods": [
         "for",
-        "keyFor"
+        "keyFor",
+        "dispose",
+        "asyncDispose",
+        "iterator",
+        "asyncIterator",
+        "toStringTag",
+        "hasInstance",
+        "species"
       ],
       "instanceMethods": [
         "toString",
@@ -8647,7 +9018,10 @@
         "split",
         "toPrimitive",
         "toStringTag",
-        "unscopables"
+        "unscopables",
+        "dispose",
+        "asyncDispose",
+        "species"
       ]
     },
     {
@@ -8677,6 +9051,29 @@
         "bind",
         "call",
         "toString"
+      ],
+      "constants": []
+    },
+    {
+      "name": "Iterator",
+      "kind": "CLASS",
+      "detail": "Iterator constructor (ES2025)",
+      "documentation": "Base class providing lazy helper methods (map, filter, take, drop, toArray) for JavaScript iterators.",
+      "staticMethods": [
+        "from"
+      ],
+      "instanceMethods": [
+        "map",
+        "filter",
+        "take",
+        "drop",
+        "flatMap",
+        "reduce",
+        "toArray",
+        "forEach",
+        "some",
+        "every",
+        "find"
       ],
       "constants": []
     }
@@ -9151,6 +9548,27 @@
         "params": [],
         "returns": "",
         "mdnUrl": "https://www.typescriptlang.org/docs/handbook/utility-types.html#awaitedtype"
+      },
+      "using": {
+        "signature": "using resource = expression;",
+        "description": "Declares a block-scoped resource whose [Symbol.dispose]() method is called automatically when the block exits.",
+        "params": [],
+        "returns": "",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/using"
+      },
+      "import.meta": {
+        "signature": "import.meta",
+        "description": "Context-specific metadata object for an ES module, including properties such as url and resolve().",
+        "params": [],
+        "returns": "object",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/import.meta"
+      },
+      "new.target": {
+        "signature": "new.target",
+        "description": "Meta-property that lets you detect whether a function or constructor was called using the new operator.",
+        "params": [],
+        "returns": "Function | undefined",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/new.target"
       }
     },
     "globals": {
@@ -9432,6 +9850,153 @@
         "params": [],
         "returns": "",
         "mdnUrl": "https://developer.mozilla.org/docs/Web/API/FormData"
+      },
+      "escape": {
+        "signature": "function escape(str: string): string",
+        "description": "Deprecated. Computes a percent-encoded string; use encodeURIComponent() or encodeURI() instead.",
+        "params": [
+          "str: The string to process."
+        ],
+        "returns": "string",
+        "deprecated": true,
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/escape"
+      },
+      "unescape": {
+        "signature": "function unescape(str: string): string",
+        "description": "Deprecated. Decodes a percent-encoded string; use decodeURIComponent() or decodeURI() instead.",
+        "params": [
+          "str: The string to process."
+        ],
+        "returns": "string",
+        "deprecated": true,
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/unescape"
+      },
+      "Iterator": {
+        "signature": "class Iterator",
+        "description": "Built-in abstract base class and helper namespace for synchronous iterators (ES2025).",
+        "params": [],
+        "returns": "Iterator",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator"
+      },
+      "Temporal": {
+        "signature": "namespace Temporal",
+        "description": "Modern date and time API providing immutable, time-zone-aware calendar and duration objects.",
+        "params": [],
+        "returns": "object",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal"
+      },
+      "Float16Array": {
+        "signature": "new Float16Array(length | buffer | array)",
+        "description": "TypedArray representing an array of 16-bit half-precision IEEE 754 floating-point numbers.",
+        "params": [
+          "length: Number of elements."
+        ],
+        "returns": "Float16Array",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Float16Array"
+      },
+      "SuppressedError": {
+        "signature": "new SuppressedError(error, suppressed, message?)",
+        "description": "Error thrown when a secondary error occurs while disposing a resource via Explicit Resource Management.",
+        "params": [
+          "error: The new error.",
+          "suppressed: The previously thrown error."
+        ],
+        "returns": "SuppressedError",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SuppressedError"
+      },
+      "AggregateError": {
+        "signature": "new AggregateError(errors, message?)",
+        "description": "Represents a collection of errors wrapped into a single error object (e.g. from Promise.any).",
+        "params": [
+          "errors: Iterable of error values.",
+          "message: Optional description."
+        ],
+        "returns": "AggregateError",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/AggregateError"
+      },
+      "FinalizationRegistry": {
+        "signature": "new FinalizationRegistry(cleanupCallback)",
+        "description": "Lets you request a callback when a registered target object has been garbage-collected.",
+        "params": [
+          "cleanupCallback: Invoked with the held value after collection."
+        ],
+        "returns": "FinalizationRegistry",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/FinalizationRegistry"
+      },
+      "reportError": {
+        "signature": "function reportError(error: any): void",
+        "description": "Reports an error to the global error handler, mimicking an uncaught exception.",
+        "params": [
+          "error: The error value to report."
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/reportError"
+      },
+      "atob": {
+        "signature": "function atob(encodedData: string): string",
+        "description": "Decodes a Base64-encoded ASCII string back into a binary string.",
+        "params": [
+          "encodedData: Base64 string to decode."
+        ],
+        "returns": "string",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/atob"
+      },
+      "btoa": {
+        "signature": "function btoa(stringToEncode: string): string",
+        "description": "Creates a Base64-encoded ASCII string from a binary string.",
+        "params": [
+          "stringToEncode: Binary string to encode."
+        ],
+        "returns": "string",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/btoa"
+      },
+      "createImageBitmap": {
+        "signature": "function createImageBitmap(image, options?): Promise<ImageBitmap>",
+        "description": "Decodes an image source asynchronously into a GPU-friendly ImageBitmap.",
+        "params": [
+          "image: ImageBitmapSource.",
+          "options: Optional crop/resize settings."
+        ],
+        "returns": "Promise<ImageBitmap>",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap"
+      },
+      "requestIdleCallback": {
+        "signature": "function requestIdleCallback(callback, options?): number",
+        "description": "Queues a low-priority callback to run during browser idle periods.",
+        "params": [
+          "callback: Function invoked with an IdleDeadline.",
+          "options: Optional timeout object."
+        ],
+        "returns": "number",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback"
+      },
+      "cancelIdleCallback": {
+        "signature": "function cancelIdleCallback(handle: number): void",
+        "description": "Cancels a callback previously scheduled with requestIdleCallback().",
+        "params": [
+          "handle: ID returned by requestIdleCallback()."
+        ],
+        "returns": "void",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/cancelIdleCallback"
+      },
+      "getComputedStyle": {
+        "signature": "function getComputedStyle(element: Element, pseudoElt?: string): CSSStyleDeclaration",
+        "description": "Returns an object containing all resolved CSS property values of an element.",
+        "params": [
+          "element: Target Element.",
+          "pseudoElt: Optional pseudo-element selector."
+        ],
+        "returns": "CSSStyleDeclaration",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/getComputedStyle"
+      },
+      "matchMedia": {
+        "signature": "function matchMedia(mediaQueryString: string): MediaQueryList",
+        "description": "Evaluates a CSS media query string and returns a MediaQueryList for match state and listeners.",
+        "params": [
+          "mediaQueryString: CSS media query."
+        ],
+        "returns": "MediaQueryList",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Window/matchMedia"
       }
     },
     "members": {
@@ -10363,7 +10928,90 @@
         ],
         "returns": "true if an element with the specified value exists in the Set object; otherwise false.",
         "mdnUrl": "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Set/has"
+      },
+      "Math.PI": {
+        "signature": "Math.PI: number",
+        "description": "Represents the ratio of the circumference of a circle to its diameter (approximately 3.14159).",
+        "params": [],
+        "returns": "number",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/PI"
+      },
+      "Math.E": {
+        "signature": "Math.E: number",
+        "description": "Represents Euler's number, the base of natural logarithms (approximately 2.71828).",
+        "params": [],
+        "returns": "number",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/E"
+      },
+      "document.write": {
+        "signature": "document.write(...text: string[]): void",
+        "description": "Deprecated. Writes a string of text to a document stream; prefer DOM manipulation APIs instead.",
+        "params": [],
+        "returns": "void",
+        "deprecated": true,
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Document/write"
+      },
+      "document.execCommand": {
+        "signature": "document.execCommand(commandName: string, showDefaultUI?: boolean, valueArg?: string): boolean",
+        "description": "Deprecated. Runs a command on the active editable region; prefer modern Clipboard and Selection APIs.",
+        "params": [],
+        "returns": "boolean",
+        "deprecated": true,
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand"
+      },
+      "Array.fromAsync": {
+        "signature": "Array.fromAsync(asyncIterable, mapFn?, thisArg?): Promise<any[]>",
+        "description": "Creates a new Array asynchronously from an async iterable, synchronous iterable, or array-like object.",
+        "params": [
+          "asyncIterable: Async or sync iterable source.",
+          "mapFn: Optional mapping function.",
+          "thisArg: Optional this binding."
+        ],
+        "returns": "Promise<any[]>",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/fromAsync"
+      },
+      "Promise.try": {
+        "signature": "Promise.try(func, ...args): Promise<any>",
+        "description": "Invokes a callback synchronously and wraps its return value or thrown exception inside a Promise.",
+        "params": [
+          "func: Callback function to execute.",
+          "...args: Arguments forwarded to func."
+        ],
+        "returns": "Promise<any>",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/try"
+      },
+      "Set.isDisjointFrom": {
+        "signature": "set.isDisjointFrom(other: SetLike): boolean",
+        "description": "Returns a boolean indicating whether this Set has no elements in common with the other set-like object.",
+        "params": [
+          "other: A Set or set-like object."
+        ],
+        "returns": "boolean",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Set/isDisjointFrom"
+      },
+      "RegExp.escape": {
+        "signature": "RegExp.escape(str: string): string",
+        "description": "Escapes special regular expression metacharacters so a string can be matched literally inside new RegExp().",
+        "params": [
+          "str: Raw string to escape."
+        ],
+        "returns": "string",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/escape"
+      },
+      "URL.parse": {
+        "signature": "URL.parse(url: string, base?: string): URL | null",
+        "description": "Parses a URL string relative to an optional base URL and returns a URL object, or null if invalid.",
+        "params": [
+          "url: URL string to parse.",
+          "base: Optional base URL string."
+        ],
+        "returns": "URL | null",
+        "mdnUrl": "https://developer.mozilla.org/en-US/docs/Web/API/URL/parse_static"
       }
     }
-  }
+  },
+  "deprecatedGlobals": [
+    "escape",
+    "unescape"
+  ]
 }

@@ -327,6 +327,9 @@ public final class JsTypeInference {
         if (recvType == null || "@ANY".equals(recvType)) return null;
 
         if (isPreserving) {
+            if ("@ITERATOR".equals(recvType) && "filter".equals(methodName)) {
+                return "@ITERATOR";
+            }
             if (recvType.startsWith("@ARRAY_OF_") || recvType.startsWith("@TUPLE_OF_")
                     || "@NODE_LIST".equals(recvType) || "@TYPED_ARRAY".equals(recvType) || "@ARRAY".equals(recvType)) {
                 return recvType;
@@ -354,6 +357,9 @@ public final class JsTypeInference {
         }
 
         if (isMap) {
+            if ("@ITERATOR".equals(recvType)) {
+                return "@ITERATOR";
+            }
             String cbRet = inferCallbackBodyReturnType(argText, elemType, tree, scopeTree, varTypeMap);
             if (cbRet != null && !"@ANY".equals(cbRet)) {
                 if ("flatMap".equals(methodName) && cbRet.startsWith("@ARRAY_OF_")) return cbRet;

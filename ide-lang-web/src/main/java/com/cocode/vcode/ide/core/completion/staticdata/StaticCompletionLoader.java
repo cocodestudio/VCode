@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.language.js.JsDocumentationProvider;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
+import com.cocode.vcode.ide.core.platform.IdeLogger;
 import com.cocode.vcode.ide.utils.ColorParser;
 
 import org.json.JSONArray;
@@ -57,7 +58,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 12;
+    private static final int BINARY_CACHE_VERSION = 13;
     private static volatile File customCacheDirForTest;
     private static volatile Runnable beforeBinaryCacheAccessHook;
     private static final Object lock = new Object();
@@ -627,6 +628,13 @@ public final class StaticCompletionLoader {
                         }
                         if (doc != null && !doc.isEmpty()) {
                             kwItem.setDocumentation(doc);
+                        }
+                        JsSpecification spec = getJsSpecification();
+                        if (spec != null && spec.isDeprecatedGlobal(k.label)) {
+                            kwItem.setProximityBoost(-1000);
+                            if (doc == null || !doc.contains("@deprecated")) {
+                                kwItem.setDocumentation(doc == null || doc.isEmpty() ? "@deprecated" : "@deprecated\n\n" + doc);
+                            }
                         }
                         list.add(kwItem);
                     }
@@ -1770,6 +1778,7 @@ public final class StaticCompletionLoader {
         Map<String, String> chainReturnTypes = new LinkedHashMap<>();
         Set<String> promiseFunctions = new HashSet<>();
         Map<String, Map<String, JsStandardLibrary.SignatureInfo>> signaturesByContainer = new LinkedHashMap<>();
+        Map<String, Map<String, JsSpecification.PropertyMemberInfo>> lspPropertiesByContainer = new LinkedHashMap<>();
         Map<String, JsStandardLibrary.SignatureInfo> globalSignatures = new LinkedHashMap<>();
         Map<String, JsStandardLibrary.SignatureInfo> prototypeSignaturesByName = new LinkedHashMap<>();
         Map<String, String> builtinTypes = new LinkedHashMap<>();
@@ -1777,6 +1786,9 @@ public final class StaticCompletionLoader {
         Map<String, JsDocumentationProvider.JsDocItem> keywordDocs = new LinkedHashMap<>();
         Map<String, JsDocumentationProvider.JsDocItem> globalDocs = new LinkedHashMap<>();
         Map<String, JsDocumentationProvider.JsDocItem> memberDocs = new LinkedHashMap<>();
+        Set<String> deprecatedGlobals = new HashSet<>();
+        Set<String> deprecatedMembers = new HashSet<>();
+        Set<String> propertyMemberNames = new HashSet<>();
 
         try {
             JSONObject root = new JSONObject(json);
@@ -1854,7 +1866,20 @@ public final class StaticCompletionLoader {
                             String snippetTemplate = obj.optString("snippetTemplate", obj.optString("snippet", null));
                             String signature = obj.optString("signature", name);
                             String doc = obj.optString("doc", "");
+                            boolean deprecated = obj.optBoolean("deprecated", false);
+                            if (snippetTemplate != null && !snippetTemplate.isEmpty() && snippetTemplate.indexOf('(') < 0) {
+                                propertyMemberNames.add(name);
+                            }
+                            if (deprecated) {
+                                deprecatedMembers.add(receiver + "." + name);
+                            }
                             String protoContainer = "__" + receiver.toLowerCase(java.util.Locale.US) + "__";
+                            if (snippetTemplate != null && !snippetTemplate.isEmpty() && snippetTemplate.indexOf('(') < 0) {
+                                Map<String, JsSpecification.PropertyMemberInfo> pMap =
+                                        lspPropertiesByContainer.computeIfAbsent(protoContainer, k -> new LinkedHashMap<>());
+                                pMap.putIfAbsent(name, new JsSpecification.PropertyMemberInfo(name, signature, doc, snippetTemplate, deprecated));
+                                continue;
+                            }
                             Map<String, JsStandardLibrary.SignatureInfo> cMap =
                                     signaturesByContainer.computeIfAbsent(protoContainer, k -> new HashMap<>());
                             if (!cMap.containsKey(name) || (snippetTemplate != null && !snippetTemplate.isEmpty())) {
@@ -1910,11 +1935,20 @@ public final class StaticCompletionLoader {
                         String name = m.optString("name", "");
                         if (name.isEmpty()) continue;
                         String kind = m.optString("kind", "fn");
-                        if (!"fn".equals(kind)) continue;
-
                         String detail = m.optString("detail", name);
                         String doc = m.optString("doc", "");
                         String snippetTemplate = m.optString("snippetTemplate", m.optString("snippet", null));
+                        boolean deprecated = m.optBoolean("deprecated", false);
+                        if (deprecated) {
+                            deprecatedMembers.add(container + "." + name);
+                        }
+                        if (!"fn".equals(kind)) {
+                            Map<String, JsSpecification.PropertyMemberInfo> pMap =
+                                    lspPropertiesByContainer.computeIfAbsent(container, k -> new LinkedHashMap<>());
+                            pMap.put(name, new JsSpecification.PropertyMemberInfo(name, detail, doc, snippetTemplate, deprecated));
+                            propertyMemberNames.add(name);
+                            continue;
+                        }
                         List<String> params = new ArrayList<>();
 
                         if (m.has("params")) {
@@ -1985,15 +2019,31 @@ public final class StaticCompletionLoader {
                 }
             }
 
+            // Deprecated globals
+            JSONArray depArr = root.optJSONArray("deprecatedGlobals");
+            if (depArr != null) {
+                for (int i = 0; i < depArr.length(); i++) {
+                    String g = depArr.optString(i, "");
+                    if (!g.isEmpty()) deprecatedGlobals.add(g);
+                }
+            }
+
             // Documentation (keywords, globals, members)
             JSONObject docRoot = root.optJSONObject("documentation");
             if (docRoot != null) {
                 readDocMap(docRoot.optJSONObject("keywords"), keywordDocs);
                 readDocMap(docRoot.optJSONObject("globals"), globalDocs);
                 readDocMap(docRoot.optJSONObject("members"), memberDocs);
+                for (Map.Entry<String, JsDocumentationProvider.JsDocItem> e : globalDocs.entrySet()) {
+                    if (e.getValue().deprecated) deprecatedGlobals.add(e.getKey());
+                }
+                for (Map.Entry<String, JsDocumentationProvider.JsDocItem> e : memberDocs.entrySet()) {
+                    if (e.getValue().deprecated) deprecatedMembers.add(e.getKey());
+                }
             }
 
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            IdeLogger.Global.get().w("StaticCompletionLoader", "Failed to parse data/javascript.json", e);
         }
 
         String[][] dotMethodsArray = dotMethodsList.toArray(new String[0][0]);
@@ -2015,7 +2065,11 @@ public final class StaticCompletionLoader {
                 builtins,
                 keywordDocs,
                 globalDocs,
-                memberDocs
+                memberDocs,
+                lspPropertiesByContainer,
+                deprecatedGlobals,
+                deprecatedMembers,
+                propertyMemberNames
         );
     }
 
@@ -2929,10 +2983,40 @@ public final class StaticCompletionLoader {
             Map<String, JsDocumentationProvider.JsDocItem> globalDocs = readDocMapBinary(dis);
             Map<String, JsDocumentationProvider.JsDocItem> memberDocs = readDocMapBinary(dis);
 
+            int propContainerCount = dis.readShort();
+            Map<String, Map<String, JsSpecification.PropertyMemberInfo>> lspPropertiesByContainer = new LinkedHashMap<>(propContainerCount);
+            for (int i = 0; i < propContainerCount; i++) {
+                String container = dis.readUTF();
+                int pCount = dis.readShort();
+                Map<String, JsSpecification.PropertyMemberInfo> pMap = new LinkedHashMap<>(pCount);
+                for (int j = 0; j < pCount; j++) {
+                    String name = dis.readUTF();
+                    String detail = dis.readUTF();
+                    String doc = dis.readUTF();
+                    String snip = dis.readUTF();
+                    boolean dep = dis.readBoolean();
+                    pMap.put(name, new JsSpecification.PropertyMemberInfo(name, detail, doc, snip, dep));
+                }
+                lspPropertiesByContainer.put(container, pMap);
+            }
+
+            int depGlobalCount = dis.readShort();
+            Set<String> deprecatedGlobals = new HashSet<>(depGlobalCount);
+            for (int i = 0; i < depGlobalCount; i++) deprecatedGlobals.add(dis.readUTF());
+
+            int depMemberCount = dis.readShort();
+            Set<String> deprecatedMembers = new HashSet<>(depMemberCount);
+            for (int i = 0; i < depMemberCount; i++) deprecatedMembers.add(dis.readUTF());
+
+            int propNameCount = dis.readShort();
+            Set<String> propertyMemberNames = new HashSet<>(propNameCount);
+            for (int i = 0; i < propNameCount; i++) propertyMemberNames.add(dis.readUTF());
+
             return new JsSpecification(keywords, keywordSet, globals, nodeGlobals, asyncApis,
                     dotMethods, eventNames, prototypeMethods, chainReturnTypes, promiseFunctions,
                     signaturesByContainer, globalSignatures, prototypeSignaturesByName, builtinTypes, builtins,
-                    keywordDocs, globalDocs, memberDocs);
+                    keywordDocs, globalDocs, memberDocs, lspPropertiesByContainer,
+                    deprecatedGlobals, deprecatedMembers, propertyMemberNames);
         } catch (Exception e) {
             return null;
         }
@@ -3035,6 +3119,28 @@ public final class StaticCompletionLoader {
             writeDocMapBinary(dos, spec.globalDocs);
             writeDocMapBinary(dos, spec.memberDocs);
 
+            dos.writeShort(spec.lspPropertiesByContainer.size());
+            for (Map.Entry<String, Map<String, JsSpecification.PropertyMemberInfo>> ce : spec.lspPropertiesByContainer.entrySet()) {
+                writeSafeUtf(dos, ce.getKey());
+                dos.writeShort(ce.getValue().size());
+                for (JsSpecification.PropertyMemberInfo prop : ce.getValue().values()) {
+                    writeSafeUtf(dos, prop.name);
+                    writeSafeUtf(dos, prop.detail);
+                    writeSafeUtf(dos, prop.doc);
+                    writeSafeUtf(dos, prop.snippetTemplate);
+                    dos.writeBoolean(prop.deprecated);
+                }
+            }
+
+            dos.writeShort(spec.deprecatedGlobals.size());
+            for (String g : spec.deprecatedGlobals) writeSafeUtf(dos, g);
+
+            dos.writeShort(spec.deprecatedMembers.size());
+            for (String m : spec.deprecatedMembers) writeSafeUtf(dos, m);
+
+            dos.writeShort(spec.propertyMemberNames.size());
+            for (String pn : spec.propertyMemberNames) writeSafeUtf(dos, pn);
+
             dos.flush();
             }
             if (file.exists()) file.delete();
@@ -3068,8 +3174,9 @@ public final class StaticCompletionLoader {
             String[] params = readStringArray(entry, "params");
             String returns = entry.optString("returns", "");
             String mdnUrl = entry.optString("mdnUrl", "");
+            boolean deprecated = entry.optBoolean("deprecated", false);
             out.put(key, new JsDocumentationProvider.JsDocItem(
-                    signature, description, params, returns.isEmpty() ? null : returns, mdnUrl));
+                    signature, description, params, returns.isEmpty() ? null : returns, mdnUrl, deprecated));
         }
     }
 
@@ -3085,8 +3192,9 @@ public final class StaticCompletionLoader {
             for (int j = 0; j < pCount; j++) params[j] = dis.readUTF();
             String returns = dis.readUTF();
             String mdnUrl = dis.readUTF();
+            boolean deprecated = dis.readBoolean();
             map.put(key, new JsDocumentationProvider.JsDocItem(
-                    signature, description, params, returns.isEmpty() ? null : returns, mdnUrl));
+                    signature, description, params, returns.isEmpty() ? null : returns, mdnUrl, deprecated));
         }
         return map;
     }
@@ -3102,6 +3210,7 @@ public final class StaticCompletionLoader {
             for (String p : item.params) writeSafeUtf(dos, p != null ? p : "");
             writeSafeUtf(dos, item.returns != null ? item.returns : "");
             writeSafeUtf(dos, item.mdnUrl != null ? item.mdnUrl : "");
+            dos.writeBoolean(item.deprecated);
         }
     }
 

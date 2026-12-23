@@ -7,6 +7,7 @@ import com.cocode.vcode.ide.core.language.js.JsLexer;
 import com.cocode.vcode.ide.core.language.js.JsParser;
 import com.cocode.vcode.ide.core.language.js.JsStandardLibrary;
 import com.cocode.vcode.ide.core.language.js.JsSyntaxTree;
+import com.cocode.vcode.ide.core.language.js.JsTypeInference;
 import com.cocode.vcode.ide.core.language.js.ScopeTree;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
@@ -331,6 +332,17 @@ public final class JsMemberCompletionProvider {
                 }
             }
             String chainType = JsStandardLibrary.CHAIN_RETURN_TYPES.get(objectToken);
+            if ("array".equals(chainType)
+                    && ("filter".equals(objectToken) || "map".equals(objectToken) || "flatMap".equals(objectToken))) {
+                int exprStart = Math.max(0, dotPos - 200);
+                int stmtBreak = Math.max(text.lastIndexOf(';', dotPos - 1), text.lastIndexOf('\n', dotPos - 1));
+                if (stmtBreak >= exprStart) exprStart = stmtBreak + 1;
+                String inferred = JsTypeInference.inferFromText(
+                        text.substring(exprStart, dotPos).trim(), cachedTree, cachedScopeTree, varTypeMap);
+                if ("@ITERATOR".equals(inferred)) {
+                    chainType = "iterator";
+                }
+            }
             if (chainType != null) {
                 String[] methods = JsStandardLibrary.PROTOTYPE_METHODS.get(chainType);
                 if (methods != null) return JsBuiltinMemberCatalog.buildMemberList(chainType, methods, word, CompletionItem.Type.FUNCTION);
@@ -352,6 +364,7 @@ public final class JsMemberCompletionProvider {
             case "RegExp": return "@REGEXP";
             case "Map": return "@MAP";
             case "Set": return "@SET";
+            case "AbortController": return "@ABORT_CONTROLLER";
             case "Error":
             case "TypeError":
             case "RangeError":
@@ -837,6 +850,9 @@ public final class JsMemberCompletionProvider {
             case "@DATE": return "@DATE";
             case "@MAP": return "@MAP";
             case "@SET": return "@SET";
+            case "@ABORT_CONTROLLER": return "@ABORT_CONTROLLER";
+            case "@ABORT_SIGNAL": return "@ABORT_SIGNAL";
+            case "@ITERATOR": return "@ITERATOR";
             case "@URL": return "@URL";
             case "@FORMDATA": return "@FORMDATA";
             case "@DOCUMENT":

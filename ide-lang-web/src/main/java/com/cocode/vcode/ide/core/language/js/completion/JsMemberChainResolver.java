@@ -102,6 +102,29 @@ public final class JsMemberChainResolver {
                 state.inferredType = "@IMPORT_META";
                 continue;
             }
+            if (k == 1 && isMethod && state.inferredType == null) {
+                if ("Iterator".equals(baseToken) && "from".equals(memberName)) {
+                    state.inferredType = "@ITERATOR";
+                    continue;
+                }
+                if ("AbortSignal".equals(baseToken)
+                        && ("timeout".equals(memberName) || "any".equals(memberName) || "abort".equals(memberName))) {
+                    state.inferredType = "@ABORT_SIGNAL";
+                    continue;
+                }
+                if ("Promise".equals(baseToken) && "try".equals(memberName)) {
+                    state.inferredType = "@PROMISE";
+                    continue;
+                }
+                if ("Array".equals(baseToken) && "fromAsync".equals(memberName)) {
+                    state.inferredType = "@PROMISE";
+                    continue;
+                }
+            }
+            if ("@ABORT_CONTROLLER".equals(state.inferredType) && "signal".equals(memberName)) {
+                state.inferredType = "@ABORT_SIGNAL";
+                continue;
+            }
             if ("@IMPORT_META".equals(state.inferredType)) {
                 if ("url".equals(memberName) || "dirname".equals(memberName) || "filename".equals(memberName) || "resolve".equals(memberName)) {
                     state.inferredType = "@STRING";
@@ -770,6 +793,20 @@ public final class JsMemberChainResolver {
                 acMethods = new String[]{"signal", "abort"};
             }
             return JsBuiltinMemberCatalog.buildMemberList("AbortController", acMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@ABORT_SIGNAL".equals(typeName) || "abortsignal".equalsIgnoreCase(typeName)) {
+            String[] asMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("abortsignal");
+            if (asMethods == null || asMethods.length == 0) {
+                asMethods = new String[]{"aborted", "reason", "onabort", "throwIfAborted", "addEventListener", "removeEventListener"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("AbortSignal", asMethods, word, CompletionItem.Type.FUNCTION);
+        }
+        if ("@ITERATOR".equals(typeName) || "iterator".equalsIgnoreCase(typeName)) {
+            String[] iterMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("iterator");
+            if (iterMethods == null || iterMethods.length == 0) {
+                iterMethods = new String[]{"map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some", "every", "find"};
+            }
+            return JsBuiltinMemberCatalog.buildMemberList("Iterator", iterMethods, word, CompletionItem.Type.FUNCTION);
         }
         if ("@TYPED_ARRAY".equals(typeName) || "typedarray".equalsIgnoreCase(typeName)) {
             String[] taMethods = JsStandardLibrary.PROTOTYPE_METHODS.get("typedarray");

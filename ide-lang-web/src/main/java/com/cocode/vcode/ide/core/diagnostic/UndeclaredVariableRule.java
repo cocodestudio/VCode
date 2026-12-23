@@ -5,6 +5,8 @@ import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.platform.annotations.VisibleForTesting;
 
 import com.cocode.vcode.ide.core.autocomplete.PathStyleDetector;
+import com.cocode.vcode.ide.core.completion.staticdata.JsSpecification;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.diagnostic.util.TokenStream;
 import com.cocode.vcode.ide.core.language.js.JsKeywords;
@@ -65,8 +67,14 @@ public class UndeclaredVariableRule implements DiagnosticRule {
 
     private static Set<String> buildStandardGlobals() {
         Set<String> globals = new HashSet<>();
+        JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+        if (spec != null) {
+            globals.addAll(spec.globals);
+            globals.addAll(spec.nodeGlobals);
+            globals.addAll(spec.asyncApis);
+        }
         Collections.addAll(globals,
-                // Browser / DOM / Timers / Storage / Networking
+                // Browser / DOM / Timers / Storage / Networking fallback & host types
                 "window", "document", "console", "fetch", "localStorage", "sessionStorage",
                 "setTimeout", "setInterval", "clearTimeout", "clearInterval",
                 "requestAnimationFrame", "cancelAnimationFrame",

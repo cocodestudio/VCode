@@ -129,6 +129,13 @@ public final class JsStaticCompletionDispatcher {
             if (doc != null && !doc.isEmpty()) {
                 ci.setDocumentation(doc);
             }
+            JsSpecification spec = StaticCompletionLoader.getJsSpecification();
+            if (spec != null && spec.isDeprecatedGlobal(k.label)) {
+                ci.setProximityBoost(-1000);
+                if (doc == null || !doc.contains("@deprecated")) {
+                    ci.setDocumentation(doc == null || doc.isEmpty() ? "@deprecated" : "@deprecated\n\n" + doc);
+                }
+            }
             out.add(ci);
         }
         CACHED_COMPLETIONS = out;

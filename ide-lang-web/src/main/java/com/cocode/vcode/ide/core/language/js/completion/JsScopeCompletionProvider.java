@@ -241,7 +241,9 @@ public final class JsScopeCompletionProvider {
         List<CompletionItem> all = new ArrayList<>();
         Set<String> added = new HashSet<>();
         for (CompletionItem item : filteredKeywords) {
-            item.setProximityBoost(item.getType() == CompletionItem.Type.SNIPPET ? 40 : 70);
+            if (item.getProximityBoost() > -1000) {
+                item.setProximityBoost(item.getType() == CompletionItem.Type.SNIPPET ? 40 : 70);
+            }
             all.add(item);
             added.add(item.getLabel());
         }

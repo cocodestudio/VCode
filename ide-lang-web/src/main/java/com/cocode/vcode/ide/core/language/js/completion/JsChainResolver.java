@@ -587,6 +587,13 @@ public final class JsChainResolver {
             case "URL": return "@URL";
             case "URLSearchParams": return "@URLSEARCHPARAMS";
             case "FormData": return "@FORMDATA";
+            case "AbortController": return "@ABORT_CONTROLLER";
+            case "AbortSignal": return "@ABORT_SIGNAL";
+            case "Headers": return "@HEADERS";
+            case "Request": return "@REQUEST";
+            case "Response": return "@RESPONSE";
+            case "Blob": return "@BLOB";
+            case "Iterator": return "@ITERATOR";
             case "Array": return "@ARRAY";
             case "String": return "@STRING";
             case "Number": return "@NUMBER";
