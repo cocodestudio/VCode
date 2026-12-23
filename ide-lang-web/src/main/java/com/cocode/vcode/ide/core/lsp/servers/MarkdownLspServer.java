@@ -87,8 +87,6 @@ public final class MarkdownLspServer implements LspServer {
             .setSemanticTokensProvider(false)
             .build();
 
-    public static final String[][] CODE_BLOCK_LANGUAGES = MarkdownAutoCompleteEngine.CODE_BLOCK_LANGUAGES;
-
     private final MarkdownAutoCompleteEngine markdownEngine;
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
@@ -141,7 +139,7 @@ public final class MarkdownLspServer implements LspServer {
 
     @Override
     public String getTriggerCharacters() {
-        return "[(#*`!|-/.\"<@{";
+        return "[(#*`!|-/.\"<@{^";
     }
 
     @Override
@@ -250,12 +248,13 @@ public final class MarkdownLspServer implements LspServer {
             if (ci == null) continue;
             String label = ci.getLabel();
             String insertText = ci.getEffectiveInsertText();
-            // Strip leading '#' for filter matching and edit replacement when typing right after '#'.
+            // Strip leading '#' for heading anchors when typing right after '#'.
+            boolean isHeadingAnchor = ci.getType() == CompletionItem.Type.VALUE && label.startsWith("#");
             String filterText = !insertText.isEmpty()
-                    ? insertText.replaceFirst("^#", "")
-                    : label.replaceFirst("^#", "");
+                    ? (isHeadingAnchor ? insertText.replaceFirst("^#", "") : insertText)
+                    : (isHeadingAnchor ? label.replaceFirst("^#", "") : label);
             String editInsertText = insertText;
-            if (ci.getReplaceLength() >= 0) {
+            if (isHeadingAnchor && ci.getReplaceLength() >= 0) {
                 int startOff = Math.max(0, flatOffset - ci.getReplaceLength());
                 if (editInsertText.startsWith("#") && startOff > 0 && text.charAt(startOff - 1) == '#') {
                     editInsertText = editInsertText.substring(1);

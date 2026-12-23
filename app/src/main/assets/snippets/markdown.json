@@ -111,7 +111,8 @@
       "hr"
     ],
     "body": [
-      "---\\n$0"
+      "---",
+      "$0"
     ],
     "description": "Horizontal dividing line"
   },
@@ -259,7 +260,7 @@
   "Shields Badge": {
     "prefix": "badge",
     "body": [
-      "[![${1:Label}](${2:https://img.shields.io/badge/})}](${3:https://})"
+      "[![${1:Label}](${2:https://img.shields.io/badge/label-message-blue})](${3:https://})"
     ],
     "description": "Shields.io Markdown status badge"
   },
@@ -273,5 +274,183 @@
       "</details>"
     ],
     "description": "Collapsible HTML details block"
+  },
+  "GFM Note Alert": {
+    "prefix": [
+      "alert-note",
+      "note"
+    ],
+    "body": [
+      "> [!NOTE]",
+      "> ${1:Useful information that users should know.}$0"
+    ],
+    "description": "GitHub Flavored Markdown NOTE alert"
+  },
+  "GFM Tip Alert": {
+    "prefix": [
+      "alert-tip",
+      "tip"
+    ],
+    "body": [
+      "> [!TIP]",
+      "> ${1:Helpful advice for doing things better.}$0"
+    ],
+    "description": "GitHub Flavored Markdown TIP alert"
+  },
+  "GFM Important Alert": {
+    "prefix": [
+      "alert-important",
+      "important"
+    ],
+    "body": [
+      "> [!IMPORTANT]",
+      "> ${1:Key information users need to know.}$0"
+    ],
+    "description": "GitHub Flavored Markdown IMPORTANT alert"
+  },
+  "GFM Warning Alert": {
+    "prefix": [
+      "alert-warning",
+      "warning"
+    ],
+    "body": [
+      "> [!WARNING]",
+      "> ${1:Urgent info that needs immediate attention.}$0"
+    ],
+    "description": "GitHub Flavored Markdown WARNING alert"
+  },
+  "GFM Caution Alert": {
+    "prefix": [
+      "alert-caution",
+      "caution"
+    ],
+    "body": [
+      "> [!CAUTION]",
+      "> ${1:Advises about risks or negative outcomes.}$0"
+    ],
+    "description": "GitHub Flavored Markdown CAUTION alert"
+  },
+  "Footnote": {
+    "prefix": [
+      "footnote",
+      "fn"
+    ],
+    "body": [
+      "[^${1:1}]",
+      "",
+      "[^${1:1}]: ${2:Footnote explanation}$0"
+    ],
+    "description": "Footnote reference and definition"
+  },
+  "Reference Link": {
+    "prefix": [
+      "reflink"
+    ],
+    "body": [
+      "[${1:link text}][${2:ref}]",
+      "",
+      "[${2:ref}]: ${3:https://example.com}$0"
+    ],
+    "description": "Reference-style link and definition"
+  },
+  "Keyboard Key": {
+    "prefix": [
+      "kbd"
+    ],
+    "body": [
+      "<kbd>${1:Ctrl}</kbd>$0"
+    ],
+    "description": "Inline keyboard shortcut key"
+  },
+  "Display Math Block": {
+    "prefix": [
+      "math",
+      "$$"
+    ],
+    "body": [
+      "$$",
+      "${1:E = mc^2}",
+      "$$",
+      "$0"
+    ],
+    "description": "LaTeX display math block"
+  },
+  "Mermaid Diagram": {
+    "prefix": [
+      "mermaid"
+    ],
+    "body": [
+      "```mermaid",
+      "graph TD",
+      "  ${1:A}[${2:Start}] --> ${3:B}[${4:End}]",
+      "```",
+      "$0"
+    ],
+    "description": "Mermaid diagram fenced block"
+  },
+  "YAML Frontmatter": {
+    "prefix": [
+      "frontmatter",
+      "fm"
+    ],
+    "body": [
+      "---",
+      "title: \"${1:Document Title}\"",
+      "description: \"${2:Brief summary}\"",
+      "date: ${3:2026-01-01}",
+      "tags: [${4:docs}]",
+      "---",
+      "",
+      "$0"
+    ],
+    "description": "YAML frontmatter metadata block"
+  },
+  "Aligned Table": {
+    "prefix": [
+      "table-aligned"
+    ],
+    "body": [
+      "| ${1:Left} | ${2:Center} | ${3:Right} |",
+      "| :--- | :---: | ---: |",
+      "| ${4:Value 1} | ${5:Value 2} | ${6:Value 3} |",
+      "$0"
+    ],
+    "description": "Three-column aligned Markdown table"
+  },
+  "```ts TypeScript Block": {
+    "prefix": [
+      "```ts",
+      "tsblock"
+    ],
+    "body": [
+      "```typescript",
+      "$0",
+      "```"
+    ],
+    "description": "TypeScript fenced code block"
+  },
+  "```sh Bash Block": {
+    "prefix": [
+      "```sh",
+      "shblock"
+    ],
+    "body": [
+      "```bash",
+      "$0",
+      "```"
+    ],
+    "description": "Bash fenced code block"
+  },
+  "```py Python Block": {
+    "prefix": [
+      "```py",
+      "pyblock"
+    ],
+    "body": [
+      "```python",
+      "$0",
+      "```"
+    ],
+    "description": "Python fenced code block"
   }
 }

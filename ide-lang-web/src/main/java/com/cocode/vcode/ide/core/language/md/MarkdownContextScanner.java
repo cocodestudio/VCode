@@ -21,6 +21,11 @@ public final class MarkdownContextScanner {
         EMBEDDED_CODE_BLOCK,
         LINK_FILE_PATH,
         HEADING_ANCHOR,
+        FRONTMATTER_KEY,
+        GFM_ALERT,
+        EMOJI_SHORTCODE,
+        REFERENCE_LINK_USAGE,
+        FOOTNOTE_REF,
         STRUCTURAL_SNIPPET,
         INLINE_SNIPPET,
         NONE
@@ -81,6 +86,12 @@ public final class MarkdownContextScanner {
         }
 
         int len = text.length();
+
+        // 0. Check YAML frontmatter at top of document (BOM-safe) before fence/snippet scanning
+        MarkdownContext fmCtx = scanFrontmatterContext(text, cursorPos);
+        if (fmCtx != null) {
+            return fmCtx;
+        }
 
         // 1. Scan code fences across the document to determine if cursor is in or on a fence
         int i = 0;
@@ -199,6 +210,31 @@ public final class MarkdownContextScanner {
         int curLineEnd = cursorPos;
         while (curLineEnd < len && text.charAt(curLineEnd) != '\n' && text.charAt(curLineEnd) != '\r') {
             curLineEnd++;
+        }
+
+        // Suppress Markdown completions inside inline backtick code spans
+        if (isInsideInlineCodeSpan(text, curLineStart, cursorPos)) {
+            return new MarkdownContext(ContextType.NONE, "", 0, null, -1, -1, curLineStart);
+        }
+
+        String lineBeforeCursor = text.substring(curLineStart, cursorPos);
+
+        // GFM alert/callout inside blockquote: > [!NOTE|
+        MarkdownContext alertCtx = scanGfmAlertContext(lineBeforeCursor, curLineStart);
+        if (alertCtx != null) {
+            return alertCtx;
+        }
+
+        // Footnote reference: [^id| (not a definition line at line start)
+        MarkdownContext fnCtx = scanFootnoteRefContext(lineBeforeCursor, text, cursorPos, curLineStart, curLineEnd);
+        if (fnCtx != null) {
+            return fnCtx;
+        }
+
+        // Reference-link usage: [text][ref|
+        MarkdownContext refUsageCtx = scanReferenceLinkUsageContext(lineBeforeCursor, curLineStart);
+        if (refUsageCtx != null) {
+            return refUsageCtx;
         }
 
         // Case A: Inside link or image destination: [text](...cursor...) or ![alt](...cursor...)
@@ -378,6 +414,12 @@ public final class MarkdownContextScanner {
             }
         }
 
+        // Emoji shortcode: requires whitespace or line start before ':' and >= 1 shortcode char after ':'
+        MarkdownContext emojiCtx = scanEmojiShortcodeContext(lineBeforeCursor, curLineStart);
+        if (emojiCtx != null) {
+            return emojiCtx;
+        }
+
         // 3. Structural Snippet vs Inline Snippet
         int nonWs = curLineStart;
         while (nonWs < cursorPos && (text.charAt(nonWs) == ' ' || text.charAt(nonWs) == '\t')) {
@@ -471,6 +513,219 @@ public final class MarkdownContextScanner {
         return lower.startsWith("http://") || lower.startsWith("https://")
                 || lower.startsWith("mailto:") || lower.startsWith("ftp://")
                 || lower.startsWith("tel:") || lower.startsWith("data:");
+    }
+
+    /**
+     * Detects whether {@code cursorPos} falls inside a top-of-file YAML frontmatter block
+     * delimited by {@code ---} at offset 0 (optionally after a UTF-8 BOM).
+     */
+    private static MarkdownContext scanFrontmatterContext(String text, int cursorPos) {
+        int[] bounds = findFrontmatterBounds(text);
+        if (bounds == null) {
+            return null;
+        }
+        int bodyStart = bounds[0];
+        int bodyEnd = bounds[1];
+        if (cursorPos < bodyStart || cursorPos > bodyEnd) {
+            return null;
+        }
+
+        int lineStart = cursorPos - 1;
+        while (lineStart >= bodyStart && text.charAt(lineStart) != '\n' && text.charAt(lineStart) != '\r') {
+            lineStart--;
+        }
+        lineStart++;
+        String before = text.substring(lineStart, cursorPos);
+        if (before.indexOf(':') >= 0) {
+            return new MarkdownContext(ContextType.NONE, "", 0, null, bodyStart, bodyEnd, lineStart);
+        }
+        int keyStart = 0;
+        while (keyStart < before.length() && (before.charAt(keyStart) == ' ' || before.charAt(keyStart) == '\t')) {
+            keyStart++;
+        }
+        String query = before.substring(keyStart);
+        if (query.startsWith("#")) {
+            return new MarkdownContext(ContextType.NONE, "", 0, null, bodyStart, bodyEnd, lineStart);
+        }
+        return new MarkdownContext(ContextType.FRONTMATTER_KEY, query.toLowerCase(Locale.ROOT),
+                query.length(), null, bodyStart, bodyEnd, lineStart);
+    }
+
+    /**
+     * Returns {@code [bodyStartOffset, bodyEndOffset]} for a top-of-file YAML frontmatter block,
+     * where {@code bodyStartOffset} is right after the opening {@code ---} line newline and
+     * {@code bodyEndOffset} is the start of the closing {@code ---}/{@code ...} line (or EOF if unclosed).
+     * Returns {@code null} when the document does not start with YAML frontmatter.
+     */
+    public static int[] findFrontmatterBounds(String text) {
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        int start = text.charAt(0) == '\uFEFF' ? 1 : 0;
+        int len = text.length();
+        int firstLineEnd = start;
+        while (firstLineEnd < len && text.charAt(firstLineEnd) != '\n' && text.charAt(firstLineEnd) != '\r') {
+            firstLineEnd++;
+        }
+        if (!"---".equals(text.substring(start, firstLineEnd))) {
+            return null;
+        }
+        int pos = firstLineEnd;
+        if (pos < len && text.charAt(pos) == '\r') pos++;
+        if (pos < len && text.charAt(pos) == '\n') pos++;
+        int bodyStart = pos;
+        if (pos >= len && firstLineEnd == len) {
+            return null;
+        }
+
+        while (pos < len) {
+            int ls = pos;
+            while (pos < len && text.charAt(pos) != '\n' && text.charAt(pos) != '\r') {
+                pos++;
+            }
+            int le = pos;
+            String trimmed = text.substring(ls, le).trim();
+            if ("---".equals(trimmed) || "...".equals(trimmed)) {
+                return new int[]{bodyStart, ls};
+            }
+            if (pos < len && text.charAt(pos) == '\r') pos++;
+            if (pos < len && text.charAt(pos) == '\n') pos++;
+        }
+        return new int[]{bodyStart, len};
+    }
+
+    static boolean isInsideInlineCodeSpan(String text, int lineStart, int cursorPos) {
+        int i = lineStart;
+        int activeBackticks = 0;
+        while (i < cursorPos) {
+            char c = text.charAt(i);
+            if (c == '\\' && activeBackticks == 0 && i + 1 < cursorPos) {
+                i += 2;
+                continue;
+            }
+            if (c == '`') {
+                int run = 0;
+                while (i < cursorPos && text.charAt(i) == '`') {
+                    run++;
+                    i++;
+                }
+                if (activeBackticks == 0) {
+                    activeBackticks = run;
+                } else if (run == activeBackticks) {
+                    activeBackticks = 0;
+                }
+                continue;
+            }
+            i++;
+        }
+        return activeBackticks > 0;
+    }
+
+    private static MarkdownContext scanGfmAlertContext(String lineBefore, int lineStart) {
+        int idx = 0;
+        int len = lineBefore.length();
+        while (idx < len && (lineBefore.charAt(idx) == ' ' || lineBefore.charAt(idx) == '\t')) idx++;
+        if (idx >= len || lineBefore.charAt(idx) != '>') return null;
+        idx++;
+        while (idx < len && (lineBefore.charAt(idx) == ' ' || lineBefore.charAt(idx) == '\t')) idx++;
+        if (idx + 1 >= len || lineBefore.charAt(idx) != '[' || lineBefore.charAt(idx + 1) != '!') return null;
+        int queryStart = idx + 2;
+        for (int j = queryStart; j < len; j++) {
+            char ch = lineBefore.charAt(j);
+            if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))) {
+                return null;
+            }
+        }
+        String query = lineBefore.substring(queryStart);
+        return new MarkdownContext(ContextType.GFM_ALERT, query.toUpperCase(Locale.ROOT),
+                2 + query.length(), null, -1, -1, lineStart);
+    }
+
+    private static MarkdownContext scanFootnoteRefContext(String lineBefore, String fullText,
+                                                          int cursorPos, int lineStart, int lineEnd) {
+        int openIdx = lineBefore.lastIndexOf("[^");
+        if (openIdx < 0 || isEscaped(lineBefore, openIdx)) return null;
+        for (int j = openIdx + 2; j < lineBefore.length(); j++) {
+            char ch = lineBefore.charAt(j);
+            if (ch == ']' || Character.isWhitespace(ch)) {
+                return null;
+            }
+        }
+        // Skip footnote definition lines like "[^1]: ..."
+        int firstNonWs = 0;
+        while (firstNonWs < lineBefore.length()
+                && (lineBefore.charAt(firstNonWs) == ' ' || lineBefore.charAt(firstNonWs) == '\t')) {
+            firstNonWs++;
+        }
+        if (openIdx == firstNonWs) {
+            int closeBr = fullText.indexOf(']', cursorPos);
+            if (closeBr >= 0 && closeBr < lineEnd && closeBr + 1 < lineEnd && fullText.charAt(closeBr + 1) == ':') {
+                return null;
+            }
+        }
+        String query = lineBefore.substring(openIdx + 2);
+        return new MarkdownContext(ContextType.FOOTNOTE_REF, query.toLowerCase(Locale.ROOT),
+                query.length(), null, -1, -1, lineStart);
+    }
+
+    private static MarkdownContext scanReferenceLinkUsageContext(String lineBefore, int lineStart) {
+        int secondOpen = lineBefore.lastIndexOf('[');
+        if (secondOpen <= 0 || isEscaped(lineBefore, secondOpen)) return null;
+        if (lineBefore.charAt(secondOpen - 1) != ']' || isEscaped(lineBefore, secondOpen - 1)) return null;
+        if (secondOpen + 1 < lineBefore.length() && lineBefore.charAt(secondOpen + 1) == '^') return null;
+        for (int j = secondOpen + 1; j < lineBefore.length(); j++) {
+            char ch = lineBefore.charAt(j);
+            if (ch == '[' || ch == ']') return null;
+        }
+        // Ensure there is a matching opening '[' for the label before ']['
+        int labelClose = secondOpen - 1;
+        int labelOpen = lineBefore.lastIndexOf('[', labelClose - 1);
+        if (labelOpen < 0 || isEscaped(lineBefore, labelOpen)) return null;
+        String query = lineBefore.substring(secondOpen + 1);
+        return new MarkdownContext(ContextType.REFERENCE_LINK_USAGE, query.toLowerCase(Locale.ROOT),
+                query.length(), null, -1, -1, lineStart);
+    }
+
+    private static MarkdownContext scanEmojiShortcodeContext(String lineBefore, int lineStart) {
+        int len = lineBefore.length();
+        if (len < 2) return null;
+        int colon = -1;
+        for (int i = len - 1; i >= 0; i--) {
+            char ch = lineBefore.charAt(i);
+            if (ch == ':') {
+                colon = i;
+                break;
+            }
+            if (!isEmojiShortcodeChar(ch)) {
+                return null;
+            }
+        }
+        if (colon < 0 || colon == len - 1) {
+            return null; // Require at least 1 shortcode char after ':'
+        }
+        if (colon > 0 && !Character.isWhitespace(lineBefore.charAt(colon - 1))) {
+            return null; // Reject timestamps (12:30), URLs (https://), prose colons (Note:), and table dividers
+        }
+        String query = lineBefore.substring(colon + 1);
+        // Reject Markdown table alignment delimiters (e.g. "| :--- |") or punctuation-only runs
+        boolean hasAlnum = false;
+        for (int i = 0; i < query.length(); i++) {
+            char ch = query.charAt(i);
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
+                hasAlnum = true;
+                break;
+            }
+        }
+        if (!hasAlnum) {
+            return null;
+        }
+        return new MarkdownContext(ContextType.EMOJI_SHORTCODE, query.toLowerCase(Locale.ROOT),
+                1 + query.length(), null, -1, -1, lineStart);
+    }
+
+    private static boolean isEmojiShortcodeChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9') || c == '_' || c == '+' || c == '-';
     }
 
     private static boolean isEscaped(String text, int pos) {

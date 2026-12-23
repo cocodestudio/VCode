@@ -53,6 +53,7 @@ public final class StaticCompletionLoader {
     public static final String CSS_VALUES_ASSET = "completions/css_values.json";
     public static final String CSS_COLORS_ASSET = "completions/css_colors.json";
     public static final String JSON_SCHEMAS_ASSET = "data/json_schemas.json";
+    public static final String MARKDOWN_DATA_ASSET = "data/markdown.json";
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
@@ -68,6 +69,7 @@ public final class StaticCompletionLoader {
     private static volatile JsSpecification jsSpecificationCache;
     private static volatile JsDocSpec jsDocSpecificationCache;
     private static volatile JsonSchemaSpec jsonSchemaSpecCache;
+    private static volatile MarkdownSpec markdownSpecCache;
 
     // --- Cached raw static state ---
     private static volatile StaticCompletionItem[] jsKeywordsCache;
@@ -688,6 +690,20 @@ public final class StaticCompletionLoader {
         }
     }
 
+    public static MarkdownSpec getMarkdownSpec() {
+        MarkdownSpec cached = markdownSpecCache;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (lock) {
+            if (markdownSpecCache == null) {
+                String json = StaticAssetReader.readAsset(MARKDOWN_DATA_ASSET);
+                markdownSpecCache = MarkdownSpec.fromJson(json);
+            }
+            return markdownSpecCache;
+        }
+    }
+
     public static Map<String, List<CompletionItem>> getJsonSchemaKeysMap() {
         if (jsonSchemaKeysMapCache == null) {
             JsonSchemaSpec spec = getJsonSchemaSpec();
@@ -805,6 +821,7 @@ public final class StaticCompletionLoader {
         getJsonSchemaSpec();
         getJsonSchemaKeysMap();
         getJsDocSpecification();
+        getMarkdownSpec();
 
         com.cocode.vcode.ide.core.language.js.JsAutoCompleteEngine.loadBuiltinTypeTable();
 
@@ -825,6 +842,7 @@ public final class StaticCompletionLoader {
         jsSpecificationCache = null;
         jsDocSpecificationCache = null;
         jsonSchemaSpecCache = null;
+        markdownSpecCache = null;
 
         jsKeywordsCache = null;
         htmlTagsCache = null;
