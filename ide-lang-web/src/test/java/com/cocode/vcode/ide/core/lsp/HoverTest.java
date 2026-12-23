@@ -26,7 +26,7 @@ public class HoverTest {
         Hover info = server.hover(doc, pos);
         assertNotNull(info);
         assertTrue(info.getMarkdownContent().contains("### `<div>`"));
-        assertTrue(info.getMarkdownContent().contains("generic container"));
+        assertTrue(info.getMarkdownContent().contains("no special meaning") || info.getMarkdownContent().contains("represents its children"));
         assertTrue(info.getMarkdownContent().contains("developer.mozilla.org"));
     }
 
@@ -41,7 +41,7 @@ public class HoverTest {
         Hover infoType = server.hover(doc, posType);
         assertNotNull(infoType);
         assertTrue(infoType.getMarkdownContent().contains("### `type`"));
-        assertTrue(infoType.getMarkdownContent().contains("form control"));
+        assertTrue(infoType.getMarkdownContent().contains("input control behavior"));
 
         // Hover on "id" global attribute (col 24)
         LspPosition posId = new LspPosition(0, 24);

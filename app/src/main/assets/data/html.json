@@ -31,10 +31,11 @@
     {
       "name": "acronym",
       "void": false,
-      "description": "The **`<acronym>`** element.",
+      "description": "Obsolete element that indicated an acronym. Use the <abbr> element instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/acronym",
       "attributes": [],
-      "snippet": "<acronym>$0</acronym>"
+      "snippet": "<acronym>$0</acronym>",
+      "deprecated": true
     },
     {
       "name": "address",
@@ -47,10 +48,11 @@
     {
       "name": "applet",
       "void": false,
-      "description": "The **`<applet>`** element.",
+      "description": "Obsolete element that embedded a Java applet. Use <object>, <embed>, or modern web APIs instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/applet",
       "attributes": [],
-      "snippet": "<applet>$0</applet>"
+      "snippet": "<applet>$0</applet>",
+      "deprecated": true
     },
     {
       "name": "area",
@@ -68,7 +70,8 @@
         "rel",
         "hreflang",
         "type",
-        "accesskey"
+        "accesskey",
+        "referrerpolicy"
       ],
       "snippet": "<area>"
     },
@@ -103,7 +106,8 @@
         "mediagroup",
         "loop",
         "muted",
-        "controls"
+        "controls",
+        "controlslist"
       ],
       "snippet": "<audio>$0</audio>"
     },
@@ -129,10 +133,11 @@
     {
       "name": "basefont",
       "void": false,
-      "description": "The **`<basefont>`** element.",
+      "description": "Obsolete element that set default font face, size, and color. Use CSS typography properties instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/basefont",
       "attributes": [],
-      "snippet": "<basefont>$0</basefont>"
+      "snippet": "<basefont>$0</basefont>",
+      "deprecated": true
     },
     {
       "name": "bdi",
@@ -155,26 +160,29 @@
     {
       "name": "bgsound",
       "void": false,
-      "description": "The **`<bgsound>`** element.",
+      "description": "Obsolete non-standard element for background audio. Use the <audio> element instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/bgsound",
       "attributes": [],
-      "snippet": "<bgsound>$0</bgsound>"
+      "snippet": "<bgsound>$0</bgsound>",
+      "deprecated": true
     },
     {
       "name": "big",
       "void": false,
-      "description": "The **`<big>`** element.",
+      "description": "Obsolete element that increased font size by one level. Use CSS font-size instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/big",
       "attributes": [],
-      "snippet": "<big>$0</big>"
+      "snippet": "<big>$0</big>",
+      "deprecated": true
     },
     {
       "name": "blink",
       "void": false,
-      "description": "The **`<blink>`** element.",
+      "description": "Obsolete non-standard element that made text flash. Avoid blinking text or use CSS animations responsibly.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/blink",
       "attributes": [],
-      "snippet": "<blink>$0</blink>"
+      "snippet": "<blink>$0</blink>",
+      "deprecated": true
     },
     {
       "name": "blockquote",
@@ -254,7 +262,9 @@
         "popovertargetaction",
         "type",
         "value",
-        "autocomplete"
+        "autocomplete",
+        "command",
+        "commandfor"
       ],
       "snippet": "<button>$0</button>"
     },
@@ -284,15 +294,16 @@
     {
       "name": "center",
       "void": false,
-      "description": "The **`<center>`** element.",
+      "description": "Obsolete block element that centered its contents horizontally. Use CSS text-align or flexbox/grid layout instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/center",
       "attributes": [],
-      "snippet": "<center>$0</center>"
+      "snippet": "<center>$0</center>",
+      "deprecated": true
     },
     {
       "name": "circle",
       "void": false,
-      "description": "The **`<circle>`** element.",
+      "description": "SVG basic shape that draws a circle defined by a center point (cx, cy) and radius (r).",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/circle",
       "attributes": [
         "cx",
@@ -300,7 +311,9 @@
         "r",
         "fill",
         "stroke",
-        "stroke-width"
+        "stroke-width",
+        "opacity",
+        "transform"
       ],
       "snippet": "<circle>$0</circle>"
     },
@@ -313,19 +326,14 @@
       "snippet": "<cite>$0</cite>"
     },
     {
-      "name": "clippath",
-      "void": false,
-      "description": "The **`<clippath>`** element.",
-      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/clippath",
-      "attributes": [],
-      "snippet": "<clippath>$0</clippath>"
-    },
-    {
       "name": "clipPath",
       "void": false,
-      "description": "The **`<clipPath>`** element.",
+      "description": "SVG container that defines a clipping region applied to shapes via the clip-path attribute.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/clipPath",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "clipPathUnits"
+      ],
       "snippet": "<clipPath>$0</clipPath>"
     },
     {
@@ -361,10 +369,11 @@
     {
       "name": "content",
       "void": false,
-      "description": "The **`<content>`** element.",
+      "description": "Obsolete Shadow DOM v0 insertion point. Use the standard <slot> element instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/content",
       "attributes": [],
-      "snippet": "<content>$0</content>"
+      "snippet": "<content>$0</content>",
+      "deprecated": true
     },
     {
       "name": "data",
@@ -399,7 +408,7 @@
     {
       "name": "defs",
       "void": false,
-      "description": "The **`<defs>`** element.",
+      "description": "SVG container for reusable definitions such as gradients, masks, patterns, filters, and markers.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/defs",
       "attributes": [],
       "snippet": "<defs>$0</defs>"
@@ -440,17 +449,19 @@
       "description": "The dialog element represents a part of an application that a user interacts with to perform a task, for example a dialog box, inspector, or window.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dialog",
       "attributes": [
-        "open"
+        "open",
+        "closedby"
       ],
       "snippet": "<dialog>$0</dialog>"
     },
     {
       "name": "dir",
       "void": false,
-      "description": "The **`<dir>`** element.",
+      "description": "Obsolete element for directory listings of titles. Use the <ul> element with CSS styling instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/dir",
       "attributes": [],
-      "snippet": "<dir>$0</dir>"
+      "snippet": "<dir>$0</dir>",
+      "deprecated": true
     },
     {
       "name": "div",
@@ -479,9 +490,19 @@
     {
       "name": "ellipse",
       "void": false,
-      "description": "The **`<ellipse>`** element.",
+      "description": "SVG basic shape that draws an ellipse defined by a center point (cx, cy) and radii (rx, ry).",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/ellipse",
-      "attributes": [],
+      "attributes": [
+        "cx",
+        "cy",
+        "rx",
+        "ry",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "opacity",
+        "transform"
+      ],
       "snippet": "<ellipse>$0</ellipse>"
     },
     {
@@ -508,14 +529,15 @@
     {
       "name": "fencedframe",
       "void": false,
-      "description": "The fencedframe element represents a nested browsing context, embedding another HTML page into the current one.",
+      "description": "Experimental embedded browsing context with strict privacy boundaries for displaying third-party content.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/fencedframe",
       "attributes": [
         "allow",
         "height",
         "width"
       ],
-      "snippet": "<fencedframe>$0</fencedframe>"
+      "snippet": "<fencedframe>$0</fencedframe>",
+      "experimental": true
     },
     {
       "name": "fieldset",
@@ -548,10 +570,11 @@
     {
       "name": "font",
       "void": false,
-      "description": "The **`<font>`** element.",
+      "description": "Obsolete element for inline font face, size, and color. Use CSS font-family, font-size, and color instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/font",
       "attributes": [],
-      "snippet": "<font>$0</font>"
+      "snippet": "<font>$0</font>",
+      "deprecated": true
     },
     {
       "name": "footer",
@@ -562,19 +585,17 @@
       "snippet": "<footer>$0</footer>"
     },
     {
-      "name": "foreignobject",
-      "void": false,
-      "description": "The **`<foreignobject>`** element.",
-      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/foreignobject",
-      "attributes": [],
-      "snippet": "<foreignobject>$0</foreignobject>"
-    },
-    {
       "name": "foreignObject",
       "void": false,
-      "description": "The **`<foreignObject>`** element.",
+      "description": "SVG element that embeds non-SVG XML or HTML content within a vector graphic viewport.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/foreignObject",
-      "attributes": [],
+      "attributes": [
+        "x",
+        "y",
+        "width",
+        "height",
+        "transform"
+      ],
       "snippet": "<foreignObject>$0</foreignObject>"
     },
     {
@@ -600,29 +621,34 @@
     {
       "name": "frame",
       "void": false,
-      "description": "The **`<frame>`** element.",
+      "description": "Obsolete element defining a single window region inside a <frameset>. Use <iframe> or CSS layout instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/frame",
       "attributes": [],
-      "snippet": "<frame>$0</frame>"
+      "snippet": "<frame>$0</frame>",
+      "deprecated": true
     },
     {
       "name": "frameset",
       "void": false,
-      "description": "The **`<frameset>`** element.",
+      "description": "Obsolete container for <frame> elements replacing <body>. Use CSS Grid/Flexbox or <iframe> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/frameset",
       "attributes": [],
-      "snippet": "<frameset>$0</frameset>"
+      "snippet": "<frameset>$0</frameset>",
+      "deprecated": true
     },
     {
       "name": "g",
       "void": false,
-      "description": "The **`<g>`** element.",
+      "description": "SVG container element used to group shapes so transforms, styles, and filters apply to them together.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/g",
       "attributes": [
         "transform",
         "fill",
         "stroke",
-        "opacity"
+        "opacity",
+        "stroke-width",
+        "clip-path",
+        "mask"
       ],
       "snippet": "<g>$0</g>"
     },
@@ -826,7 +852,8 @@
         "value",
         "width",
         "id",
-        "aria-label"
+        "aria-label",
+        "capture"
       ],
       "snippet": "<input>"
     },
@@ -844,10 +871,11 @@
     {
       "name": "isindex",
       "void": false,
-      "description": "The **`<isindex>`** element.",
+      "description": "Obsolete element that rendered a single-line search prompt. Use <form> with <input> and <label> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/isindex",
       "attributes": [],
-      "snippet": "<isindex>$0</isindex>"
+      "snippet": "<isindex>$0</isindex>",
+      "deprecated": true
     },
     {
       "name": "kbd",
@@ -860,10 +888,11 @@
     {
       "name": "keygen",
       "void": false,
-      "description": "The **`<keygen>`** element.",
+      "description": "Obsolete element for generating public-key pairs inside forms. Use the Web Crypto API instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/keygen",
       "attributes": [],
-      "snippet": "<keygen>$0</keygen>"
+      "snippet": "<keygen>$0</keygen>",
+      "deprecated": true
     },
     {
       "name": "label",
@@ -898,7 +927,7 @@
     {
       "name": "line",
       "void": false,
-      "description": "The **`<line>`** element.",
+      "description": "SVG basic shape that draws a straight line segment between (x1, y1) and (x2, y2).",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/line",
       "attributes": [
         "x1",
@@ -906,24 +935,28 @@
         "x2",
         "y2",
         "stroke",
-        "stroke-width"
+        "stroke-width",
+        "stroke-linecap",
+        "opacity",
+        "transform"
       ],
       "snippet": "<line>$0</line>"
     },
     {
-      "name": "lineargradient",
-      "void": false,
-      "description": "The **`<lineargradient>`** element.",
-      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/lineargradient",
-      "attributes": [],
-      "snippet": "<lineargradient>$0</lineargradient>"
-    },
-    {
       "name": "linearGradient",
       "void": false,
-      "description": "The **`<linearGradient>`** element.",
+      "description": "SVG paint server that defines a smooth color transition along a straight line vector.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/linearGradient",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "gradientUnits",
+        "gradientTransform",
+        "spreadMethod"
+      ],
       "snippet": "<linearGradient>$0</linearGradient>"
     },
     {
@@ -943,17 +976,23 @@
         "importance",
         "integrity",
         "referrerpolicy",
-        "title"
+        "title",
+        "fetchpriority",
+        "blocking",
+        "imagesrcset",
+        "imagesizes",
+        "disabled"
       ],
       "snippet": "<link>"
     },
     {
       "name": "listing",
       "void": false,
-      "description": "The **`<listing>`** element.",
+      "description": "Obsolete element that rendered preformatted monospaced text. Use <pre> and <code> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/listing",
       "attributes": [],
-      "snippet": "<listing>$0</listing>"
+      "snippet": "<listing>$0</listing>",
+      "deprecated": true
     },
     {
       "name": "main",
@@ -984,31 +1023,49 @@
     {
       "name": "marker",
       "void": false,
-      "description": "The **`<marker>`** element.",
+      "description": "SVG element defining a reusable graphic (such as an arrowhead) placed at vertices of a path or line.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/marker",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "viewBox",
+        "refX",
+        "refY",
+        "markerWidth",
+        "markerHeight",
+        "orient",
+        "markerUnits"
+      ],
       "snippet": "<marker>$0</marker>"
     },
     {
       "name": "marquee",
       "void": false,
-      "description": "The **`<marquee>`** element.",
+      "description": "Obsolete element that scrolled text across the viewport. Use CSS animations if scrolling motion is needed.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/marquee",
       "attributes": [],
-      "snippet": "<marquee>$0</marquee>"
+      "snippet": "<marquee>$0</marquee>",
+      "deprecated": true
     },
     {
       "name": "mask",
       "void": false,
-      "description": "The **`<mask>`** element.",
+      "description": "SVG element that defines an alpha or luminance mask used to control the transparency of target elements.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/mask",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "maskUnits",
+        "maskContentUnits"
+      ],
       "snippet": "<mask>$0</mask>"
     },
     {
       "name": "math",
       "void": false,
-      "description": "The **`<math>`** element.",
+      "description": "HTML <math> element representing standard document structure or semantics.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/math",
       "attributes": [],
       "snippet": "<math>$0</math>"
@@ -1056,10 +1113,11 @@
     {
       "name": "multicol",
       "void": false,
-      "description": "The **`<multicol>`** element.",
+      "description": "Obsolete non-standard multi-column layout element. Use CSS Multi-column Layout (column-count) instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/multicol",
       "attributes": [],
-      "snippet": "<multicol>$0</multicol>"
+      "snippet": "<multicol>$0</multicol>",
+      "deprecated": true
     },
     {
       "name": "nav",
@@ -1074,34 +1132,38 @@
     {
       "name": "nextid",
       "void": false,
-      "description": "The **`<nextid>`** element.",
+      "description": "Obsolete NeXT-era element used by early editors to generate unique identifiers. Not used in modern HTML.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/nextid",
       "attributes": [],
-      "snippet": "<nextid>$0</nextid>"
+      "snippet": "<nextid>$0</nextid>",
+      "deprecated": true
     },
     {
       "name": "nobr",
       "void": false,
-      "description": "The **`<nobr>`** element.",
+      "description": "Obsolete non-standard element that prevented line wrapping. Use CSS white-space: nowrap instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/nobr",
       "attributes": [],
-      "snippet": "<nobr>$0</nobr>"
+      "snippet": "<nobr>$0</nobr>",
+      "deprecated": true
     },
     {
       "name": "noembed",
       "void": false,
-      "description": "The **`<noembed>`** element.",
+      "description": "Obsolete fallback container for browsers lacking <embed> support. Provide fallback inside <object> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/noembed",
       "attributes": [],
-      "snippet": "<noembed>$0</noembed>"
+      "snippet": "<noembed>$0</noembed>",
+      "deprecated": true
     },
     {
       "name": "noframes",
       "void": false,
-      "description": "The **`<noframes>`** element.",
+      "description": "Obsolete fallback content shown when <frameset> was unsupported. Use standard HTML layout instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/noframes",
       "attributes": [],
-      "snippet": "<noframes>$0</noframes>"
+      "snippet": "<noframes>$0</noframes>",
+      "deprecated": true
     },
     {
       "name": "noscript",
@@ -1196,7 +1258,7 @@
     {
       "name": "param",
       "void": false,
-      "description": "The param element defines parameters for plugins invoked by object elements. It does not represent anything on its own.",
+      "description": "Obsolete element that defined parameters for <object> plugins. Configure media or apps with modern attributes or JS.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/param",
       "attributes": [
         "name",
@@ -1204,12 +1266,13 @@
         "type",
         "valuetype"
       ],
-      "snippet": "<param>$0</param>"
+      "snippet": "<param>$0</param>",
+      "deprecated": true
     },
     {
       "name": "path",
       "void": false,
-      "description": "The **`<path>`** element.",
+      "description": "SVG element that defines arbitrary shapes, curves, and lines using the path data (d) command syntax.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/path",
       "attributes": [
         "d",
@@ -1226,9 +1289,19 @@
     {
       "name": "pattern",
       "void": false,
-      "description": "The **`<pattern>`** element.",
+      "description": "SVG paint server defining a repeating graphic tile used to fill or stroke shapes.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/pattern",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "patternUnits",
+        "patternContentUnits",
+        "patternTransform",
+        "viewBox"
+      ],
       "snippet": "<pattern>$0</pattern>"
     },
     {
@@ -1242,38 +1315,50 @@
     {
       "name": "plaintext",
       "void": false,
-      "description": "The **`<plaintext>`** element.",
+      "description": "Obsolete element that rendered the remainder of the document as raw text. Use <pre> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/plaintext",
       "attributes": [],
-      "snippet": "<plaintext>$0</plaintext>"
+      "snippet": "<plaintext>$0</plaintext>",
+      "deprecated": true
     },
     {
       "name": "polygon",
       "void": false,
-      "description": "The **`<polygon>`** element.",
+      "description": "SVG basic shape that draws a closed shape made of connected straight line segments.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/polygon",
       "attributes": [
         "points",
         "fill",
-        "stroke"
+        "stroke",
+        "stroke-width",
+        "opacity",
+        "transform"
       ],
       "snippet": "<polygon>$0</polygon>"
     },
     {
       "name": "polyline",
       "void": false,
-      "description": "The **`<polyline>`** element.",
+      "description": "SVG basic shape that draws an open series of connected straight line segments.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/polyline",
-      "attributes": [],
+      "attributes": [
+        "points",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "opacity",
+        "transform"
+      ],
       "snippet": "<polyline>$0</polyline>"
     },
     {
       "name": "portal",
       "void": false,
-      "description": "The **`<portal>`** element.",
+      "description": "Experimental element for embedding and seamlessly navigating to another page. Standard availability is limited.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/portal",
       "attributes": [],
-      "snippet": "<portal>$0</portal>"
+      "snippet": "<portal>$0</portal>",
+      "experimental": true
     },
     {
       "name": "pre",
@@ -1309,33 +1394,37 @@
       "snippet": "<q>$0</q>"
     },
     {
-      "name": "radialgradient",
-      "void": false,
-      "description": "The **`<radialgradient>`** element.",
-      "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/radialgradient",
-      "attributes": [],
-      "snippet": "<radialgradient>$0</radialgradient>"
-    },
-    {
       "name": "radialGradient",
       "void": false,
-      "description": "The **`<radialGradient>`** element.",
+      "description": "SVG paint server that defines a smooth color transition radiating outward from a focal point.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/radialGradient",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "cx",
+        "cy",
+        "r",
+        "fx",
+        "fy",
+        "fr",
+        "gradientUnits",
+        "gradientTransform",
+        "spreadMethod"
+      ],
       "snippet": "<radialGradient>$0</radialGradient>"
     },
     {
       "name": "rb",
       "void": false,
-      "description": "The rb element marks the base text component of a ruby annotation. When it is the child of a ruby element, it doesn't represent anything itself, but its parent ruby element uses it as part of determining what it represents.",
+      "description": "Obsolete element that delimited base text in a <ruby> annotation. Place base text directly inside <ruby> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rb",
       "attributes": [],
-      "snippet": "<rb>$0</rb>"
+      "snippet": "<rb>$0</rb>",
+      "deprecated": true
     },
     {
       "name": "rect",
       "void": false,
-      "description": "The **`<rect>`** element.",
+      "description": "SVG basic shape that draws a rectangle with optional rounded corners (rx, ry).",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/rect",
       "attributes": [
         "x",
@@ -1345,7 +1434,10 @@
         "rx",
         "ry",
         "fill",
-        "stroke"
+        "stroke",
+        "stroke-width",
+        "opacity",
+        "transform"
       ],
       "snippet": "<rect>$0</rect>"
     },
@@ -1368,10 +1460,11 @@
     {
       "name": "rtc",
       "void": false,
-      "description": "The **`<rtc>`** element.",
+      "description": "Obsolete semantic container for ruby text annotations. Use <rt> elements directly inside <ruby> instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/rtc",
       "attributes": [],
-      "snippet": "<rtc>$0</rtc>"
+      "snippet": "<rtc>$0</rtc>",
+      "deprecated": true
     },
     {
       "name": "ruby",
@@ -1413,7 +1506,9 @@
         "integrity",
         "nomodule",
         "referrerpolicy",
-        "text"
+        "text",
+        "fetchpriority",
+        "blocking"
       ],
       "snippet": "<script>$0</script>"
     },
@@ -1456,10 +1551,11 @@
     {
       "name": "selectedcontent",
       "void": false,
-      "description": "The selectedcontent element can be used to display the content of the currently selected option element inside of a closed select element.",
+      "description": "Experimental element inside customizable <select> menus that mirrors the content of the selected <option>.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/selectedcontent",
       "attributes": [],
-      "snippet": "<selectedcontent>$0</selectedcontent>"
+      "snippet": "<selectedcontent>$0</selectedcontent>",
+      "experimental": true
     },
     {
       "name": "slot",
@@ -1498,10 +1594,11 @@
     {
       "name": "spacer",
       "void": false,
-      "description": "The **`<spacer>`** element.",
+      "description": "Obsolete non-standard element for inserting blank space. Use CSS margin, padding, or gap instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/spacer",
       "attributes": [],
-      "snippet": "<spacer>$0</spacer>"
+      "snippet": "<spacer>$0</spacer>",
+      "deprecated": true
     },
     {
       "name": "span",
@@ -1514,18 +1611,23 @@
     {
       "name": "stop",
       "void": false,
-      "description": "The **`<stop>`** element.",
+      "description": "SVG element placed inside a gradient to define a color and offset position along the gradient ramp.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/stop",
-      "attributes": [],
+      "attributes": [
+        "offset",
+        "stop-color",
+        "stop-opacity"
+      ],
       "snippet": "<stop>$0</stop>"
     },
     {
       "name": "strike",
       "void": false,
-      "description": "The **`<strike>`** element.",
+      "description": "Obsolete element that rendered a strikethrough line. Use <del> for edits or <s> for inaccurate text instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/strike",
       "attributes": [],
-      "snippet": "<strike>$0</strike>"
+      "snippet": "<strike>$0</strike>",
+      "deprecated": true
     },
     {
       "name": "strong",
@@ -1545,7 +1647,8 @@
         "nonce",
         "type",
         "scoped",
-        "title"
+        "title",
+        "blocking"
       ],
       "snippet": "<style>$0</style>"
     },
@@ -1576,7 +1679,7 @@
     {
       "name": "svg",
       "void": false,
-      "description": "The **`<svg>`** element.",
+      "description": "Root container for Scalable Vector Graphics (SVG) defining a 2D vector coordinate system and viewport.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/svg",
       "attributes": [
         "viewBox",
@@ -1585,16 +1688,23 @@
         "xmlns",
         "fill",
         "stroke",
-        "stroke-width"
+        "stroke-width",
+        "preserveAspectRatio"
       ],
       "snippet": "<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">$0\n</svg>"
     },
     {
       "name": "symbol",
       "void": false,
-      "description": "The **`<symbol>`** element.",
+      "description": "SVG container for defining reusable graphic templates instantiated with the <use> element.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/symbol",
-      "attributes": [],
+      "attributes": [
+        "id",
+        "viewBox",
+        "preserveAspectRatio",
+        "width",
+        "height"
+      ],
       "snippet": "<symbol>$0</symbol>"
     },
     {
@@ -1648,9 +1758,20 @@
     {
       "name": "text",
       "void": false,
-      "description": "The **`<text>`** element.",
+      "description": "SVG graphics element that renders scalable vector text at specified coordinates.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/text",
-      "attributes": [],
+      "attributes": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "text-anchor",
+        "font-size",
+        "font-family",
+        "font-weight",
+        "fill",
+        "transform"
+      ],
       "snippet": "<text>$0</text>"
     },
     {
@@ -1763,18 +1884,27 @@
     {
       "name": "tspan",
       "void": false,
-      "description": "The **`<tspan>`** element.",
+      "description": "SVG inline text element used inside <text> to position or style a substring independently.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/tspan",
-      "attributes": [],
+      "attributes": [
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "fill",
+        "font-size",
+        "font-weight"
+      ],
       "snippet": "<tspan>$0</tspan>"
     },
     {
       "name": "tt",
       "void": false,
-      "description": "The **`<tt>`** element.",
+      "description": "Obsolete element for teletype monospaced text. Use <code>, <kbd>, <samp>, or CSS font-family: monospace instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/tt",
       "attributes": [],
-      "snippet": "<tt>$0</tt>"
+      "snippet": "<tt>$0</tt>",
+      "deprecated": true
     },
     {
       "name": "u",
@@ -1797,9 +1927,18 @@
     {
       "name": "use",
       "void": false,
-      "description": "The **`<use>`** element.",
+      "description": "SVG element that clones and renders another element or <symbol> referenced by href.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/use",
-      "attributes": [],
+      "attributes": [
+        "href",
+        "x",
+        "y",
+        "width",
+        "height",
+        "transform",
+        "fill",
+        "stroke"
+      ],
       "snippet": "<use>$0</use>"
     },
     {
@@ -1827,7 +1966,9 @@
         "controls",
         "width",
         "height",
-        "playsinline"
+        "playsinline",
+        "controlslist",
+        "disablepictureinpicture"
       ],
       "snippet": "<video>$0</video>"
     },
@@ -1842,56 +1983,57 @@
     {
       "name": "xmp",
       "void": false,
-      "description": "The **`<xmp>`** element.",
+      "description": "Obsolete element that rendered raw HTML without interpreting tags. Use <pre> with escaped entities instead.",
       "mdnUrl": "https://developer.mozilla.org/docs/Web/HTML/Element/xmp",
       "attributes": [],
-      "snippet": "<xmp>$0</xmp>"
+      "snippet": "<xmp>$0</xmp>",
+      "deprecated": true
     }
   ],
   "globalAttributes": [
     {
       "name": "class",
-      "description": "CSS class names",
+      "description": "Space-separated list of case-sensitive CSS class names used for styling and scripting selectors.",
       "insertText": "class=\"\""
     },
     {
       "name": "id",
-      "description": "Unique element ID",
+      "description": "Unique document-wide identifier used for fragment links, CSS selectors, labels, and script targeting.",
       "insertText": "id=\"\""
     },
     {
       "name": "style",
-      "description": "Inline CSS styles",
+      "description": "Inline CSS style declarations applied directly to this element.",
       "insertText": "style=\"\""
     },
     {
       "name": "title",
-      "description": "Tooltip text",
+      "description": "Advisory text for the element, typically displayed as a tooltip on hover.",
       "insertText": "title=\"\""
     },
     {
       "name": "lang",
-      "description": "Language code",
+      "description": "BCP 47 language tag specifying the primary language of the element's text content.",
       "insertText": "lang=\"\""
     },
     {
       "name": "dir",
-      "description": "Text direction",
+      "description": "Text directionality for the element: ltr, rtl, or auto.",
       "insertText": "dir=\"\""
     },
     {
       "name": "tabindex",
-      "description": "Tab order",
+      "description": "Integer indicating whether the element is focusable and its sequential keyboard navigation order.",
       "insertText": "tabindex=\"\""
     },
     {
       "name": "hidden",
-      "description": "Hide element",
+      "description": "Prevents rendering of the element until revealed, or keeps it searchable with until-found.",
       "insertText": "hidden"
     },
     {
       "name": "aria-label",
-      "description": "Accessible label",
+      "description": "Defines a string value that labels the current element. Used when a text label is not visible on the screen.",
       "insertText": "aria-label=\"\""
     },
     {
@@ -1911,17 +2053,17 @@
     },
     {
       "name": "aria-live",
-      "description": "Live region",
+      "description": "Declares a live region and how urgently assistive technologies announce content updates.",
       "insertText": "aria-live=\"\""
     },
     {
       "name": "aria-expanded",
-      "description": "Expanded state",
+      "description": "Indicates whether a collapsible control or grouping element is expanded or collapsed.",
       "insertText": "aria-expanded=\"\""
     },
     {
       "name": "aria-controls",
-      "description": "Controls element",
+      "description": "Identifies the element (or elements) whose contents or presence are controlled by the current element.",
       "insertText": "aria-controls=\"\""
     },
     {
@@ -1931,523 +2073,185 @@
     },
     {
       "name": "aria-disabled",
-      "description": "Disabled state",
+      "description": "Marks the element as perceivable but disabled for user interaction.",
       "insertText": "aria-disabled=\"\""
     },
     {
       "name": "aria-required",
-      "description": "Required field",
+      "description": "Indicates that user input is required on the form control before submission.",
       "insertText": "aria-required=\"\""
     },
     {
       "name": "aria-invalid",
-      "description": "Validation state",
+      "description": "Indicates the entered value does not conform to the format expected by the application.",
       "insertText": "aria-invalid=\"\""
     },
     {
       "name": "aria-haspopup",
-      "description": "Has popup",
+      "description": "Indicates the type of interactive popup (menu, listbox, tree, grid, or dialog) triggered by the element.",
       "insertText": "aria-haspopup=\"\""
     },
     {
       "name": "aria-selected",
-      "description": "Selected state",
+      "description": "Indicates the current selected state of widgets such as tabs, options, or grid cells.",
       "insertText": "aria-selected=\"\""
     },
     {
       "name": "aria-checked",
-      "description": "Checked state",
+      "description": "Indicates the current checked state of checkboxes, radios, and toggle switches.",
       "insertText": "aria-checked=\"\""
     },
     {
       "name": "aria-valuemin",
-      "description": "Minimum value",
+      "description": "Defines the minimum allowed value for a range widget such as a slider or progressbar.",
       "insertText": "aria-valuemin=\"\""
     },
     {
       "name": "aria-valuemax",
-      "description": "Maximum value",
+      "description": "Defines the maximum allowed value for a range widget such as a slider or progressbar.",
       "insertText": "aria-valuemax=\"\""
     },
     {
       "name": "aria-valuenow",
-      "description": "Current value",
+      "description": "Defines the current numeric value for a range widget.",
       "insertText": "aria-valuenow=\"\""
     },
     {
       "name": "role",
-      "description": "ARIA role",
+      "description": "Defines the element's semantic role in the accessibility tree for assistive technology.",
       "insertText": "role=\"\""
     },
     {
       "name": "data-",
-      "description": "Custom data attribute",
+      "description": "Prefix for custom data attributes used to store private page or application data.",
       "insertText": "data-=\"\""
     },
     {
       "name": "draggable",
-      "description": "Enable dragging",
+      "description": "Indicates whether the element can be dragged using the HTML Drag and Drop API.",
       "insertText": "draggable=\"\""
     },
     {
       "name": "contenteditable",
-      "description": "Editable content",
+      "description": "Indicates whether the element's content can be edited directly by the user.",
       "insertText": "contenteditable=\"\""
     },
     {
       "name": "spellcheck",
-      "description": "Spell check",
+      "description": "Controls whether browsers check the element's editable text for spelling errors.",
       "insertText": "spellcheck=\"\""
     },
     {
       "name": "translate",
-      "description": "Translation hint",
+      "description": "Specifies whether the element's text and translatable attributes should be localized.",
       "insertText": "translate=\"\""
     },
     {
       "name": "accesskey",
-      "description": "Keyboard shortcut",
+      "description": "Defines a keyboard shortcut hint to activate or focus the element.",
       "insertText": "accesskey=\"\""
     },
     {
       "name": "autocapitalize",
-      "description": "Auto-capitalise",
+      "description": "Controls automatic capitalization behavior on virtual keyboards during text input.",
       "insertText": "autocapitalize=\"\""
     },
     {
       "name": "enterkeyhint",
-      "description": "Enter key label",
+      "description": "Sets the action label or icon shown for the enter key on virtual keyboards.",
       "insertText": "enterkeyhint=\"\""
     },
     {
       "name": "inputmode",
-      "description": "Virtual keyboard type",
+      "description": "Hints at the preferred virtual keyboard layout when editing this element.",
       "insertText": "inputmode=\"\""
     },
     {
       "name": "is",
-      "description": "Custom element name",
+      "description": "Specifies that a standard HTML element should behave as a customized built-in element.",
       "insertText": "is=\"\""
     },
     {
       "name": "part",
-      "description": "CSS shadow part",
+      "description": "Space-separated list of shadow DOM part names exposed for styling via ::part().",
       "insertText": "part=\"\""
     },
     {
       "name": "slot",
-      "description": "Named slot target",
+      "description": "Assigns a light DOM element to a named <slot> inside a shadow DOM tree.",
       "insertText": "slot=\"\""
     },
     {
       "name": "popover",
-      "description": "Popover element",
+      "description": "Converts an element into a top-layer popover with auto, manual, or hint dismissal behavior.",
       "insertText": "popover"
     },
     {
       "name": "autofocus",
-      "description": "Auto focus on load",
+      "description": "Automatically focuses the element when the page loads or its containing dialog opens.",
       "insertText": "autofocus"
     },
     {
       "name": "inert",
-      "description": "Non-interactive subtree",
+      "description": "Makes the element and its subtree non-interactive and hidden from assistive technology.",
       "insertText": "inert"
     },
     {
       "name": "nonce",
-      "description": "CSP nonce",
+      "description": "Cryptographic nonce used by Content Security Policy to authorize inline scripts or styles.",
       "insertText": "nonce=\"\""
     },
     {
       "name": "autocorrect",
-      "description": "Controls whether autocorrection of editable text is enabled for spelling and/or punctuation errors.",
+      "description": "Controls whether browsers automatically correct spelling as the user types.",
       "insertText": "autocorrect=\"\""
     },
     {
       "name": "contextmenu",
-      "description": "The `[**id**](#attr-id)` of a [`<menu>`](https://developer.mozilla.org/docs/Web/HTML/Element/menu \"The HTML <menu> element represents a group of commands that a user can perform or activate. This includes both list menus, which might appear across the top of a screen, as well as context menus, such as those that might appear underneath a button after it has been clicked.\") to use as the contextual menu for this element.",
-      "insertText": "contextmenu=\"\""
+      "description": "Deprecated attribute referencing a <menu> element for a custom context menu.",
+      "insertText": "contextmenu=\"\"",
+      "deprecated": true
     },
     {
       "name": "dropzone",
-      "description": "An enumerated attribute indicating what types of content can be dropped on an element, using the [Drag and Drop API](https://developer.mozilla.org/docs/DragDrop/Drag_and_Drop). It can have the following values:\n\n*   `copy`, which indicates that dropping will create a copy of the element that was dragged\n*   `move`, which indicates that the element that was dragged will be moved to this new location.\n*   `link`, will create a link to the dragged data.",
-      "insertText": "dropzone=\"\""
+      "description": "Deprecated attribute indicating what types of content can be dropped on the element.",
+      "insertText": "dropzone=\"\"",
+      "deprecated": true
     },
     {
       "name": "exportparts",
-      "description": "Used to transitively export shadow parts from a nested shadow tree into a containing light tree.",
+      "description": "Exposes shadow DOM parts from a nested custom element to outer stylesheets.",
       "insertText": "exportparts=\"\""
     },
     {
       "name": "itemid",
-      "description": "The unique, global identifier of an item.",
+      "description": "Unique global identifier of a microdata item.",
       "insertText": "itemid=\"\""
     },
     {
       "name": "itemprop",
-      "description": "Used to add properties to an item. Every HTML element may have an `itemprop` attribute specified, where an `itemprop` consists of a name and value pair.",
+      "description": "Adds a named property to a microdata item.",
       "insertText": "itemprop=\"\""
     },
     {
       "name": "itemref",
-      "description": "Properties that are not descendants of an element with the `itemscope` attribute can be associated with the item using an `itemref`. It provides a list of element ids (not `itemid`s) with additional properties elsewhere in the document.",
+      "description": "Space-separated list of element IDs providing additional microdata properties.",
       "insertText": "itemref=\"\""
     },
     {
       "name": "itemscope",
-      "description": "`itemscope` (usually) works along with `[itemtype](https://developer.mozilla.org/docs/Web/HTML/Global_attributes#attr-itemtype)` to specify that the HTML contained in a block is about a particular item. `itemscope` creates the Item and defines the scope of the `itemtype` associated with it. `itemtype` is a valid URL of a vocabulary (such as [schema.org](https://schema.org/)) that describes the item and its properties context.",
-      "insertText": "itemscope=\"\""
+      "description": "Boolean attribute creating a new microdata item container.",
+      "insertText": "itemscope"
     },
     {
       "name": "itemtype",
-      "description": "Specifies the URL of the vocabulary that will be used to define `itemprop`s (item properties) in the data structure. `[itemscope](https://developer.mozilla.org/docs/Web/HTML/Global_attributes#attr-itemscope)` is used to set the scope of where in the data structure the vocabulary set by `itemtype` will be active.",
+      "description": "URL specifying the vocabulary used to define microdata item properties.",
       "insertText": "itemtype=\"\""
     },
     {
       "name": "virtualkeyboardpolicy",
-      "description": "When specified on an element that the element's content is editable (for example, it is an `<input>` or `<textarea>` element, or an element with the `contenteditable` attribute set), it controls the on-screen virtual keyboard behavior on devices such as tablets, mobile phones, or other devices where a hardware keyboard may not be available.",
+      "description": "Controls whether a virtual keyboard is shown automatically for editable content.",
       "insertText": "virtualkeyboardpolicy=\"\""
-    },
-    {
-      "name": "onabort",
-      "description": "The loading of a resource has been aborted.",
-      "insertText": "onabort=\"\""
-    },
-    {
-      "name": "onblur",
-      "description": "An element has lost focus (does not bubble).",
-      "insertText": "onblur=\"\""
-    },
-    {
-      "name": "oncanplay",
-      "description": "The user agent can play the media, but estimates that not enough data has been loaded to play the media up to its end without having to stop for further buffering of content.",
-      "insertText": "oncanplay=\"\""
-    },
-    {
-      "name": "oncanplaythrough",
-      "description": "The user agent can play the media up to its end without having to stop for further buffering of content.",
-      "insertText": "oncanplaythrough=\"\""
-    },
-    {
-      "name": "onchange",
-      "description": "The change event is fired for <input>, <select>, and <textarea> elements when a change to the element's value is committed by the user.",
-      "insertText": "onchange=\"\""
-    },
-    {
-      "name": "onclick",
-      "description": "A pointing device button has been pressed and released on an element.",
-      "insertText": "onclick=\"\""
-    },
-    {
-      "name": "oncontextmenu",
-      "description": "The right button of the mouse is clicked (before the context menu is displayed).",
-      "insertText": "oncontextmenu=\"\""
-    },
-    {
-      "name": "ondblclick",
-      "description": "A pointing device button is clicked twice on an element.",
-      "insertText": "ondblclick=\"\""
-    },
-    {
-      "name": "ondrag",
-      "description": "An element or text selection is being dragged (every 350ms).",
-      "insertText": "ondrag=\"\""
-    },
-    {
-      "name": "ondragend",
-      "description": "A drag operation is being ended (by releasing a mouse button or hitting the escape key).",
-      "insertText": "ondragend=\"\""
-    },
-    {
-      "name": "ondragenter",
-      "description": "A dragged element or text selection enters a valid drop target.",
-      "insertText": "ondragenter=\"\""
-    },
-    {
-      "name": "ondragleave",
-      "description": "A dragged element or text selection leaves a valid drop target.",
-      "insertText": "ondragleave=\"\""
-    },
-    {
-      "name": "ondragover",
-      "description": "An element or text selection is being dragged over a valid drop target (every 350ms).",
-      "insertText": "ondragover=\"\""
-    },
-    {
-      "name": "ondragstart",
-      "description": "The user starts dragging an element or text selection.",
-      "insertText": "ondragstart=\"\""
-    },
-    {
-      "name": "ondrop",
-      "description": "An element is dropped on a valid drop target.",
-      "insertText": "ondrop=\"\""
-    },
-    {
-      "name": "ondurationchange",
-      "description": "The duration attribute has been updated.",
-      "insertText": "ondurationchange=\"\""
-    },
-    {
-      "name": "onemptied",
-      "description": "The media has become empty; for example, this event is sent if the media has already been loaded (or partially loaded), and the load() method is called to reload it.",
-      "insertText": "onemptied=\"\""
-    },
-    {
-      "name": "onended",
-      "description": "Playback has stopped because the end of the media was reached.",
-      "insertText": "onended=\"\""
-    },
-    {
-      "name": "onerror",
-      "description": "A resource failed to load.",
-      "insertText": "onerror=\"\""
-    },
-    {
-      "name": "onfocus",
-      "description": "An element has received focus (does not bubble).",
-      "insertText": "onfocus=\"\""
-    },
-    {
-      "name": "onformchange",
-      "description": "",
-      "insertText": "onformchange=\"\""
-    },
-    {
-      "name": "onforminput",
-      "description": "",
-      "insertText": "onforminput=\"\""
-    },
-    {
-      "name": "oninput",
-      "description": "The value of an element changes or the content of an element with the attribute contenteditable is modified.",
-      "insertText": "oninput=\"\""
-    },
-    {
-      "name": "oninvalid",
-      "description": "A submittable element has been checked and doesn't satisfy its constraints.",
-      "insertText": "oninvalid=\"\""
-    },
-    {
-      "name": "onkeydown",
-      "description": "A key is pressed down.",
-      "insertText": "onkeydown=\"\""
-    },
-    {
-      "name": "onkeypress",
-      "description": "A key is pressed down and that key normally produces a character value (use input instead).",
-      "insertText": "onkeypress=\"\""
-    },
-    {
-      "name": "onkeyup",
-      "description": "A key is released.",
-      "insertText": "onkeyup=\"\""
-    },
-    {
-      "name": "onload",
-      "description": "A resource and its dependent resources have finished loading.",
-      "insertText": "onload=\"\""
-    },
-    {
-      "name": "onloadeddata",
-      "description": "The first frame of the media has finished loading.",
-      "insertText": "onloadeddata=\"\""
-    },
-    {
-      "name": "onloadedmetadata",
-      "description": "The metadata has been loaded.",
-      "insertText": "onloadedmetadata=\"\""
-    },
-    {
-      "name": "onloadstart",
-      "description": "Progress has begun.",
-      "insertText": "onloadstart=\"\""
-    },
-    {
-      "name": "onmousedown",
-      "description": "A pointing device button (usually a mouse) is pressed on an element.",
-      "insertText": "onmousedown=\"\""
-    },
-    {
-      "name": "onmousemove",
-      "description": "A pointing device is moved over an element.",
-      "insertText": "onmousemove=\"\""
-    },
-    {
-      "name": "onmouseout",
-      "description": "A pointing device is moved off the element that has the listener attached or off one of its children.",
-      "insertText": "onmouseout=\"\""
-    },
-    {
-      "name": "onmouseover",
-      "description": "A pointing device is moved onto the element that has the listener attached or onto one of its children.",
-      "insertText": "onmouseover=\"\""
-    },
-    {
-      "name": "onmouseup",
-      "description": "A pointing device button is released over an element.",
-      "insertText": "onmouseup=\"\""
-    },
-    {
-      "name": "onmousewheel",
-      "description": "",
-      "insertText": "onmousewheel=\"\""
-    },
-    {
-      "name": "onmouseenter",
-      "description": "A pointing device is moved onto the element that has the listener attached.",
-      "insertText": "onmouseenter=\"\""
-    },
-    {
-      "name": "onmouseleave",
-      "description": "A pointing device is moved off the element that has the listener attached.",
-      "insertText": "onmouseleave=\"\""
-    },
-    {
-      "name": "onpause",
-      "description": "Playback has been paused.",
-      "insertText": "onpause=\"\""
-    },
-    {
-      "name": "onplay",
-      "description": "Playback has begun.",
-      "insertText": "onplay=\"\""
-    },
-    {
-      "name": "onplaying",
-      "description": "Playback is ready to start after having been paused or delayed due to lack of data.",
-      "insertText": "onplaying=\"\""
-    },
-    {
-      "name": "onprogress",
-      "description": "In progress.",
-      "insertText": "onprogress=\"\""
-    },
-    {
-      "name": "onratechange",
-      "description": "The playback rate has changed.",
-      "insertText": "onratechange=\"\""
-    },
-    {
-      "name": "onreset",
-      "description": "A form is reset.",
-      "insertText": "onreset=\"\""
-    },
-    {
-      "name": "onresize",
-      "description": "The document view has been resized.",
-      "insertText": "onresize=\"\""
-    },
-    {
-      "name": "onreadystatechange",
-      "description": "The readyState attribute of a document has changed.",
-      "insertText": "onreadystatechange=\"\""
-    },
-    {
-      "name": "onscroll",
-      "description": "The document view or an element has been scrolled.",
-      "insertText": "onscroll=\"\""
-    },
-    {
-      "name": "onseeked",
-      "description": "A seek operation completed.",
-      "insertText": "onseeked=\"\""
-    },
-    {
-      "name": "onseeking",
-      "description": "A seek operation began.",
-      "insertText": "onseeking=\"\""
-    },
-    {
-      "name": "onselect",
-      "description": "Some text is being selected.",
-      "insertText": "onselect=\"\""
-    },
-    {
-      "name": "onshow",
-      "description": "A contextmenu event was fired on/bubbled to an element that has a contextmenu attribute",
-      "insertText": "onshow=\"\""
-    },
-    {
-      "name": "onstalled",
-      "description": "The user agent is trying to fetch media data, but data is unexpectedly not forthcoming.",
-      "insertText": "onstalled=\"\""
-    },
-    {
-      "name": "onsubmit",
-      "description": "A form is submitted.",
-      "insertText": "onsubmit=\"\""
-    },
-    {
-      "name": "onsuspend",
-      "description": "Media data loading has been suspended.",
-      "insertText": "onsuspend=\"\""
-    },
-    {
-      "name": "ontimeupdate",
-      "description": "The time indicated by the currentTime attribute has been updated.",
-      "insertText": "ontimeupdate=\"\""
-    },
-    {
-      "name": "onvolumechange",
-      "description": "The volume has changed.",
-      "insertText": "onvolumechange=\"\""
-    },
-    {
-      "name": "onwaiting",
-      "description": "Playback has stopped because of a temporary lack of data.",
-      "insertText": "onwaiting=\"\""
-    },
-    {
-      "name": "onpointercancel",
-      "description": "The pointer is unlikely to produce any more events.",
-      "insertText": "onpointercancel=\"\""
-    },
-    {
-      "name": "onpointerdown",
-      "description": "The pointer enters the active buttons state.",
-      "insertText": "onpointerdown=\"\""
-    },
-    {
-      "name": "onpointerenter",
-      "description": "Pointing device is moved inside the hit-testing boundary.",
-      "insertText": "onpointerenter=\"\""
-    },
-    {
-      "name": "onpointerleave",
-      "description": "Pointing device is moved out of the hit-testing boundary.",
-      "insertText": "onpointerleave=\"\""
-    },
-    {
-      "name": "onpointerlockchange",
-      "description": "The pointer was locked or released.",
-      "insertText": "onpointerlockchange=\"\""
-    },
-    {
-      "name": "onpointerlockerror",
-      "description": "It was impossible to lock the pointer for technical reasons or because the permission was denied.",
-      "insertText": "onpointerlockerror=\"\""
-    },
-    {
-      "name": "onpointermove",
-      "description": "The pointer changed coordinates.",
-      "insertText": "onpointermove=\"\""
-    },
-    {
-      "name": "onpointerout",
-      "description": "The pointing device moved out of hit-testing boundary or leaves detectable hover range.",
-      "insertText": "onpointerout=\"\""
-    },
-    {
-      "name": "onpointerover",
-      "description": "The pointing device is moved into the hit-testing boundary.",
-      "insertText": "onpointerover=\"\""
-    },
-    {
-      "name": "onpointerup",
-      "description": "The pointer leaves the active buttons state.",
-      "insertText": "onpointerup=\"\""
     },
     {
       "name": "aria-activedescendant",
@@ -2486,8 +2290,9 @@
     },
     {
       "name": "aria-dropeffect",
-      "description": "\\[Deprecated in ARIA 1.1\\] Indicates what functions can be performed when a dragged object is released on the drop target.",
-      "insertText": "aria-dropeffect=\"\""
+      "description": "Deprecated ARIA 1.0 attribute indicating drag-and-drop functions supported by a drop target.",
+      "insertText": "aria-dropeffect=\"\"",
+      "deprecated": true
     },
     {
       "name": "aria-errormessage",
@@ -2501,8 +2306,9 @@
     },
     {
       "name": "aria-grabbed",
-      "description": "\\[Deprecated in ARIA 1.1\\] Indicates an element's \"grabbed\" [state](https://www.w3.org/TR/wai-aria-1.1/#dfn-state) in a drag-and-drop operation.",
-      "insertText": "aria-grabbed=\"\""
+      "description": "Deprecated ARIA 1.0 attribute indicating an element's grabbed state in drag-and-drop operations.",
+      "insertText": "aria-grabbed=\"\"",
+      "deprecated": true
     },
     {
       "name": "aria-level",
@@ -2603,314 +2409,585 @@
       "name": "aria-keyshortcuts",
       "description": "Indicates keyboard shortcuts that an author has implemented to activate or give focus to an element.",
       "insertText": "aria-keyshortcuts=\"\""
+    },
+    {
+      "name": "writingsuggestions",
+      "description": "Controls whether the browser provides inline writing and completion suggestions.",
+      "insertText": "writingsuggestions=\"\""
+    },
+    {
+      "name": "headingoffset",
+      "description": "Offsets the computed outline heading level of descendant heading elements.",
+      "insertText": "headingoffset=\"\""
+    },
+    {
+      "name": "headingreset",
+      "description": "Boolean attribute resetting any inherited headingoffset back to zero for descendants.",
+      "insertText": "headingreset"
+    },
+    {
+      "name": "aria-braillelabel",
+      "description": "Provides a concise Braille-optimized label for assistive technologies.",
+      "insertText": "aria-braillelabel=\"\""
+    },
+    {
+      "name": "aria-brailleroledescription",
+      "description": "Provides a human-readable Braille role description for the element.",
+      "insertText": "aria-brailleroledescription=\"\""
+    },
+    {
+      "name": "aria-colindextext",
+      "description": "Defines a human-readable alternative text for a column index in a table or grid.",
+      "insertText": "aria-colindextext=\"\""
+    },
+    {
+      "name": "aria-description",
+      "description": "Provides an accessible description string for an element when no visible text suffices.",
+      "insertText": "aria-description=\"\""
+    },
+    {
+      "name": "aria-rowindextext",
+      "description": "Defines a human-readable alternative text for a row index in a table or grid.",
+      "insertText": "aria-rowindextext=\"\""
     }
   ],
   "eventAttributes": [
     {
-      "name": "onclick",
-      "description": "Mouse click",
-      "insertText": "onclick=\"\""
-    },
-    {
-      "name": "ondblclick",
-      "description": "Double click",
-      "insertText": "ondblclick=\"\""
-    },
-    {
-      "name": "onmousedown",
-      "description": "Mouse button pressed",
-      "insertText": "onmousedown=\"\""
-    },
-    {
-      "name": "onmouseup",
-      "description": "Mouse button released",
-      "insertText": "onmouseup=\"\""
-    },
-    {
-      "name": "onmouseover",
-      "description": "Mouse enters element",
-      "insertText": "onmouseover=\"\""
-    },
-    {
-      "name": "onmouseout",
-      "description": "Mouse leaves element",
-      "insertText": "onmouseout=\"\""
-    },
-    {
-      "name": "onmousemove",
-      "description": "Mouse moves over element",
-      "insertText": "onmousemove=\"\""
-    },
-    {
-      "name": "onmouseenter",
-      "description": "Mouse enters (no bubble)",
-      "insertText": "onmouseenter=\"\""
-    },
-    {
-      "name": "onmouseleave",
-      "description": "Mouse leaves (no bubble)",
-      "insertText": "onmouseleave=\"\""
-    },
-    {
-      "name": "onkeydown",
-      "description": "Key pressed",
-      "insertText": "onkeydown=\"\""
-    },
-    {
-      "name": "onkeyup",
-      "description": "Key released",
-      "insertText": "onkeyup=\"\""
-    },
-    {
-      "name": "onkeypress",
-      "description": "Key press (deprecated)",
-      "insertText": "onkeypress=\"\""
-    },
-    {
-      "name": "onfocus",
-      "description": "Element gains focus",
-      "insertText": "onfocus=\"\""
-    },
-    {
-      "name": "onblur",
-      "description": "Element loses focus",
-      "insertText": "onblur=\"\""
-    },
-    {
-      "name": "onfocusin",
-      "description": "Focus (bubbles)",
-      "insertText": "onfocusin=\"\""
-    },
-    {
-      "name": "onfocusout",
-      "description": "Blur (bubbles)",
-      "insertText": "onfocusout=\"\""
-    },
-    {
-      "name": "onchange",
-      "description": "Value changed",
-      "insertText": "onchange=\"\""
-    },
-    {
-      "name": "oninput",
-      "description": "Input value changes",
-      "insertText": "oninput=\"\""
-    },
-    {
-      "name": "onsubmit",
-      "description": "Form submitted",
-      "insertText": "onsubmit=\"\""
-    },
-    {
-      "name": "onreset",
-      "description": "Form reset",
-      "insertText": "onreset=\"\""
-    },
-    {
-      "name": "oninvalid",
-      "description": "Input validation fails",
-      "insertText": "oninvalid=\"\""
-    },
-    {
-      "name": "onselect",
-      "description": "Text selected",
-      "insertText": "onselect=\"\""
-    },
-    {
-      "name": "onload",
-      "description": "Resource loaded",
-      "insertText": "onload=\"\""
-    },
-    {
-      "name": "onerror",
-      "description": "Error occurred",
-      "insertText": "onerror=\"\""
-    },
-    {
-      "name": "onresize",
-      "description": "Element resized",
-      "insertText": "onresize=\"\""
-    },
-    {
-      "name": "onscroll",
-      "description": "Element scrolled",
-      "insertText": "onscroll=\"\""
-    },
-    {
-      "name": "onwheel",
-      "description": "Wheel rotated",
-      "insertText": "onwheel=\"\""
-    },
-    {
-      "name": "oncontextmenu",
-      "description": "Context menu opened",
-      "insertText": "oncontextmenu=\"\""
-    },
-    {
-      "name": "ondrag",
-      "description": "Dragging",
-      "insertText": "ondrag=\"\""
-    },
-    {
-      "name": "ondragstart",
-      "description": "Drag started",
-      "insertText": "ondragstart=\"\""
-    },
-    {
-      "name": "ondragend",
-      "description": "Drag ended",
-      "insertText": "ondragend=\"\""
-    },
-    {
-      "name": "ondragover",
-      "description": "Dragged over target",
-      "insertText": "ondragover=\"\""
-    },
-    {
-      "name": "ondragenter",
-      "description": "Enters drop target",
-      "insertText": "ondragenter=\"\""
-    },
-    {
-      "name": "ondragleave",
-      "description": "Leaves drop target",
-      "insertText": "ondragleave=\"\""
-    },
-    {
-      "name": "ondrop",
-      "description": "Dropped on target",
-      "insertText": "ondrop=\"\""
-    },
-    {
-      "name": "ontouchstart",
-      "description": "Touch started",
-      "insertText": "ontouchstart=\"\""
-    },
-    {
-      "name": "ontouchmove",
-      "description": "Touch moved",
-      "insertText": "ontouchmove=\"\""
-    },
-    {
-      "name": "ontouchend",
-      "description": "Touch ended",
-      "insertText": "ontouchend=\"\""
-    },
-    {
-      "name": "ontouchcancel",
-      "description": "Touch cancelled",
-      "insertText": "ontouchcancel=\"\""
-    },
-    {
-      "name": "onpointerdown",
-      "description": "Pointer pressed",
-      "insertText": "onpointerdown=\"\""
-    },
-    {
-      "name": "onpointerup",
-      "description": "Pointer released",
-      "insertText": "onpointerup=\"\""
-    },
-    {
-      "name": "onpointermove",
-      "description": "Pointer moved",
-      "insertText": "onpointermove=\"\""
-    },
-    {
-      "name": "onpointerenter",
-      "description": "Pointer enters",
-      "insertText": "onpointerenter=\"\""
-    },
-    {
-      "name": "onpointerleave",
-      "description": "Pointer leaves",
-      "insertText": "onpointerleave=\"\""
-    },
-    {
-      "name": "onpointerover",
-      "description": "Pointer over",
-      "insertText": "onpointerover=\"\""
-    },
-    {
-      "name": "onpointerout",
-      "description": "Pointer out",
-      "insertText": "onpointerout=\"\""
-    },
-    {
-      "name": "onpointercancel",
-      "description": "Pointer cancelled",
-      "insertText": "onpointercancel=\"\""
-    },
-    {
-      "name": "onanimationstart",
-      "description": "CSS animation starts",
-      "insertText": "onanimationstart=\"\""
+      "name": "onabort",
+      "description": "Fires when loading a media or resource has been aborted.",
+      "insertText": "onabort=\"\""
     },
     {
       "name": "onanimationend",
-      "description": "CSS animation ends",
+      "description": "Fires when a CSS animation finishes running.",
       "insertText": "onanimationend=\"\""
     },
     {
       "name": "onanimationiteration",
-      "description": "CSS animation repeats",
+      "description": "Fires when a repeating CSS animation completes an iteration.",
       "insertText": "onanimationiteration=\"\""
     },
     {
-      "name": "ontransitionend",
-      "description": "CSS transition ends",
-      "insertText": "ontransitionend=\"\""
+      "name": "onanimationstart",
+      "description": "Fires when a CSS animation begins running.",
+      "insertText": "onanimationstart=\"\""
     },
     {
-      "name": "oncopy",
-      "description": "Content copied",
-      "insertText": "oncopy=\"\""
+      "name": "onauxclick",
+      "description": "Fires when a non-primary pointing device button (such as middle-click) is clicked.",
+      "insertText": "onauxclick=\"\""
     },
     {
-      "name": "oncut",
-      "description": "Content cut",
-      "insertText": "oncut=\"\""
+      "name": "onbeforeinput",
+      "description": "Fires before the value of an editable element or control is modified.",
+      "insertText": "onbeforeinput=\"\""
     },
     {
-      "name": "onpaste",
-      "description": "Content pasted",
-      "insertText": "onpaste=\"\""
+      "name": "onbeforematch",
+      "description": "Fires on a hidden=\"until-found\" element right before the browser reveals it for find-in-page.",
+      "insertText": "onbeforematch=\"\""
     },
     {
-      "name": "onplay",
-      "description": "Media playback starts",
-      "insertText": "onplay=\"\""
+      "name": "onbeforetoggle",
+      "description": "Fires just before a popover or details element switches between open and closed states.",
+      "insertText": "onbeforetoggle=\"\""
     },
     {
-      "name": "onpause",
-      "description": "Media playback paused",
-      "insertText": "onpause=\"\""
+      "name": "onblur",
+      "description": "Fires when the element loses focus (does not bubble).",
+      "insertText": "onblur=\"\""
     },
     {
-      "name": "onended",
-      "description": "Media playback ended",
-      "insertText": "onended=\"\""
-    },
-    {
-      "name": "ontimeupdate",
-      "description": "Media time changed",
-      "insertText": "ontimeupdate=\"\""
-    },
-    {
-      "name": "onvolumechange",
-      "description": "Media volume changed",
-      "insertText": "onvolumechange=\"\""
+      "name": "oncancel",
+      "description": "Fires when a dialog element is canceled (for example via the Escape key).",
+      "insertText": "oncancel=\"\""
     },
     {
       "name": "oncanplay",
-      "description": "Media can start",
+      "description": "Fires when the browser can start playing the media resource.",
       "insertText": "oncanplay=\"\""
     },
     {
+      "name": "oncanplaythrough",
+      "description": "Fires when the browser estimates media can play through without buffering.",
+      "insertText": "oncanplaythrough=\"\""
+    },
+    {
+      "name": "onchange",
+      "description": "Fires when a form control's value is committed by the user.",
+      "insertText": "onchange=\"\""
+    },
+    {
+      "name": "onclick",
+      "description": "Fires when the element is clicked or activated via keyboard.",
+      "insertText": "onclick=\"\""
+    },
+    {
+      "name": "onclose",
+      "description": "Fires when a dialog element is closed.",
+      "insertText": "onclose=\"\""
+    },
+    {
+      "name": "oncommand",
+      "description": "Fires on a target element when invoked by a button using commandfor and command.",
+      "insertText": "oncommand=\"\""
+    },
+    {
+      "name": "oncompositionend",
+      "description": "Fires when an IME text composition session completes or is canceled.",
+      "insertText": "oncompositionend=\"\""
+    },
+    {
+      "name": "oncompositionstart",
+      "description": "Fires when an IME text composition session begins.",
+      "insertText": "oncompositionstart=\"\""
+    },
+    {
+      "name": "oncompositionupdate",
+      "description": "Fires when a new character is added to an active IME composition session.",
+      "insertText": "oncompositionupdate=\"\""
+    },
+    {
+      "name": "oncontentvisibilityautostatechange",
+      "description": "Fires when an element using content-visibility: auto starts or stops being skipped.",
+      "insertText": "oncontentvisibilityautostatechange=\"\""
+    },
+    {
+      "name": "oncontextmenu",
+      "description": "Fires when the user requests a context menu, typically via right-click or long-press.",
+      "insertText": "oncontextmenu=\"\""
+    },
+    {
+      "name": "oncopy",
+      "description": "Fires when the user initiates a copy action to the clipboard.",
+      "insertText": "oncopy=\"\""
+    },
+    {
+      "name": "oncuechange",
+      "description": "Fires when a text track changes the currently active cue.",
+      "insertText": "oncuechange=\"\""
+    },
+    {
+      "name": "oncut",
+      "description": "Fires when the user initiates a cut action to the clipboard.",
+      "insertText": "oncut=\"\""
+    },
+    {
+      "name": "ondblclick",
+      "description": "Fires when a pointing device button is clicked twice on the element.",
+      "insertText": "ondblclick=\"\""
+    },
+    {
+      "name": "ondrag",
+      "description": "Fires continuously while an element or text selection is being dragged.",
+      "insertText": "ondrag=\"\""
+    },
+    {
+      "name": "ondragend",
+      "description": "Fires when a drag operation finishes, whether dropped or canceled.",
+      "insertText": "ondragend=\"\""
+    },
+    {
+      "name": "ondragenter",
+      "description": "Fires when a dragged item enters a valid drop target.",
+      "insertText": "ondragenter=\"\""
+    },
+    {
+      "name": "ondragleave",
+      "description": "Fires when a dragged item leaves a valid drop target.",
+      "insertText": "ondragleave=\"\""
+    },
+    {
+      "name": "ondragover",
+      "description": "Fires continuously while a dragged item hovers over a valid drop target.",
+      "insertText": "ondragover=\"\""
+    },
+    {
+      "name": "ondragstart",
+      "description": "Fires when the user starts dragging an element or text selection.",
+      "insertText": "ondragstart=\"\""
+    },
+    {
+      "name": "ondrop",
+      "description": "Fires when a dragged item is dropped on a valid drop target.",
+      "insertText": "ondrop=\"\""
+    },
+    {
+      "name": "ondurationchange",
+      "description": "Fires when the duration attribute of a media element changes.",
+      "insertText": "ondurationchange=\"\""
+    },
+    {
+      "name": "onemptied",
+      "description": "Fires when a media element becomes empty or resets.",
+      "insertText": "onemptied=\"\""
+    },
+    {
+      "name": "onended",
+      "description": "Fires when media playback reaches the end of the resource.",
+      "insertText": "onended=\"\""
+    },
+    {
+      "name": "onerror",
+      "description": "Fires when loading an external resource fails or a runtime script error occurs.",
+      "insertText": "onerror=\"\""
+    },
+    {
+      "name": "onfocus",
+      "description": "Fires when the element receives focus (does not bubble).",
+      "insertText": "onfocus=\"\""
+    },
+    {
+      "name": "onfocusin",
+      "description": "Fires when the element is about to receive focus (bubbles).",
+      "insertText": "onfocusin=\"\""
+    },
+    {
+      "name": "onfocusout",
+      "description": "Fires when the element is about to lose focus (bubbles).",
+      "insertText": "onfocusout=\"\""
+    },
+    {
+      "name": "onformdata",
+      "description": "Fires after constructing the entry list for a form submission.",
+      "insertText": "onformdata=\"\""
+    },
+    {
+      "name": "ongotpointercapture",
+      "description": "Fires when the element successfully captures a pointer.",
+      "insertText": "ongotpointercapture=\"\""
+    },
+    {
+      "name": "oninput",
+      "description": "Fires synchronously whenever the value of an input, select, or textarea changes.",
+      "insertText": "oninput=\"\""
+    },
+    {
+      "name": "oninvalid",
+      "description": "Fires when a form control fails constraint validation.",
+      "insertText": "oninvalid=\"\""
+    },
+    {
+      "name": "onkeydown",
+      "description": "Fires when a key is pressed down while the element has focus.",
+      "insertText": "onkeydown=\"\""
+    },
+    {
+      "name": "onkeypress",
+      "description": "Deprecated event that fires when a character-producing key is pressed; prefer onkeydown.",
+      "insertText": "onkeypress=\"\""
+    },
+    {
+      "name": "onkeyup",
+      "description": "Fires when a key is released while the element has focus.",
+      "insertText": "onkeyup=\"\""
+    },
+    {
+      "name": "onload",
+      "description": "Fires when the element or document and its dependent resources finish loading.",
+      "insertText": "onload=\"\""
+    },
+    {
+      "name": "onloadeddata",
+      "description": "Fires when the first frame of media data has finished loading.",
+      "insertText": "onloadeddata=\"\""
+    },
+    {
+      "name": "onloadedmetadata",
+      "description": "Fires when media metadata such as duration and dimensions has loaded.",
+      "insertText": "onloadedmetadata=\"\""
+    },
+    {
+      "name": "onloadstart",
+      "description": "Fires when the browser starts loading a media or resource.",
+      "insertText": "onloadstart=\"\""
+    },
+    {
+      "name": "onlostpointercapture",
+      "description": "Fires when pointer capture is released from the element.",
+      "insertText": "onlostpointercapture=\"\""
+    },
+    {
+      "name": "onmousedown",
+      "description": "Fires when a pointing device button is pressed down over the element.",
+      "insertText": "onmousedown=\"\""
+    },
+    {
+      "name": "onmouseenter",
+      "description": "Fires when a pointing device enters the element (does not bubble).",
+      "insertText": "onmouseenter=\"\""
+    },
+    {
+      "name": "onmouseleave",
+      "description": "Fires when a pointing device leaves the element (does not bubble).",
+      "insertText": "onmouseleave=\"\""
+    },
+    {
+      "name": "onmousemove",
+      "description": "Fires when a pointing device moves while over the element.",
+      "insertText": "onmousemove=\"\""
+    },
+    {
+      "name": "onmouseout",
+      "description": "Fires when a pointing device leaves the element or one of its children.",
+      "insertText": "onmouseout=\"\""
+    },
+    {
+      "name": "onmouseover",
+      "description": "Fires when a pointing device moves onto the element or one of its children.",
+      "insertText": "onmouseover=\"\""
+    },
+    {
+      "name": "onmouseup",
+      "description": "Fires when a pointing device button is released over the element.",
+      "insertText": "onmouseup=\"\""
+    },
+    {
+      "name": "onmousewheel",
+      "description": "Non-standard legacy wheel event; prefer standard onwheel instead.",
+      "insertText": "onmousewheel=\"\""
+    },
+    {
+      "name": "onpaste",
+      "description": "Fires when the user pastes content from the clipboard.",
+      "insertText": "onpaste=\"\""
+    },
+    {
+      "name": "onpause",
+      "description": "Fires when media playback is paused.",
+      "insertText": "onpause=\"\""
+    },
+    {
+      "name": "onplay",
+      "description": "Fires when media playback has been started.",
+      "insertText": "onplay=\"\""
+    },
+    {
+      "name": "onplaying",
+      "description": "Fires when playback resumes after being paused or buffered.",
+      "insertText": "onplaying=\"\""
+    },
+    {
+      "name": "onpointercancel",
+      "description": "Fires when the browser cancels a pointer interaction.",
+      "insertText": "onpointercancel=\"\""
+    },
+    {
+      "name": "onpointerdown",
+      "description": "Fires when a pointer (mouse, pen, or touch) becomes active on the element.",
+      "insertText": "onpointerdown=\"\""
+    },
+    {
+      "name": "onpointerenter",
+      "description": "Fires when a pointer enters the hit-test boundaries of the element.",
+      "insertText": "onpointerenter=\"\""
+    },
+    {
+      "name": "onpointerleave",
+      "description": "Fires when a pointer leaves the hit-test boundaries of the element.",
+      "insertText": "onpointerleave=\"\""
+    },
+    {
+      "name": "onpointerlockchange",
+      "description": "Fires when the document's pointer lock state changes.",
+      "insertText": "onpointerlockchange=\"\""
+    },
+    {
+      "name": "onpointerlockerror",
+      "description": "Fires when a request to lock the pointer fails.",
+      "insertText": "onpointerlockerror=\"\""
+    },
+    {
+      "name": "onpointermove",
+      "description": "Fires when a pointer changes coordinates over the element.",
+      "insertText": "onpointermove=\"\""
+    },
+    {
+      "name": "onpointerout",
+      "description": "Fires when a pointer moves out of an element's hit-test boundaries.",
+      "insertText": "onpointerout=\"\""
+    },
+    {
+      "name": "onpointerover",
+      "description": "Fires when a pointer moves into an element's hit-test boundaries.",
+      "insertText": "onpointerover=\"\""
+    },
+    {
+      "name": "onpointerrawupdate",
+      "description": "Fires with raw, uncoalesced pointer movement updates for low-latency input.",
+      "insertText": "onpointerrawupdate=\"\""
+    },
+    {
+      "name": "onpointerup",
+      "description": "Fires when a pointer is no longer active over the element.",
+      "insertText": "onpointerup=\"\""
+    },
+    {
+      "name": "onprogress",
+      "description": "Fires periodically as the browser downloads a media resource.",
+      "insertText": "onprogress=\"\""
+    },
+    {
+      "name": "onratechange",
+      "description": "Fires when the playback rate of a media element changes.",
+      "insertText": "onratechange=\"\""
+    },
+    {
+      "name": "onreadystatechange",
+      "description": "Legacy event firing when document readyState changes.",
+      "insertText": "onreadystatechange=\"\""
+    },
+    {
+      "name": "onreset",
+      "description": "Fires when a form is reset to its default values.",
+      "insertText": "onreset=\"\""
+    },
+    {
+      "name": "onresize",
+      "description": "Fires when the browser viewport or window is resized.",
+      "insertText": "onresize=\"\""
+    },
+    {
+      "name": "onscroll",
+      "description": "Fires when the document view or element scroll position changes.",
+      "insertText": "onscroll=\"\""
+    },
+    {
+      "name": "onscrollend",
+      "description": "Fires when a scrolling operation on the element or viewport has finished.",
+      "insertText": "onscrollend=\"\""
+    },
+    {
+      "name": "onsecuritypolicyviolation",
+      "description": "Fires when a Content Security Policy directive is violated.",
+      "insertText": "onsecuritypolicyviolation=\"\""
+    },
+    {
+      "name": "onseeked",
+      "description": "Fires when a media seek operation completes.",
+      "insertText": "onseeked=\"\""
+    },
+    {
+      "name": "onseeking",
+      "description": "Fires when a media seek operation starts.",
+      "insertText": "onseeking=\"\""
+    },
+    {
+      "name": "onselect",
+      "description": "Fires when text inside an input or textarea element is selected.",
+      "insertText": "onselect=\"\""
+    },
+    {
+      "name": "onselectionchange",
+      "description": "Fires when the active text selection within a document or control changes.",
+      "insertText": "onselectionchange=\"\""
+    },
+    {
+      "name": "onshow",
+      "description": "Deprecated event firing when a context menu is shown.",
+      "insertText": "onshow=\"\""
+    },
+    {
+      "name": "onslotchange",
+      "description": "Fires when the nodes assigned to a shadow DOM <slot> element change.",
+      "insertText": "onslotchange=\"\""
+    },
+    {
+      "name": "onstalled",
+      "description": "Fires when the browser tries to fetch media data but data is unexpectedly unavailable.",
+      "insertText": "onstalled=\"\""
+    },
+    {
+      "name": "onsubmit",
+      "description": "Fires when a form is submitted.",
+      "insertText": "onsubmit=\"\""
+    },
+    {
+      "name": "onsuspend",
+      "description": "Fires when media data loading is intentionally suspended by the browser.",
+      "insertText": "onsuspend=\"\""
+    },
+    {
+      "name": "ontimeupdate",
+      "description": "Fires periodically as the current playback position of media changes.",
+      "insertText": "ontimeupdate=\"\""
+    },
+    {
       "name": "ontoggle",
-      "description": "Details toggled",
+      "description": "Fires after a details or popover element toggles between open and closed states.",
       "insertText": "ontoggle=\"\""
+    },
+    {
+      "name": "ontouchcancel",
+      "description": "Fires when a touch point is disrupted by the system or browser.",
+      "insertText": "ontouchcancel=\"\""
+    },
+    {
+      "name": "ontouchend",
+      "description": "Fires when one or more touch points are removed from the touch surface.",
+      "insertText": "ontouchend=\"\""
+    },
+    {
+      "name": "ontouchmove",
+      "description": "Fires when one or more touch points move along the touch surface.",
+      "insertText": "ontouchmove=\"\""
+    },
+    {
+      "name": "ontouchstart",
+      "description": "Fires when one or more touch points contact the touch surface.",
+      "insertText": "ontouchstart=\"\""
+    },
+    {
+      "name": "ontransitionend",
+      "description": "Fires when a CSS transition finishes completing.",
+      "insertText": "ontransitionend=\"\""
+    },
+    {
+      "name": "onvolumechange",
+      "description": "Fires when a media element's volume or muted state changes.",
+      "insertText": "onvolumechange=\"\""
+    },
+    {
+      "name": "onwaiting",
+      "description": "Fires when media playback pauses temporarily due to lack of data.",
+      "insertText": "onwaiting=\"\""
+    },
+    {
+      "name": "onwheel",
+      "description": "Fires when a mouse wheel or trackpad scroll gesture occurs over the element.",
+      "insertText": "onwheel=\"\""
     }
+  ],
+  "booleanAttributes": [
+    "allowfullscreen",
+    "async",
+    "autofocus",
+    "autoplay",
+    "checked",
+    "controls",
+    "default",
+    "defer",
+    "disabled",
+    "disablepictureinpicture",
+    "formnovalidate",
+    "headingreset",
+    "inert",
+    "ismap",
+    "itemscope",
+    "loop",
+    "multiple",
+    "muted",
+    "nomodule",
+    "novalidate",
+    "open",
+    "playsinline",
+    "readonly",
+    "required",
+    "reversed",
+    "selected",
+    "shadowrootclonable",
+    "shadowrootdelegatesfocus",
+    "shadowrootserializable"
   ],
   "attributeValues": {
     "type": [
@@ -2975,12 +3052,12 @@
       "search"
     ],
     "loading": [
-      "lazy",
-      "eager"
+      "eager",
+      "lazy"
     ],
     "decoding": [
-      "async",
       "sync",
+      "async",
       "auto"
     ],
     "fetchpriority": [
@@ -3003,21 +3080,71 @@
       "unsafe-url"
     ],
     "autocomplete": [
-      "on",
-      "off",
-      "name",
-      "email",
-      "username",
-      "current-password",
-      "new-password",
-      "one-time-code",
-      "postal-code",
-      "country",
-      "tel",
+      "additional-name",
+      "address-level1",
+      "address-level2",
+      "address-level3",
+      "address-level4",
       "address-line1",
       "address-line2",
+      "address-line3",
+      "bday",
+      "bday-day",
+      "bday-month",
+      "bday-year",
+      "billing",
+      "cc-additional-name",
+      "cc-csc",
+      "cc-exp",
+      "cc-exp-month",
+      "cc-exp-year",
+      "cc-family-name",
+      "cc-given-name",
+      "cc-name",
+      "cc-number",
+      "cc-type",
       "city",
+      "country",
+      "country-name",
+      "current-password",
+      "email",
+      "family-name",
+      "fax",
+      "given-name",
+      "home",
+      "honorific-prefix",
+      "honorific-suffix",
+      "impp",
+      "language",
+      "mobile",
+      "name",
+      "new-password",
+      "nickname",
+      "off",
+      "on",
+      "one-time-code",
+      "organization",
+      "organization-title",
+      "pager",
+      "photo",
+      "postal-code",
+      "sex",
+      "shipping",
       "state",
+      "street-address",
+      "tel",
+      "tel-area-code",
+      "tel-country-code",
+      "tel-extension",
+      "tel-local",
+      "tel-local-prefix",
+      "tel-local-suffix",
+      "tel-national",
+      "transaction-amount",
+      "transaction-currency",
+      "url",
+      "username",
+      "work",
       "zip"
     ],
     "dir": [
@@ -3092,12 +3219,20 @@
       "characters"
     ],
     "sandbox": [
+      "allow-downloads",
       "allow-forms",
       "allow-modals",
+      "allow-orientation-lock",
+      "allow-pointer-lock",
       "allow-popups",
+      "allow-popups-to-escape-sandbox",
+      "allow-presentation",
       "allow-same-origin",
       "allow-scripts",
-      "allow-top-navigation"
+      "allow-storage-access-by-user-activation",
+      "allow-top-navigation",
+      "allow-top-navigation-by-user-activation",
+      "allow-top-navigation-to-custom-protocols"
     ],
     "aria-live": [
       "off",
@@ -3134,7 +3269,8 @@
     ],
     "popover": [
       "auto",
-      "manual"
+      "manual",
+      "hint"
     ],
     "shape": [
       "rect",
@@ -3185,387 +3321,6 @@
       "definition",
       "dialog",
       "directory",
-      "document",
-      "feed",
-      "figure",
-      "form",
-      "grid",
-      "gridcell",
-      "group",
-      "heading",
-      "img",
-      "link",
-      "list",
-      "listbox",
-      "listitem",
-      "log",
-      "main",
-      "marquee",
-      "math",
-      "menu",
-      "menubar",
-      "menuitem",
-      "menuitemcheckbox",
-      "menuitemradio",
-      "navigation",
-      "none",
-      "note",
-      "option",
-      "presentation",
-      "progressbar",
-      "radio",
-      "radiogroup",
-      "region",
-      "row",
-      "rowgroup",
-      "rowheader",
-      "scrollbar",
-      "search",
-      "searchbox",
-      "separator",
-      "slider",
-      "spinbutton",
-      "status",
-      "switch",
-      "tab",
-      "table",
-      "tablist",
-      "tabpanel",
-      "term",
-      "textbox",
-      "timer",
-      "toolbar",
-      "tooltip",
-      "tree",
-      "treegrid",
-      "treeitem"
-    ],
-    "b": [
-      "true",
-      "false"
-    ],
-    "u": [
-      "true",
-      "false",
-      "undefined"
-    ],
-    "o": [
-      "on",
-      "off"
-    ],
-    "y": [
-      "yes",
-      "no"
-    ],
-    "w": [
-      "soft",
-      "hard"
-    ],
-    "d": [
-      "ltr",
-      "rtl",
-      "auto"
-    ],
-    "m": [
-      "get",
-      "post",
-      "dialog"
-    ],
-    "fm": [
-      "get",
-      "post"
-    ],
-    "s": [
-      "row",
-      "col",
-      "rowgroup",
-      "colgroup"
-    ],
-    "t": [
-      "hidden",
-      "text",
-      "search",
-      "tel",
-      "url",
-      "email",
-      "password",
-      "datetime",
-      "date",
-      "month",
-      "week",
-      "time",
-      "datetime-local",
-      "number",
-      "range",
-      "color",
-      "checkbox",
-      "radio",
-      "file",
-      "submit",
-      "image",
-      "reset",
-      "button"
-    ],
-    "im": [
-      "verbatim",
-      "latin",
-      "latin-name",
-      "latin-prose",
-      "full-width-latin",
-      "kana",
-      "kana-name",
-      "katakana",
-      "numeric",
-      "tel",
-      "email",
-      "url"
-    ],
-    "bt": [
-      "button",
-      "submit",
-      "reset"
-    ],
-    "lt": [
-      "1",
-      "a",
-      "A",
-      "i",
-      "I"
-    ],
-    "mt": [
-      "context",
-      "toolbar"
-    ],
-    "mit": [
-      "command",
-      "checkbox",
-      "radio"
-    ],
-    "et": [
-      "application/x-www-form-urlencoded",
-      "multipart/form-data",
-      "text/plain"
-    ],
-    "tk": [
-      "subtitles",
-      "captions",
-      "descriptions",
-      "chapters",
-      "metadata"
-    ],
-    "pl": [
-      "none",
-      "metadata",
-      "auto"
-    ],
-    "sh": [
-      "circle",
-      "default",
-      "poly",
-      "rect"
-    ],
-    "xo": [
-      "anonymous",
-      "use-credentials"
-    ],
-    "sb": [
-      "allow-forms",
-      "allow-modals",
-      "allow-pointer-lock",
-      "allow-popups",
-      "allow-popups-to-escape-sandbox",
-      "allow-same-origin",
-      "allow-scripts",
-      "allow-top-navigation"
-    ],
-    "tristate": [
-      "true",
-      "false",
-      "mixed",
-      "undefined"
-    ],
-    "inputautocomplete": [
-      "additional-name",
-      "address-level1",
-      "address-level2",
-      "address-level3",
-      "address-level4",
-      "address-line1",
-      "address-line2",
-      "address-line3",
-      "bday",
-      "bday-year",
-      "bday-day",
-      "bday-month",
-      "billing",
-      "cc-additional-name",
-      "cc-csc",
-      "cc-exp",
-      "cc-exp-month",
-      "cc-exp-year",
-      "cc-family-name",
-      "cc-given-name",
-      "cc-name",
-      "cc-number",
-      "cc-type",
-      "country",
-      "country-name",
-      "current-password",
-      "email",
-      "family-name",
-      "fax",
-      "given-name",
-      "home",
-      "honorific-prefix",
-      "honorific-suffix",
-      "impp",
-      "language",
-      "mobile",
-      "name",
-      "new-password",
-      "nickname",
-      "off",
-      "on",
-      "organization",
-      "organization-title",
-      "pager",
-      "photo",
-      "postal-code",
-      "sex",
-      "shipping",
-      "street-address",
-      "tel-area-code",
-      "tel",
-      "tel-country-code",
-      "tel-extension",
-      "tel-local",
-      "tel-local-prefix",
-      "tel-local-suffix",
-      "tel-national",
-      "transaction-amount",
-      "transaction-currency",
-      "url",
-      "username",
-      "work"
-    ],
-    "current": [
-      "page",
-      "step",
-      "location",
-      "date",
-      "time",
-      "true",
-      "false"
-    ],
-    "dropeffect": [
-      "copy",
-      "move",
-      "link",
-      "execute",
-      "popup",
-      "none"
-    ],
-    "invalid": [
-      "grammar",
-      "false",
-      "spelling",
-      "true"
-    ],
-    "live": [
-      "off",
-      "polite",
-      "assertive"
-    ],
-    "orientation": [
-      "vertical",
-      "horizontal",
-      "undefined"
-    ],
-    "relevant": [
-      "additions",
-      "removals",
-      "text",
-      "all",
-      "additions text"
-    ],
-    "sort": [
-      "ascending",
-      "descending",
-      "none",
-      "other"
-    ],
-    "roles": [
-      "alert",
-      "alertdialog",
-      "button",
-      "checkbox",
-      "dialog",
-      "gridcell",
-      "link",
-      "log",
-      "marquee",
-      "menuitem",
-      "menuitemcheckbox",
-      "menuitemradio",
-      "option",
-      "progressbar",
-      "radio",
-      "scrollbar",
-      "searchbox",
-      "slider",
-      "spinbutton",
-      "status",
-      "switch",
-      "tab",
-      "tabpanel",
-      "textbox",
-      "timer",
-      "tooltip",
-      "treeitem",
-      "combobox",
-      "grid",
-      "listbox",
-      "menu",
-      "menubar",
-      "radiogroup",
-      "tablist",
-      "tree",
-      "treegrid",
-      "application",
-      "article",
-      "cell",
-      "columnheader",
-      "definition",
-      "directory",
-      "document",
-      "feed",
-      "figure",
-      "group",
-      "heading",
-      "img",
-      "list",
-      "listitem",
-      "math",
-      "none",
-      "note",
-      "presentation",
-      "region",
-      "row",
-      "rowgroup",
-      "rowheader",
-      "separator",
-      "table",
-      "term",
-      "text",
-      "toolbar",
-      "banner",
-      "complementary",
-      "contentinfo",
-      "form",
-      "main",
-      "navigation",
-      "region",
-      "search",
       "doc-abstract",
       "doc-acknowledgments",
       "doc-afterword",
@@ -3604,30 +3359,350 @@
       "doc-qna",
       "doc-subtitle",
       "doc-tip",
-      "doc-toc"
+      "doc-toc",
+      "document",
+      "feed",
+      "figure",
+      "form",
+      "grid",
+      "gridcell",
+      "group",
+      "heading",
+      "img",
+      "link",
+      "list",
+      "listbox",
+      "listitem",
+      "log",
+      "main",
+      "marquee",
+      "math",
+      "menu",
+      "menubar",
+      "menuitem",
+      "menuitemcheckbox",
+      "menuitemradio",
+      "navigation",
+      "none",
+      "note",
+      "option",
+      "presentation",
+      "progressbar",
+      "radio",
+      "radiogroup",
+      "region",
+      "row",
+      "rowgroup",
+      "rowheader",
+      "scrollbar",
+      "search",
+      "searchbox",
+      "separator",
+      "slider",
+      "spinbutton",
+      "status",
+      "switch",
+      "tab",
+      "table",
+      "tablist",
+      "tabpanel",
+      "term",
+      "text",
+      "textbox",
+      "timer",
+      "toolbar",
+      "tooltip",
+      "tree",
+      "treegrid",
+      "treeitem"
     ],
-    "metanames": [
-      "application-name",
-      "author",
+    "tristate": [
+      "true",
+      "false",
+      "mixed",
+      "undefined"
+    ],
+    "dropeffect": [
+      "copy",
+      "move",
+      "link",
+      "execute",
+      "popup",
+      "none"
+    ],
+    "orientation": [
+      "vertical",
+      "horizontal",
+      "undefined"
+    ],
+    "relevant": [
+      "additions",
+      "removals",
+      "text",
+      "all",
+      "additions text"
+    ],
+    "sort": [
+      "ascending",
+      "descending",
+      "none",
+      "other"
+    ],
+    "hidden": [
+      "until-found",
+      "hidden"
+    ],
+    "popovertargetaction": [
+      "toggle",
+      "show",
+      "hide"
+    ],
+    "command": [
+      "show-modal",
+      "close",
+      "request-close",
+      "show-popover",
+      "hide-popover",
+      "toggle-popover"
+    ],
+    "closedby": [
+      "any",
+      "closerequest",
+      "none"
+    ],
+    "blocking": [
+      "render"
+    ],
+    "input.type": [
+      "text",
+      "password",
+      "email",
+      "number",
+      "tel",
+      "url",
+      "search",
+      "date",
+      "datetime-local",
+      "month",
+      "week",
+      "time",
+      "color",
+      "checkbox",
+      "radio",
+      "range",
+      "file",
+      "hidden",
+      "submit",
+      "reset",
+      "button",
+      "image"
+    ],
+    "button.type": [
+      "button",
+      "submit",
+      "reset"
+    ],
+    "script.type": [
+      "module",
+      "importmap",
+      "speculationrules",
+      "text/javascript",
+      "application/json"
+    ],
+    "style.type": [
+      "text/css"
+    ],
+    "link.type": [
+      "text/css",
+      "image/x-icon",
+      "image/png",
+      "image/svg+xml",
+      "application/rss+xml",
+      "application/atom+xml",
+      "application/manifest+json",
+      "font/woff2"
+    ],
+    "form.method": [
+      "get",
+      "post",
+      "dialog"
+    ],
+    "ol.type": [
+      "1",
+      "a",
+      "A",
+      "i",
+      "I"
+    ],
+    "track.kind": [
+      "subtitles",
+      "captions",
+      "descriptions",
+      "chapters",
+      "metadata"
+    ],
+    "meta.name": [
+      "viewport",
       "description",
-      "format-detection",
-      "generator",
       "keywords",
-      "publisher",
-      "referrer",
+      "author",
       "robots",
       "theme-color",
-      "viewport"
+      "color-scheme",
+      "referrer",
+      "generator",
+      "application-name",
+      "format-detection"
     ],
-    "haspopup": [
-      "false",
-      "true",
-      "menu",
-      "listbox",
-      "tree",
-      "grid",
-      "dialog"
+    "meta.http-equiv": [
+      "content-type",
+      "default-style",
+      "refresh",
+      "content-security-policy",
+      "x-ua-compatible"
+    ],
+    "a.rel": [
+      "noopener",
+      "noreferrer",
+      "nofollow",
+      "ugc",
+      "sponsored",
+      "alternate",
+      "author",
+      "bookmark",
+      "external",
+      "help",
+      "license",
+      "next",
+      "prev",
+      "tag"
+    ],
+    "link.rel": [
+      "stylesheet",
+      "icon",
+      "preload",
+      "prefetch",
+      "preconnect",
+      "dns-prefetch",
+      "modulepreload",
+      "manifest",
+      "canonical",
+      "alternate",
+      "author",
+      "license",
+      "next",
+      "prev",
+      "help",
+      "search"
     ]
+  },
+  "valueDocs": {
+    "input.type.text": "Single-line plain text input. This is the default if the type attribute is omitted.",
+    "input.type.password": "Single-line text field whose value is obscured (e.g. replaced by asterisks or dots) to prevent shoulder surfing.",
+    "input.type.checkbox": "A check box allowing single values to be selected/deselected.",
+    "input.type.radio": "A radio button, allowing a single value to be selected out of a group of buttons with the same name.",
+    "input.type.submit": "A button that submits the form when pressed.",
+    "input.type.button": "A push button with no default behavior displaying the value of the value attribute.",
+    "input.type.number": "A control for entering a number. Displays a spinner interface and numeric keypad on supporting devices.",
+    "input.type.email": "A field for editing an email address. Validates email format automatically during form submission.",
+    "input.type.url": "A field for entering a URL. Looks like a text input, but validates absolute URLs and displays URL-optimized soft keyboards.",
+    "input.type.file": "A control that lets the user select and upload one or more files from their storage.",
+    "input.type.hidden": "A control that is not displayed to the user, but whose value is submitted to the server.",
+    "target._blank": "Opens the linked document in a new tab or window.",
+    "target._self": "Opens the linked document in the same frame/browsing context as it was clicked (this is default).",
+    "target._parent": "Opens the linked document in the parent browsing context. If no parent, behaves like '_self'.",
+    "target._top": "Opens the linked document in the topmost browsing context (full body of the window).",
+    "method.get": "Appends form data to the URL as query parameters: URL?name=value&name2=value2. Ideal for idempotent queries.",
+    "method.post": "Sends form data in the HTTP request body. Ideal for creating or modifying data on the server.",
+    "rel.stylesheet": "Imports an external stylesheet for use in styling the current document.",
+    "rel.icon": "Specifies the icon (favicon) to represent the document in browser tabs and bookmarks.",
+    "rel.preload": "Tells the browser to download and cache a resource as soon as possible before it is discovered in DOM parser.",
+    "rel.noopener": "Prevents the newly opened window from accessing the window.opener property of the original window.",
+    "rel.noreferrer": "Prevents the browser from sending the Referer HTTP header to the destination URL.",
+    "script.type.module": "Treats the script as an ES module with deferred execution and strict mode.",
+    "script.type.importmap": "Defines a JSON import map resolving bare module specifiers to URLs.",
+    "script.type.speculationrules": "Defines JSON speculation rules for browser prerendering or prefetching.",
+    "script.type.text/javascript": "Classic JavaScript script executed synchronously unless async or defer is set.",
+    "script.type.application/json": "Embeds inert JSON data not executed by the browser.",
+    "button.type.submit": "Submits the associated form when activated (default inside forms).",
+    "button.type.button": "Generic push button with no default form action.",
+    "button.type.reset": "Resets all controls in the associated form to their initial values.",
+    "form.method.dialog": "Closes the enclosing <dialog> element and stores the submitter value as returnValue.",
+    "loading.eager": "Loads the image or iframe immediately regardless of viewport position.",
+    "loading.lazy": "Defers loading until the image or iframe approaches the viewport.",
+    "decoding.sync": "Decodes the image synchronously for atomic presentation with other content.",
+    "decoding.async": "Decodes the image asynchronously to avoid blocking main-thread rendering.",
+    "decoding.auto": "Lets the browser decide whether to decode the image synchronously or asynchronously.",
+    "fetchpriority.high": "Signals high relative fetch priority for critical resources like LCP images.",
+    "fetchpriority.low": "Signals low relative fetch priority for deferred or non-critical resources.",
+    "fetchpriority.auto": "Uses the browser's default fetch prioritization heuristics.",
+    "crossorigin.anonymous": "Fetches the resource with CORS enabled and without sending user credentials.",
+    "crossorigin.use-credentials": "Fetches the resource with CORS enabled and includes cookies or credentials.",
+    "popover.auto": "Creates a light-dismiss popover that closes on Escape or outside click and closes other auto popovers.",
+    "popover.manual": "Creates a persistent popover that must be closed explicitly via script or popovertarget.",
+    "popover.hint": "Creates a lightweight hint popover that does not dismiss unrelated auto popovers.",
+    "popovertargetaction.toggle": "Toggles the target popover between open and closed states (default).",
+    "popovertargetaction.show": "Opens the target popover if it is currently closed.",
+    "popovertargetaction.hide": "Closes the target popover if it is currently open.",
+    "hidden.until-found": "Hides content visually while keeping it searchable by browser find-in-page and fragment links.",
+    "command.show-modal": "Opens the target <dialog> as a modal dialog.",
+    "command.close": "Closes the target <dialog> immediately.",
+    "command.request-close": "Requests closing the target <dialog>, firing a cancelable cancel event first.",
+    "command.show-popover": "Opens the target popover element.",
+    "command.hide-popover": "Closes the target popover element.",
+    "command.toggle-popover": "Toggles the target popover element between open and closed.",
+    "closedby.any": "Allows closing the dialog via light dismiss (outside click), close request (Escape), or script.",
+    "closedby.closerequest": "Allows closing the dialog via close requests such as Escape or back gesture.",
+    "closedby.none": "Allows closing the dialog only through explicit developer actions.",
+    "blocking.render": "Blocks rendering of the page until the critical stylesheet or script finishes loading.",
+    "preload.none": "Hints that the browser should not preload any media data before playback starts.",
+    "preload.metadata": "Hints that only media metadata (duration, dimensions) should be preloaded.",
+    "preload.auto": "Hints that the browser may preload the entire media file.",
+    "dir.ltr": "Sets explicit left-to-right text directionality.",
+    "dir.rtl": "Sets explicit right-to-left text directionality.",
+    "dir.auto": "Lets the browser infer text directionality from the first strongly directional character.",
+    "contenteditable.true": "Allows the user to edit the element's content including rich formatting.",
+    "contenteditable.false": "Prevents user editing of the element's content.",
+    "contenteditable.plaintext-only": "Allows editing plain text only, stripping pasted rich formatting.",
+    "inputmode.none": "Suppresses the default virtual keyboard for custom input UIs.",
+    "inputmode.text": "Displays the standard text virtual keyboard for the user's locale.",
+    "inputmode.decimal": "Displays a fractional numeric keyboard with digits and decimal separator.",
+    "inputmode.numeric": "Displays a numeric keypad with digits only.",
+    "inputmode.tel": "Displays a telephone keypad with digits, *, and #.",
+    "inputmode.search": "Displays a keyboard optimized for search input.",
+    "inputmode.email": "Displays a keyboard optimized for entering email addresses.",
+    "inputmode.url": "Displays a keyboard optimized for entering URLs.",
+    "enterkeyhint.enter": "Displays a standard Enter / newline label on the virtual keyboard.",
+    "enterkeyhint.done": "Displays a Done action label indicating input completion.",
+    "enterkeyhint.go": "Displays a Go action label for navigating to a target.",
+    "enterkeyhint.next": "Displays a Next action label advancing focus to the next field.",
+    "enterkeyhint.previous": "Displays a Previous action label moving focus to the prior field.",
+    "enterkeyhint.search": "Displays a Search action label triggering a query.",
+    "enterkeyhint.send": "Displays a Send action label submitting a message.",
+    "enctype.application/x-www-form-urlencoded": "Encodes form data as key=value pairs in URL-encoded format (default).",
+    "enctype.multipart/form-data": "Encodes form data as MIME parts; required for file uploads.",
+    "enctype.text/plain": "Encodes form data as unescaped plain text for debugging only.",
+    "rel.preconnect": "Establishes an early network connection to an origin before resources are requested.",
+    "rel.dns-prefetch": "Performs early DNS resolution for an external origin.",
+    "rel.modulepreload": "Preloads an ES module script and optionally its dependency graph.",
+    "rel.canonical": "Identifies the preferred canonical URL for search engines.",
+    "rel.nofollow": "Instructs search engines not to endorse or pass ranking weight to the linked page.",
+    "rel.manifest": "Links to a Web App Manifest JSON file describing app metadata.",
+    "referrerpolicy.no-referrer": "Omits the Referer header completely on requests.",
+    "referrerpolicy.no-referrer-when-downgrade": "Sends full URL except when navigating from HTTPS to HTTP.",
+    "referrerpolicy.origin": "Sends only the origin (scheme, host, port) in the Referer header.",
+    "referrerpolicy.origin-when-cross-origin": "Sends full URL for same-origin and origin-only for cross-origin requests.",
+    "referrerpolicy.same-origin": "Sends Referer only for same-origin requests.",
+    "referrerpolicy.strict-origin": "Sends origin-only when protocol security level stays the same.",
+    "referrerpolicy.strict-origin-when-cross-origin": "Default policy: full URL same-origin, origin-only cross-origin on HTTPS.",
+    "referrerpolicy.unsafe-url": "Always sends the full URL regardless of origin or protocol downgrade.",
+    "sandbox.allow-forms": "Allows the sandboxed iframe to submit forms.",
+    "sandbox.allow-modals": "Allows the sandboxed iframe to open modal windows such as alert() or confirm().",
+    "sandbox.allow-popups": "Allows the sandboxed iframe to open new windows or tabs.",
+    "sandbox.allow-same-origin": "Preserves the iframe content's normal origin instead of a unique opaque origin.",
+    "sandbox.allow-scripts": "Allows scripts to execute inside the sandboxed iframe.",
+    "sandbox.allow-top-navigation": "Allows the sandboxed iframe to navigate the top-level browsing context.",
+    "sandbox.allow-downloads": "Allows downloads initiated by user gesture inside the sandboxed iframe."
   },
   "entities": [
     {
@@ -3769,6 +3844,274 @@
     {
       "name": "&star;",
       "description": "☆ star"
+    },
+    {
+      "name": "&ensp;",
+      "description": "  en space"
+    },
+    {
+      "name": "&emsp;",
+      "description": "  em space"
+    },
+    {
+      "name": "&thinsp;",
+      "description": "  thin space"
+    },
+    {
+      "name": "&shy;",
+      "description": "soft hyphen (U+00AD)"
+    },
+    {
+      "name": "&zwj;",
+      "description": "zero-width joiner (U+200D)"
+    },
+    {
+      "name": "&zwnj;",
+      "description": "zero-width non-joiner (U+200C)"
+    },
+    {
+      "name": "&frac12;",
+      "description": "½ one half"
+    },
+    {
+      "name": "&frac14;",
+      "description": "¼ one quarter"
+    },
+    {
+      "name": "&frac34;",
+      "description": "¾ three quarters"
+    },
+    {
+      "name": "&minus;",
+      "description": "− minus sign"
+    },
+    {
+      "name": "&ne;",
+      "description": "≠ not equal to"
+    },
+    {
+      "name": "&le;",
+      "description": "≤ less than or equal to"
+    },
+    {
+      "name": "&ge;",
+      "description": "≥ greater than or equal to"
+    },
+    {
+      "name": "&asymp;",
+      "description": "≈ approximately equal to"
+    },
+    {
+      "name": "&equiv;",
+      "description": "≡ identical to"
+    },
+    {
+      "name": "&sum;",
+      "description": "∑ n-ary summation"
+    },
+    {
+      "name": "&prod;",
+      "description": "∏ n-ary product"
+    },
+    {
+      "name": "&radic;",
+      "description": "√ square root"
+    },
+    {
+      "name": "&permil;",
+      "description": "‰ per mille sign"
+    },
+    {
+      "name": "&prime;",
+      "description": "′ prime / minutes"
+    },
+    {
+      "name": "&Prime;",
+      "description": "″ double prime / seconds"
+    },
+    {
+      "name": "&sdot;",
+      "description": "⋅ dot operator"
+    },
+    {
+      "name": "&prop;",
+      "description": "∝ proportional to"
+    },
+    {
+      "name": "&part;",
+      "description": "∂ partial differential"
+    },
+    {
+      "name": "&empty;",
+      "description": "∅ empty set"
+    },
+    {
+      "name": "&isin;",
+      "description": "∈ element of"
+    },
+    {
+      "name": "&notin;",
+      "description": "∉ not an element of"
+    },
+    {
+      "name": "&micro;",
+      "description": "µ micro sign"
+    },
+    {
+      "name": "&para;",
+      "description": "¶ pilcrow / paragraph sign"
+    },
+    {
+      "name": "&sect;",
+      "description": "§ section sign"
+    },
+    {
+      "name": "&sup1;",
+      "description": "¹ superscript one"
+    },
+    {
+      "name": "&sup2;",
+      "description": "² superscript two"
+    },
+    {
+      "name": "&sup3;",
+      "description": "³ superscript three"
+    },
+    {
+      "name": "&ordf;",
+      "description": "ª feminine ordinal indicator"
+    },
+    {
+      "name": "&ordm;",
+      "description": "º masculine ordinal indicator"
+    },
+    {
+      "name": "&dagger;",
+      "description": "† dagger"
+    },
+    {
+      "name": "&Dagger;",
+      "description": "‡ double dagger"
+    },
+    {
+      "name": "&lsaquo;",
+      "description": "‹ single left angle quote"
+    },
+    {
+      "name": "&rsaquo;",
+      "description": "› single right angle quote"
+    },
+    {
+      "name": "&sbquo;",
+      "description": "‚ single low-9 quote"
+    },
+    {
+      "name": "&bdquo;",
+      "description": "„ double low-9 quote"
+    },
+    {
+      "name": "&loz;",
+      "description": "◊ lozenge"
+    },
+    {
+      "name": "&spades;",
+      "description": "♠ spade suit"
+    },
+    {
+      "name": "&clubs;",
+      "description": "♣ club suit"
+    },
+    {
+      "name": "&diams;",
+      "description": "♦ diamond suit"
+    },
+    {
+      "name": "&cross;",
+      "description": "✗ ballot X mark"
+    },
+    {
+      "name": "&bigstar;",
+      "description": "★ black star"
+    },
+    {
+      "name": "&alpha;",
+      "description": "α Greek small letter alpha"
+    },
+    {
+      "name": "&beta;",
+      "description": "β Greek small letter beta"
+    },
+    {
+      "name": "&gamma;",
+      "description": "γ Greek small letter gamma"
+    },
+    {
+      "name": "&delta;",
+      "description": "δ Greek small letter delta"
+    },
+    {
+      "name": "&epsilon;",
+      "description": "ε Greek small letter epsilon"
+    },
+    {
+      "name": "&theta;",
+      "description": "θ Greek small letter theta"
+    },
+    {
+      "name": "&lambda;",
+      "description": "λ Greek small letter lambda"
+    },
+    {
+      "name": "&mu;",
+      "description": "μ Greek small letter mu"
+    },
+    {
+      "name": "&pi;",
+      "description": "π Greek small letter pi"
+    },
+    {
+      "name": "&sigma;",
+      "description": "σ Greek small letter sigma"
+    },
+    {
+      "name": "&tau;",
+      "description": "τ Greek small letter tau"
+    },
+    {
+      "name": "&phi;",
+      "description": "φ Greek small letter phi"
+    },
+    {
+      "name": "&omega;",
+      "description": "ω Greek small letter omega"
+    },
+    {
+      "name": "&Delta;",
+      "description": "Δ Greek capital letter Delta"
+    },
+    {
+      "name": "&Theta;",
+      "description": "Θ Greek capital letter Theta"
+    },
+    {
+      "name": "&Lambda;",
+      "description": "Λ Greek capital letter Lambda"
+    },
+    {
+      "name": "&Pi;",
+      "description": "Π Greek capital letter Pi"
+    },
+    {
+      "name": "&Sigma;",
+      "description": "Σ Greek capital letter Sigma"
+    },
+    {
+      "name": "&Phi;",
+      "description": "Φ Greek capital letter Phi"
+    },
+    {
+      "name": "&Omega;",
+      "description": "Ω Greek capital letter Omega"
     }
   ],
   "doctypes": [
@@ -4404,6 +4747,935 @@
         "*"
       ],
       "values": []
+    },
+    {
+      "attribute": "download",
+      "detail": "<a> download",
+      "documentation": "Prompts the user to save the linked URL instead of navigating to it. Can be used with or without a value, which will become the default filename.",
+      "elements": [
+        "a",
+        "area"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "name",
+      "detail": "<input> name",
+      "documentation": "The name of the form control, as submitted with the form data.",
+      "elements": [
+        "input",
+        "button",
+        "select",
+        "textarea",
+        "form",
+        "meta",
+        "iframe",
+        "slot",
+        "details",
+        "object"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "checked",
+      "detail": "<input> checked",
+      "documentation": "Indicates whether the element should be checked when the page loads (for 'checkbox' and 'radio' types).",
+      "elements": [
+        "input"
+      ],
+      "values": [
+        "checked"
+      ]
+    },
+    {
+      "attribute": "required",
+      "detail": "<input> required",
+      "documentation": "Specifies that an input field must be filled out before submitting the form.",
+      "elements": [
+        "input",
+        "select",
+        "textarea"
+      ],
+      "values": [
+        "required"
+      ]
+    },
+    {
+      "attribute": "disabled",
+      "detail": "<input> disabled",
+      "documentation": "Indicates that the user cannot interact with the input.",
+      "elements": [
+        "input",
+        "button",
+        "select",
+        "textarea",
+        "option",
+        "optgroup",
+        "fieldset",
+        "link"
+      ],
+      "values": [
+        "disabled"
+      ]
+    },
+    {
+      "attribute": "readonly",
+      "detail": "<input> readonly",
+      "documentation": "Indicates that the user cannot modify the value of the input, though it can still receive focus and be submitted.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": [
+        "readonly"
+      ]
+    },
+    {
+      "attribute": "pattern",
+      "detail": "<input> pattern",
+      "documentation": "A regular expression that the input's value must match in order for the value to pass constraint validation.",
+      "elements": [
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "min",
+      "detail": "<input> min",
+      "documentation": "The minimum value permitted for this input in numeric and date/time types.",
+      "elements": [
+        "input",
+        "meter"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "max",
+      "detail": "<input> max",
+      "documentation": "The maximum value permitted for this input in numeric and date/time types.",
+      "elements": [
+        "input",
+        "meter",
+        "progress"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "step",
+      "detail": "<input> step",
+      "documentation": "Works with the min and max attributes to limit the increments at which a numeric or date-time value can be set.",
+      "elements": [
+        "input"
+      ],
+      "values": [
+        "1",
+        "any"
+      ]
+    },
+    {
+      "attribute": "maxlength",
+      "detail": "<input> maxlength",
+      "documentation": "The maximum number of characters (as UTF-16 code units) the user can enter into the entry field.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "minlength",
+      "detail": "<input> minlength",
+      "documentation": "The minimum number of characters (as UTF-16 code units) the user can enter into the entry field.",
+      "elements": [
+        "input",
+        "textarea"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "accept",
+      "detail": "<input> accept",
+      "documentation": "Defines the file types the file input should accept (e.g. image/*, .pdf, audio/*).",
+      "elements": [
+        "input"
+      ],
+      "values": [
+        "image/*",
+        "video/*",
+        "audio/*",
+        ".pdf",
+        ".png",
+        ".jpg"
+      ]
+    },
+    {
+      "attribute": "multiple",
+      "detail": "<input> multiple",
+      "documentation": "Indicates that the user can enter more than one value (valid for file and email types).",
+      "elements": [
+        "input",
+        "select"
+      ],
+      "values": [
+        "multiple"
+      ]
+    },
+    {
+      "attribute": "srcset",
+      "detail": "<img> srcset",
+      "documentation": "One or more strings separated by commas, indicating a set of possible image sources for the user agent to use.",
+      "elements": [
+        "img",
+        "source"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "sizes",
+      "detail": "<img> sizes",
+      "documentation": "One or more strings separated by commas, indicating a set of source sizes for responsive images.",
+      "elements": [
+        "img",
+        "source",
+        "link"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "async",
+      "detail": "<script> async",
+      "documentation": "For external scripts, indicates that the browser should fetch the script in parallel and execute it as soon as it is available.",
+      "elements": [
+        "script"
+      ],
+      "values": [
+        "async"
+      ]
+    },
+    {
+      "attribute": "defer",
+      "detail": "<script> defer",
+      "documentation": "Indicates that the script is meant to be executed after the document has been parsed, but before firing DOMContentLoaded.",
+      "elements": [
+        "script"
+      ],
+      "values": [
+        "defer"
+      ]
+    },
+    {
+      "attribute": "action",
+      "detail": "<form> action",
+      "documentation": "The URL that processes the form submission.",
+      "elements": [
+        "form"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "popovertarget",
+      "detail": "<button> popovertarget",
+      "documentation": "Turns a <button> into a popover control button; takes the ID of the popover element to toggle.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "lang",
+      "detail": "Global lang",
+      "documentation": "Helps define the language of an element: the language that non-editable elements are written in, or the language that editable elements should be written in.",
+      "elements": [],
+      "values": [
+        "en",
+        "es",
+        "fr",
+        "de",
+        "zh",
+        "ja",
+        "ru",
+        "hi",
+        "ar"
+      ]
+    },
+    {
+      "attribute": "hidden",
+      "detail": "Global hidden",
+      "documentation": "An enumerated attribute indicating that the browser should not render the contents of the element. Values: 'hidden', 'until-found'.",
+      "elements": [],
+      "values": [
+        "hidden",
+        "until-found"
+      ]
+    },
+    {
+      "attribute": "autofocus",
+      "detail": "Global autofocus",
+      "documentation": "Indicates that an element should be focused on page load, or when the <dialog> that it is in is displayed.",
+      "elements": [],
+      "values": [
+        "autofocus"
+      ]
+    },
+    {
+      "attribute": "inert",
+      "detail": "Global inert",
+      "documentation": "A boolean attribute that indicates that the browser will ignore the element. While inert, the element won't represent any events, will be removed from accessibility tree, and cannot receive focus.",
+      "elements": [],
+      "values": [
+        "inert"
+      ]
+    },
+    {
+      "attribute": "nonce",
+      "detail": "Global nonce",
+      "documentation": "A cryptographic nonce ('number used once') which can be used by Content Security Policy to determine whether or not a given fetch will be allowed to proceed.",
+      "elements": [
+        "script",
+        "style"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "slot",
+      "detail": "Global slot",
+      "documentation": "Assigns a slot in a shadow DOM shadow tree to an element: the element with the corresponding slot attribute is assigned to the slot created by the <slot> element whose name attribute matches.",
+      "elements": [],
+      "values": []
+    },
+    {
+      "attribute": "allow",
+      "detail": "Permissions policy",
+      "documentation": "Specifies a Permissions Policy granting or denying browser features inside an iframe.",
+      "elements": [
+        "iframe"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "autoplay",
+      "detail": "Autoplay media",
+      "documentation": "Begins playing audio or video automatically as soon as enough data is buffered.",
+      "elements": [
+        "video",
+        "audio"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "blocking",
+      "detail": "Render-blocking hint",
+      "documentation": "Marks a resource as render-blocking until it finishes loading.",
+      "elements": [
+        "script",
+        "link",
+        "style"
+      ],
+      "values": [
+        "render"
+      ]
+    },
+    {
+      "attribute": "capture",
+      "detail": "Media capture mode",
+      "documentation": "Hints which camera or microphone to use for file input capture (user or environment).",
+      "elements": [
+        "input"
+      ],
+      "values": [
+        "user",
+        "environment"
+      ]
+    },
+    {
+      "attribute": "charset",
+      "detail": "Character encoding",
+      "documentation": "Declares the document's character encoding, typically utf-8.",
+      "elements": [
+        "meta"
+      ],
+      "values": [
+        "utf-8"
+      ]
+    },
+    {
+      "attribute": "cite",
+      "detail": "Citation URL",
+      "documentation": "URL pointing to the source or explanation for a quotation, edit, or deletion.",
+      "elements": [
+        "blockquote",
+        "q",
+        "del",
+        "ins"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "closedby",
+      "detail": "Dialog close behavior",
+      "documentation": "Controls how a user can dismiss a dialog (any, closerequest, or none).",
+      "elements": [
+        "dialog"
+      ],
+      "values": [
+        "any",
+        "closerequest",
+        "none"
+      ]
+    },
+    {
+      "attribute": "colspan",
+      "detail": "Column span",
+      "documentation": "Number of table columns a cell should span across.",
+      "elements": [
+        "td",
+        "th"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "cols",
+      "detail": "Textarea column width",
+      "documentation": "Visible width of a textarea in average character columns.",
+      "elements": [
+        "textarea"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "command",
+      "detail": "Button command action",
+      "documentation": "Declarative action to perform on the target referenced by commandfor.",
+      "elements": [
+        "button"
+      ],
+      "values": [
+        "show-modal",
+        "close",
+        "request-close",
+        "show-popover",
+        "hide-popover",
+        "toggle-popover"
+      ]
+    },
+    {
+      "attribute": "commandfor",
+      "detail": "Command target ID",
+      "documentation": "ID of the dialog or popover element controlled by this button's command.",
+      "elements": [
+        "button"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "content",
+      "detail": "Metadata value",
+      "documentation": "Text value associated with a meta element's name or http-equiv attribute.",
+      "elements": [
+        "meta"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "controls",
+      "detail": "Playback controls",
+      "documentation": "Displays the browser's built-in media playback controls.",
+      "elements": [
+        "video",
+        "audio"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "controlslist",
+      "detail": "Controls customization",
+      "documentation": "Space-separated tokens restricting which built-in media controls are shown.",
+      "elements": [
+        "video",
+        "audio"
+      ],
+      "values": [
+        "nodownload",
+        "nofullscreen",
+        "noremoteplayback"
+      ]
+    },
+    {
+      "attribute": "coords",
+      "detail": "Image map coordinates",
+      "documentation": "Numeric coordinates defining the clickable region of an <area>.",
+      "elements": [
+        "area"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "datetime",
+      "detail": "Machine-readable date",
+      "documentation": "ISO 8601 date/time string giving the machine-readable value of a <time> or edit.",
+      "elements": [
+        "time",
+        "del",
+        "ins"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "disablepictureinpicture",
+      "detail": "Disable PiP",
+      "documentation": "Prevents the browser from offering Picture-in-Picture mode for the video.",
+      "elements": [
+        "video"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "for",
+      "detail": "Associated control ID",
+      "documentation": "Links a label or output element to one or more form control IDs.",
+      "elements": [
+        "label",
+        "output"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "form",
+      "detail": "Owning form ID",
+      "documentation": "Associates a form control with a <form> element anywhere in the document.",
+      "elements": [
+        "button",
+        "input",
+        "select",
+        "textarea",
+        "fieldset",
+        "output"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "formaction",
+      "detail": "Override form action",
+      "documentation": "Overrides the parent form's action URL for this submit button or image input.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "formenctype",
+      "detail": "Override form enctype",
+      "documentation": "Overrides the parent form's encoding type for this submit control.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": [
+        "application/x-www-form-urlencoded",
+        "multipart/form-data",
+        "text/plain"
+      ]
+    },
+    {
+      "attribute": "formmethod",
+      "detail": "Override form method",
+      "documentation": "Overrides the parent form's HTTP method for this submit control.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": [
+        "get",
+        "post",
+        "dialog"
+      ]
+    },
+    {
+      "attribute": "formnovalidate",
+      "detail": "Skip form validation",
+      "documentation": "Bypasses constraint validation when submitting via this button or input.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "formtarget",
+      "detail": "Override form target",
+      "documentation": "Overrides the parent form's target browsing context for this submit control.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": [
+        "_self",
+        "_blank",
+        "_parent",
+        "_top"
+      ]
+    },
+    {
+      "attribute": "headers",
+      "detail": "Header cell IDs",
+      "documentation": "Space-separated IDs of <th> elements associated with a table cell.",
+      "elements": [
+        "td",
+        "th"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "high",
+      "detail": "Meter high threshold",
+      "documentation": "Lower bound of the high range for a <meter> element.",
+      "elements": [
+        "meter"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "hreflang",
+      "detail": "Linked language",
+      "documentation": "BCP 47 language code of the linked document.",
+      "elements": [
+        "a",
+        "link"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "http-equiv",
+      "detail": "HTTP header pragma",
+      "documentation": "Simulates an HTTP response header directive inside <meta>.",
+      "elements": [
+        "meta"
+      ],
+      "values": [
+        "content-type",
+        "default-style",
+        "refresh",
+        "content-security-policy",
+        "x-ua-compatible"
+      ]
+    },
+    {
+      "attribute": "imagesizes",
+      "detail": "Preload image sizes",
+      "documentation": "Source sizes list used with rel=preload and imagesrcset.",
+      "elements": [
+        "link"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "imagesrcset",
+      "detail": "Preload image srcset",
+      "documentation": "Responsive image candidate list used with rel=preload.",
+      "elements": [
+        "link"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "integrity",
+      "detail": "Subresource Integrity",
+      "documentation": "Cryptographic hash verifying that a fetched script or stylesheet has not been tampered with.",
+      "elements": [
+        "script",
+        "link"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "is",
+      "detail": "Customized built-in",
+      "documentation": "Instantiates a standard element as a registered customized built-in element.",
+      "elements": [],
+      "values": []
+    },
+    {
+      "attribute": "ismap",
+      "detail": "Server-side image map",
+      "documentation": "Indicates the image is part of a server-side clickable coordinate map.",
+      "elements": [
+        "img"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "list",
+      "detail": "Datalist ID",
+      "documentation": "ID of a <datalist> providing autocomplete option suggestions for the input.",
+      "elements": [
+        "input"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "loop",
+      "detail": "Loop media playback",
+      "documentation": "Automatically restarts audio or video playback when it reaches the end.",
+      "elements": [
+        "video",
+        "audio"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "low",
+      "detail": "Meter low threshold",
+      "documentation": "Upper bound of the low range for a <meter> element.",
+      "elements": [
+        "meter"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "media",
+      "detail": "Media query",
+      "documentation": "Specifies the media query condition under which the resource or style applies.",
+      "elements": [
+        "link",
+        "style",
+        "source",
+        "meta"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "muted",
+      "detail": "Muted audio",
+      "documentation": "Silences the audio track of a video or audio element by default.",
+      "elements": [
+        "video",
+        "audio"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "nomodule",
+      "detail": "Fallback classic script",
+      "documentation": "Prevents execution in browsers that support ES modules.",
+      "elements": [
+        "script"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "novalidate",
+      "detail": "Disable validation",
+      "documentation": "Disables native HTML constraint validation when submitting the form.",
+      "elements": [
+        "form"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "open",
+      "detail": "Open state",
+      "documentation": "Indicates that a <details> disclosure or <dialog> is currently visible.",
+      "elements": [
+        "details",
+        "dialog"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "optimum",
+      "detail": "Meter optimal value",
+      "documentation": "Defines the optimal numeric value within a <meter> range.",
+      "elements": [
+        "meter"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "part",
+      "detail": "Shadow CSS part",
+      "documentation": "Exposes an element inside a shadow tree for styling with ::part().",
+      "elements": [],
+      "values": []
+    },
+    {
+      "attribute": "ping",
+      "detail": "Hyperlink ping URLs",
+      "documentation": "Space-separated URLs notified via POST when a link is followed.",
+      "elements": [
+        "a",
+        "area"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "playsinline",
+      "detail": "Inline mobile playback",
+      "documentation": "Allows video playback inline on mobile devices instead of forcing fullscreen.",
+      "elements": [
+        "video"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "popovertargetaction",
+      "detail": "Popover action",
+      "documentation": "Action performed on the target popover: toggle, show, or hide.",
+      "elements": [
+        "button",
+        "input"
+      ],
+      "values": [
+        "toggle",
+        "show",
+        "hide"
+      ]
+    },
+    {
+      "attribute": "poster",
+      "detail": "Video poster image",
+      "documentation": "URL of a preview image shown while a video is downloading or before playback.",
+      "elements": [
+        "video"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "reversed",
+      "detail": "Reverse list order",
+      "documentation": "Numbers an ordered list (<ol>) in descending order.",
+      "elements": [
+        "ol"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "rows",
+      "detail": "Textarea row height",
+      "documentation": "Visible height of a textarea in lines of text.",
+      "elements": [
+        "textarea"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "rowspan",
+      "detail": "Row span",
+      "documentation": "Number of table rows a cell should span vertically.",
+      "elements": [
+        "td",
+        "th"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "scope",
+      "detail": "Header cell scope",
+      "documentation": "Specifies whether a <th> header applies to a row, col, rowgroup, or colgroup.",
+      "elements": [
+        "th"
+      ],
+      "values": [
+        "row",
+        "col",
+        "rowgroup",
+        "colgroup"
+      ]
+    },
+    {
+      "attribute": "selected",
+      "detail": "Selected option",
+      "documentation": "Marks an <option> as selected by default inside a <select>.",
+      "elements": [
+        "option"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "shape",
+      "detail": "Image map shape",
+      "documentation": "Defines the geometry of an <area> region (rect, circle, poly, default).",
+      "elements": [
+        "area"
+      ],
+      "values": [
+        "rect",
+        "circle",
+        "poly",
+        "default"
+      ]
+    },
+    {
+      "attribute": "size",
+      "detail": "Visible size",
+      "documentation": "Visible width in characters for inputs or visible row count for select boxes.",
+      "elements": [
+        "input",
+        "select"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "span",
+      "detail": "Column group span",
+      "documentation": "Number of consecutive table columns spanned by <col> or <colgroup>.",
+      "elements": [
+        "col",
+        "colgroup"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "srcdoc",
+      "detail": "Inline iframe HTML",
+      "documentation": "Inline HTML markup embedded directly inside an iframe.",
+      "elements": [
+        "iframe"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "start",
+      "detail": "List start number",
+      "documentation": "Initial integer value for numbering an ordered list (<ol>).",
+      "elements": [
+        "ol"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "usemap",
+      "detail": "Client-side image map",
+      "documentation": "Hash-prefixed name (#map) linking an image to a <map> element.",
+      "elements": [
+        "img"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "viewBox",
+      "detail": "SVG coordinate box",
+      "documentation": "Defines the internal coordinate system (min-x min-y width height) for SVG graphics.",
+      "elements": [
+        "svg",
+        "symbol",
+        "marker",
+        "pattern"
+      ],
+      "values": []
+    },
+    {
+      "attribute": "xmlns",
+      "detail": "XML namespace",
+      "documentation": "Declares the XML namespace URI for inline SVG or MathML documents.",
+      "elements": [
+        "svg",
+        "math"
+      ],
+      "values": [
+        "http://www.w3.org/2000/svg"
+      ]
     }
   ]
 }

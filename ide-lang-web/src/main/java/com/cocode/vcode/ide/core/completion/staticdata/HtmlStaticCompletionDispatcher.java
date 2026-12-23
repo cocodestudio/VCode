@@ -34,11 +34,6 @@ import java.util.List;
  */
 public final class HtmlStaticCompletionDispatcher {
 
-    private static final java.util.Set<String> BOOLEAN_ATTRS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "hidden", "inert", "popover", "autofocus", "disabled", "checked", "readonly",
-            "required", "multiple", "novalidate", "formnovalidate", "reversed", "allowfullscreen",
-            "ismap", "loop", "muted", "playsinline", "default", "open", "async", "defer", "nomodule"
-    ));
     /**
      * Build the static completion list for the cursor's current
      * position.
@@ -197,7 +192,7 @@ public final class HtmlStaticCompletionDispatcher {
     }
 
     public static boolean isHtmlBooleanAttribute(String attr) {
-        return attr != null && BOOLEAN_ATTRS.contains(attr.toLowerCase());
+        return com.cocode.vcode.ide.core.language.html.HtmlDefinitions.isBooleanAttribute(attr);
     }
 
     private static CompletionItem findDefinitionAttr(String name) {
@@ -224,6 +219,8 @@ public final class HtmlStaticCompletionDispatcher {
         List<CompletionItem> tags = new ArrayList<>();
         java.util.Map<String, List<CompletionItem>> attrs = new java.util.HashMap<>();
 
+        HtmlSpecification spec = StaticCompletionLoader.getHtmlSpecification();
+
         for (StaticCompletionItem t : StaticCompletionLoader.getHtmlTags()) {
             String insert = t.insertText;
             int cursorOffset = 0;
@@ -234,7 +231,14 @@ public final class HtmlStaticCompletionDispatcher {
             }
             CompletionItem tagItem = new CompletionItem(t.label, insert, "", CompletionItem.Type.TAG, cursorOffset);
             CompletionPresentationNormalizer.applyKind(tagItem, "html.tag");
-            String doc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getElementMarkdown(t.label);
+            HtmlSpecification.TagMetadata tagMeta = spec != null
+                    ? spec.tagMetadataMap.get(t.label.toLowerCase(java.util.Locale.ROOT))
+                    : null;
+            if (tagMeta != null && tagMeta.deprecated) {
+                tagItem.setProximityBoost(-1000);
+                tagItem.setSortScore(-1000);
+            }
+            String doc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.formatElementMarkdown(tagMeta);
             if (doc == null || doc.isEmpty()) {
                 doc = StreamingCompletionReader.getLazyDocumentation("html", t.label);
             }
@@ -251,15 +255,19 @@ public final class HtmlStaticCompletionDispatcher {
                 for (String a : t.attributes) {
                     CompletionItem def = findDefinitionAttr(a);
                     CompletionItem attrItem;
+                    boolean isBool = isHtmlBooleanAttribute(a);
                     if (def != null) {
                         attrItem = new CompletionItem(def);
-                    } else if (BOOLEAN_ATTRS.contains(a.toLowerCase())) {
+                    } else if (isBool) {
                         attrItem = new CompletionItem(a, a, "", CompletionItem.Type.ATTRIBUTE, 0);
                         CompletionPresentationNormalizer.applyKind(attrItem, "html.booleanAttribute");
                     } else {
                         attrItem = new CompletionItem(a, a + "=\"\"", "", CompletionItem.Type.ATTRIBUTE, a.length() + 2);
                         CompletionPresentationNormalizer.applyKind(attrItem, "html.attribute");
                     }
+                    int boost = spec != null && spec.isDeprecatedAttribute(a) ? -1000 : 100;
+                    attrItem.setProximityBoost(boost);
+                    attrItem.setSortScore(boost);
                     String aDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(t.label, a);
                     if (aDoc == null || aDoc.isEmpty()) {
                         aDoc = StreamingCompletionReader.getLazyDocumentation("html_attr", a);
@@ -269,7 +277,7 @@ public final class HtmlStaticCompletionDispatcher {
                     }
                     tagAttrs.add(attrItem);
                 }
-                attrs.put(t.label.toLowerCase(), tagAttrs);
+                attrs.put(t.label.toLowerCase(java.util.Locale.ROOT), tagAttrs);
             }
         }
         CACHED_TAG_ATTRS = attrs;
@@ -279,16 +287,42 @@ public final class HtmlStaticCompletionDispatcher {
         java.util.Set<String> globalNames = new java.util.HashSet<>();
 
         for (CompletionItem ci : com.cocode.vcode.ide.core.language.html.HtmlDefinitions.getGlobalAttrs()) {
-            globals.add(ci);
-            globalNames.add(ci.getLabel().toLowerCase());
+            CompletionItem copy = new CompletionItem(ci);
+            String lower = copy.getLabel().toLowerCase(java.util.Locale.ROOT);
+            if (spec != null && spec.isDeprecatedAttribute(lower)) {
+                copy.setProximityBoost(-1000);
+                copy.setSortScore(-1000);
+            } else if (lower.startsWith("on")) {
+                copy.setProximityBoost(10);
+                copy.setSortScore(10);
+            } else if (lower.startsWith("aria-")) {
+                copy.setProximityBoost(20);
+                copy.setSortScore(20);
+            } else {
+                copy.setProximityBoost(50);
+                copy.setSortScore(50);
+            }
+            globals.add(copy);
+            globalNames.add(lower);
         }
         for (String a : StaticCompletionLoader.getHtmlGlobalAttributes()) {
-            if (globalNames.add(a.toLowerCase())) {
-                boolean isBool = BOOLEAN_ATTRS.contains(a.toLowerCase());
+            String lower = a.toLowerCase(java.util.Locale.ROOT);
+            if (globalNames.add(lower)) {
+                boolean isBool = isHtmlBooleanAttribute(a);
                 String insert = isBool ? a : a + "=\"\"";
                 int cursorOffset = isBool ? 0 : a.length() + 2;
                 CompletionItem gItem = new CompletionItem(a, insert, "", CompletionItem.Type.ATTRIBUTE, cursorOffset);
                 CompletionPresentationNormalizer.applyKind(gItem, "html.globalAttribute");
+                if (spec != null && spec.isDeprecatedAttribute(lower)) {
+                    gItem.setProximityBoost(-1000);
+                    gItem.setSortScore(-1000);
+                } else if (lower.startsWith("aria-")) {
+                    gItem.setProximityBoost(20);
+                    gItem.setSortScore(20);
+                } else {
+                    gItem.setProximityBoost(50);
+                    gItem.setSortScore(50);
+                }
                 String gDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(null, a);
                 if (gDoc == null || gDoc.isEmpty()) {
                     gDoc = StreamingCompletionReader.getLazyDocumentation("html_attr", a);

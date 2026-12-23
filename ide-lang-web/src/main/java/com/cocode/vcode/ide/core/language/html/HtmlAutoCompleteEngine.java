@@ -367,6 +367,10 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                         CompletionItem ci = new CompletionItem(v, insertText, "",
                                 CompletionItem.Type.VALUE, 0);
                         CompletionPresentationNormalizer.applyOrigin(ci, null, attrName);
+                        String valDoc = HtmlDefinitions.getValueDocumentation(ctx.currentTagName, attrName, v);
+                        if (valDoc != null && !valDoc.isEmpty()) {
+                            ci.setDocumentation(valDoc);
+                        }
                         ci.setReplaceLength(filterWord.length());
                         valItems.add(ci);
                     }
@@ -393,6 +397,8 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                     copy.setReplaceLength(rLen);
                     out.add(copy);
                 }
+                // Keep non-deprecated tags ahead of deprecated tags even on TwoTierIndex alphabetical prefix hits.
+                out.sort((a, b) -> Integer.compare(b.getProximityBoost(), a.getProximityBoost()));
                 return out;
             }
 
@@ -410,6 +416,9 @@ public class HtmlAutoCompleteEngine extends AutoCompleteEngine {
                 CompletionItem copy = new CompletionItem(ci);
                 copy.setReplaceLength(attrPrefix.length());
                 outAttrs.add(copy);
+            }
+            if (attrPrefix.isEmpty()) {
+                outAttrs.sort((a, b) -> Integer.compare(b.getProximityBoost(), a.getProximityBoost()));
             }
             return outAttrs;
         }

@@ -56,7 +56,7 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 10;
+    private static final int BINARY_CACHE_VERSION = 11;
     private static volatile File customCacheDirForTest;
     private static volatile Runnable beforeBinaryCacheAccessHook;
     private static final Object lock = new Object();
@@ -262,7 +262,8 @@ public final class StaticCompletionLoader {
         if (htmlTagCompletionItemsCache == null) {
             synchronized (lock) {
                 if (htmlTagCompletionItemsCache == null) {
-                    StaticCompletionItem[] tags = getHtmlTags();
+                    HtmlSpecification spec = getHtmlSpecification();
+                    StaticCompletionItem[] tags = spec != null ? spec.tags : getHtmlTags();
                     List<CompletionItem> list = new ArrayList<>(tags.length);
                     for (StaticCompletionItem t : tags) {
                         String insert = t.insertText;
@@ -271,7 +272,14 @@ public final class StaticCompletionLoader {
                         }
                         CompletionItem tagItem = new CompletionItem(t.label, insert, "", CompletionItem.Type.TAG, 0);
                         CompletionPresentationNormalizer.applyKind(tagItem, "html.tag");
-                        String doc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getElementMarkdown(t.label);
+                        HtmlSpecification.TagMetadata meta = spec != null
+                                ? spec.tagMetadataMap.get(t.label.toLowerCase(java.util.Locale.ROOT))
+                                : null;
+                        if (meta != null && meta.deprecated) {
+                            tagItem.setProximityBoost(-1000);
+                            tagItem.setSortScore(-1000);
+                        }
+                        String doc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.formatElementMarkdown(meta);
                         if (doc == null || doc.isEmpty()) {
                             doc = StreamingCompletionReader.getLazyDocumentation("html", t.label);
                         }
@@ -949,6 +957,22 @@ public final class StaticCompletionLoader {
                 }
             }
         }
+        if (spec.globalAttributeItems != null) {
+            for (CompletionItem item : spec.globalAttributeItems) {
+                String doc = item.getDocumentation();
+                if (doc != null && !doc.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("html_attr", item.getLabel(), doc);
+                }
+            }
+        }
+        if (spec.eventAttributeItems != null) {
+            for (CompletionItem item : spec.eventAttributeItems) {
+                String doc = item.getDocumentation();
+                if (doc != null && !doc.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("html_attr", item.getLabel(), doc);
+                }
+            }
+        }
         if (spec.attributes != null) {
             for (StreamingCompletionReader.HtmlAttributeEntry ae : spec.attributes) {
                 if (ae.documentation != null && !ae.documentation.isEmpty()) {
@@ -1025,9 +1049,25 @@ public final class StaticCompletionLoader {
         List<CompletionItem> entityItems = new ArrayList<>();
         Map<String, String[]> attrValuesMap = new LinkedHashMap<>();
         List<StreamingCompletionReader.HtmlAttributeEntry> attrEntries = new ArrayList<>();
+        Set<String> booleanAttrs = new java.util.LinkedHashSet<>();
+        Map<String, String> valueDocsMap = new LinkedHashMap<>();
+        Map<String, HtmlSpecification.TagMetadata> tagMetaMap = new LinkedHashMap<>();
+        Map<String, HtmlSpecification.AttrMetadata> globalMetaMap = new LinkedHashMap<>();
+        Map<String, HtmlSpecification.AttrMetadata> eventMetaMap = new LinkedHashMap<>();
 
         try {
             JSONObject root = new JSONObject(json);
+
+            // Boolean attributes (parsed first so global/attribute items can reuse it)
+            JSONArray boolArr = root.optJSONArray("booleanAttributes");
+            if (boolArr != null) {
+                for (int i = 0; i < boolArr.length(); i++) {
+                    String b = boolArr.optString(i, "");
+                    if (!b.isEmpty()) {
+                        booleanAttrs.add(b.toLowerCase(java.util.Locale.ROOT));
+                    }
+                }
+            }
 
             // Tags
             JSONArray tagsArr = root.optJSONArray("tags");
@@ -1037,12 +1077,17 @@ public final class StaticCompletionLoader {
                     String name = obj.optString("name", obj.optString("tag", ""));
                     boolean isVoid = obj.optBoolean("void", obj.optBoolean("selfClosing", false));
                     String desc = obj.optString("description", obj.optString("detail", ""));
+                    String mdnUrl = obj.optString("mdnUrl", "");
+                    boolean deprecated = obj.optBoolean("deprecated", false);
+                    boolean experimental = obj.optBoolean("experimental", false);
                     String[] attrs = readStringArray(obj, "attributes");
                     String snippet = obj.optString("snippet", isVoid ? "<" + name + ">" : "<" + name + ">$0</" + name + ">");
                     if (snippet == null || snippet.isEmpty()) {
                         snippet = isVoid ? "<" + name + ">" : "<" + name + ">$0</" + name + ">";
                     }
                     tags.add(new StaticCompletionItem(name, snippet, desc, "TAG", attrs, null, false, isVoid));
+                    tagMetaMap.put(name.toLowerCase(java.util.Locale.ROOT),
+                            new HtmlSpecification.TagMetadata(name, isVoid, desc, mdnUrl, deprecated, experimental, attrs, snippet));
 
                     if (!desc.isEmpty()) {
                         StreamingCompletionReader.registerDocumentation("html", name, desc);
@@ -1058,16 +1103,19 @@ public final class StaticCompletionLoader {
                     String name;
                     String desc = "";
                     String insertText = null;
+                    boolean deprecated = false;
                     if (val instanceof JSONObject) {
                         JSONObject o = (JSONObject) val;
                         name = o.optString("name", o.optString("label", ""));
                         desc = o.optString("description", o.optString("detail", ""));
                         insertText = o.optString("insertText", null);
+                        deprecated = o.optBoolean("deprecated", false);
                     } else {
                         name = String.valueOf(val);
                     }
+                    String lowerName = name.toLowerCase(java.util.Locale.ROOT);
                     globalAttrs.add(name);
-                    boolean isBool = HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(name);
+                    boolean isBool = booleanAttrs.contains(lowerName);
                     if (insertText == null) {
                         insertText = isBool ? name : name + "=\"\"";
                     }
@@ -1075,17 +1123,17 @@ public final class StaticCompletionLoader {
                             CompletionItem.Type.ATTRIBUTE, computeAttrCursorOffset(insertText));
                     CompletionPresentationNormalizer.applyKind(gItem,
                             isBool ? "html.booleanAttribute" : "html.globalAttribute");
-                    String gDoc = com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider.getAttributeMarkdown(null, name);
-                    if (gDoc == null || gDoc.isEmpty()) {
-                        gDoc = desc;
+                    if (deprecated) {
+                        gItem.setProximityBoost(-1000);
+                        gItem.setSortScore(-1000);
                     }
-                    if (gDoc != null && !gDoc.isEmpty()) {
-                        gItem.setDocumentation(gDoc);
-                    }
-                    globalItems.add(gItem);
                     if (!desc.isEmpty()) {
+                        gItem.setDocumentation(desc);
                         StreamingCompletionReader.registerDocumentation("html_attr", name, desc);
                     }
+                    globalItems.add(gItem);
+                    globalMetaMap.put(lowerName,
+                            new HtmlSpecification.AttrMetadata(name, desc, insertText, deprecated, lowerName.startsWith("aria-")));
                 }
             }
 
@@ -1108,16 +1156,21 @@ public final class StaticCompletionLoader {
                     String name = o.optString("name", o.optString("label", ""));
                     String desc = o.optString("description", o.optString("detail", ""));
                     String insertText = o.optString("insertText", name + "=\"\"");
+                    boolean deprecated = o.optBoolean("deprecated", false);
                     CompletionItem evItem = new CompletionItem(name, insertText, "", CompletionItem.Type.ATTRIBUTE,
                             computeAttrCursorOffset(insertText));
                     CompletionPresentationNormalizer.applyKind(evItem, "html.eventAttribute");
+                    if (deprecated) {
+                        evItem.setProximityBoost(-1000);
+                        evItem.setSortScore(-1000);
+                    }
                     if (!desc.isEmpty()) {
                         evItem.setDocumentation(desc);
-                    }
-                    eventItems.add(evItem);
-                    if (!desc.isEmpty()) {
                         StreamingCompletionReader.registerDocumentation("html_attr", name, desc);
                     }
+                    eventItems.add(evItem);
+                    eventMetaMap.put(name.toLowerCase(java.util.Locale.ROOT),
+                            new HtmlSpecification.AttrMetadata(name, desc, insertText, deprecated, false));
                 }
             }
 
@@ -1154,7 +1207,7 @@ public final class StaticCompletionLoader {
                 }
             }
 
-            // Attribute values
+            // Attribute values (preserving tag-scoped "tag.attr" and generic "attr" keys in lowercase)
             JSONObject valObj = root.optJSONObject("attributeValues");
             if (valObj != null) {
                 Iterator<String> it = valObj.keys();
@@ -1164,7 +1217,20 @@ public final class StaticCompletionLoader {
                     if (arr != null) {
                         String[] vals = new String[arr.length()];
                         for (int i = 0; i < arr.length(); i++) vals[i] = arr.getString(i);
-                        attrValuesMap.put(k, vals);
+                        attrValuesMap.put(k.toLowerCase(java.util.Locale.ROOT), vals);
+                    }
+                }
+            }
+
+            // Value documentation
+            JSONObject valDocsObj = root.optJSONObject("valueDocs");
+            if (valDocsObj != null) {
+                Iterator<String> it = valDocsObj.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    String doc = valDocsObj.optString(k, "");
+                    if (!doc.isEmpty()) {
+                        valueDocsMap.put(k.toLowerCase(java.util.Locale.ROOT), doc);
                     }
                 }
             }
@@ -1198,7 +1264,12 @@ public final class StaticCompletionLoader {
                 doctypeItems,
                 entityItems,
                 attrValuesMap,
-                attrEntries
+                attrEntries,
+                booleanAttrs,
+                valueDocsMap,
+                tagMetaMap,
+                globalMetaMap,
+                eventMetaMap
         );
     }
 
@@ -1849,20 +1920,30 @@ public final class StaticCompletionLoader {
                 return null;
             }
 
+            int boolCount = dis.readShort();
+            Set<String> booleanAttrs = new java.util.LinkedHashSet<>(boolCount);
+            for (int i = 0; i < boolCount; i++) booleanAttrs.add(dis.readUTF());
+
             int tagCount = dis.readInt();
             StaticCompletionItem[] tags = new StaticCompletionItem[tagCount];
+            Map<String, HtmlSpecification.TagMetadata> tagMetaMap = new LinkedHashMap<>(tagCount);
             for (int i = 0; i < tagCount; i++) {
                 String label = dis.readUTF();
                 String insertText = dis.readUTF();
                 String detail = dis.readUTF();
                 String type = dis.readUTF();
                 boolean selfClosing = dis.readBoolean();
+                String mdnUrl = dis.readUTF();
+                boolean deprecated = dis.readBoolean();
+                boolean experimental = dis.readBoolean();
                 int attrCount = dis.readShort();
                 String[] attrs = new String[attrCount];
                 for (int j = 0; j < attrCount; j++) {
                     attrs[j] = dis.readUTF();
                 }
                 tags[i] = new StaticCompletionItem(label, insertText, detail, type, attrs, null, false, selfClosing);
+                tagMetaMap.put(label.toLowerCase(java.util.Locale.ROOT),
+                        new HtmlSpecification.TagMetadata(label, selfClosing, detail, mdnUrl, deprecated, experimental, attrs, insertText));
             }
 
             int gAttrCount = dis.readShort();
@@ -1875,35 +1956,62 @@ public final class StaticCompletionLoader {
 
             int gItemCount = dis.readShort();
             List<CompletionItem> globalItems = new ArrayList<>(gItemCount);
+            Map<String, HtmlSpecification.AttrMetadata> globalMetaMap = new LinkedHashMap<>(gItemCount);
             for (int i = 0; i < gItemCount; i++) {
                 String gLabel = dis.readUTF();
                 String gInsert = dis.readUTF();
                 String gDetail = dis.readUTF();
+                String gDoc = dis.readUTF();
+                boolean gDeprecated = dis.readBoolean();
+                String lower = gLabel.toLowerCase(java.util.Locale.ROOT);
                 CompletionItem gItem = new CompletionItem(gLabel, gInsert, gDetail, CompletionItem.Type.ATTRIBUTE,
                         computeAttrCursorOffset(gInsert));
                 CompletionPresentationNormalizer.applyKind(gItem,
-                        HtmlStaticCompletionDispatcher.isHtmlBooleanAttribute(gLabel)
-                                ? "html.booleanAttribute" : "html.globalAttribute");
+                        booleanAttrs.contains(lower) ? "html.booleanAttribute" : "html.globalAttribute");
+                if (gDeprecated) {
+                    gItem.setProximityBoost(-1000);
+                    gItem.setSortScore(-1000);
+                }
+                if (!gDoc.isEmpty()) {
+                    gItem.setDocumentation(gDoc);
+                }
                 globalItems.add(gItem);
+                globalMetaMap.put(lower, new HtmlSpecification.AttrMetadata(gLabel, gDoc, gInsert, gDeprecated, lower.startsWith("aria-")));
             }
 
             int evCount = dis.readShort();
             List<CompletionItem> eventItems = new ArrayList<>(evCount);
+            Map<String, HtmlSpecification.AttrMetadata> eventMetaMap = new LinkedHashMap<>(evCount);
             for (int i = 0; i < evCount; i++) {
                 String evLabel = dis.readUTF();
                 String evInsert = dis.readUTF();
                 String evDetail = dis.readUTF();
+                String evDoc = dis.readUTF();
+                boolean evDeprecated = dis.readBoolean();
                 CompletionItem evItem = new CompletionItem(evLabel, evInsert, evDetail, CompletionItem.Type.ATTRIBUTE,
                         computeAttrCursorOffset(evInsert));
                 CompletionPresentationNormalizer.applyKind(evItem, "html.eventAttribute");
+                if (evDeprecated) {
+                    evItem.setProximityBoost(-1000);
+                    evItem.setSortScore(-1000);
+                }
+                if (!evDoc.isEmpty()) {
+                    evItem.setDocumentation(evDoc);
+                }
                 eventItems.add(evItem);
+                eventMetaMap.put(evLabel.toLowerCase(java.util.Locale.ROOT),
+                        new HtmlSpecification.AttrMetadata(evLabel, evDoc, evInsert, evDeprecated, false));
             }
 
             int dtCount = dis.readShort();
             List<CompletionItem> dtItems = new ArrayList<>(dtCount);
             for (int i = 0; i < dtCount; i++) {
                 CompletionItem dtItem = new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.SNIPPET, 0);
+                String dtDoc = dis.readUTF();
                 CompletionPresentationNormalizer.applyKind(dtItem, "html.doctype");
+                if (!dtDoc.isEmpty()) {
+                    dtItem.setDocumentation(dtDoc);
+                }
                 dtItems.add(dtItem);
             }
 
@@ -1911,7 +2019,11 @@ public final class StaticCompletionLoader {
             List<CompletionItem> entItems = new ArrayList<>(entCount);
             for (int i = 0; i < entCount; i++) {
                 CompletionItem entItem = new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.VALUE, 0);
+                String entDoc = dis.readUTF();
                 CompletionPresentationNormalizer.applyKind(entItem, "html.entity");
+                if (!entDoc.isEmpty()) {
+                    entItem.setDocumentation(entDoc);
+                }
                 entItems.add(entItem);
             }
 
@@ -1923,6 +2035,12 @@ public final class StaticCompletionLoader {
                 String[] vals = new String[count];
                 for (int j = 0; j < count; j++) vals[j] = dis.readUTF();
                 attrValues.put(k, vals);
+            }
+
+            int valDocsCount = dis.readShort();
+            Map<String, String> valueDocs = new LinkedHashMap<>(valDocsCount);
+            for (int i = 0; i < valDocsCount; i++) {
+                valueDocs.put(dis.readUTF(), dis.readUTF());
             }
 
             int attrEntryCount = dis.readShort();
@@ -1941,7 +2059,8 @@ public final class StaticCompletionLoader {
             }
 
             return new HtmlSpecification(tags, globalAttrs, prefixes, globalItems, eventItems,
-                    dtItems, entItems, attrValues, attrEntries);
+                    dtItems, entItems, attrValues, attrEntries,
+                    booleanAttrs, valueDocs, tagMetaMap, globalMetaMap, eventMetaMap);
         } catch (Exception e) {
             return null;
         }
@@ -1954,13 +2073,20 @@ public final class StaticCompletionLoader {
             dos.writeInt(BINARY_CACHE_MAGIC);
             dos.writeInt(BINARY_CACHE_VERSION);
 
+            dos.writeShort(spec.booleanAttributes.size());
+            for (String b : spec.booleanAttributes) writeSafeUtf(dos, b);
+
             dos.writeInt(spec.tags.length);
             for (StaticCompletionItem item : spec.tags) {
+                HtmlSpecification.TagMetadata meta = spec.tagMetadataMap.get(item.label.toLowerCase(java.util.Locale.ROOT));
                 writeSafeUtf(dos, item.label);
                 writeSafeUtf(dos, item.insertText);
                 writeSafeUtf(dos, item.detail);
                 writeSafeUtf(dos, item.type);
                 dos.writeBoolean(item.selfClosing);
+                writeSafeUtf(dos, meta != null ? meta.mdnUrl : "");
+                dos.writeBoolean(meta != null && meta.deprecated);
+                dos.writeBoolean(meta != null && meta.experimental);
                 if (item.attributes != null) {
                     dos.writeShort(item.attributes.length);
                     for (String a : item.attributes) writeSafeUtf(dos, a);
@@ -1977,16 +2103,22 @@ public final class StaticCompletionLoader {
 
             dos.writeShort(spec.globalAttributeItems.size());
             for (CompletionItem ci : spec.globalAttributeItems) {
+                HtmlSpecification.AttrMetadata gm = spec.globalAttrMetaMap.get(ci.getLabel().toLowerCase(java.util.Locale.ROOT));
                 writeSafeUtf(dos, ci.getLabel());
                 writeSafeUtf(dos, ci.getInsertText());
                 writeSafeUtf(dos, ci.getDetail());
+                writeSafeUtf(dos, ci.getDocumentation());
+                dos.writeBoolean(gm != null && gm.deprecated);
             }
 
             dos.writeShort(spec.eventAttributeItems.size());
             for (CompletionItem ci : spec.eventAttributeItems) {
+                HtmlSpecification.AttrMetadata em = spec.eventAttrMetaMap.get(ci.getLabel().toLowerCase(java.util.Locale.ROOT));
                 writeSafeUtf(dos, ci.getLabel());
                 writeSafeUtf(dos, ci.getInsertText());
                 writeSafeUtf(dos, ci.getDetail());
+                writeSafeUtf(dos, ci.getDocumentation());
+                dos.writeBoolean(em != null && em.deprecated);
             }
 
             dos.writeShort(spec.doctypeItems.size());
@@ -1994,6 +2126,7 @@ public final class StaticCompletionLoader {
                 writeSafeUtf(dos, ci.getLabel());
                 writeSafeUtf(dos, ci.getInsertText());
                 writeSafeUtf(dos, ci.getDetail());
+                writeSafeUtf(dos, ci.getDocumentation());
             }
 
             dos.writeShort(spec.entityItems.size());
@@ -2001,6 +2134,7 @@ public final class StaticCompletionLoader {
                 writeSafeUtf(dos, ci.getLabel());
                 writeSafeUtf(dos, ci.getInsertText());
                 writeSafeUtf(dos, ci.getDetail());
+                writeSafeUtf(dos, ci.getDocumentation());
             }
 
             dos.writeShort(spec.attributeValues.size());
@@ -2008,6 +2142,12 @@ public final class StaticCompletionLoader {
                 writeSafeUtf(dos, e.getKey());
                 dos.writeShort(e.getValue().length);
                 for (String v : e.getValue()) writeSafeUtf(dos, v);
+            }
+
+            dos.writeShort(spec.valueDocs.size());
+            for (Map.Entry<String, String> e : spec.valueDocs.entrySet()) {
+                writeSafeUtf(dos, e.getKey());
+                writeSafeUtf(dos, e.getValue());
             }
 
             dos.writeShort(spec.attributes.size());

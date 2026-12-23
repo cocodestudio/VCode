@@ -72,22 +72,25 @@ public class HtmlDefinitions {
     public static String[] getAttributeValues(String tagName, String attrName) {
         ensureLoaded();
         if (attrName == null) return null;
-        String lowerAttr = attrName.toLowerCase();
-        if (tagName != null) {
-            String lowerTag = tagName.toLowerCase();
-            if ("type".equals(lowerAttr)) {
-                if ("button".equals(lowerTag)) {
-                    return new String[]{"button", "submit", "reset"};
-                } else if ("script".equals(lowerTag)) {
-                    return new String[]{"module", "text/javascript", "application/json"};
-                } else if ("style".equals(lowerTag) || "link".equals(lowerTag)) {
-                    return new String[]{"text/css"};
-                }
-            } else if ("method".equals(lowerAttr) && "form".equals(lowerTag)) {
-                return new String[]{"get", "post", "dialog"};
+        String lowerAttr = attrName.toLowerCase(java.util.Locale.ROOT);
+        if (tagName != null && !tagName.isEmpty()) {
+            String[] scoped = ATTR_VALUES.get(tagName.toLowerCase(java.util.Locale.ROOT) + "." + lowerAttr);
+            if (scoped != null) {
+                return scoped;
             }
         }
         return ATTR_VALUES.get(lowerAttr);
+    }
+
+    public static String getValueDocumentation(String tagName, String attrName, String value) {
+        ensureLoaded();
+        return HtmlDocumentationProvider.getAttributeValueDoc(tagName, attrName, value);
+    }
+
+    public static boolean isBooleanAttribute(String attrName) {
+        ensureLoaded();
+        HtmlSpecification spec = StaticCompletionLoader.getHtmlSpecification();
+        return spec != null && spec.isBooleanAttribute(attrName);
     }
 
     public static void loadHtmlDefinitions() {

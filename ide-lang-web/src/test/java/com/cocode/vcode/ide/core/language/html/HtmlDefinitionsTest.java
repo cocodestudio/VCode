@@ -89,7 +89,7 @@ public class HtmlDefinitionsTest {
     public void testEventAttributesLoaded() {
         List<CompletionItem> events = HtmlDefinitions.getEventAttrs();
         assertNotNull(events);
-        assertEquals("Must contain 61 event attributes", 61, events.size());
+        assertEquals("Must contain 101 event attributes", 101, events.size());
 
         Set<String> labels = new HashSet<>();
         for (CompletionItem ci : events) {
@@ -128,7 +128,7 @@ public class HtmlDefinitionsTest {
     public void testEntitiesLoaded() {
         List<CompletionItem> entities = HtmlDefinitions.getEntityItems();
         assertNotNull(entities);
-        assertEquals(35, entities.size());
+        assertEquals(102, entities.size());
 
         Set<String> labels = new HashSet<>();
         for (CompletionItem ci : entities) {
@@ -164,11 +164,12 @@ public class HtmlDefinitionsTest {
         assertNotNull(inputTypes);
         assertEquals(22, inputTypes.length);
 
-        // Script type: should have module, text/javascript, application/json
+        // Script type: should have module, importmap, speculationrules, text/javascript, application/json
         String[] scriptTypes = HtmlDefinitions.getAttributeValues("script", "type");
         assertNotNull(scriptTypes);
-        assertEquals(3, scriptTypes.length);
+        assertEquals(5, scriptTypes.length);
         assertEquals("module", scriptTypes[0]);
+        assertEquals("importmap", scriptTypes[1]);
     }
 
     @Test

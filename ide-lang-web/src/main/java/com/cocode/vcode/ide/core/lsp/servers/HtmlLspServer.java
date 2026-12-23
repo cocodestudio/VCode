@@ -766,8 +766,8 @@ public final class HtmlLspServer implements LspServer {
 
                         String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
                         String deprecated = KnownElements.DEPRECATED_ATTRIBUTES.get(attrName.toLowerCase(Locale.ROOT));
-                        if (deprecated != null) {
-                            md += "\n\n⚠️ **Deprecated attribute:** " + deprecated;
+                        if (deprecated != null && !md.contains("@deprecated")) {
+                            md += "\n\n@deprecated " + deprecated;
                         }
                         return new Hover(doc.toRange(tree.nodeStart[i], tree.nodeStart[i] + attrName.length()), md);
                     }

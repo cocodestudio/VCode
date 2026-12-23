@@ -4,6 +4,7 @@ import com.cocode.vcode.ide.core.platform.annotations.NonNull;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
 import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 
+import com.cocode.vcode.ide.core.diagnostic.util.KnownElements;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
 import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.language.html.HtmlLexer;
@@ -127,6 +128,7 @@ public final class HtmlHoverProvider implements LanguagePlugin.HoverProvider {
 
                         String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
                         if (md != null) {
+                            md = appendDeprecationIfMissing(md, attrName);
                             LspRange range = snapshot.toRange(start, start + attrName.length());
                             return new Hover(range, md);
                         }
@@ -213,6 +215,7 @@ private static Hover resolveCstHtmlHover(TextSnapshot snapshot,
         String parentTag = findParentTagFromText(text, node.getStartByte());
         String md = HtmlDocumentationProvider.getAttributeMarkdown(parentTag, attrName);
         if (md != null) {
+            md = appendDeprecationIfMissing(md, attrName);
             LspRange range = snapshot.toRange(node.getStartByte(), node.getEndByte());
             return new Hover(range, md);
         }
@@ -270,6 +273,17 @@ private static Hover resolveCstHtmlHover(TextSnapshot snapshot,
         }
 
         return null;
+    }
+
+    private static String appendDeprecationIfMissing(String md, String attrName) {
+        if (md == null || attrName == null || md.contains("@deprecated")) {
+            return md;
+        }
+        String deprecated = KnownElements.DEPRECATED_ATTRIBUTES.get(attrName.toLowerCase(Locale.ROOT));
+        if (deprecated != null) {
+            return md + "\n\n@deprecated " + deprecated;
+        }
+        return md;
     }
 
     private static String findParentTagFromText(String text, int offset) {

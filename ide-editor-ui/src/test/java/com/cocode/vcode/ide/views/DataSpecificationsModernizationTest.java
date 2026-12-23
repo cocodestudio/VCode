@@ -235,7 +235,7 @@ public class DataSpecificationsModernizationTest {
         JSONObject root = new JSONObject(json);
         JSONArray tags = root.getJSONArray("tags");
 
-        assertEquals(171, tags.length());
+        assertEquals(167, tags.length());
         for (int i = 0; i < tags.length(); i++) {
             JSONObject tag = tags.getJSONObject(i);
             String name = tag.getString("name");
