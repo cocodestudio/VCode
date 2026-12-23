@@ -31,6 +31,8 @@ public class JsParser {
     private static final int STOP_VAR_DECL = 2;
     private static final int STOP_OBJ_PROP = 3;
     private static final int STOP_PAREN = 4;
+    private static final long MAX_PARSE_TIME_NANOS = 1_500_000_000L;
+    private static final int BUDGET_CHECK_MASK = 0xFF;
 
     public static JsSyntaxTree parseFull(String source, TokenStream stream) {
 
@@ -66,7 +68,13 @@ public class JsParser {
             i = skipToken(stream, i);
         }
 
+        long deadlineNanos = System.nanoTime() + MAX_PARSE_TIME_NANOS;
+        int steps = 0;
         while (i < len) {
+            if ((++steps & BUDGET_CHECK_MASK) == 0
+                    && (Thread.currentThread().isInterrupted() || System.nanoTime() > deadlineNanos)) {
+                break;
+            }
             if (stream.types[i] == TokenStream.TK_NONE) break; // End of tokenized region
             i = skipWhitespaceAndComments(stream, i);
             if (i >= len || stream.types[i] == TokenStream.TK_NONE) break;
@@ -106,7 +114,13 @@ public class JsParser {
             i = skipToken(stream, i);
         }
 
+        long deadlineNanos = System.nanoTime() + MAX_PARSE_TIME_NANOS;
+        int steps = 0;
         while (i < len) {
+            if ((++steps & BUDGET_CHECK_MASK) == 0
+                    && (Thread.currentThread().isInterrupted() || System.nanoTime() > deadlineNanos)) {
+                break;
+            }
             if (stream.types[i] == TokenStream.TK_NONE) break; // End of tokenized region
             i = skipWhitespaceAndComments(stream, i);
             if (i >= len || stream.types[i] == TokenStream.TK_NONE) break;
@@ -3651,6 +3665,7 @@ public class JsParser {
         int i = skipToken(stream, startIdx); // skip '('
 
         while (i < stream.length) {
+            int prevI = i;
 
             i = skipWhitespaceAndComments(stream, i);
 
@@ -3671,14 +3686,18 @@ public class JsParser {
                     && source.charAt(argStartOff) == '.'
                     && source.charAt(argStartOff + 1) == '.'
                     && source.charAt(argStartOff + 2) == '.';
-            int paramNode = tree.addNode(JsSyntaxTree.N_PARAM, argStartOff, 0, callNode, null);
-            if (isSpreadArg) {
+            int paramNode = (tree.nodeCount < JsSyntaxTree.MAX_NODES)
+                    ? tree.addNode(JsSyntaxTree.N_PARAM, argStartOff, 0, callNode, null)
+                    : 0;
+            if (paramNode > 0 && isSpreadArg) {
                 tree.nodeExtra[paramNode] |= JsSyntaxTree.FLAG_REST;
             }
 
-            i = parseExpressionTokens(source, stream, tree, i, paramNode, STOP_PARAM);
+            i = parseExpressionTokens(source, stream, tree, i, paramNode > 0 ? paramNode : callNode, STOP_PARAM);
 
-            tree.nodeEnd[paramNode] = getOffset(stream, source, i);
+            if (paramNode > 0) {
+                tree.nodeEnd[paramNode] = getOffset(stream, source, i);
+            }
 
 
             if (i < stream.length && stream.types[i] == TokenStream.TK_PUNCT && source.charAt(stream.tokenStart[i]) == ',') {
@@ -3691,6 +3710,11 @@ public class JsParser {
 
                 break;
 
+            }
+
+            // Guarantee forward progress on malformed tokens that STOP_PARAM does not consume.
+            if (i <= prevI) {
+                i = skipToken(stream, prevI);
             }
 
         }

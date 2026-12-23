@@ -5,6 +5,7 @@ import com.cocode.vcode.ide.core.language.base.SyntaxTreeDomAdapter;
 import com.cocode.vcode.ide.core.model.FileType;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -61,6 +62,9 @@ public final class JsSyntaxTree {
     public static final int FLAG_STATIC = 32;
     public static final int FLAG_ASYNC = 64;
     public final Map<Integer, String[]> shapeTable = new HashMap<>();
+    private volatile Map<String, Integer> varOrParamDeclIndex;
+    private volatile Map<String, Integer> typeDeclIndex;
+    private volatile Map<String, Integer> funcOrVarDeclIndex;
     public int[] nodesByOffset; // Sorted node IDs
     // Parallel arrays for nodes. The index into these arrays is the "node ID".
     public int[] nodeType;
@@ -309,6 +313,9 @@ public final class JsSyntaxTree {
 
     public void reset(int estimatedNodes) {
         shapeTable.clear();
+        varOrParamDeclIndex = null;
+        typeDeclIndex = null;
+        funcOrVarDeclIndex = null;
         int clearLimit = Math.min(nodeCount, nodeType.length);
         if (clearLimit > 1) {
             Arrays.fill(nodeType, 1, clearLimit, 0);
@@ -425,6 +432,88 @@ public final class JsSyntaxTree {
             nodeExtra[id] = extra;
         }
         return id;
+    }
+
+    /**
+     * Returns the first {@code N_VAR_DECL} or {@code N_PARAM} node with the given name, or {@code 0}.
+     * Lazily builds an immutable index once per tree so repeated lookups stay O(1).
+     */
+    public int findFirstVarOrParamDecl(String name) {
+        if (name == null || name.isEmpty() || nodeCount <= 1) {
+            return 0;
+        }
+        Map<String, Integer> idx = varOrParamDeclIndex;
+        if (idx == null) {
+            Map<String, Integer> built = new HashMap<>();
+            for (int i = 1; i < nodeCount; i++) {
+                int nt = nodeType[i];
+                if (nt == N_VAR_DECL || nt == N_PARAM) {
+                    String n = nodeName[i];
+                    if (n != null && !n.isEmpty()) {
+                        built.putIfAbsent(n, i);
+                    }
+                }
+            }
+            idx = Collections.unmodifiableMap(built);
+            varOrParamDeclIndex = idx;
+        }
+        Integer found = idx.get(name);
+        return found != null ? found : 0;
+    }
+
+    /**
+     * Returns the first {@code N_INTERFACE}, {@code N_CLASS_DECL}, or {@code N_TYPE_ALIAS} node
+     * matching {@code name} in {@code nodesByOffset} order (when built), or {@code 0}.
+     */
+    public int findFirstTypeDecl(String name) {
+        if (name == null || name.isEmpty() || nodeCount <= 1) {
+            return 0;
+        }
+        Map<String, Integer> idx = typeDeclIndex;
+        if (idx == null) {
+            Map<String, Integer> built = new HashMap<>();
+            for (int i = 1; i < nodeCount; i++) {
+                int id = (nodesByOffset != null && i < nodesByOffset.length) ? nodesByOffset[i] : i;
+                int nt = nodeType[id];
+                if (nt == N_INTERFACE || nt == N_CLASS_DECL || nt == N_TYPE_ALIAS) {
+                    String n = nodeName[id];
+                    if (n != null && !n.isEmpty()) {
+                        built.putIfAbsent(n, id);
+                    }
+                }
+            }
+            idx = Collections.unmodifiableMap(built);
+            typeDeclIndex = idx;
+        }
+        Integer found = idx.get(name);
+        return found != null ? found : 0;
+    }
+
+    /**
+     * Returns the first {@code N_FUNC_DECL}, {@code N_ARROW_FUNC}, or {@code N_VAR_DECL} node
+     * with the given name, or {@code 0}.
+     */
+    public int findFirstFuncOrVarDecl(String name) {
+        if (name == null || name.isEmpty() || nodeCount <= 1) {
+            return 0;
+        }
+        Map<String, Integer> idx = funcOrVarDeclIndex;
+        if (idx == null) {
+            Map<String, Integer> built = new HashMap<>();
+            for (int i = 1; i < nodeCount; i++) {
+                int nt = nodeType[i];
+                if (nt == N_FUNC_DECL || nt == N_ARROW_FUNC || nt == N_VAR_DECL) {
+                    String n = nodeName[i];
+                    if (n != null && !n.isEmpty()) {
+                        built.putIfAbsent(n, i);
+                    }
+                }
+            }
+            idx = Collections.unmodifiableMap(built);
+            funcOrVarDeclIndex = idx;
+        }
+        Integer found = idx.get(name);
+        return found != null ? found : 0;
     }
 
     /**

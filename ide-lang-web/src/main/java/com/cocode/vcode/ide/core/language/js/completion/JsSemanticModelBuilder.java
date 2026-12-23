@@ -23,6 +23,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,15 +39,93 @@ import java.util.regex.Pattern;
  */
 public final class JsSemanticModelBuilder {
 
-    private static final int MAX_ANALYSIS_CACHE_SIZE = 64;
-    private static final Map<String, JsDocumentAnalysis> ANALYSIS_CACHE = Collections.synchronizedMap(
-            new LinkedHashMap<String, JsDocumentAnalysis>(64, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, JsDocumentAnalysis> eldest) {
-                    return size() > MAX_ANALYSIS_CACHE_SIZE;
-                }
+    static final int MAX_ANALYSIS_CACHE_ENTRIES = 16;
+    static final long MAX_ANALYSIS_CACHE_BYTES = 16L * 1024L * 1024L;
+    static final int MAX_CACHEABLE_SOURCE_CHARS = 512 * 1024;
+    private static final long BASE_ANALYSIS_OVERHEAD_BYTES = 4096L;
+
+    private static final Object CACHE_LOCK = new Object();
+    private static final LinkedHashMap<String, JsDocumentAnalysis> ANALYSIS_CACHE =
+            new LinkedHashMap<>(MAX_ANALYSIS_CACHE_ENTRIES, 0.75f, true);
+    private static long currentCacheBytes = 0L;
+
+    static long estimateAnalysisBytes(@Nullable JsDocumentAnalysis analysis) {
+        if (analysis == null) {
+            return 0L;
+        }
+        long bytes = BASE_ANALYSIS_OVERHEAD_BYTES;
+        String src = analysis.getSourceText();
+        if (src != null) {
+            bytes += src.length() * 2L;
+        }
+        JsSyntaxTree tree = analysis.getSyntaxTree();
+        if (tree != null) {
+            bytes += tree.nodeCount * 64L;
+        }
+        TokenStream ts = analysis.getTokens();
+        if (ts != null) {
+            bytes += ts.length * 24L;
+        }
+        return bytes;
+    }
+
+    private static JsDocumentAnalysis getCachedAnalysis(String key) {
+        synchronized (CACHE_LOCK) {
+            return ANALYSIS_CACHE.get(key);
+        }
+    }
+
+    private static void putCachedAnalysis(String key, JsDocumentAnalysis analysis) {
+        if (key == null || analysis == null) {
+            return;
+        }
+        String src = analysis.getSourceText();
+        if (src != null && src.length() > MAX_CACHEABLE_SOURCE_CHARS) {
+            return;
+        }
+        long addedBytes = estimateAnalysisBytes(analysis);
+        if (addedBytes > MAX_ANALYSIS_CACHE_BYTES) {
+            return;
+        }
+        synchronized (CACHE_LOCK) {
+            JsDocumentAnalysis previous = ANALYSIS_CACHE.put(key, analysis);
+            if (previous != null) {
+                currentCacheBytes -= estimateAnalysisBytes(previous);
             }
-    );
+            currentCacheBytes += addedBytes;
+            Iterator<Map.Entry<String, JsDocumentAnalysis>> it = ANALYSIS_CACHE.entrySet().iterator();
+            while (it.hasNext()
+                    && (ANALYSIS_CACHE.size() > MAX_ANALYSIS_CACHE_ENTRIES
+                    || currentCacheBytes > MAX_ANALYSIS_CACHE_BYTES)) {
+                Map.Entry<String, JsDocumentAnalysis> eldest = it.next();
+                currentCacheBytes -= estimateAnalysisBytes(eldest.getValue());
+                it.remove();
+            }
+            if (currentCacheBytes < 0L || ANALYSIS_CACHE.isEmpty()) {
+                currentCacheBytes = 0L;
+            }
+        }
+    }
+
+    static int getAnalysisCacheSizeForTest() {
+        synchronized (CACHE_LOCK) {
+            return ANALYSIS_CACHE.size();
+        }
+    }
+
+    static long getAnalysisCacheBytesForTest() {
+        synchronized (CACHE_LOCK) {
+            return currentCacheBytes;
+        }
+    }
+
+    static void clearAnalysisCacheForTest() {
+        clearAnalysisCache();
+    }
+
+    static void putAnalysisForTest(String key, JsDocumentAnalysis analysis) {
+        putCachedAnalysis(key, analysis);
+    }
 
     public static String resolveAnalysisCacheKey(
             String text,
@@ -69,7 +148,10 @@ public final class JsSemanticModelBuilder {
     }
 
     public static void clearAnalysisCache() {
-        ANALYSIS_CACHE.clear();
+        synchronized (CACHE_LOCK) {
+            ANALYSIS_CACHE.clear();
+            currentCacheBytes = 0L;
+        }
     }
 
     @NonNull
@@ -87,7 +169,7 @@ public final class JsSemanticModelBuilder {
         boolean reqClassic = requestContext != null ? requestContext.isClassicScriptMode() : fallbackClassicMode;
         int reqLinkedFp = requestContext != null ? requestContext.getLinkedScriptsFingerprint() : 0;
 
-        JsDocumentAnalysis cached = ANALYSIS_CACHE.get(cacheKey);
+        JsDocumentAnalysis cached = getCachedAnalysis(cacheKey);
         if (cached != null && cached.matchesSource(text)
                 && cached.isClassicScriptMode() == reqClassic
                 && cached.getLinkedScriptsFingerprint() == reqLinkedFp) {
@@ -98,7 +180,7 @@ public final class JsSemanticModelBuilder {
                 text, requestContext, currentFile, fallbackClassicMode,
                 fallbackHtmlSymbols, fallbackHtmlIds, fallbackHtmlClasses, builtinItems, cstLeaseAcquirer)
                 .freeze();
-        ANALYSIS_CACHE.put(cacheKey, analysis);
+        putCachedAnalysis(cacheKey, analysis);
         return analysis;
     }
 
@@ -313,14 +395,14 @@ public final class JsSemanticModelBuilder {
             for (LinkedScriptSource src : linkedSources) {
                 if (src == null || src.getContent().isEmpty()) continue;
                 String linkedKey = src.getCanonicalPath() + "#linked#" + src.getContentHash() + ":classic";
-                JsDocumentAnalysis linked = ANALYSIS_CACHE.get(linkedKey);
+                JsDocumentAnalysis linked = getCachedAnalysis(linkedKey);
                 if (linked == null || !linked.matchesSource(src.getContent())) {
                     linked = buildDocumentAnalysis(
                             src.getContent(), null, src.getFile(), true,
                             Collections.emptyList(), scopedHtmlIds, scopedHtmlClasses,
                             builtinItems, unused -> null)
                             .freeze();
-                    ANALYSIS_CACHE.put(linkedKey, linked);
+                    putCachedAnalysis(linkedKey, linked);
                 }
                 linkedAnalyses.add(linked);
             }

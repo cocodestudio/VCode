@@ -452,16 +452,7 @@ public final class JsTypeGuardAndAstResolver {
 
     public static int findTypeDeclarationNode(@Nullable JsSyntaxTree tree, @NonNull String typeName) {
         if (tree == null) return 0;
-        for (int i = 1; i < tree.nodeCount; i++) {
-            int id = tree.nodesByOffset != null && i < tree.nodesByOffset.length ? tree.nodesByOffset[i] : i;
-            if (typeName.equals(tree.nodeName[id])) {
-                int nt = tree.nodeType[id];
-                if (nt == JsSyntaxTree.N_INTERFACE || nt == JsSyntaxTree.N_CLASS_DECL || nt == JsSyntaxTree.N_TYPE_ALIAS) {
-                    return id;
-                }
-            }
-        }
-        return 0;
+        return tree.findFirstTypeDecl(typeName);
     }
 
     @Nullable
@@ -857,17 +848,15 @@ public final class JsTypeGuardAndAstResolver {
                 String target = args.get(0).trim();
                 if (target.startsWith("typeof ") && tree != null) {
                     String fnName = target.substring(7).trim();
-                    for (int i = 1; i < tree.nodeCount; i++) {
-                        int nt = tree.nodeType[i];
-                        if (fnName.equals(tree.nodeName[i]) && (nt == JsSyntaxTree.N_FUNC_DECL || nt == JsSyntaxTree.N_ARROW_FUNC || nt == JsSyntaxTree.N_VAR_DECL)) {
-                            if (tree.nodeTypeAnn[i] != null && !tree.nodeTypeAnn[i].isEmpty()) {
-                                String ann = tree.nodeTypeAnn[i];
-                                int arrow = ann.indexOf("=>");
-                                return normalizeTypeScriptType(arrow >= 0 ? ann.substring(arrow + 2).trim() : ann);
-                            }
-                            String bodyRet = inferFunctionReturnTypeFromBody(tree, null, i, currentFile);
-                            if (bodyRet != null) return normalizeTypeScriptType(bodyRet);
+                    int fnId = tree.findFirstFuncOrVarDecl(fnName);
+                    if (fnId > 0 && fnId < tree.nodeCount) {
+                        if (tree.nodeTypeAnn[fnId] != null && !tree.nodeTypeAnn[fnId].isEmpty()) {
+                            String ann = tree.nodeTypeAnn[fnId];
+                            int arrow = ann.indexOf("=>");
+                            return normalizeTypeScriptType(arrow >= 0 ? ann.substring(arrow + 2).trim() : ann);
                         }
+                        String bodyRet = inferFunctionReturnTypeFromBody(tree, null, fnId, currentFile);
+                        if (bodyRet != null) return normalizeTypeScriptType(bodyRet);
                     }
                 } else if (tree != null) {
                     int aliasId = findTypeDeclarationNode(tree, target);

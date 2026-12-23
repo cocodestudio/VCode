@@ -1303,16 +1303,15 @@ public final class JsTypeInference {
         }
 
         if (tree != null) {
-            for (int i = 1; i < tree.nodeCount; i++) {
-                if (id.equals(tree.nodeName[i]) && (tree.nodeType[i] == JsSyntaxTree.N_VAR_DECL || tree.nodeType[i] == JsSyntaxTree.N_PARAM)) {
-                    String ann = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[i] : null;
-                    if (ann != null && !ann.isEmpty()) {
-                        return normalizeToInternalType(ann);
-                    }
-                    int childObj = findChildObjectLiteralNode(tree, i);
-                    if (childObj > 0) {
-                        return "@INLINE_SHAPE_NODE:" + childObj;
-                    }
+            int declId = tree.findFirstVarOrParamDecl(id);
+            if (declId > 0 && declId < tree.nodeCount) {
+                String ann = tree.nodeTypeAnn != null ? tree.nodeTypeAnn[declId] : null;
+                if (ann != null && !ann.isEmpty()) {
+                    return normalizeToInternalType(ann);
+                }
+                int childObj = findChildObjectLiteralNode(tree, declId);
+                if (childObj > 0) {
+                    return "@INLINE_SHAPE_NODE:" + childObj;
                 }
             }
         }
