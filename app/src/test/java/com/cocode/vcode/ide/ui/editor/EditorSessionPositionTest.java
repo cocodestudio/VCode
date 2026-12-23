@@ -64,6 +64,7 @@ public class EditorSessionPositionTest {
         initialState.setScrollFor("src/app.js", 800);
         initialState.setCursorFor("src/app.js", 120);
         stateRepo.saveStateSync(projectDir, initialState);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         FileRepository fileRepo = new FileRepository();
         SettingsRepository settingsRepo = new SettingsRepository(context);

@@ -919,45 +919,82 @@ public final class TabSessionCoordinator {
     public void onStopSync() {
         if (currentState == null || projectRoot == null || projectId == null) return;
         cancelPendingAutoSave();
+
         AppSettings appSettings = host.getCurrentSettings();
-        if (appSettings != null && appSettings.autoSave) saveAllSync();
-        else saveDirtyVirtualFilesSync();
-        if (!externalSingleFileMode) {
-            updateCurrentStateObject();
-            stateRepo.saveStateSync(projectRoot, currentState, isFromIntent);
+        boolean autoSave = appSettings != null && appSettings.autoSave;
+        final List<DirtyFileSnapshot> dirtySnapshots = new ArrayList<>();
+        boolean anyVirtualSaved = false;
+
+        for (EditorFile ef : getOpenFilesList()) {
+            if (!ef.isDirty() || ef.isBinaryAsset()) {
+                continue;
+            }
+            if (ef.isVirtual()) {
+                ef.markSaved();
+                currentState.setVirtualFile(ef.getRelativePath(projectRoot), ef.getContent());
+                anyVirtualSaved = true;
+            } else if (autoSave) {
+                dirtySnapshots.add(new DirtyFileSnapshot(ef, ef.getContent()));
+            }
         }
+
+        if (anyVirtualSaved) {
+            touchCurrentProject();
+        }
+
+        final boolean persistSession = !externalSingleFileMode;
+        if (persistSession) {
+            updateCurrentStateObject();
+        }
+        final File targetRoot = projectRoot;
+        final boolean fromIntent = isFromIntent;
+        final ProjectState stateSnapshot = persistSession
+                ? ProjectStateRepository.snapshotState(currentState)
+                : null;
+
+        if (!dirtySnapshots.isEmpty() || stateSnapshot != null) {
+            ProjectStateRepository.runOnPersistExecutor(() -> {
+                List<DirtyFileSnapshot> savedSnapshots = new ArrayList<>();
+                for (DirtyFileSnapshot snap : dirtySnapshots) {
+                    if (saveSingleEditorFileSync(snap.file, snap.content)) {
+                        savedSnapshots.add(snap);
+                    }
+                }
+                if (stateSnapshot != null) {
+                    stateRepo.writeStateSnapshotNow(targetRoot, stateSnapshot, fromIntent);
+                }
+                if (!savedSnapshots.isEmpty()) {
+                    ExecutorProvider.getInstance().runOnMain(() -> {
+                        boolean anyCleared = false;
+                        for (DirtyFileSnapshot snap : savedSnapshots) {
+                            if (snap.content.equals(snap.file.getContent())) {
+                                snap.file.markSaved();
+                                if (snap.file.getFile() != null) {
+                                    snap.file.setLastDiskModified(snap.file.getFile().lastModified());
+                                    snap.file.setLastDiskSize(snap.file.getFile().length());
+                                }
+                                anyCleared = true;
+                            }
+                        }
+                        if (anyCleared) {
+                            touchCurrentProject();
+                        }
+                    });
+                }
+            });
+        }
+
         host.flushSettingsSaves();
     }
 
-    private void saveDirtyVirtualFilesSync() {
-        boolean anySaved = false;
-        for (EditorFile ef : getOpenFilesList()) {
-            if (ef.isDirty() && ef.isVirtual()) {
-                ef.markSaved();
-                if (currentState != null) currentState.setVirtualFile(ef.getRelativePath(projectRoot), ef.getContent());
-                anySaved = true;
-            }
-        }
-        if (anySaved) touchCurrentProject();
-    }
+    private static final class DirtyFileSnapshot {
+        final EditorFile file;
+        final String content;
 
-    private void saveAllSync() {
-        boolean anySaved = false;
-        for (EditorFile ef : getOpenFilesList()) {
-            if (ef.isDirty() && !ef.isBinaryAsset()) {
-                if (ef.isVirtual()) {
-                    ef.markSaved();
-                    if (currentState != null) currentState.setVirtualFile(ef.getRelativePath(projectRoot), ef.getContent());
-                    anySaved = true;
-                } else {
-                    if (saveSingleEditorFileSync(ef, ef.getContent())) {
-                        ef.markSaved();
-                        anySaved = true;
-                    }
-                }
-            }
+        DirtyFileSnapshot(EditorFile file, String content) {
+            this.file = file;
+            this.content = content != null ? content : "";
         }
-        if (anySaved) touchCurrentProject();
     }
 
     private boolean saveSingleEditorFileSync(EditorFile ef, String contentToSave) {

@@ -66,6 +66,7 @@ public class WorkspaceDeltaIndexingTest {
         ProjectStateRepository stateRepo = new ProjectStateRepository();
         ProjectState initialState = new ProjectState("delta-app");
         stateRepo.saveStateSync(projectDir, initialState);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         FileRepository fileRepo = new FileRepository();
         SettingsRepository settingsRepo = new SettingsRepository(context);

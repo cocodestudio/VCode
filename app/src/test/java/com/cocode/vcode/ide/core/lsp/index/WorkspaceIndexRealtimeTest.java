@@ -58,6 +58,7 @@ public class WorkspaceIndexRealtimeTest {
         ProjectStateRepository stateRepo = new ProjectStateRepository();
         ProjectState initialState = new ProjectState("realtime-app");
         stateRepo.saveStateSync(projectDir, initialState);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         FileRepository fileRepo = new FileRepository();
         SettingsRepository settingsRepo = new SettingsRepository(context);

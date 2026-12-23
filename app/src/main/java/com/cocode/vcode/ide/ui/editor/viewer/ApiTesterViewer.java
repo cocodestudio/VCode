@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -40,6 +41,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -57,10 +59,34 @@ import java.util.Locale;
  */
 public class ApiTesterViewer implements IFileViewer {
 
+    static final int MAX_CAPTURE_BYTES = 256 * 1024;
+    static final int MAX_DRAIN_BYTES = 4 * 1024 * 1024;
+    static final int MAX_FORMAT_CHARS = 128 * 1024;
+    static final int MAX_HIGHLIGHT_CHARS = 64 * 1024;
+    static final int MAX_LINKIFY_CHARS = 16_384;
+    static final String TRUNCATION_NOTICE = "\n\n--- Response truncated for display (showing first 256 KB) ---";
+    private static final int READ_BUFFER_SIZE = 8192;
+
+    static final class ResponsePayload {
+        final String text;
+        final long totalBytes;
+        final boolean truncated;
+        final boolean hitDrainCeiling;
+
+        ResponsePayload(String text, long totalBytes, boolean truncated, boolean hitDrainCeiling) {
+            this.text = text;
+            this.totalBytes = totalBytes;
+            this.truncated = truncated;
+            this.hitDrainCeiling = hitDrainCeiling;
+        }
+    }
+
     private ViewerApiTesterBinding binding;
     private EditorFile currentFile;
     private EditorViewModel viewModel;
     private Context context;
+    private volatile boolean isDestroyed = false;
+    private Handler mainHandler;
 
     private String currentMethod = "GET";
     private boolean isUpdating = false;
@@ -431,33 +457,15 @@ public class ApiTesterViewer implements IFileViewer {
                 int statusCode = conn.getResponseCode();
                 String statusMessage = conn.getResponseMessage();
 
-                StringBuilder response = getStatusCode(statusCode, conn);
+                InputStream is = (statusCode >= 200 && statusCode < 300) ? conn.getInputStream() : conn.getErrorStream();
+                ResponsePayload payload = readStreamBounded(is, MAX_CAPTURE_BYTES, MAX_DRAIN_BYTES);
                 conn.disconnect();
 
                 long timeTaken = System.currentTimeMillis() - startTime;
+                String sizeStr = formatPayloadSize(payload);
+                CharSequence rendered = prepareResponseText(payload.text, payload.truncated, context);
 
-                String rawResponse = response.toString();
-                int byteSize = rawResponse.getBytes(StandardCharsets.UTF_8).length;
-                String sizeStr = formatByteSize(byteSize);
-
-                String formattedResponse = rawResponse;
-                try {
-                    if (formattedResponse.trim().startsWith("{") || formattedResponse.trim().startsWith("[")) {
-                        formattedResponse = CodeFormatter.format(formattedResponse, FileType.JSON);
-                    }
-                } catch (Exception ignored) {
-                }
-
-                String finalFormattedResponse = formattedResponse;
-                CharSequence highlightedResponse = finalFormattedResponse;
-                try {
-                    SyntaxColorPaletteLoader.load(context);
-                    JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter();
-                    highlightedResponse = HighlightSpanApplier.highlight(highlighter, finalFormattedResponse);
-                } catch (Exception ignored) {
-                }
-
-                postResult(highlightedResponse, statusCode, statusMessage, timeTaken, sizeStr, statusCode >= 200 && statusCode < 300);
+                postResult(rendered, statusCode, statusMessage, timeTaken, sizeStr, statusCode >= 200 && statusCode < 300);
 
             } catch (Exception e) {
                 long timeTaken = System.currentTimeMillis() - startTime;
@@ -466,31 +474,113 @@ public class ApiTesterViewer implements IFileViewer {
         });
     }
 
+    /**
+     * Streams at most {@code maxCaptureBytes} into memory while counting total bytes up to
+     * {@code maxDrainBytes} so large HTTP responses cannot trigger OOM or UI layout stalls.
+     */
     @NonNull
-    private StringBuilder getStatusCode(int statusCode, HttpURLConnection conn) throws IOException {
-        InputStream is = (statusCode >= 200 && statusCode < 300) ? conn.getInputStream() : conn.getErrorStream();
-        StringBuilder response = new StringBuilder();
-        if (is != null) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    response.append(line).append("\n");
+    static ResponsePayload readStreamBounded(InputStream is, int maxCaptureBytes, int maxDrainBytes) throws IOException {
+        if (is == null) {
+            return new ResponsePayload("", 0L, false, false);
+        }
+        ByteArrayOutputStream captured = new ByteArrayOutputStream(Math.min(maxCaptureBytes, READ_BUFFER_SIZE));
+        byte[] buffer = new byte[READ_BUFFER_SIZE];
+        long totalBytes = 0L;
+        boolean truncated = false;
+        boolean hitDrainCeiling = false;
+
+        try (InputStream stream = is) {
+            int read;
+            while ((read = stream.read(buffer)) != -1) {
+                int remainingCapture = maxCaptureBytes - captured.size();
+                if (remainingCapture > 0) {
+                    int toCopy = Math.min(read, remainingCapture);
+                    captured.write(buffer, 0, toCopy);
+                    if (toCopy < read) {
+                        truncated = true;
+                    }
+                } else {
+                    truncated = true;
+                }
+                totalBytes += read;
+                if (totalBytes >= maxDrainBytes) {
+                    hitDrainCeiling = true;
+                    break;
                 }
             }
         }
-        return response;
+        String body = captured.toString(StandardCharsets.UTF_8.name());
+        return new ResponsePayload(body, totalBytes, truncated, hitDrainCeiling);
     }
 
-    private String formatByteSize(int bytes) {
+    static String formatPayloadSize(ResponsePayload payload) {
+        if (payload.truncated) {
+            if (payload.hitDrainCeiling) {
+                return formatByteSize(payload.totalBytes) + "+ (truncated)";
+            }
+            return formatByteSize(payload.totalBytes) + " (truncated)";
+        }
+        return formatByteSize(payload.totalBytes);
+    }
+
+    static CharSequence prepareResponseText(String rawResponse, boolean truncated, Context ctx) {
+        String text = rawResponse != null ? rawResponse : "";
+        String formattedResponse = text;
+        if (!truncated && text.length() <= MAX_FORMAT_CHARS) {
+            try {
+                String trimmed = text.trim();
+                if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                    formattedResponse = CodeFormatter.format(formattedResponse, FileType.JSON);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        CharSequence result = formattedResponse;
+        if (formattedResponse.length() <= MAX_HIGHLIGHT_CHARS && ctx != null) {
+            try {
+                SyntaxColorPaletteLoader.load(ctx);
+                JsonSyntaxHighlighter highlighter = new JsonSyntaxHighlighter();
+                result = HighlightSpanApplier.highlight(highlighter, formattedResponse);
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (truncated) {
+            return result.toString() + TRUNCATION_NOTICE;
+        }
+        return result;
+    }
+
+    static String formatByteSize(long bytes) {
         if (bytes < 1024) return bytes + " B";
         if (bytes < 1024 * 1024)
             return String.format(Locale.getDefault(), "%.1f KB", bytes / 1024f);
         return String.format(Locale.getDefault(), "%.2f MB", bytes / (1024f * 1024f));
     }
 
+    private Handler getMainHandler() {
+        Handler h = mainHandler;
+        if (h == null) {
+            synchronized (this) {
+                h = mainHandler;
+                if (h == null) {
+                    Looper looper = Looper.getMainLooper();
+                    if (looper != null) {
+                        h = new Handler(looper);
+                        mainHandler = h;
+                    }
+                }
+            }
+        }
+        return h;
+    }
+
     private void postResult(CharSequence result, int statusCode, String statusMessage, long timeTaken, String sizeStr, boolean success) {
-        new Handler(Looper.getMainLooper()).post(() -> {
-            if (binding == null) return;
+        Handler handler = getMainHandler();
+        if (handler == null || isDestroyed) return;
+        handler.post(() -> {
+            if (isDestroyed || binding == null || context == null) return;
 
             String statusText;
             int radius = UiUtils.dpToPx(context, 10);
@@ -515,7 +605,11 @@ public class ApiTesterViewer implements IFileViewer {
             binding.pbLoading.setVisibility(View.GONE);
 
             binding.tvResponse.setTextIsSelectable(true);
-            binding.tvResponse.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            if (result.length() <= MAX_LINKIFY_CHARS) {
+                binding.tvResponse.setMovementMethod(LinkMovementMethod.getInstance());
+            } else {
+                binding.tvResponse.setMovementMethod(null);
+            }
             binding.tvResponse.setText(result);
         });
     }
@@ -635,6 +729,11 @@ public class ApiTesterViewer implements IFileViewer {
 
     @Override
     public void destroy() {
+        isDestroyed = true;
+        Handler handler = mainHandler;
+        if (handler != null) {
+            handler.removeCallbacksAndMessages(null);
+        }
         binding = null;
         context = null;
         currentFile = null;

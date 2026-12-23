@@ -58,6 +58,7 @@ public class FileWatcherAndFileOpsIndexingTest {
         ProjectStateRepository stateRepo = new ProjectStateRepository();
         ProjectState initialState = new ProjectState("test-app");
         stateRepo.saveStateSync(projectDir, initialState);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         FileRepository fileRepo = new FileRepository();
         SettingsRepository settingsRepo = new SettingsRepository(context);

@@ -54,6 +54,7 @@ public class ProjectStateRepositoryTest {
         state.setPreviewStateFor("index.html", false);
 
         repository.saveStateSync(projectDir, state);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         ProjectState loaded = repository.loadStateSync(projectDir, projectId);
         assertNotNull(loaded);
@@ -119,6 +120,7 @@ public class ProjectStateRepositoryTest {
 
         // Save as intent file
         repository.saveStateSync(externalProjectDir, state, true);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         // Verify .vcode was NOT created in externalProjectDir
         File vcodeDir = new File(externalProjectDir, ".vcode");
@@ -163,6 +165,7 @@ public class ProjectStateRepositoryTest {
         state.setVirtualFile("vcode_terminal.term", terminalJson);
 
         repository.saveStateSync(projectDir, state);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         File virtualDir = new File(new File(projectDir, ".vcode"), "virtual");
         assertTrue("virtual/ directory should exist in .vcode", virtualDir.exists() && virtualDir.isDirectory());
@@ -238,6 +241,7 @@ public class ProjectStateRepositoryTest {
 
         // Save state -> should write to .vcode/virtual/api_tester.json and remove virtualFiles from session.json
         repository.saveStateSync(projectDir, loaded);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         assertTrue("virtual/ directory should be created after save", virtualDir.exists());
         File apiFile = new File(virtualDir, "api_tester.json");
@@ -290,6 +294,7 @@ public class ProjectStateRepositoryTest {
         state.setVirtualFile("vcode_terminal_3.term", term3);
 
         repository.saveStateSync(projectDir, state);
+        ProjectStateRepository.awaitPendingWritesForTest(5_000);
 
         File virtualDir = new File(new File(projectDir, ".vcode"), "virtual");
         assertTrue(virtualDir.exists() && virtualDir.isDirectory());

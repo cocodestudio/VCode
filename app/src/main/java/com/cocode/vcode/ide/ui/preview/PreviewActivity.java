@@ -3,7 +3,14 @@ package com.cocode.vcode.ide.ui.preview;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.View;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -13,6 +20,13 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -35,11 +49,127 @@ public class PreviewActivity extends BaseActivity {
     public static final String EXTRA_URL = "extra_preview_url";
     public static final String EXTRA_PROJECT_PATH = "extra_preview_project_path";
 
+    static final int MAX_CONSOLE_LINES = 300;
+    static final int MAX_MESSAGE_LENGTH = 2_000;
+    static final int MAX_PENDING_LOGS = 600;
+    static final long FLUSH_INTERVAL_MS = 50L;
+    private static final String MESSAGE_TRUNCATED_SUFFIX = "… (truncated)";
+
+    static final class PendingLogEntry {
+        final String prefix;
+        final String message;
+        final int prefixColorRes;
+        final int msgColorRes;
+        final long timestampMs;
+
+        PendingLogEntry(String prefix, String message, int prefixColorRes, int msgColorRes, long timestampMs) {
+            this.prefix = prefix;
+            this.message = message;
+            this.prefixColorRes = prefixColorRes;
+            this.msgColorRes = msgColorRes;
+            this.timestampMs = timestampMs;
+        }
+    }
+
+    /**
+     * Bounded ring buffer and pending queue coalescing console floods off the UI layout path.
+     */
+    static final class ConsoleLogBuffer {
+        private final ConcurrentLinkedQueue<PendingLogEntry> pending = new ConcurrentLinkedQueue<>();
+        private final AtomicInteger pendingSize = new AtomicInteger(0);
+        private final AtomicInteger droppedPending = new AtomicInteger(0);
+        private final ArrayDeque<PendingLogEntry> displayed = new ArrayDeque<>(MAX_CONSOLE_LINES);
+        private int totalReceived = 0;
+        private int evictedCount = 0;
+
+        static String truncateMessage(String message) {
+            if (message == null) {
+                return "";
+            }
+            if (message.length() <= MAX_MESSAGE_LENGTH) {
+                return message;
+            }
+            return message.substring(0, MAX_MESSAGE_LENGTH - MESSAGE_TRUNCATED_SUFFIX.length())
+                    + MESSAGE_TRUNCATED_SUFFIX;
+        }
+
+        void enqueue(String prefix, String rawMessage, int prefixColorRes, int msgColorRes, long timestampMs) {
+            if (pendingSize.get() >= MAX_PENDING_LOGS) {
+                droppedPending.incrementAndGet();
+                return;
+            }
+            pendingSize.incrementAndGet();
+            pending.offer(new PendingLogEntry(
+                    prefix,
+                    truncateMessage(rawMessage),
+                    prefixColorRes,
+                    msgColorRes,
+                    timestampMs
+            ));
+        }
+
+        boolean drainPending() {
+            boolean changed = false;
+            int dropped = droppedPending.getAndSet(0);
+            if (dropped > 0) {
+                evictedCount += dropped;
+                totalReceived += dropped;
+                changed = true;
+            }
+            PendingLogEntry entry;
+            while ((entry = pending.poll()) != null) {
+                pendingSize.decrementAndGet();
+                totalReceived++;
+                if (displayed.size() >= MAX_CONSOLE_LINES) {
+                    displayed.pollFirst();
+                    evictedCount++;
+                }
+                displayed.addLast(entry);
+                changed = true;
+            }
+            return changed;
+        }
+
+        void clear() {
+            while (pending.poll() != null) {
+                pendingSize.decrementAndGet();
+            }
+            droppedPending.set(0);
+            displayed.clear();
+            totalReceived = 0;
+            evictedCount = 0;
+        }
+
+        ArrayDeque<PendingLogEntry> getDisplayed() {
+            return displayed;
+        }
+
+        int getTotalReceived() {
+            return totalReceived;
+        }
+
+        int getEvictedCount() {
+            return evictedCount;
+        }
+    }
+
     private ActivityPreviewBinding binding;
+    private final ConsoleLogBuffer consoleLogBuffer = new ConsoleLogBuffer();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
+    private final SimpleDateFormat logTimeFormat = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+    private volatile boolean isActivityDestroyed = false;
+
+    private final Runnable scrollToBottomRunnable = () -> {
+        if (!isActivityDestroyed && binding != null) {
+            binding.scrollConsole.fullScroll(View.FOCUS_DOWN);
+        }
+    };
+
+    private final Runnable flushLogsRunnable = this::flushConsoleLogs;
 
     private String currentUrl;
     private String projectPath; // null means "any project" (fallback)
-    private int logCount = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -246,8 +376,8 @@ public class PreviewActivity extends BaseActivity {
             }
         });
         binding.btnClearConsole.setOnClickListener(v -> {
+            consoleLogBuffer.clear();
             binding.tvConsoleLogs.setText("");
-            logCount = 0;
             binding.tvConsoleCount.setVisibility(View.GONE);
         });
 
@@ -308,40 +438,81 @@ public class PreviewActivity extends BaseActivity {
     }
 
     private void appendLog(String prefix, String msgText, int prefixColorRes, int msgColorRes) {
-        String time = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(new java.util.Date());
-        String timeStr = time + " ";
-        String fullLine = timeStr + prefix + "  " + msgText + "\n";
+        if (isActivityDestroyed || isFinishing()) {
+            return;
+        }
+        consoleLogBuffer.enqueue(prefix, msgText, prefixColorRes, msgColorRes, System.currentTimeMillis());
+        if (flushScheduled.compareAndSet(false, true)) {
+            mainHandler.postDelayed(flushLogsRunnable, FLUSH_INTERVAL_MS);
+        }
+    }
 
-        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(fullLine);
-
-        // Dim timestamp
-        int dimColor = androidx.core.content.ContextCompat.getColor(this, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary);
-        ssb.setSpan(new android.text.style.ForegroundColorSpan(dimColor), 0, timeStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-        // Colored + bold prefix badge
-        int prefixStart = timeStr.length();
-        int prefixEnd = prefixStart + prefix.length();
-        int prefixColor = androidx.core.content.ContextCompat.getColor(this, prefixColorRes);
-        ssb.setSpan(new android.text.style.ForegroundColorSpan(prefixColor), prefixStart, prefixEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        ssb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), prefixStart, prefixEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-        // Message text color
-        int msgStart = prefixEnd + 2;
-        int msgEnd = fullLine.length() - 1;
-        int msgColor = androidx.core.content.ContextCompat.getColor(this, msgColorRes);
-        if (msgStart < msgEnd) {
-            ssb.setSpan(new android.text.style.ForegroundColorSpan(msgColor), msgStart, msgEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    private void flushConsoleLogs() {
+        flushScheduled.set(false);
+        if (isActivityDestroyed || isFinishing() || binding == null) {
+            return;
+        }
+        if (!consoleLogBuffer.drainPending()) {
+            return;
         }
 
-        binding.tvConsoleLogs.append(ssb);
+        int dimColor = androidx.core.content.ContextCompat.getColor(
+                this, com.cocode.vcode.ide.editor.ui.R.color.vcode_text_secondary);
+        SpannableStringBuilder ssb = new SpannableStringBuilder();
 
-        // Update count badge
-        logCount++;
-        binding.tvConsoleCount.setVisibility(View.VISIBLE);
-        binding.tvConsoleCount.setText(String.valueOf(logCount));
+        int omitted = consoleLogBuffer.getEvictedCount();
+        if (omitted > 0) {
+            String notice = "[... " + omitted + " earlier logs omitted ...]\n";
+            int start = ssb.length();
+            ssb.append(notice);
+            ssb.setSpan(new ForegroundColorSpan(dimColor), start, start + notice.length() - 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
 
-        // Auto-scroll to bottom
-        binding.tvConsoleLogs.post(() -> binding.scrollConsole.fullScroll(View.FOCUS_DOWN));
+        for (PendingLogEntry entry : consoleLogBuffer.getDisplayed()) {
+            String timeStr = logTimeFormat.format(new Date(entry.timestampMs)) + " ";
+            int lineStart = ssb.length();
+            ssb.append(timeStr);
+            ssb.setSpan(new ForegroundColorSpan(dimColor), lineStart, lineStart + timeStr.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+            int prefixStart = ssb.length();
+            ssb.append(entry.prefix);
+            int prefixEnd = ssb.length();
+            int prefixColor = androidx.core.content.ContextCompat.getColor(this, entry.prefixColorRes);
+            ssb.setSpan(new ForegroundColorSpan(prefixColor), prefixStart, prefixEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new StyleSpan(Typeface.BOLD), prefixStart, prefixEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+            ssb.append("  ");
+            int msgStart = ssb.length();
+            ssb.append(entry.message);
+            int msgEnd = ssb.length();
+            int msgColor = androidx.core.content.ContextCompat.getColor(this, entry.msgColorRes);
+            if (msgStart < msgEnd) {
+                ssb.setSpan(new ForegroundColorSpan(msgColor), msgStart, msgEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            ssb.append('\n');
+        }
+
+        binding.tvConsoleLogs.setText(ssb);
+        int totalCount = consoleLogBuffer.getTotalReceived();
+        binding.tvConsoleCount.setVisibility(totalCount > 0 ? View.VISIBLE : View.GONE);
+        binding.tvConsoleCount.setText(String.valueOf(totalCount));
+
+        mainHandler.removeCallbacks(scrollToBottomRunnable);
+        mainHandler.post(scrollToBottomRunnable);
+    }
+
+    @Override
+    protected void onDestroy() {
+        isActivityDestroyed = true;
+        mainHandler.removeCallbacks(flushLogsRunnable);
+        mainHandler.removeCallbacks(scrollToBottomRunnable);
+        flushScheduled.set(false);
+        super.onDestroy();
     }
 
     // Viewport scaling is now handled entirely natively via FrameLayout + scaleX/scaleY

@@ -16,6 +16,8 @@ import java.util.Objects;
 public final class LiveConsoleManager {
 
     private static final int MAX_LOG_CAPACITY = 500;
+    static final int MAX_MESSAGE_LENGTH = 2_000;
+    private static final String MESSAGE_TRUNCATED_SUFFIX = "… (truncated)";
     private static volatile LiveConsoleManager instance;
 
     private final IdeScheduler scheduler;
@@ -62,6 +64,14 @@ public final class LiveConsoleManager {
     public void addLog(ConsoleLogEntry entry) {
         if (entry == null) return;
 
+        ConsoleLogEntry boundedEntry = entry;
+        String msg = entry.getMessage();
+        if (msg != null && msg.length() > MAX_MESSAGE_LENGTH) {
+            String trimmed = msg.substring(0, MAX_MESSAGE_LENGTH - MESSAGE_TRUNCATED_SUFFIX.length())
+                    + MESSAGE_TRUNCATED_SUFFIX;
+            boundedEntry = new ConsoleLogEntry(entry.getLevel(), trimmed, entry.getTimestamp(), entry.getSource());
+        }
+
         List<ConsoleLogEntry> snapshot;
         int currentErrors;
 
@@ -72,8 +82,8 @@ public final class LiveConsoleManager {
                     errorCount--;
                 }
             }
-            logList.add(entry);
-            if (entry.getLevel() == ConsoleLogEntry.Level.ERROR) {
+            logList.add(boundedEntry);
+            if (boundedEntry.getLevel() == ConsoleLogEntry.Level.ERROR) {
                 errorCount++;
             }
             snapshot = new ArrayList<>(logList);

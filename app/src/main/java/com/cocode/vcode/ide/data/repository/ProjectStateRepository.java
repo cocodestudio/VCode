@@ -1,11 +1,16 @@
 package com.cocode.vcode.ide.data.repository;
 
+import android.os.Looper;
+import android.util.Log;
+
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.MutableLiveData;
 
 import com.cocode.vcode.ide.core.platform.StoragePaths;
 import com.cocode.vcode.ide.data.model.ProjectState;
 import com.cocode.vcode.ide.data.model.Result;
 import com.cocode.vcode.ide.utils.ExecutorProvider;
+import com.cocode.vcode.ide.utils.FileUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -23,6 +28,12 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Repository for saving and loading project session states (open tabs, cursor offsets, scroll positions, preview modes).
@@ -30,7 +41,91 @@ import java.util.Map;
  */
 public class ProjectStateRepository {
 
+    private static final String TAG = "ProjectStateRepo";
     private static final String SESSION_FILE = "session.json";
+    private static final AtomicInteger PERSIST_THREAD_SEQ = new AtomicInteger(1);
+    private static final ExecutorService PERSIST_EXECUTOR = createPersistExecutor();
+
+    private static ExecutorService createPersistExecutor() {
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(
+                1,
+                1,
+                5L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                r -> {
+                    Thread t = new Thread(r, "vcode-persist-" + PERSIST_THREAD_SEQ.getAndIncrement());
+                    t.setDaemon(false);
+                    return t;
+                }
+        );
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
+
+    /**
+     * Runs a persistence task on the dedicated single-threaded FIFO queue so sequential
+     * writes to the same file or {@code session.json} never race out of order.
+     */
+    public static void runOnPersistExecutor(Runnable task) {
+        if (task != null) {
+            PERSIST_EXECUTOR.execute(task);
+        }
+    }
+
+    @VisibleForTesting
+    public static boolean awaitPendingWritesForTest(long timeoutMs) {
+        CountDownLatch latch = new CountDownLatch(1);
+        PERSIST_EXECUTOR.execute(latch::countDown);
+        try {
+            return latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Builds a detached copy of {@link ProjectState} so background serialization cannot hit
+     * {@link java.util.ConcurrentModificationException} while the UI thread mutates live state.
+     */
+    public static ProjectState snapshotState(ProjectState source) {
+        if (source == null) {
+            return null;
+        }
+        ProjectState copy = new ProjectState(source.getProjectId());
+        copy.setActiveTabIndex(source.getActiveTabIndex());
+        copy.setOpenFilePaths(source.getOpenFilePaths());
+        copy.setCursorPositions(source.getCursorPositions());
+        copy.setScrollPositions(source.getScrollPositions());
+        Map<String, Boolean> previews = source.getPreviewStates();
+        if (previews != null) {
+            for (Map.Entry<String, Boolean> entry : previews.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    copy.setPreviewStateFor(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        Map<String, String> virtuals = source.getVirtualFiles();
+        if (virtuals != null) {
+            for (Map.Entry<String, String> entry : virtuals.entrySet()) {
+                if (entry.getKey() != null) {
+                    copy.setVirtualFile(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        return copy;
+    }
+
+    private static boolean isMainThread() {
+        try {
+            Looper mainLooper = Looper.getMainLooper();
+            return mainLooper != null && Looper.myLooper() == mainLooper;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private final Object stateWriteLock = new Object();
     public static final String VIRTUAL_DIR = "virtual";
     public static final String API_TESTER_VIRTUAL_NAME = "vcode_api_tester.api";
@@ -266,10 +361,11 @@ public class ProjectStateRepository {
             liveData.setValue(Result.error("Invalid project directory or state"));
             return;
         }
-        ExecutorProvider.getInstance().runOnIo(() -> {
+        final ProjectState snapshot = snapshotState(state);
+        runOnPersistExecutor(() -> {
             synchronized (stateWriteLock) {
                 try {
-                    writeStateToDisk(projectDir, state, isFromIntent);
+                    writeStateToDisk(projectDir, snapshot, isFromIntent);
                     ExecutorProvider.getInstance().runOnMain(() -> liveData.setValue(Result.success(true)));
                 } catch (Exception e) {
                     ExecutorProvider.getInstance()
@@ -284,14 +380,32 @@ public class ProjectStateRepository {
     }
 
     /**
-     * Synchronously saves the project session state (intended for background threads or activity lifecycle hooks).
+     * Synchronously saves the project session state on background threads.
+     * If accidentally called on the Android Main Thread, delegates asynchronously to
+     * {@link #saveState(File, ProjectState, boolean)} so fsync and lock contention never block UI.
      */
     public void saveStateSync(File projectDir, ProjectState state, boolean isFromIntent) {
         if (projectDir == null || state == null)
             return;
+        if (isMainThread()) {
+            Log.w(TAG, "saveStateSync invoked on main thread; delegating to async persistence queue");
+            saveState(projectDir, state, isFromIntent);
+            return;
+        }
+        writeStateSnapshotNow(projectDir, snapshotState(state), isFromIntent);
+    }
+
+    /**
+     * Writes an already-detached {@link ProjectState} snapshot immediately on the calling
+     * background thread under {@link #stateWriteLock}.
+     */
+    public void writeStateSnapshotNow(File projectDir, ProjectState snapshot, boolean isFromIntent) {
+        if (projectDir == null || snapshot == null) {
+            return;
+        }
         synchronized (stateWriteLock) {
             try {
-                writeStateToDisk(projectDir, state, isFromIntent);
+                writeStateToDisk(projectDir, snapshot, isFromIntent);
             } catch (Exception ignored) {
             }
         }
@@ -382,7 +496,7 @@ public class ProjectStateRepository {
         root.put("previewStates", previews);
 
         File sessionFile = getSessionFile(projectDir, isFromIntent);
-        com.cocode.vcode.ide.utils.FileUtils.writeFile(sessionFile, root.toString(2));
+        FileUtils.writeFile(sessionFile, root.toString(2));
 
         // Save dedicated virtual files in .vcode/virtual/
         writeVirtualFilesToDisk(projectDir, state, isFromIntent);
@@ -409,7 +523,7 @@ public class ProjectStateRepository {
 
             String formattedContent = formatContentForVirtualFile(content);
             try {
-                com.cocode.vcode.ide.utils.FileUtils.writeFile(targetFile, formattedContent);
+                FileUtils.writeFile(targetFile, formattedContent);
             } catch (Exception ignored) {
             }
         }
