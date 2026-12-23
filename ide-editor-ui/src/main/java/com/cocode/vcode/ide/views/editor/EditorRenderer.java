@@ -74,6 +74,7 @@ public final class EditorRenderer {
     private final RectF snippetHighlightRect = new RectF();
     private final RectF foldPillRect = new RectF();
     private final Paint.FontMetricsInt foldPillFm = new Paint.FontMetricsInt();
+    private final Matrix reusableGradientMatrix = new Matrix();
     private final ContentPosition reusableSnippetStartPos = new ContentPosition(0, 0);
     private final ContentPosition reusableSnippetEndPos = new ContentPosition(0, 0);
     private final ContentPosition reusableSearchStartPos = new ContentPosition(0, 0);
@@ -292,8 +293,11 @@ public final class EditorRenderer {
             if (lineLen > 0) {
                 ContentLine contentLine = content.getLine(line);
                 List<HighlightToken> lineTokens = contentLine.getTokens();
+                int lineStartVisualRow = layout.visualRowOf(line);
+                int firstSr = wordWrap ? Math.max(0, firstVisualRow - lineStartVisualRow) : 0;
+                int lastSr = wordWrap ? Math.min(subRows - 1, lastVisualRow - lineStartVisualRow) : 0;
 
-                for (int sr = 0; sr < subRows; sr++) {
+                for (int sr = firstSr; sr <= lastSr; sr++) {
                     int srStart = wordWrap ? layout.getSubRowStart(line, sr) : 0;
                     int srEnd = wordWrap ? layout.getSubRowEnd(line, sr) : lineLen;
                     srStart = Math.max(0, Math.min(srStart, lineLen));
@@ -329,7 +333,7 @@ public final class EditorRenderer {
                     renderLen = Math.min(renderLen, copied);
                     if (renderLen <= 0) continue;
 
-                    int visualRow = layout.visualRowOf(line) + sr;
+                    int visualRow = lineStartVisualRow + sr;
                     float x = paddingLeft + (wordWrap ? 0 : layout.getCursorX(line, startVisCol));
                     float baseY = paddingTop + (visualRow * lineHeightPx) - ascent;
 
@@ -507,6 +511,31 @@ public final class EditorRenderer {
         }
     }
 
+    /**
+     * Returns the first token index that may intersect {@code [startVisCol, endVisCol)}.
+     * Binary-searches by {@code startCol}, then walks backward across any straddling tokens
+     * whose {@code endCol} extends past {@code startVisCol}.
+     */
+    static int findFirstTokenForRange(@NonNull List<HighlightToken> tokens, int startVisCol) {
+        int idx = VisualLayoutEngine.findFirstTokenAtOrAfter(tokens, startVisCol);
+        while (idx > 0 && tokens.get(idx - 1).endCol > startVisCol) {
+            idx--;
+        }
+        return idx;
+    }
+
+    /**
+     * Computes the inclusive visible sub-row range {@code [firstSr, lastSr]} for a wrapped line.
+     */
+    static int[] computeVisibleSubRowRange(int lineStartVisualRow,
+                                           int subRows,
+                                           int firstVisualRow,
+                                           int lastVisualRow) {
+        int firstSr = Math.max(0, firstVisualRow - lineStartVisualRow);
+        int lastSr = Math.min(subRows - 1, lastVisualRow - lineStartVisualRow);
+        return new int[]{firstSr, lastSr};
+    }
+
     private void drawTokenizedSubRow(@NonNull Canvas canvas,
                                      int lineIdx,
                                      @NonNull List<HighlightToken> lineTokens,
@@ -523,7 +552,17 @@ public final class EditorRenderer {
         Arrays.fill(previewBuffer, 0, renderLen, false);
         Arrays.fill(previewGradientBuffer, 0, renderLen, null);
 
-        for (HighlightToken tok : lineTokens) {
+        int endVisCol = startVisCol + renderLen;
+        int tokenCount = lineTokens.size();
+        int startTokIdx = tokenCount > 0 ? findFirstTokenForRange(lineTokens, startVisCol) : 0;
+        for (int ti = startTokIdx; ti < tokenCount; ti++) {
+            HighlightToken tok = lineTokens.get(ti);
+            if (tok.startCol >= endVisCol) {
+                break;
+            }
+            if (tok.endCol <= startVisCol) {
+                continue;
+            }
             int s = Math.max(0, Math.min(renderLen, tok.startCol - startVisCol));
             int e = Math.max(0, Math.min(renderLen, tok.endCol - startVisCol));
             for (int i = s; i < e; i++) {
@@ -968,7 +1007,7 @@ public final class EditorRenderer {
         canvas.drawCircle(cx, handleY, handleRadiusPx, handlePaint);
     }
 
-    private static Shader createGradientShader(@NonNull GradientPreview grad, float cx, float cy, float radius) {
+    private Shader createGradientShader(@NonNull GradientPreview grad, float cx, float cy, float radius) {
         Shader.TileMode tileMode = grad.repeating ? Shader.TileMode.REPEAT : Shader.TileMode.CLAMP;
         switch (grad.type) {
             case GradientPreview.TYPE_RADIAL:
@@ -976,9 +1015,9 @@ public final class EditorRenderer {
             case GradientPreview.TYPE_CONIC:
                 SweepGradient sweep = new SweepGradient(cx, cy, grad.colors, grad.positions);
                 if (grad.angleDegrees != 0f) {
-                    Matrix matrix = new Matrix();
-                    matrix.setRotate(grad.angleDegrees, cx, cy);
-                    sweep.setLocalMatrix(matrix);
+                    reusableGradientMatrix.reset();
+                    reusableGradientMatrix.setRotate(grad.angleDegrees, cx, cy);
+                    sweep.setLocalMatrix(reusableGradientMatrix);
                 }
                 return sweep;
             case GradientPreview.TYPE_LINEAR:

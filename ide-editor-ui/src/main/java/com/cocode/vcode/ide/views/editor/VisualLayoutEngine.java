@@ -59,6 +59,7 @@ public final class VisualLayoutEngine {
     private final Host host;
     private final AtomicInteger wrapRecomputeSeq = new AtomicInteger(0);
     private final char[] surrogateBuffer = new char[2];
+    private char[] scratchChars = new char[1024];
 
     @Nullable
     private int[] visualRowStarts;
@@ -612,6 +613,24 @@ public final class VisualLayoutEngine {
         return paint.measureText(surrogateBuffer, 0, 2);
     }
 
+    /**
+     * Binary-searches for the first token whose {@code startCol >= targetCol}.
+     * Callers rely on highlighters emitting tokens ordered by {@code startCol}.
+     */
+    static int findFirstTokenAtOrAfter(@NonNull List<HighlightToken> tokens, int targetCol) {
+        int lo = 0;
+        int hi = tokens.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (tokens.get(mid).startCol < targetCol) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
     public float getSubRowCursorX(int line, int sr, int col) {
         Content content = state.getContent();
         if (line < 0 || line >= content.lineCount()) return 0f;
@@ -628,31 +647,56 @@ public final class VisualLayoutEngine {
         Paint paint = host.getTextPaint();
 
         int i = subRowStart;
-        while (i < targetCol && i < lineLen) {
-            char c = content.charAt(line, i);
-            if (c == '\t') {
-                int spaces = effectiveTabSize - (visualCol % effectiveTabSize);
-                cx += spaces * spaceW;
-                visualCol += spaces;
-                i++;
-            } else if (Character.isHighSurrogate(c) && i + 1 < targetCol && i + 1 < lineLen
-                    && Character.isLowSurrogate(content.charAt(line, i + 1))) {
-                cx += measureSurrogateWidth(content, line, i, c, paint);
-                visualCol += 2;
-                i += 2;
-            } else if (Character.isLowSurrogate(c)) {
-                i++;
-            } else {
-                cx += charWidth;
-                visualCol++;
-                i++;
+        while (i < targetCol) {
+            int chunkLen = Math.min(targetCol - i, scratchChars.length);
+            int copied = content.getLineChars(line, i, i + chunkLen, scratchChars);
+            if (copied <= 0) {
+                break;
             }
+            int j = 0;
+            while (j < copied) {
+                char c = scratchChars[j];
+                if (c == '\t') {
+                    int spaces = effectiveTabSize - (visualCol % effectiveTabSize);
+                    cx += spaces * spaceW;
+                    visualCol += spaces;
+                    j++;
+                } else if (Character.isHighSurrogate(c)) {
+                    char low = (j + 1 < copied)
+                            ? scratchChars[j + 1]
+                            : (i + j + 1 < targetCol && i + j + 1 < lineLen ? content.charAt(line, i + j + 1) : 0);
+                    if (low != 0 && Character.isLowSurrogate(low)) {
+                        surrogateBuffer[0] = c;
+                        surrogateBuffer[1] = low;
+                        cx += paint != null ? paint.measureText(surrogateBuffer, 0, 2) : charWidth * 2f;
+                        visualCol += 2;
+                        j += 2;
+                    } else {
+                        cx += charWidth;
+                        visualCol++;
+                        j++;
+                    }
+                } else if (Character.isLowSurrogate(c)) {
+                    j++;
+                } else {
+                    cx += charWidth;
+                    visualCol++;
+                    j++;
+                }
+            }
+            i += j;
         }
 
         List<HighlightToken> tokens = content.getLine(line).getTokens();
-        if (tokens != null) {
-            for (HighlightToken t : tokens) {
-                if (t.hasPreviewColor && t.startCol >= subRowStart && t.startCol < targetCol) {
+        if (tokens != null && !tokens.isEmpty()) {
+            int tokIdx = findFirstTokenAtOrAfter(tokens, subRowStart);
+            int tokenCount = tokens.size();
+            for (int ti = tokIdx; ti < tokenCount; ti++) {
+                HighlightToken t = tokens.get(ti);
+                if (t.startCol >= targetCol) {
+                    break;
+                }
+                if (t.hasPreviewColor) {
                     cx += charWidth * 1.2f;
                 }
             }
@@ -684,6 +728,10 @@ public final class VisualLayoutEngine {
         float relativeX = touchX + (wordWrap ? 0 : host.getScrollXPx()) - host.getPaddingLeftPx();
 
         List<HighlightToken> tokens = content.getLine(logicalLine).getTokens();
+        int tokenCount = tokens != null ? tokens.size() : 0;
+        // Advance a monotonic pointer across tokens ordered by startCol to keep hit-testing O(log T + col).
+        int tokIdx = tokenCount > 0 ? findFirstTokenAtOrAfter(tokens, colOffset) : 0;
+
         int effectiveTabSize = Math.max(1, state.getConfig().tabSize);
         float spaceW = spaceWidth > 0 ? spaceWidth : charWidth;
         float currentX = 0f;
@@ -691,46 +739,77 @@ public final class VisualLayoutEngine {
         int i = colOffset;
         Paint paint = host.getTextPaint();
 
-        while (i < colEnd && i < lineLen) {
-            char c = content.charAt(logicalLine, i);
-            float circleExtra = 0f;
-            if (tokens != null) {
-                for (HighlightToken t : tokens) {
-                    if (t.hasPreviewColor && t.startCol == i) {
-                        circleExtra = charWidth * 1.2f;
-                        break;
-                    }
-                }
-            }
-
-            float charAdvance;
-            int colAdvance = 0;
-            int charStep;
-            if (c == '\t') {
-                int spacesToNextTab = effectiveTabSize - (visualCol % effectiveTabSize);
-                charAdvance = circleExtra + (spacesToNextTab * spaceW);
-                colAdvance = spacesToNextTab;
-                charStep = 1;
-            } else if (Character.isHighSurrogate(c) && i + 1 < colEnd && i + 1 < lineLen
-                    && Character.isLowSurrogate(content.charAt(logicalLine, i + 1))) {
-                charAdvance = circleExtra + measureSurrogateWidth(content, logicalLine, i, c, paint);
-                colAdvance = 2;
-                charStep = 2;
-            } else if (Character.isLowSurrogate(c)) {
-                charAdvance = circleExtra;
-                charStep = 1;
-            } else {
-                charAdvance = circleExtra + charWidth;
-                colAdvance = 1;
-                charStep = 1;
-            }
-
-            if (relativeX < currentX + charAdvance / 2f) {
+        boolean done = false;
+        while (i < colEnd && !done) {
+            int chunkLen = Math.min(colEnd - i, scratchChars.length);
+            int copied = content.getLineChars(logicalLine, i, i + chunkLen, scratchChars);
+            if (copied <= 0) {
                 break;
             }
-            currentX += charAdvance;
-            visualCol += colAdvance;
-            i += charStep;
+            int j = 0;
+            while (j < copied) {
+                int absCol = i + j;
+                char c = scratchChars[j];
+                float circleExtra = 0f;
+                if (tokenCount > 0) {
+                    while (tokIdx < tokenCount && tokens.get(tokIdx).startCol < absCol) {
+                        tokIdx++;
+                    }
+                    int scan = tokIdx;
+                    while (scan < tokenCount && tokens.get(scan).startCol == absCol) {
+                        if (tokens.get(scan).hasPreviewColor) {
+                            circleExtra = charWidth * 1.2f;
+                            break;
+                        }
+                        scan++;
+                    }
+                }
+
+                float charAdvance;
+                int colAdvance = 0;
+                int charStep;
+                if (c == '\t') {
+                    int spacesToNextTab = effectiveTabSize - (visualCol % effectiveTabSize);
+                    charAdvance = circleExtra + (spacesToNextTab * spaceW);
+                    colAdvance = spacesToNextTab;
+                    charStep = 1;
+                } else if (Character.isHighSurrogate(c)) {
+                    char low = (j + 1 < copied)
+                            ? scratchChars[j + 1]
+                            : (absCol + 1 < colEnd && absCol + 1 < lineLen ? content.charAt(logicalLine, absCol + 1) : 0);
+                    if (low != 0 && Character.isLowSurrogate(low)) {
+                        surrogateBuffer[0] = c;
+                        surrogateBuffer[1] = low;
+                        float pairW = paint != null ? paint.measureText(surrogateBuffer, 0, 2) : charWidth * 2f;
+                        charAdvance = circleExtra + pairW;
+                        colAdvance = 2;
+                        charStep = 2;
+                    } else {
+                        charAdvance = circleExtra + charWidth;
+                        colAdvance = 1;
+                        charStep = 1;
+                    }
+                } else if (Character.isLowSurrogate(c)) {
+                    charAdvance = circleExtra;
+                    charStep = 1;
+                } else {
+                    charAdvance = circleExtra + charWidth;
+                    colAdvance = 1;
+                    charStep = 1;
+                }
+
+                if (relativeX < currentX + charAdvance / 2f) {
+                    i = absCol;
+                    done = true;
+                    break;
+                }
+                currentX += charAdvance;
+                visualCol += colAdvance;
+                j += charStep;
+            }
+            if (!done) {
+                i += j;
+            }
         }
 
         int col = Math.max(0, Math.min(i, lineLen));
