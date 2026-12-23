@@ -205,12 +205,12 @@ public class TerminalAndroid11ReliabilityTest {
             InputStream failingStream = new InputStream() {
                 @Override
                 public int read() throws IOException {
-                    throw new IOException("EIO simulated");
+                    throw new IOException("EBADF simulated");
                 }
 
                 @Override
                 public int read(@NonNull byte[] b, int off, int len) throws IOException {
-                    throw new IOException("EIO simulated");
+                    throw new IOException("EBADF simulated");
                 }
             };
 
@@ -218,9 +218,53 @@ public class TerminalAndroid11ReliabilityTest {
 
             String text = session.getBuffer().getAllText();
             assertTrue("Stream error should be visible in terminal buffer, got: " + text,
-                    text.contains("Stream error") && text.contains("EIO simulated"));
+                    text.contains("Stream error") && text.contains("EBADF simulated"));
             assertEquals(1, terminatedCount.get());
             assertEquals(-1, lastExitCode.get());
+        } finally {
+            IdeScheduler.install(prevScheduler);
+        }
+    }
+
+    @Test
+    public void testReadProcessOutputTreatsPtyEioAsCleanEof() {
+        IdeScheduler prevScheduler = IdeScheduler.getInstance();
+        IdeScheduler inlineScheduler = new IdeScheduler(
+                com.cocode.vcode.ide.core.platform.IdeLogger.NO_OP,
+                IdeScheduler.createInlineMainDispatcher());
+        IdeScheduler.install(inlineScheduler);
+        try {
+            TerminalSession session = new TerminalSession(tempRoot, true);
+            AtomicInteger terminatedCount = new AtomicInteger(0);
+            session.addListener(new TerminalSession.TerminalSessionListener() {
+                @Override
+                public void onOutput() {}
+
+                @Override
+                public void onProcessTerminated(int exitCode) {
+                    terminatedCount.incrementAndGet();
+                }
+            });
+
+            InputStream eioStream = new InputStream() {
+                @Override
+                public int read() throws IOException {
+                    throw new IOException("read failed: EIO (I/O error)");
+                }
+
+                @Override
+                public int read(@NonNull byte[] b, int off, int len) throws IOException {
+                    throw new IOException("read failed: EIO (I/O error)");
+                }
+            };
+
+            session.readTestStream(eioStream);
+
+            String text = session.getBuffer().getAllText();
+            assertFalse("PTY master EIO hangup must not print a Stream error, got: " + text,
+                    text.contains("Stream error"));
+            assertEquals("waitForExit must own termination notification on PTY EIO",
+                    0, terminatedCount.get());
         } finally {
             IdeScheduler.install(prevScheduler);
         }

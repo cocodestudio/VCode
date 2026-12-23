@@ -730,7 +730,7 @@ public class TerminalSession {
                 }
             }
         } catch (Exception e) {
-            if (sessionGeneration.get() == expectedGen && !destroyRequested) {
+            if (sessionGeneration.get() == expectedGen && !destroyRequested && !isExpectedPtyEof(e)) {
                 String msg = e.getMessage() != null && !e.getMessage().trim().isEmpty()
                         ? e.getMessage().trim() : e.getClass().getSimpleName();
                 synchronized (this) {
@@ -747,6 +747,18 @@ public class TerminalSession {
                 notifyOutput();
             }
         }
+    }
+
+    /**
+     * Linux reports PTY slave close (normal exit or crash) as EIO on the master fd.
+     * Treat it as EOF so waitForExit() reports the child's actual exit code without racing.
+     */
+    static boolean isExpectedPtyEof(@Nullable Throwable error) {
+        if (error == null) {
+            return false;
+        }
+        String msg = error.getMessage();
+        return msg != null && msg.contains("read failed: EIO");
     }
 
     @NonNull

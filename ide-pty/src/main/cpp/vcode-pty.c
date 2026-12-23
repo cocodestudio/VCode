@@ -249,13 +249,9 @@ static int parse_decimal_fd(const char *name) {
 }
 
 static void close_all_inherited_fds(int max_fd) {
-#if defined(__NR_close_range)
-    if (syscall(__NR_close_range, STDERR_FILENO + 1, ~0U, 0) == 0) {
-        return;
-    }
-#endif
-
-    // Fallback A: Stack-buffered raw getdents64 walk over /proc/self/fd (zero malloc).
+    // Do not call close_range() here: NDK 28 defines __NR_close_range (Linux 5.9+),
+    // which Android 11 and older seccomp-bpf policies trap with SIGSYS (exit 159)
+    // instead of returning ENOSYS. Walk /proc/self/fd with raw getdents64 (zero malloc).
 #if defined(__NR_getdents64)
     int dir_fd = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dir_fd >= 0) {
