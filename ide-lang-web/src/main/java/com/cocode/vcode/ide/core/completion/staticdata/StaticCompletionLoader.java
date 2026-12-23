@@ -67,6 +67,7 @@ public final class StaticCompletionLoader {
     private static volatile CssSpecification cssSpecificationCache;
     private static volatile JsSpecification jsSpecificationCache;
     private static volatile JsDocSpec jsDocSpecificationCache;
+    private static volatile JsonSchemaSpec jsonSchemaSpecCache;
 
     // --- Cached raw static state ---
     private static volatile StaticCompletionItem[] jsKeywordsCache;
@@ -673,41 +674,64 @@ public final class StaticCompletionLoader {
         return jsonSnippetIndexCache;
     }
 
+    public static JsonSchemaSpec getJsonSchemaSpec() {
+        JsonSchemaSpec cached = jsonSchemaSpecCache;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (lock) {
+            if (jsonSchemaSpecCache == null) {
+                String json = StaticAssetReader.readAsset(JSON_SCHEMAS_ASSET);
+                jsonSchemaSpecCache = JsonSchemaSpec.fromJson(json);
+            }
+            return jsonSchemaSpecCache;
+        }
+    }
+
     public static Map<String, List<CompletionItem>> getJsonSchemaKeysMap() {
         if (jsonSchemaKeysMapCache == null) {
+            JsonSchemaSpec spec = getJsonSchemaSpec();
             synchronized (lock) {
                 if (jsonSchemaKeysMapCache == null) {
                     Map<String, List<CompletionItem>> map = new LinkedHashMap<>();
-                    String jsonStr = StaticAssetReader.readAsset(JSON_SCHEMAS_ASSET);
-                    if (jsonStr != null && !jsonStr.trim().isEmpty()) {
-                        try {
-                            JSONObject root = new JSONObject(jsonStr);
-                            Iterator<String> keys = root.keys();
-                            while (keys.hasNext()) {
-                                String schemaName = keys.next();
-                                JSONArray arr = root.getJSONArray(schemaName);
-                                List<CompletionItem> items = new ArrayList<>(arr.length());
-                                for (int i = 0; i < arr.length(); i++) {
-                                    JSONArray entry = arr.getJSONArray(i);
-                                    String key = entry.getString(0);
-                                    String insertSnippet = entry.getString(1);
-                                    if (insertSnippet != null && insertSnippet.contains("|") && !insertSnippet.contains("$")) {
-                                        insertSnippet = insertSnippet.replace("|", "$0");
-                                    }
-                                    String detail = entry.getString(2);
-                                    CompletionItem.Type type = (insertSnippet != null && insertSnippet.contains("$"))
-                                            ? CompletionItem.Type.SNIPPET
-                                            : CompletionItem.Type.JSON_KEY;
-                                    CompletionItem item = new CompletionItem(key, insertSnippet, "", type, 0);
-                                    CompletionPresentationNormalizer.applyKind(item, "json.key");
-                                    if (detail != null && !detail.isEmpty()) {
-                                        item.setDocumentation(detail);
-                                    }
-                                    items.add(item);
-                                }
-                                map.put(schemaName, Collections.unmodifiableList(items));
+                    String[] legacyKeys = {
+                            "package.json",
+                            "tsconfig.json",
+                            "tsconfig_compilerOptions",
+                            ".eslintrc.json",
+                            "manifest.json"
+                    };
+                    for (String legacyKey : legacyKeys) {
+                        Map<String, JsonSchemaSpec.PropertySpec> props = null;
+                        if ("tsconfig_compilerOptions".equals(legacyKey)) {
+                            JsonSchemaSpec.SchemaDefinition tsSchema = spec.getSchema("tsconfig.json");
+                            JsonSchemaSpec.PropertySpec compilerOpts = tsSchema != null
+                                    ? tsSchema.getProperty("compilerOptions")
+                                    : null;
+                            if (compilerOpts != null && !compilerOpts.properties.isEmpty()) {
+                                props = compilerOpts.properties;
                             }
-                        } catch (Exception ignored) {
+                        } else {
+                            JsonSchemaSpec.SchemaDefinition schema = spec.getSchema(legacyKey);
+                            if (schema != null && !schema.properties.isEmpty()) {
+                                props = schema.properties;
+                            }
+                        }
+                        if (props != null) {
+                            List<CompletionItem> items = new ArrayList<>(props.size());
+                            for (JsonSchemaSpec.PropertySpec prop : props.values()) {
+                                String insertSnippet = buildJsonSchemaInsertText(prop);
+                                CompletionItem.Type type = insertSnippet.contains("$")
+                                        ? CompletionItem.Type.SNIPPET
+                                        : CompletionItem.Type.JSON_KEY;
+                                CompletionItem item = new CompletionItem(prop.name, insertSnippet, "", type, 0);
+                                CompletionPresentationNormalizer.applyKind(item, "json.key");
+                                if (!prop.description.isEmpty()) {
+                                    item.setDocumentation(prop.description);
+                                }
+                                items.add(item);
+                            }
+                            map.put(legacyKey, Collections.unmodifiableList(items));
                         }
                     }
                     jsonSchemaKeysMapCache = Collections.unmodifiableMap(map);
@@ -715,6 +739,30 @@ public final class StaticCompletionLoader {
             }
         }
         return jsonSchemaKeysMapCache;
+    }
+
+    private static String buildJsonSchemaInsertText(JsonSchemaSpec.PropertySpec prop) {
+        if (prop.insertText != null && !prop.insertText.isEmpty()) {
+            return prop.insertText;
+        }
+        if ("object".equals(prop.type)) {
+            return "\"" + prop.name + "\": {\n  $0\n}";
+        }
+        if ("array".equals(prop.type)) {
+            return "\"" + prop.name + "\": [$0]";
+        }
+        if ("boolean".equals(prop.type)) {
+            String def = prop.defaultValue != null ? prop.defaultValue : "true";
+            return "\"" + prop.name + "\": ${1:" + def + "}";
+        }
+        if ("integer".equals(prop.type) || "number".equals(prop.type)) {
+            String def = prop.defaultValue != null ? prop.defaultValue : "0";
+            return "\"" + prop.name + "\": ${1:" + def + "}";
+        }
+        if (prop.defaultValue != null && !prop.defaultValue.isEmpty()) {
+            return "\"" + prop.name + "\": \"${1:" + prop.defaultValue + "}\"";
+        }
+        return "\"" + prop.name + "\": \"$0\"";
     }
 
     /**
@@ -754,6 +802,7 @@ public final class StaticCompletionLoader {
         getJsonSnippets();
         getJsonSnippetCompletionItems();
         getJsonSnippetIndex();
+        getJsonSchemaSpec();
         getJsonSchemaKeysMap();
         getJsDocSpecification();
 
@@ -775,6 +824,7 @@ public final class StaticCompletionLoader {
         cssSpecificationCache = null;
         jsSpecificationCache = null;
         jsDocSpecificationCache = null;
+        jsonSchemaSpecCache = null;
 
         jsKeywordsCache = null;
         htmlTagsCache = null;

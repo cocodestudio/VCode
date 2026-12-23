@@ -346,12 +346,12 @@ public class JsonLspServerTest {
 
         boolean foundEs2020 = false;
         for (CompletionItem item : completions) {
-            if ("es2020".equals(item.label)) {
+            if ("ES2020".equals(item.label)) {
                 foundEs2020 = true;
                 break;
             }
         }
-        assertTrue("Should offer 'es2020' enum completion for tsconfig target", foundEs2020);
+        assertTrue("Should offer 'ES2020' enum completion for tsconfig target", foundEs2020);
     }
 
     @Test

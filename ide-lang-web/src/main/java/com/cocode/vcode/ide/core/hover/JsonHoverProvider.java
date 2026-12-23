@@ -1,32 +1,26 @@
 package com.cocode.vcode.ide.core.hover;
 
-import com.cocode.vcode.ide.core.platform.annotations.NonNull;
-import com.cocode.vcode.ide.core.platform.annotations.Nullable;
-
-import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.completion.staticdata.JsonSchemaSpec;
 import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
 import com.cocode.vcode.ide.core.language.api.LanguagePlugin;
-import com.cocode.vcode.ide.core.language.json.JsonDocumentationProvider;
-import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
+import com.cocode.vcode.ide.core.language.json.JsonContextScanner;
 import com.cocode.vcode.ide.core.language.json.JsonSchemaManager;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
 import com.cocode.vcode.ide.core.lsp.model.Hover;
-import com.cocode.vcode.ide.core.lsp.model.LspRange;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
+import com.cocode.vcode.ide.core.lsp.model.LspRange;
+import com.cocode.vcode.ide.core.platform.annotations.NonNull;
+import com.cocode.vcode.ide.core.platform.annotations.Nullable;
 import com.cocode.vcode.ide.core.service.TextSnapshot;
+import com.cocode.vcode.ide.core.snippet.TextMateSnippetParser;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.File;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 
 /**
- * Rich documentation hover provider for JSON configuration files (package.json, tsconfig.json).
- * Reads schema descriptions, parameter types, and code snippets from schema catalogs.
+ * Schema-aware hover documentation provider for JSON/JSONC documents backed by {@link JsonSchemaSpec}.
+ * Returns {@code null} for unknown schemas, keys, or values to avoid false-positive docs.
  */
 public final class JsonHoverProvider implements LanguagePlugin.HoverProvider {
 
@@ -61,103 +55,111 @@ public final class JsonHoverProvider implements LanguagePlugin.HoverProvider {
     public Hover provideHover(@NonNull TextSnapshot snapshot,
                               @NonNull LspPosition position,
                               @Nullable CancellationToken token) {
-        if (token != null && token.isCancelled()) return null;
+        if (token != null && token.isCancelled()) {
+            return null;
+        }
         int offset = snapshot.toOffset(position);
-        if (offset < 0 || offset > snapshot.length()) return null;
+        if (offset < 0 || offset > snapshot.length()) {
+            return null;
+        }
 
         String text = snapshot.getText();
         int len = text.length();
-        if (len == 0) return null;
+        if (len == 0) {
+            return null;
+        }
 
-        // Find string literal under caret
+        // Find enclosing single- or double-quoted literal under the caret.
         int start = offset;
-        while (start > 0 && text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\n') {
+        while (start > 0 && text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\'' && text.charAt(start - 1) != '\n') {
             start--;
         }
-        if (start <= 0 || text.charAt(start - 1) != '"') return null;
+        if (start <= 0) {
+            return null;
+        }
+        char openQuote = text.charAt(start - 1);
+        if (openQuote != '"' && openQuote != '\'') {
+            return null;
+        }
 
         int end = offset;
-        while (end < len && text.charAt(end) != '"' && text.charAt(end) != '\n') {
+        while (end < len && text.charAt(end) != openQuote && text.charAt(end) != '\n') {
             end++;
         }
-        if (end >= len || text.charAt(end) != '"') return null;
-
-        String key = text.substring(start, end);
-        if (key.isEmpty()) return null;
-
-        String uri = snapshot.getUri();
-        String fileName = uri.contains("/") ? uri.substring(uri.lastIndexOf('/') + 1) : uri;
-        if (fileName.contains("\\")) {
-            fileName = fileName.substring(fileName.lastIndexOf('\\') + 1);
+        if (end >= len || text.charAt(end) != openQuote) {
+            return null;
         }
-        String lowerFile = fileName.toLowerCase(Locale.ROOT);
 
-        // 1. Check loaded json_schemas.json catalog
-        Map<String, Map<String, SchemaDoc>> schemas = getSchemaDocs();
+        String tokenText = text.substring(start, end);
+        if (tokenText.isEmpty()) {
+            return null;
+        }
+
+        JsonSchemaSpec.SchemaDefinition schema = JsonSchemaManager.resolveSchema(snapshot.getUri(), text);
+        if (schema == null) {
+            return null;
+        }
+
+        JsonContextScanner.JsonContext ctx = JsonContextScanner.scan(text, start);
         String md = null;
-
-        if (lowerFile.endsWith("package.json")) {
-            Map<String, SchemaDoc> pkgSchema = schemas.get("package.json");
-            if (pkgSchema != null && pkgSchema.containsKey(key)) {
-                md = pkgSchema.get(key).toMarkdown();
+        if (ctx.type == JsonContextScanner.ContextType.OBJECT_KEY) {
+            JsonSchemaSpec.PropertySpec prop = JsonSchemaManager.resolveProperty(schema, ctx.propertyPath, tokenText);
+            if (prop != null) {
+                md = JsonSchemaSpec.toMarkdown(prop);
             }
-        } else if (lowerFile.endsWith("tsconfig.json") || lowerFile.endsWith("jsconfig.json")) {
-            Map<String, SchemaDoc> tsSchema = schemas.get("tsconfig.json");
-            if (tsSchema != null && tsSchema.containsKey(key)) {
-                md = tsSchema.get(key).toMarkdown();
+        } else if (ctx.type == JsonContextScanner.ContextType.OBJECT_VALUE) {
+            JsonSchemaSpec.PropertySpec prop = JsonSchemaManager.resolveProperty(schema, ctx.propertyPath, ctx.activeKey);
+            if (prop != null) {
+                md = formatEnumValueMarkdown(prop, tokenText);
             }
-            if (md == null) {
-                Map<String, SchemaDoc> optSchema = schemas.get("tsconfig_compilerOptions");
-                if (optSchema != null && optSchema.containsKey(key)) {
-                    md = optSchema.get(key).toMarkdown();
-                }
+        } else if (ctx.type == JsonContextScanner.ContextType.ARRAY_ELEMENT) {
+            JsonSchemaSpec.PropertySpec arrayProp = JsonSchemaSpec.resolvePath(schema, ctx.propertyPath);
+            JsonSchemaSpec.PropertySpec itemProp = arrayProp != null ? arrayProp.items : null;
+            if (itemProp != null) {
+                md = formatEnumValueMarkdown(itemProp, tokenText);
             }
-        }
-
-        // 2. Fallback to JsonDocumentationProvider
-        if (md == null) {
-            md = JsonDocumentationProvider.getPropertyDoc(fileName, key);
-        }
-
-        // 3. Fallback to JsonSchemaManager
-        if (md == null) {
-            File docFile = new File(uri);
-            md = JsonSchemaManager.getHoverDocumentation(docFile, uri, key, null);
         }
 
         if (md != null) {
             LspRange range = snapshot.toRange(start - 1, end + 1);
             return new Hover(range, md);
         }
+        return null;
+    }
 
+    @Nullable
+    private static String formatEnumValueMarkdown(@NonNull JsonSchemaSpec.PropertySpec prop, @NonNull String value) {
+        String exactDesc = prop.enumDescriptions.get(value);
+        if (exactDesc != null && !exactDesc.isEmpty()) {
+            return "### `" + value + "`\n\n" + exactDesc + "\n\n*Allowed value for `" + prop.name + "`*";
+        }
+        for (Map.Entry<String, String> entry : prop.enumDescriptions.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(value) && !entry.getValue().isEmpty()) {
+                return "### `" + entry.getKey() + "`\n\n" + entry.getValue() + "\n\n*Allowed value for `" + prop.name + "`*";
+            }
+        }
+        for (String allowed : prop.enumValues) {
+            if (allowed.equalsIgnoreCase(value)) {
+                return "### `" + allowed + "`\n\nAllowed value for `" + prop.name + "`.";
+            }
+        }
         return null;
     }
 
     @NonNull
     public static Map<String, Map<String, SchemaDoc>> getSchemaDocs() {
         if (sSchemaDocCache == null) {
+            JsonSchemaSpec spec = StaticCompletionLoader.getJsonSchemaSpec();
             synchronized (LOCK) {
                 if (sSchemaDocCache == null) {
                     Map<String, Map<String, SchemaDoc>> rootMap = new HashMap<>();
-                    String jsonStr = StaticAssetReader.readAsset(StaticCompletionLoader.JSON_SCHEMAS_ASSET);
-                    if (jsonStr != null && !jsonStr.trim().isEmpty()) {
-                        try {
-                            JSONObject root = new JSONObject(jsonStr);
-                            java.util.Iterator<String> keys = root.keys();
-                            while (keys.hasNext()) {
-                                String schemaName = keys.next();
-                                JSONArray arr = root.getJSONArray(schemaName);
-                                Map<String, SchemaDoc> docMap = new HashMap<>(arr.length());
-                                for (int i = 0; i < arr.length(); i++) {
-                                    JSONArray entry = arr.getJSONArray(i);
-                                    String k = entry.getString(0);
-                                    String insertSnippet = entry.getString(1);
-                                    String detail = entry.getString(2);
-                                    docMap.put(k, new SchemaDoc(k, insertSnippet, detail));
-                                }
-                                rootMap.put(schemaName, Collections.unmodifiableMap(docMap));
+                    for (JsonSchemaSpec.SchemaDefinition schema : spec.schemas.values()) {
+                        rootMap.put(schema.id, buildSchemaDocMap(schema.properties));
+                        if ("tsconfig.json".equals(schema.id)) {
+                            JsonSchemaSpec.PropertySpec compilerOpts = schema.getProperty("compilerOptions");
+                            if (compilerOpts != null && !compilerOpts.properties.isEmpty()) {
+                                rootMap.put("tsconfig_compilerOptions", buildSchemaDocMap(compilerOpts.properties));
                             }
-                        } catch (Throwable ignored) {
                         }
                     }
                     sSchemaDocCache = Collections.unmodifiableMap(rootMap);
@@ -165,5 +167,14 @@ public final class JsonHoverProvider implements LanguagePlugin.HoverProvider {
             }
         }
         return sSchemaDocCache;
+    }
+
+    private static Map<String, SchemaDoc> buildSchemaDocMap(Map<String, JsonSchemaSpec.PropertySpec> props) {
+        Map<String, SchemaDoc> docMap = new HashMap<>(props.size());
+        for (JsonSchemaSpec.PropertySpec prop : props.values()) {
+            String snippet = prop.insertText != null ? prop.insertText : "";
+            docMap.put(prop.name, new SchemaDoc(prop.name, snippet, prop.description));
+        }
+        return Collections.unmodifiableMap(docMap);
     }
 }

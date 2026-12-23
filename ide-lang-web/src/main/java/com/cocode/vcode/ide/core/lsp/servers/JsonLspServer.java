@@ -4,8 +4,8 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.analyzers.JsonDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterNativePort;
+import com.cocode.vcode.ide.core.hover.JsonHoverProvider;
 import com.cocode.vcode.ide.core.language.json.JsonAutoCompleteEngine;
-import com.cocode.vcode.ide.core.language.json.JsonDocumentationProvider;
 import com.cocode.vcode.ide.core.language.json.JsonFormatter;
 import com.cocode.vcode.ide.core.language.json.JsonLexer;
 import com.cocode.vcode.ide.core.language.json.JsonLinter;
@@ -40,7 +40,6 @@ import com.cocode.vcode.ide.core.lsp.model.InitializeParams;
 import com.cocode.vcode.ide.core.lsp.model.LspLocation;
 import com.cocode.vcode.ide.core.lsp.model.LspPosition;
 import com.cocode.vcode.ide.core.lsp.model.LspRange;
-import com.cocode.vcode.ide.core.lsp.model.MarkupContent;
 import com.cocode.vcode.ide.core.lsp.model.SymbolKind;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentContentChangeEvent;
 import com.cocode.vcode.ide.core.lsp.model.TextDocumentIdentifier;
@@ -80,6 +79,7 @@ public final class JsonLspServer implements LspServer {
             .build();
 
     private final JsonAutoCompleteEngine completeEngine;
+    private final JsonHoverProvider hoverProvider = new JsonHoverProvider();
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private WorkspaceIndex projectIndex;
@@ -310,37 +310,7 @@ public final class JsonLspServer implements LspServer {
     @Override
     public Hover hover(TextSnapshot doc, LspPosition pos) {
         if (doc == null || pos == null) return null;
-        String text = doc.getText();
-        String uri = doc.getUri();
-        int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > text.length()) return null;
-
-        int start = offset;
-        while (start > 0 && text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\'' && text.charAt(start - 1) != '\n') {
-            start--;
-        }
-        if (start <= 0 || (text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\'')) return null;
-
-        char openQuote = text.charAt(start - 1);
-        int end = offset;
-        while (end < text.length() && text.charAt(end) != openQuote && text.charAt(end) != '\n') {
-            end++;
-        }
-        if (end >= text.length() || text.charAt(end) != openQuote) return null;
-
-        String key = text.substring(start, end);
-        File docFile = new File(uri);
-
-        String md = JsonSchemaManager.getHoverDocumentation(docFile, uri, key, null);
-        if (md == null) {
-            md = JsonDocumentationProvider.getPropertyDoc(uri, key);
-        }
-
-        if (md != null) {
-            LspRange range = doc.toRange(start - 1, end + 1);
-            return new Hover(MarkupContent.markdown(md), range);
-        }
-        return null;
+        return hoverProvider.provideHover(doc, pos, null);
     }
 
     // -------------------------------------------------------------------------

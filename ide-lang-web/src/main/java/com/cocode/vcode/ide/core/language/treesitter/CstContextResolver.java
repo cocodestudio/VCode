@@ -444,7 +444,21 @@ public final class CstContextResolver {
         String word = qs.inQuotes ? qs.textBeforeCursor : extractWordBeforeCursor(fullText, cursorPos);
         int replaceLen = qs.inQuotes ? qs.totalLength : word.length();
 
-        return new JsonCstContext(kind, word, qs.inQuotes, qs.quoteStart, replaceLen, activeKey, path, Collections.emptySet());
+        Set<String> existingKeys = Collections.emptySet();
+        if (kind != JsonContextKind.COMMENT && kind != JsonContextKind.NONE) {
+            // Native getJsonContext does not return sibling keys or array "[]" markers,
+            // so supplement with the lightweight lexical scan for exact schema pathing and dedup.
+            JsonContextScanner.JsonContext scanned = JsonContextScanner.scan(fullText, cursorPos);
+            existingKeys = scanned.existingKeys;
+            if (!scanned.propertyPath.isEmpty()) {
+                path = scanned.propertyPath;
+            }
+            if ((activeKey == null || activeKey.isEmpty()) && !scanned.activeKey.isEmpty()) {
+                activeKey = scanned.activeKey;
+            }
+        }
+
+        return new JsonCstContext(kind, word, qs.inQuotes, qs.quoteStart, replaceLen, activeKey, path, existingKeys);
     }
 
     @NonNull

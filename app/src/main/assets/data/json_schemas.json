@@ -1,88 +1,2192 @@
 {
-  "package.json": [
-    ["name", "\"name\": \"$0\"", "Package name"],
-    ["version", "\"version\": \"$01.0.0\"", "Semver version"],
-    ["description", "\"description\": \"$0\"", "Package description"],
-    ["main", "\"main\": \"$0index.js\"", "Entry point"],
-    ["module", "\"module\": \"$0index.mjs\"", "ES module entry"],
-    ["type", "\"type\": \"$0module\"", "Package type"],
-    ["types", "\"types\": \"$0index.d.ts\"", "TypeScript types"],
-    ["exports", "\"exports\": {\n  \".\": \"$0\" \n}", "Package exports"],
-    ["scripts", "\"scripts\": {\n  $0\n}", "NPM scripts"],
-    ["dependencies", "\"dependencies\": {\n  $0\n}", "Runtime dependencies"],
-    ["devDependencies", "\"devDependencies\": {\n  $0\n}", "Dev dependencies"],
-    ["peerDependencies", "\"peerDependencies\": {\n  $0\n}", "Peer dependencies"],
-    ["keywords", "\"keywords\": [$0\"\"]", "Search keywords"],
-    ["author", "\"author\": \"$0\"", "Package author"],
-    ["license", "\"license\": \"$0MIT\"", "License identifier"],
-    ["repository", "\"repository\": {\n  \"type\": \"git\",\n  \"url\": \"$0\"\n}", "Source repository"],
-    ["bugs", "\"bugs\": {\n  \"url\": \"$0\"\n}", "Bug tracker URL"],
-    ["homepage", "\"homepage\": \"$0\"", "Project homepage"],
-    ["private", "\"private\": $0true", "Prevent publishing"],
-    ["engines", "\"engines\": {\n  \"node\": \"$0>=18\"\n}", "Engine constraints"],
-    ["files", "\"files\": [$0\"\"]", "Files to publish"],
-    ["bin", "\"bin\": {\n  $0\n}", "CLI executables"],
-    ["browserslist", "\"browserslist\": [\"$0> 0.5%\", \"not dead\"]", "Browser targets"],
-    ["workspaces", "\"workspaces\": [$0\"packages/*\"]", "Monorepo workspaces"],
-    ["sideEffects", "\"sideEffects\": $0false", "Tree-shaking hint"],
-    ["publishConfig", "\"publishConfig\": {\n  \"access\": \"$0public\"\n}", "Publish settings"]
-  ],
-  "tsconfig.json": [
-    ["compilerOptions", "\"compilerOptions\": {\n  $0\n}", "Compiler settings"],
-    ["include", "\"include\": [$0\"src\"]", "Files to include"],
-    ["exclude", "\"exclude\": [$0\"node_modules\"]", "Files to exclude"],
-    ["extends", "\"extends\": \"$0\"", "Extends base config"],
-    ["files", "\"files\": [$0\"\"]", "Explicit file list"],
-    ["references", "\"references\": [{\n  \"path\": \"$0\"\n}]", "Project references"]
-  ],
-  "tsconfig_compilerOptions": [
-    ["target", "\"target\": \"$0ES2020\"", "ECMAScript target"],
-    ["module", "\"module\": \"$0ESNext\"", "Module system"],
-    ["moduleResolution", "\"moduleResolution\": \"$0bundler\"", "Resolution strategy"],
-    ["lib", "\"lib\": [$0\"ES2020\", \"DOM\"]", "Library files"],
-    ["strict", "\"strict\": $0true", "Enable strict mode"],
-    ["esModuleInterop", "\"esModuleInterop\": $0true", "ES module compat"],
-    ["skipLibCheck", "\"skipLibCheck\": $0true", "Skip .d.ts checking"],
-    ["outDir", "\"outDir\": \"$0./dist\"", "Output directory"],
-    ["rootDir", "\"rootDir\": \"$0./src\"", "Root directory"],
-    ["declaration", "\"declaration\": $0true", "Generate .d.ts"],
-    ["sourceMap", "\"sourceMap\": $0true", "Generate source maps"],
-    ["jsx", "\"jsx\": \"$0react-jsx\"", "JSX handling"],
-    ["baseUrl", "\"baseUrl\": \".$0\"", "Base path for modules"],
-    ["paths", "\"paths\": {\n  \"$0@/*\": [\"./src/*\"]\n}", "Path aliases"],
-    ["resolveJsonModule", "\"resolveJsonModule\": $0true", "Import .json files"],
-    ["allowJs", "\"allowJs\": $0true", "Allow JavaScript"],
-    ["noEmit", "\"noEmit\": $0true", "Don't emit output"],
-    ["isolatedModules", "\"isolatedModules\": $0true", "Single-file transpile"],
-    ["forceConsistentCasingInFileNames", "\"forceConsistentCasingInFileNames\": $0true", "Case sensitivity"],
-    ["noUnusedLocals", "\"noUnusedLocals\": $0true", "Warn unused locals"],
-    ["noUnusedParameters", "\"noUnusedParameters\": $0true", "Warn unused params"],
-    ["noFallthroughCasesInSwitch", "\"noFallthroughCasesInSwitch\": $0true", "Switch fallthrough"]
-  ],
-  ".eslintrc.json": [
-    ["env", "\"env\": {\n  \"browser\": true,\n  \"es2021\": true,\n  \"node\": true\n}$0", "Environments"],
-    ["extends", "\"extends\": [$0\"eslint:recommended\"]", "Base configs"],
-    ["plugins", "\"plugins\": [$0\"\"]", "Plugins"],
-    ["rules", "\"rules\": {\n  $0\n}", "Rule overrides"],
-    ["parserOptions", "\"parserOptions\": {\n  \"ecmaVersion\": \"latest\",\n  \"sourceType\": \"$0module\"\n}", "Parser settings"],
-    ["parser", "\"parser\": \"$0\"", "Custom parser"],
-    ["globals", "\"globals\": {\n  $0\n}", "Global variables"],
-    ["overrides", "\"overrides\": [{\n  \"files\": [\"$0\"],\n  \"rules\": {}\n}]", "File-specific rules"],
-    ["ignorePatterns", "\"ignorePatterns\": [$0\"node_modules\"]", "Ignored files"],
-    ["root", "\"root\": $0true", "Root config marker"]
-  ],
-  "manifest.json": [
-    ["name", "\"name\": \"$0\"", "App name"],
-    ["short_name", "\"short_name\": \"$0\"", "Short name"],
-    ["description", "\"description\": \"$0\"", "Description"],
-    ["start_url", "\"start_url\": \"$0\"", "Start URL"],
-    ["display", "\"display\": \"$0standalone\"", "Display mode"],
-    ["background_color", "\"background_color\": \"$0#ffffff\"", "Background color"],
-    ["theme_color", "\"theme_color\": \"$0#000000\"", "Theme color"],
-    ["icons", "\"icons\": [{\n  \"src\": \"$0\",\n  \"sizes\": \"192x192\",\n  \"type\": \"image/png\"\n}]", "App icons"],
-    ["scope", "\"scope\": \"$0\"", "Navigation scope"],
-    ["orientation", "\"orientation\": \"$0portrait\"", "Orientation"],
-    ["lang", "\"lang\": \"$0en\"", "Language"],
-    ["categories", "\"categories\": [$0\"\"]", "App categories"]
-  ]
+  "version": 2,
+  "$defs": {
+    "packageExports": {
+      "properties": {
+        "import": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Entry point resolved when the package is loaded via ECMAScript import statements."
+        },
+        "require": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Entry point resolved when the package is loaded via CommonJS require()."
+        },
+        "types": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "TypeScript declaration entry point associated with this export condition. Place before import and require."
+        },
+        "default": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Fallback entry point matched when no earlier export condition applies."
+        },
+        "node": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Entry point matched when running in a Node.js environment."
+        },
+        "browser": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Entry point matched by bundlers targeting browser environments."
+        },
+        "development": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Entry point selected when the development condition is active."
+        },
+        "production": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Entry point selected when the production condition is active."
+        }
+      }
+    },
+    "tsconfigCompilerOptions": {
+      "properties": {
+        "target": {
+          "type": "string",
+          "default": "ES2022",
+          "insertText": "\"target\": \"${1:ES2022}\"",
+          "description": "Set the JavaScript ECMAScript target language version for emitted JavaScript and compatible library declarations.",
+          "enum": [
+            "ES5",
+            "ES6",
+            "ES2015",
+            "ES2016",
+            "ES2017",
+            "ES2018",
+            "ES2019",
+            "ES2020",
+            "ES2021",
+            "ES2022",
+            "ES2023",
+            "ES2024",
+            "ESNext"
+          ],
+          "enumDescriptions": {
+            "ES5": "Legacy ECMAScript 5 target for older runtimes.",
+            "ES6": "Alias for ES2015.",
+            "ES2015": "ECMAScript 2015 (classes, let/const, arrow functions, modules).",
+            "ES2016": "ECMAScript 2016 (exponentiation operator, Array.prototype.includes).",
+            "ES2017": "ECMAScript 2017 (async/await, Object.values/entries).",
+            "ES2018": "ECMAScript 2018 (async iteration, rest/spread properties).",
+            "ES2019": "ECMAScript 2019 (Array.flat, Object.fromEntries).",
+            "ES2020": "ECMAScript 2020 (optional chaining, nullish coalescing, BigInt).",
+            "ES2021": "ECMAScript 2021 (logical assignment, String.replaceAll, Promise.any).",
+            "ES2022": "ECMAScript 2022 (top-level await, class fields, Error cause).",
+            "ES2023": "ECMAScript 2023 (Array findLast, non-mutating array helpers).",
+            "ES2024": "ECMAScript 2024 (Promise.withResolvers, Object.groupBy).",
+            "ESNext": "Latest ECMAScript draft features supported by this TypeScript version."
+          }
+        },
+        "module": {
+          "type": "string",
+          "default": "ESNext",
+          "insertText": "\"module\": \"${1:ESNext}\"",
+          "description": "Specify what module system code is generated.",
+          "enum": [
+            "CommonJS",
+            "AMD",
+            "UMD",
+            "System",
+            "ES6",
+            "ES2015",
+            "ES2020",
+            "ES2022",
+            "ESNext",
+            "Node16",
+            "NodeNext",
+            "Preserve",
+            "None"
+          ],
+          "enumDescriptions": {
+            "CommonJS": "Emit Node-style require/module.exports modules.",
+            "AMD": "Emit Asynchronous Module Definition modules.",
+            "UMD": "Emit Universal Module Definition modules.",
+            "System": "Emit SystemJS modules.",
+            "ES6": "Alias for ES2015 modules.",
+            "ES2015": "Emit standard ECMAScript 2015 import/export modules.",
+            "ES2020": "Emit ES2020 modules with import.meta and dynamic import.",
+            "ES2022": "Emit ES2022 modules including top-level await.",
+            "ESNext": "Emit the latest ES module syntax for modern bundlers.",
+            "Node16": "Node.js 16+ ESM/CJS resolution and emit rules.",
+            "NodeNext": "Latest Node.js ESM/CJS resolution and emit rules.",
+            "Preserve": "Keep import/export syntax untouched for external bundlers.",
+            "None": "Disable module output generation."
+          }
+        },
+        "moduleResolution": {
+          "type": "string",
+          "default": "bundler",
+          "insertText": "\"moduleResolution\": \"${1:bundler}\"",
+          "description": "Specify how TypeScript resolves a module specifier to a file on disk.",
+          "enum": [
+            "bundler",
+            "node",
+            "node10",
+            "node16",
+            "nodenext",
+            "classic"
+          ],
+          "enumDescriptions": {
+            "bundler": "Modern bundler resolution supporting package.json exports and extensionless imports.",
+            "node": "Legacy alias for node10 CommonJS resolution.",
+            "node10": "Node.js pre-12 CommonJS resolution strategy.",
+            "node16": "Node.js 16+ resolution supporting exports and ESM extensions.",
+            "nodenext": "Latest Node.js resolution supporting exports and ESM extensions.",
+            "classic": "Legacy TypeScript resolution strategy kept for backward compatibility."
+          }
+        },
+        "lib": {
+          "type": "array",
+          "insertText": "\"lib\": [\"${1:ES2022}\", \"${2:DOM}\"]",
+          "description": "Specify bundled library declaration files describing the target runtime APIs.",
+          "items": {
+            "type": "string",
+            "description": "TypeScript built-in library declaration name.",
+            "enum": [
+              "ES5",
+              "ES6",
+              "ES2015",
+              "ES2016",
+              "ES2017",
+              "ES2018",
+              "ES2019",
+              "ES2020",
+              "ES2021",
+              "ES2022",
+              "ES2023",
+              "ES2024",
+              "ESNext",
+              "DOM",
+              "DOM.Iterable",
+              "WebWorker",
+              "ScriptHost"
+            ]
+          }
+        },
+        "strict": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable all strict type-checking options including noImplicitAny and strictNullChecks."
+        },
+        "noUncheckedIndexedAccess": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include undefined in index signature and array element lookup result types."
+        },
+        "exactOptionalPropertyTypes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Interpret optional property types literally without implicitly allowing undefined."
+        },
+        "noImplicitOverride": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require overriding members in derived classes to be marked with the override keyword."
+        },
+        "verbatimModuleSyntax": {
+          "type": "boolean",
+          "default": false,
+          "description": "Preserve imports and exports not marked with the type modifier exactly as written."
+        },
+        "erasableSyntaxOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Disallow TypeScript syntax that requires runtime code generation such as enums and namespaces."
+        },
+        "isolatedModules": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ensure every file can be transpiled independently without type information from other files."
+        },
+        "isolatedDeclarations": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require explicit type annotations on exports so .d.ts files can be generated per file."
+        },
+        "esModuleInterop": {
+          "type": "boolean",
+          "default": true,
+          "description": "Emit helpers to simplify importing CommonJS modules via default and namespace imports."
+        },
+        "allowSyntheticDefaultImports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow default imports from modules that do not explicitly define a default export."
+        },
+        "forceConsistentCasingInFileNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report errors when import path casing does not match the actual file name on disk."
+        },
+        "skipLibCheck": {
+          "type": "boolean",
+          "default": true,
+          "description": "Skip type checking inside declaration (.d.ts) files to speed up compilation."
+        },
+        "resolveJsonModule": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow importing .json files as typed modules."
+        },
+        "allowJs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow JavaScript files to be included as part of the TypeScript program."
+        },
+        "checkJs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable type checking and error reporting inside JavaScript files."
+        },
+        "noEmit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Disable emitting compiled output files during type checking."
+        },
+        "declaration": {
+          "type": "boolean",
+          "default": true,
+          "description": "Generate .d.ts type declaration files from TypeScript and JavaScript sources."
+        },
+        "declarationMap": {
+          "type": "boolean",
+          "default": false,
+          "description": "Generate source maps linking .d.ts declaration files back to original sources."
+        },
+        "sourceMap": {
+          "type": "boolean",
+          "default": true,
+          "description": "Generate .map source map files for emitted JavaScript."
+        },
+        "outDir": {
+          "type": "string",
+          "default": "./dist",
+          "isPath": true,
+          "description": "Output directory for all emitted compiled files."
+        },
+        "outFile": {
+          "type": "string",
+          "isPath": true,
+          "description": "Bundle all global or AMD/System module output into a single file."
+        },
+        "rootDir": {
+          "type": "string",
+          "default": "./src",
+          "isPath": true,
+          "description": "Root folder within source files used to determine output directory structure."
+        },
+        "baseUrl": {
+          "type": "string",
+          "default": ".",
+          "isPath": true,
+          "description": "Base directory used to resolve non-relative module specifiers."
+        },
+        "paths": {
+          "type": "object",
+          "insertText": "\"paths\": {\n  \"${1:@/*}\": [\"${2:./src/*}\"]\n}",
+          "description": "Re-map module import specifiers to alternative lookup paths relative to baseUrl."
+        },
+        "types": {
+          "type": "array",
+          "description": "Explicit list of @types package names to include globally.",
+          "items": {
+            "type": "string",
+            "description": "Type package name without the @types/ prefix."
+          }
+        },
+        "typeRoots": {
+          "type": "array",
+          "isPath": true,
+          "description": "List of folders containing type declaration packages.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "Directory path to search for @types packages."
+          }
+        },
+        "jsx": {
+          "type": "string",
+          "default": "react-jsx",
+          "insertText": "\"jsx\": \"${1:react-jsx}\"",
+          "description": "Specify how JSX syntax is transformed in emitted code.",
+          "enum": [
+            "react-jsx",
+            "react-jsxdev",
+            "react",
+            "preserve",
+            "react-native"
+          ],
+          "enumDescriptions": {
+            "react-jsx": "Use the automatic React 17+ jsx-runtime transform.",
+            "react-jsxdev": "Use the development automatic JSX transform with extra debug metadata.",
+            "react": "Emit classic React.createElement calls.",
+            "preserve": "Keep JSX untouched for a downstream compiler or bundler.",
+            "react-native": "Keep JSX untouched while outputting .js files."
+          }
+        },
+        "incremental": {
+          "type": "boolean",
+          "default": false,
+          "description": "Save compilation state to disk to speed up subsequent builds."
+        },
+        "composite": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable constraints required for TypeScript project references."
+        },
+        "tsBuildInfoFile": {
+          "type": "string",
+          "isPath": true,
+          "description": "Path to the .tsbuildinfo cache file used by incremental builds."
+        },
+        "rewriteRelativeImportExtensions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Rewrite .ts, .tsx, .mts, and .cts extensions in relative imports to JS equivalents on emit."
+        },
+        "allowImportingTsExtensions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow imports to end with TypeScript extensions when noEmit or emitDeclarationOnly is enabled."
+        },
+        "noUnusedLocals": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report errors when local variables are declared but never read."
+        },
+        "noUnusedParameters": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report errors when function parameters are declared but never read."
+        },
+        "noFallthroughCasesInSwitch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report errors for non-empty switch cases that fall through without break or return."
+        },
+        "moduleDetection": {
+          "type": "string",
+          "default": "auto",
+          "description": "Control how TypeScript determines whether a file is treated as a module or script.",
+          "enum": [
+            "legacy",
+            "auto",
+            "force"
+          ],
+          "enumDescriptions": {
+            "legacy": "Only treat files with import or export statements as modules.",
+            "auto": "Detect module format using import/export syntax, package.json type, and JSX mode.",
+            "force": "Treat every non-declaration file as a module."
+          }
+        }
+      }
+    },
+    "formatterOptions": {
+      "properties": {
+        "printWidth": {
+          "type": "integer",
+          "default": 80,
+          "description": "Target line length (clamped between 40 and 200 columns) before the formatter wraps code."
+        },
+        "tabWidth": {
+          "type": "integer",
+          "default": 2,
+          "description": "Number of spaces per indentation level (clamped between 1 and 16)."
+        },
+        "useTabs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Indent lines with tab characters instead of spaces."
+        },
+        "semi": {
+          "type": "boolean",
+          "default": true,
+          "description": "Print semicolons at the end of statements."
+        },
+        "singleQuote": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use single quotes instead of double quotes in JavaScript and TypeScript."
+        },
+        "quoteProps": {
+          "type": "string",
+          "default": "as-needed",
+          "description": "Control when object literal property keys are quoted.",
+          "enum": [
+            "as-needed",
+            "consistent",
+            "preserve"
+          ],
+          "enumDescriptions": {
+            "as-needed": "Only add quotes around object keys when syntactically required.",
+            "consistent": "If any key in an object requires quotes, quote all keys in that object.",
+            "preserve": "Respect the existing quoting of each object property."
+          }
+        },
+        "jsxSingleQuote": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use single quotes instead of double quotes inside JSX attributes."
+        },
+        "trailingComma": {
+          "type": "string",
+          "default": "all",
+          "description": "Print trailing commas wherever possible in multi-line comma-separated syntax.",
+          "enum": [
+            "all",
+            "es5",
+            "none"
+          ],
+          "enumDescriptions": {
+            "all": "Trailing commas everywhere valid including function parameter lists.",
+            "es5": "Trailing commas where valid in ES5 (objects, arrays).",
+            "none": "Never emit trailing commas."
+          }
+        },
+        "bracketSpacing": {
+          "type": "boolean",
+          "default": true,
+          "description": "Print spaces between braces in object literals such as { foo: bar }."
+        },
+        "bracketSameLine": {
+          "type": "boolean",
+          "default": false,
+          "description": "Place the closing > of a multi-line HTML or JSX opening tag at the end of the last line."
+        },
+        "arrowParens": {
+          "type": "string",
+          "default": "always",
+          "description": "Include parentheses around a sole arrow function parameter.",
+          "enum": [
+            "always",
+            "avoid"
+          ],
+          "enumDescriptions": {
+            "always": "Always wrap arrow function parameters in parentheses.",
+            "avoid": "Omit parentheses when there is a single unannotated parameter."
+          }
+        },
+        "rangeStart": {
+          "type": "integer",
+          "default": 0,
+          "description": "Start character offset (0 or greater) for partial-range formatting."
+        },
+        "rangeEnd": {
+          "type": "integer",
+          "default": 2147483647,
+          "description": "Exclusive end character offset for partial-range formatting."
+        },
+        "parser": {
+          "type": "string",
+          "description": "Override the parser selected for formatting this file."
+        },
+        "filepath": {
+          "type": "string",
+          "isPath": true,
+          "description": "Virtual file path used to infer the parser when formatting stdin or untitled buffers."
+        },
+        "requirePragma": {
+          "type": "boolean",
+          "default": false,
+          "description": "Only format files that contain a @format or @prettier pragma comment at the top."
+        },
+        "insertPragma": {
+          "type": "boolean",
+          "default": false,
+          "description": "Insert a @format pragma comment at the top of formatted files."
+        },
+        "proseWrap": {
+          "type": "string",
+          "default": "preserve",
+          "description": "Control how Markdown prose paragraphs are wrapped at printWidth.",
+          "enum": [
+            "always",
+            "never",
+            "preserve"
+          ],
+          "enumDescriptions": {
+            "always": "Wrap prose lines if they exceed printWidth.",
+            "never": "Unwrap each paragraph onto a single line.",
+            "preserve": "Leave prose line wrapping as written."
+          }
+        },
+        "htmlWhitespaceSensitivity": {
+          "type": "string",
+          "default": "css",
+          "description": "Global whitespace sensitivity mode for HTML formatting.",
+          "enum": [
+            "css",
+            "strict",
+            "ignore"
+          ],
+          "enumDescriptions": {
+            "css": "Respect the default CSS display property of each element.",
+            "strict": "Treat whitespace around all tags as significant.",
+            "ignore": "Treat whitespace around all tags as insignificant."
+          }
+        },
+        "vueIndentScriptAndStyle": {
+          "type": "boolean",
+          "default": false,
+          "description": "Indent code inside script and style tags in Vue single-file components."
+        },
+        "endOfLine": {
+          "type": "string",
+          "default": "lf",
+          "description": "Line ending style enforced on formatted output.",
+          "enum": [
+            "lf",
+            "crlf",
+            "cr",
+            "auto"
+          ],
+          "enumDescriptions": {
+            "lf": "Line Feed only (\\n), standard on Linux, macOS, and Android.",
+            "crlf": "Carriage Return and Line Feed (\\r\\n), standard on Windows.",
+            "cr": "Carriage Return only (\\r).",
+            "auto": "Preserve existing line endings based on the first line."
+          }
+        },
+        "embeddedLanguageFormatting": {
+          "type": "string",
+          "default": "auto",
+          "description": "Control whether embedded code blocks (HTML script/style, Markdown fences) are formatted.",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "enumDescriptions": {
+            "auto": "Format embedded code languages automatically when supported.",
+            "off": "Leave embedded code blocks untouched."
+          }
+        },
+        "singleAttributePerLine": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enforce a single attribute per line on multi-attribute HTML and JSX elements."
+        }
+      }
+    }
+  },
+  "schemas": {
+    "package.json": {
+      "fileMatch": [
+        "package.json"
+      ],
+      "schemaUrls": [
+        "schemastore.org/package.json"
+      ],
+      "jsonc": false,
+      "legacyKey": "package.json",
+      "properties": {
+        "name": {
+          "type": "string",
+          "required": true,
+          "default": "my-package",
+          "insertText": "\"name\": \"$0\"",
+          "description": "The name of the package. Must be lowercase, URL-safe, and may contain hyphens, underscores, or a scope."
+        },
+        "version": {
+          "type": "string",
+          "required": true,
+          "default": "1.0.0",
+          "insertText": "\"version\": \"${1:1.0.0}\"",
+          "description": "Semantic version string (major.minor.patch) parseable by node-semver."
+        },
+        "description": {
+          "type": "string",
+          "insertText": "\"description\": \"$0\"",
+          "description": "Short summary of the package shown in registry search results and tooling."
+        },
+        "private": {
+          "type": "boolean",
+          "default": true,
+          "insertText": "\"private\": ${1:true}",
+          "description": "When true, npm refuses to publish this package to prevent accidental releases."
+        },
+        "type": {
+          "type": "string",
+          "default": "module",
+          "insertText": "\"type\": \"${1:module}\"",
+          "description": "Defines the default module format for .js files in this package.",
+          "enum": [
+            "module",
+            "commonjs"
+          ],
+          "enumDescriptions": {
+            "module": "Treat .js files as ECMAScript modules (ESM).",
+            "commonjs": "Treat .js files as CommonJS modules (default when omitted)."
+          }
+        },
+        "main": {
+          "type": "string",
+          "default": "./dist/index.js",
+          "isPath": true,
+          "insertText": "\"main\": \"${1:index.js}\"",
+          "description": "Primary CommonJS entry point returned when the package is loaded via require()."
+        },
+        "module": {
+          "type": "string",
+          "default": "./dist/index.mjs",
+          "isPath": true,
+          "insertText": "\"module\": \"${1:index.mjs}\"",
+          "description": "ECMAScript module entry point read by bundlers such as Vite, Rollup, and Webpack."
+        },
+        "browser": {
+          "type": "string or object",
+          "isPath": true,
+          "description": "Browser-specific entry point or module replacement map for client bundlers."
+        },
+        "exports": {
+          "type": "string or object",
+          "$ref": "$defs.packageExports",
+          "insertText": "\"exports\": {\n  \".\": \"$0\"\n}",
+          "description": "Explicit entry points and conditional exports exposed when consumers import or require this package."
+        },
+        "imports": {
+          "type": "object",
+          "insertText": "\"imports\": {\n  \"#${1:internal}/*\": \"./src/$0\"\n}",
+          "description": "Private subpath import mappings (prefixed with #) scoped to this package."
+        },
+        "types": {
+          "type": "string",
+          "default": "./dist/index.d.ts",
+          "isPath": true,
+          "insertText": "\"types\": \"${1:index.d.ts}\"",
+          "description": "Path to the main TypeScript declaration (.d.ts) file bundled with the package."
+        },
+        "typings": {
+          "type": "string",
+          "isPath": true,
+          "deprecated": true,
+          "description": "Legacy alias for types specifying the main TypeScript declaration (.d.ts) file."
+        },
+        "bin": {
+          "type": "string or object",
+          "isPath": true,
+          "insertText": "\"bin\": {\n  $0\n}",
+          "description": "Executable CLI command name or map of command names to local script paths."
+        },
+        "files": {
+          "type": "array",
+          "isPath": true,
+          "insertText": "\"files\": [\"${1:dist}\"]",
+          "description": "Allowlist of file paths and glob patterns included when packing or publishing the package.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "File or directory pattern to include in the published tarball."
+          }
+        },
+        "scripts": {
+          "type": "object",
+          "insertText": "\"scripts\": {\n  $0\n}",
+          "description": "Dictionary of shell commands executed via npm run or package lifecycle hooks.",
+          "properties": {
+            "dev": {
+              "type": "string",
+              "description": "Starts the local development server or watch mode."
+            },
+            "build": {
+              "type": "string",
+              "description": "Compiles or bundles the project for production output."
+            },
+            "start": {
+              "type": "string",
+              "description": "Runs the built application entry point."
+            },
+            "test": {
+              "type": "string",
+              "description": "Executes the project test suite."
+            },
+            "lint": {
+              "type": "string",
+              "description": "Runs static analysis and lint checks across source files."
+            },
+            "format": {
+              "type": "string",
+              "description": "Formats source files using the configured code formatter."
+            },
+            "preview": {
+              "type": "string",
+              "description": "Serves the production build locally for verification."
+            },
+            "clean": {
+              "type": "string",
+              "description": "Removes generated build artifacts and caches."
+            },
+            "serve": {
+              "type": "string",
+              "description": "Starts a local static or API server."
+            },
+            "prepare": {
+              "type": "string",
+              "description": "Lifecycle hook run before packing/publishing and after local install."
+            },
+            "prepublishOnly": {
+              "type": "string",
+              "description": "Lifecycle hook run right before publishing the package to a registry."
+            },
+            "postinstall": {
+              "type": "string",
+              "description": "Lifecycle hook executed immediately after dependencies are installed."
+            }
+          }
+        },
+        "dependencies": {
+          "type": "object",
+          "insertText": "\"dependencies\": {\n  $0\n}",
+          "description": "Runtime dependencies mapping package names to semver ranges for packages required in production."
+        },
+        "devDependencies": {
+          "type": "object",
+          "insertText": "\"devDependencies\": {\n  $0\n}",
+          "description": "Development-only packages needed for building, linting, and testing."
+        },
+        "peerDependencies": {
+          "type": "object",
+          "insertText": "\"peerDependencies\": {\n  $0\n}",
+          "description": "Packages required to be provided by the host application rather than bundled."
+        },
+        "peerDependenciesMeta": {
+          "type": "object",
+          "description": "Additional metadata for peerDependencies such as marking a peer dependency as optional."
+        },
+        "optionalDependencies": {
+          "type": "object",
+          "description": "Dependencies whose installation failure will not abort the overall install."
+        },
+        "overrides": {
+          "type": "object",
+          "description": "Version overrides applied to transitive dependencies across the dependency tree."
+        },
+        "engines": {
+          "type": "object",
+          "insertText": "\"engines\": {\n  \"node\": \"${1:>=18}\"\n}",
+          "description": "Runtime and package manager version constraints supported by this package.",
+          "properties": {
+            "node": {
+              "type": "string",
+              "default": ">=18",
+              "description": "Supported Node.js semver version range."
+            },
+            "npm": {
+              "type": "string",
+              "description": "Supported npm semver version range."
+            },
+            "pnpm": {
+              "type": "string",
+              "description": "Supported pnpm semver version range."
+            },
+            "yarn": {
+              "type": "string",
+              "description": "Supported Yarn semver version range."
+            }
+          }
+        },
+        "packageManager": {
+          "type": "string",
+          "description": "Pins the package manager and version (for example pnpm@9.0.0) used by Corepack."
+        },
+        "workspaces": {
+          "type": "array",
+          "insertText": "\"workspaces\": [\"${1:packages/*}\"]",
+          "description": "Glob patterns defining workspace packages in a monorepo.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "Workspace directory glob pattern."
+          }
+        },
+        "sideEffects": {
+          "type": "boolean or array",
+          "default": false,
+          "insertText": "\"sideEffects\": ${1:false}",
+          "description": "Tree-shaking hint telling bundlers whether modules execute side effects on import."
+        },
+        "keywords": {
+          "type": "array",
+          "insertText": "\"keywords\": [\"$0\"]",
+          "description": "Search keywords helping users discover the package on npm.",
+          "items": {
+            "type": "string",
+            "description": "Discovery keyword."
+          }
+        },
+        "author": {
+          "type": "string or object",
+          "insertText": "\"author\": \"$0\"",
+          "description": "Primary author contact information as a string or name/email/url object."
+        },
+        "contributors": {
+          "type": "array",
+          "description": "List of people who contributed to the package."
+        },
+        "license": {
+          "type": "string",
+          "default": "MIT",
+          "insertText": "\"license\": \"${1:MIT}\"",
+          "description": "SPDX software license identifier governing usage and redistribution.",
+          "enum": [
+            "MIT",
+            "Apache-2.0",
+            "ISC",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "GPL-3.0",
+            "AGPL-3.0",
+            "UNLICENSED"
+          ]
+        },
+        "homepage": {
+          "type": "string",
+          "insertText": "\"homepage\": \"$0\"",
+          "description": "URL of the project homepage or documentation site."
+        },
+        "repository": {
+          "type": "string or object",
+          "insertText": "\"repository\": {\n  \"type\": \"git\",\n  \"url\": \"$0\"\n}",
+          "description": "Location where the package source code repository is hosted.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "default": "git",
+              "description": "Version control system type such as git."
+            },
+            "url": {
+              "type": "string",
+              "description": "Repository clone or web URL."
+            },
+            "directory": {
+              "type": "string",
+              "isPath": true,
+              "description": "Subdirectory inside a monorepo where this package lives."
+            }
+          }
+        },
+        "bugs": {
+          "type": "string or object",
+          "insertText": "\"bugs\": {\n  \"url\": \"$0\"\n}",
+          "description": "Issue tracker URL or email address for reporting bugs.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "URL of the issue tracker page."
+            },
+            "email": {
+              "type": "string",
+              "description": "Email address for bug reports."
+            }
+          }
+        },
+        "funding": {
+          "type": "string or object or array",
+          "description": "URL or list of funding entries explaining how to sponsor package maintenance."
+        },
+        "config": {
+          "type": "object",
+          "description": "Arbitrary configuration parameters exposed to package scripts via npm_package_config_*."
+        },
+        "browserslist": {
+          "type": "array",
+          "insertText": "\"browserslist\": [\"${1:> 0.5%}\", \"${2:not dead}\"]",
+          "description": "Target browser queries shared by Autoprefixer, Babel, and other build tools.",
+          "items": {
+            "type": "string",
+            "description": "Browserslist query expression."
+          }
+        },
+        "eslintConfig": {
+          "type": "object",
+          "description": "Inline ESLint configuration embedded directly inside package.json."
+        },
+        "prettier": {
+          "type": "string or object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Inline Prettier configuration object or shareable config package name."
+        },
+        "publishConfig": {
+          "type": "object",
+          "insertText": "\"publishConfig\": {\n  \"access\": \"${1:public}\"\n}",
+          "description": "Settings applied specifically when publishing this package to a registry.",
+          "properties": {
+            "access": {
+              "type": "string",
+              "default": "public",
+              "description": "Registry visibility for scoped packages.",
+              "enum": [
+                "public",
+                "restricted"
+              ],
+              "enumDescriptions": {
+                "public": "Publish package publicly for anyone to install.",
+                "restricted": "Publish package privately requiring registry access."
+              }
+            },
+            "registry": {
+              "type": "string",
+              "description": "Custom registry URL used during npm publish."
+            },
+            "tag": {
+              "type": "string",
+              "default": "latest",
+              "description": "Distribution tag assigned to the published version."
+            }
+          }
+        }
+      }
+    },
+    "tsconfig.json": {
+      "fileMatch": [
+        "tsconfig.json",
+        "tsconfig.*.json",
+        "tsconfig-*.json"
+      ],
+      "schemaUrls": [
+        "schemastore.org/tsconfig"
+      ],
+      "jsonc": true,
+      "legacyKey": "tsconfig.json",
+      "properties": {
+        "compilerOptions": {
+          "type": "object",
+          "$ref": "$defs.tsconfigCompilerOptions",
+          "insertText": "\"compilerOptions\": {\n  $0\n}",
+          "description": "Compiler flags controlling TypeScript type checking, module resolution, and emitted output."
+        },
+        "extends": {
+          "type": "string or array",
+          "isPath": true,
+          "insertText": "\"extends\": \"$0\"",
+          "description": "Path or package specifier to one or more base tsconfig files to inherit from."
+        },
+        "files": {
+          "type": "array",
+          "isPath": true,
+          "insertText": "\"files\": [\"$0\"]",
+          "description": "Explicit allowlist of source file paths included in the compilation.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "Source file path relative to tsconfig.json."
+          }
+        },
+        "include": {
+          "type": "array",
+          "isPath": true,
+          "insertText": "\"include\": [\"${1:src}\"]",
+          "description": "Glob patterns of filenames to include in the TypeScript program.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "File or glob pattern to include."
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "isPath": true,
+          "insertText": "\"exclude\": [\"${1:node_modules}\"]",
+          "description": "Glob patterns of filenames skipped when resolving include entries.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "File or directory pattern to exclude."
+          }
+        },
+        "references": {
+          "type": "array",
+          "insertText": "\"references\": [{\n  \"path\": \"$0\"\n}]",
+          "description": "List of referenced TypeScript sub-projects for composite builds.",
+          "items": {
+            "type": "object",
+            "description": "Single project reference entry.",
+            "properties": {
+              "path": {
+                "type": "string",
+                "isPath": true,
+                "description": "Directory or tsconfig file path for the referenced project."
+              }
+            }
+          }
+        },
+        "typeAcquisition": {
+          "type": "object",
+          "description": "Controls automatic type definition acquisition for JavaScript projects.",
+          "properties": {
+            "enable": {
+              "type": "boolean",
+              "default": false,
+              "description": "Enable automatic acquisition of @types packages."
+            },
+            "include": {
+              "type": "array",
+              "description": "Package names to explicitly acquire types for.",
+              "items": {
+                "type": "string",
+                "description": "npm package name."
+              }
+            },
+            "exclude": {
+              "type": "array",
+              "description": "Package names excluded from automatic type acquisition.",
+              "items": {
+                "type": "string",
+                "description": "npm package name."
+              }
+            },
+            "disableFilenameBasedTypeAcquisition": {
+              "type": "boolean",
+              "default": false,
+              "description": "Disable inferring type packages solely from filenames in the project."
+            }
+          }
+        },
+        "watchOptions": {
+          "type": "object",
+          "description": "Configures how TypeScript watch mode observes file and directory changes.",
+          "properties": {
+            "watchFile": {
+              "type": "string",
+              "description": "Strategy used to watch individual source files.",
+              "enum": [
+                "fixedPollingInterval",
+                "priorityPollingInterval",
+                "dynamicPriorityPolling",
+                "fixedChunkSizePolling",
+                "useFsEvents",
+                "useFsEventsOnParentDirectory"
+              ]
+            },
+            "watchDirectory": {
+              "type": "string",
+              "description": "Strategy used to watch directory trees on systems without recursive watching.",
+              "enum": [
+                "useFsEvents",
+                "fixedPollingInterval",
+                "dynamicPriorityPolling",
+                "fixedChunkSizePolling"
+              ]
+            },
+            "fallbackPolling": {
+              "type": "string",
+              "description": "Polling strategy used when native file system events are unavailable.",
+              "enum": [
+                "fixedInterval",
+                "priorityInterval",
+                "dynamicPriority",
+                "fixedChunkSize"
+              ]
+            },
+            "synchronousWatchDirectory": {
+              "type": "boolean",
+              "default": false,
+              "description": "Synchronously invoke callbacks and update watcher state on directory changes."
+            },
+            "excludeDirectories": {
+              "type": "array",
+              "isPath": true,
+              "description": "Directories skipped by the file watcher.",
+              "items": {
+                "type": "string",
+                "isPath": true,
+                "description": "Directory path or pattern to exclude from watching."
+              }
+            },
+            "excludeFiles": {
+              "type": "array",
+              "isPath": true,
+              "description": "Individual files skipped by the file watcher.",
+              "items": {
+                "type": "string",
+                "isPath": true,
+                "description": "File path or pattern to exclude from watching."
+              }
+            }
+          }
+        }
+      }
+    },
+    "jsconfig.json": {
+      "fileMatch": [
+        "jsconfig.json",
+        "jsconfig.*.json"
+      ],
+      "schemaUrls": [
+        "schemastore.org/jsconfig"
+      ],
+      "jsonc": true,
+      "properties": {
+        "compilerOptions": {
+          "type": "object",
+          "$ref": "$defs.tsconfigCompilerOptions",
+          "insertText": "\"compilerOptions\": {\n  $0\n}",
+          "description": "Language service options controlling JavaScript type checking and module resolution."
+        },
+        "extends": {
+          "type": "string",
+          "isPath": true,
+          "description": "Path to a base configuration file to inherit settings from."
+        },
+        "files": {
+          "type": "array",
+          "isPath": true,
+          "description": "Explicit list of JavaScript files included in the project.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "Source file path relative to jsconfig.json."
+          }
+        },
+        "include": {
+          "type": "array",
+          "isPath": true,
+          "description": "Glob patterns of JavaScript files to include in the project.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "File or glob pattern to include."
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "isPath": true,
+          "description": "Glob patterns of directories and files to exclude from indexing.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "File or directory pattern to exclude."
+          }
+        },
+        "typeAcquisition": {
+          "type": "object",
+          "description": "Controls automatic type definition acquisition for JavaScript IntelliSense.",
+          "properties": {
+            "enable": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable automatic acquisition of @types packages."
+            },
+            "include": {
+              "type": "array",
+              "description": "Package names to explicitly acquire types for.",
+              "items": {
+                "type": "string",
+                "description": "npm package name."
+              }
+            },
+            "exclude": {
+              "type": "array",
+              "description": "Package names excluded from automatic type acquisition.",
+              "items": {
+                "type": "string",
+                "description": "npm package name."
+              }
+            }
+          }
+        }
+      }
+    },
+    "manifest.json": {
+      "fileMatch": [
+        "manifest.json",
+        "manifest.webmanifest",
+        "*.webmanifest"
+      ],
+      "schemaUrls": [
+        "schemastore.org/web-manifest"
+      ],
+      "jsonc": false,
+      "legacyKey": "manifest.json",
+      "properties": {
+        "name": {
+          "type": "string",
+          "insertText": "\"name\": \"$0\"",
+          "description": "Full human-readable name of the web application."
+        },
+        "short_name": {
+          "type": "string",
+          "insertText": "\"short_name\": \"$0\"",
+          "description": "Compact application name used on home screens and launchers where space is limited."
+        },
+        "description": {
+          "type": "string",
+          "insertText": "\"description\": \"$0\"",
+          "description": "General description explaining what the web application does."
+        },
+        "id": {
+          "type": "string",
+          "description": "Unique identifier string distinguishing this installed web app from others on the same origin."
+        },
+        "start_url": {
+          "type": "string",
+          "default": "/",
+          "isPath": true,
+          "insertText": "\"start_url\": \"$0\"",
+          "description": "URL loaded when the user launches the application from a home screen or shortcut."
+        },
+        "scope": {
+          "type": "string",
+          "default": "/",
+          "isPath": true,
+          "insertText": "\"scope\": \"$0\"",
+          "description": "Navigation scope limiting which URLs are considered part of the installed app."
+        },
+        "display": {
+          "type": "string",
+          "default": "standalone",
+          "insertText": "\"display\": \"${1:standalone}\"",
+          "description": "Preferred browser display mode for the launched web application.",
+          "enum": [
+            "standalone",
+            "fullscreen",
+            "minimal-ui",
+            "browser"
+          ],
+          "enumDescriptions": {
+            "standalone": "Opens in its own app window without browser URL bar or navigation chrome.",
+            "fullscreen": "Uses the full display area with no browser or OS chrome.",
+            "minimal-ui": "Opens in an app window with minimal navigation controls.",
+            "browser": "Opens in a standard browser tab or window."
+          }
+        },
+        "display_override": {
+          "type": "array",
+          "description": "Ordered fallback list of display modes attempted before display.",
+          "items": {
+            "type": "string",
+            "description": "Preferred display mode.",
+            "enum": [
+              "window-controls-overlay",
+              "standalone",
+              "fullscreen",
+              "minimal-ui",
+              "browser"
+            ]
+          }
+        },
+        "orientation": {
+          "type": "string",
+          "default": "portrait",
+          "insertText": "\"orientation\": \"${1:portrait}\"",
+          "description": "Default screen orientation for the web application's top-level browsing context.",
+          "enum": [
+            "any",
+            "natural",
+            "landscape",
+            "landscape-primary",
+            "landscape-secondary",
+            "portrait",
+            "portrait-primary",
+            "portrait-secondary"
+          ],
+          "enumDescriptions": {
+            "any": "Allow rotation to any orientation supported by the device.",
+            "natural": "Lock to the device's natural orientation.",
+            "landscape": "Prefer landscape orientations.",
+            "landscape-primary": "Lock to primary landscape orientation.",
+            "landscape-secondary": "Lock to upside-down landscape orientation.",
+            "portrait": "Prefer portrait orientations.",
+            "portrait-primary": "Lock to primary portrait orientation.",
+            "portrait-secondary": "Lock to upside-down portrait orientation."
+          }
+        },
+        "background_color": {
+          "type": "string",
+          "default": "#ffffff",
+          "insertText": "\"background_color\": \"${1:#ffffff}\"",
+          "description": "Placeholder CSS background color displayed before stylesheets finish loading."
+        },
+        "theme_color": {
+          "type": "string",
+          "default": "#000000",
+          "insertText": "\"theme_color\": \"${1:#000000}\"",
+          "description": "Default CSS color tint applied to the OS status bar and window title bar."
+        },
+        "lang": {
+          "type": "string",
+          "default": "en",
+          "insertText": "\"lang\": \"${1:en}\"",
+          "description": "Primary BCP 47 language tag for the manifest's directionable text fields."
+        },
+        "dir": {
+          "type": "string",
+          "default": "auto",
+          "description": "Base text direction for localizable manifest strings.",
+          "enum": [
+            "auto",
+            "ltr",
+            "rtl"
+          ],
+          "enumDescriptions": {
+            "auto": "Let the user agent infer direction from content.",
+            "ltr": "Left-to-right text direction.",
+            "rtl": "Right-to-left text direction."
+          }
+        },
+        "categories": {
+          "type": "array",
+          "insertText": "\"categories\": [\"$0\"]",
+          "description": "Store and catalog category names describing the application domain.",
+          "items": {
+            "type": "string",
+            "description": "Application category keyword."
+          }
+        },
+        "icons": {
+          "type": "array",
+          "insertText": "\"icons\": [{\n  \"src\": \"$0\",\n  \"sizes\": \"192x192\",\n  \"type\": \"image/png\"\n}]",
+          "description": "Array of icon images used across launchers, splash screens, and task switchers.",
+          "items": {
+            "type": "object",
+            "description": "Single app icon descriptor.",
+            "properties": {
+              "src": {
+                "type": "string",
+                "isPath": true,
+                "description": "Path or URL to the icon image file."
+              },
+              "sizes": {
+                "type": "string",
+                "description": "Space-separated icon dimensions such as 192x192 or any."
+              },
+              "type": {
+                "type": "string",
+                "description": "MIME media type of the icon such as image/png or image/svg+xml."
+              },
+              "purpose": {
+                "type": "string",
+                "default": "any",
+                "description": "Defines how the user agent may mask or render the icon.",
+                "enum": [
+                  "any",
+                  "maskable",
+                  "monochrome"
+                ],
+                "enumDescriptions": {
+                  "any": "Standard icon usable in any context.",
+                  "maskable": "Designed with safe padding for adaptive launcher masks.",
+                  "monochrome": "Single-color icon tinted by the platform."
+                }
+              }
+            }
+          }
+        },
+        "screenshots": {
+          "type": "array",
+          "description": "Preview images representing the application UI in richer install prompts.",
+          "items": {
+            "type": "object",
+            "description": "Single screenshot descriptor.",
+            "properties": {
+              "src": {
+                "type": "string",
+                "isPath": true,
+                "description": "Path or URL to the screenshot image."
+              },
+              "sizes": {
+                "type": "string",
+                "description": "Pixel dimensions of the screenshot."
+              },
+              "type": {
+                "type": "string",
+                "description": "MIME media type of the screenshot image."
+              },
+              "form_factor": {
+                "type": "string",
+                "description": "Target device form factor.",
+                "enum": [
+                  "narrow",
+                  "wide"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "description": "Accessible caption describing the screenshot."
+              }
+            }
+          }
+        },
+        "shortcuts": {
+          "type": "array",
+          "description": "Quick-launch actions exposed in the app icon context menu.",
+          "items": {
+            "type": "object",
+            "description": "Single shortcut item.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Display label of the shortcut action."
+              },
+              "short_name": {
+                "type": "string",
+                "description": "Compact shortcut label when horizontal space is tight."
+              },
+              "description": {
+                "type": "string",
+                "description": "Short explanation of the shortcut action."
+              },
+              "url": {
+                "type": "string",
+                "isPath": true,
+                "description": "Target URL opened within the app scope."
+              },
+              "icons": {
+                "type": "array",
+                "description": "Icons displayed beside the shortcut entry."
+              }
+            }
+          }
+        },
+        "prefer_related_applications": {
+          "type": "boolean",
+          "default": false,
+          "description": "Hints that a native related application should be preferred over installing the web app."
+        },
+        "related_applications": {
+          "type": "array",
+          "description": "Native platform applications associated with this web application.",
+          "items": {
+            "type": "object",
+            "description": "Related native application entry.",
+            "properties": {
+              "platform": {
+                "type": "string",
+                "description": "App store or platform identifier such as play or itunes."
+              },
+              "url": {
+                "type": "string",
+                "description": "Store listing URL for the native application."
+              },
+              "id": {
+                "type": "string",
+                "description": "Platform-specific package or application identifier."
+              }
+            }
+          }
+        },
+        "share_target": {
+          "type": "object",
+          "description": "Declares the web app as a system share-sheet target."
+        },
+        "file_handlers": {
+          "type": "array",
+          "description": "Registers MIME types and file extensions the installed web app can open."
+        },
+        "protocol_handlers": {
+          "type": "array",
+          "description": "Registers custom URL protocol schemes handled by the installed web app."
+        }
+      }
+    },
+    ".eslintrc.json": {
+      "fileMatch": [
+        ".eslintrc.json",
+        ".eslintrc"
+      ],
+      "schemaUrls": [
+        "schemastore.org/eslintrc"
+      ],
+      "jsonc": true,
+      "legacyKey": ".eslintrc.json",
+      "properties": {
+        "root": {
+          "type": "boolean",
+          "default": true,
+          "insertText": "\"root\": ${1:true}",
+          "description": "Stops ESLint from searching parent directories for additional configuration files."
+        },
+        "env": {
+          "type": "object",
+          "insertText": "\"env\": {\n  \"browser\": true,\n  \"es2021\": true,\n  \"node\": true\n}$0",
+          "description": "Predefined global variable environments enabled during linting.",
+          "properties": {
+            "browser": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable browser globals such as window and document."
+            },
+            "node": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable Node.js globals and CommonJS scoping."
+            },
+            "es2021": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable ES2021 globals and automatically set ecmaVersion to 12."
+            },
+            "es2022": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable ES2022 globals and automatically set ecmaVersion to 13."
+            },
+            "es2024": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable ES2024 globals and automatically set ecmaVersion to 15."
+            },
+            "jest": {
+              "type": "boolean",
+              "default": false,
+              "description": "Enable Jest test runner globals."
+            },
+            "worker": {
+              "type": "boolean",
+              "default": false,
+              "description": "Enable Web Worker global variables."
+            },
+            "module": {
+              "type": "boolean",
+              "default": false,
+              "description": "Enable module environment globals."
+            }
+          }
+        },
+        "extends": {
+          "type": "string or array",
+          "insertText": "\"extends\": [\"${1:eslint:recommended}\"]",
+          "description": "Shareable ESLint configs or preset names whose rules are inherited."
+        },
+        "plugins": {
+          "type": "array",
+          "insertText": "\"plugins\": [\"$0\"]",
+          "description": "Third-party ESLint plugin names loaded without the eslint-plugin- prefix.",
+          "items": {
+            "type": "string",
+            "description": "ESLint plugin package name."
+          }
+        },
+        "rules": {
+          "type": "object",
+          "insertText": "\"rules\": {\n  $0\n}",
+          "description": "Map of ESLint rule names to severity levels (off, warn, error) and rule options."
+        },
+        "parserOptions": {
+          "type": "object",
+          "insertText": "\"parserOptions\": {\n  \"ecmaVersion\": \"latest\",\n  \"sourceType\": \"${1:module}\"\n}",
+          "description": "Syntax options passed to the configured JavaScript parser.",
+          "properties": {
+            "ecmaVersion": {
+              "type": "string or integer",
+              "default": "latest",
+              "description": "ECMAScript syntax version to parse (such as latest or 2022)."
+            },
+            "sourceType": {
+              "type": "string",
+              "default": "module",
+              "description": "Defines whether files are parsed as ES modules or classic scripts.",
+              "enum": [
+                "module",
+                "script"
+              ]
+            },
+            "ecmaFeatures": {
+              "type": "object",
+              "description": "Optional language syntax flags such as jsx or impliedStrict."
+            }
+          }
+        },
+        "parser": {
+          "type": "string",
+          "insertText": "\"parser\": \"$0\"",
+          "description": "Custom ESLint parser package such as @typescript-eslint/parser."
+        },
+        "globals": {
+          "type": "object",
+          "insertText": "\"globals\": {\n  $0\n}",
+          "description": "Additional global variables mapped to readonly, writable, or off."
+        },
+        "overrides": {
+          "type": "array",
+          "insertText": "\"overrides\": [{\n  \"files\": [\"$0\"],\n  \"rules\": {}\n}]",
+          "description": "Conditional configuration blocks applied only to matching file globs.",
+          "items": {
+            "type": "object",
+            "description": "File-scoped ESLint override block.",
+            "properties": {
+              "files": {
+                "type": "array",
+                "isPath": true,
+                "description": "Glob patterns matching files this override applies to."
+              },
+              "excludedFiles": {
+                "type": "array",
+                "isPath": true,
+                "description": "Glob patterns excluded from this override."
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment overrides for matching files."
+              },
+              "extends": {
+                "type": "string or array",
+                "description": "Base configs extended for matching files."
+              },
+              "rules": {
+                "type": "object",
+                "description": "Rule overrides for matching files."
+              },
+              "parser": {
+                "type": "string",
+                "description": "Custom parser used for matching files."
+              },
+              "parserOptions": {
+                "type": "object",
+                "description": "Parser option overrides for matching files."
+              }
+            }
+          }
+        },
+        "ignorePatterns": {
+          "type": "array",
+          "isPath": true,
+          "insertText": "\"ignorePatterns\": [\"${1:node_modules}\"]",
+          "description": "File and directory glob patterns excluded from ESLint checks.",
+          "items": {
+            "type": "string",
+            "isPath": true,
+            "description": "Ignore glob pattern."
+          }
+        },
+        "reportUnusedDisableDirectives": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report eslint-disable directive comments that do not suppress any error."
+        },
+        "noInlineConfig": {
+          "type": "boolean",
+          "default": false,
+          "description": "Disallow inline eslint-disable and eslint-env comments in source files."
+        }
+      }
+    },
+    "formatterrc": {
+      "fileMatch": [
+        ".prettierrc",
+        ".prettierrc.json",
+        ".formatterrc.json"
+      ],
+      "schemaUrls": [
+        "schemastore.org/prettierrc"
+      ],
+      "jsonc": true,
+      "$ref": "$defs.formatterOptions",
+      "properties": {
+        "overrides": {
+          "type": "array",
+          "description": "Per-file formatting overrides matching glob patterns.",
+          "items": {
+            "type": "object",
+            "description": "Single formatting override entry.",
+            "properties": {
+              "files": {
+                "type": "array",
+                "isPath": true,
+                "description": "File glob patterns to match."
+              },
+              "options": {
+                "type": "object",
+                "$ref": "$defs.formatterOptions",
+                "description": "Formatter options applied to matching files."
+              }
+            }
+          }
+        },
+        "javascript": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Per-language formatter overrides applied to JavaScript files."
+        },
+        "typescript": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Per-language formatter overrides applied to TypeScript files."
+        },
+        "html": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Per-language formatter overrides applied to HTML files."
+        },
+        "css": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Per-language formatter overrides applied to CSS files."
+        },
+        "json": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Per-language formatter overrides applied to JSON and JSONC files."
+        },
+        "markdown": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Per-language formatter overrides applied to Markdown files."
+        }
+      }
+    },
+    "vcode-settings": {
+      "fileMatch": [
+        "settings.json"
+      ],
+      "schemaUrls": [],
+      "jsonc": true,
+      "matchHint": "vcodeSettings",
+      "properties": {
+        "editor": {
+          "type": "object",
+          "description": "Core code editor display, indentation, completion, and diagnostics settings.",
+          "properties": {
+            "fontSize": {
+              "type": "integer",
+              "default": 14,
+              "description": "Editor monospace font size in sp."
+            },
+            "tabSize": {
+              "type": "integer",
+              "default": 2,
+              "description": "Number of spaces equivalent to one tab character (also drives formatter tabWidth)."
+            },
+            "insertSpaces": {
+              "type": "boolean",
+              "default": true,
+              "description": "Insert spaces when pressing Tab instead of a literal tab character (also drives formatter useTabs)."
+            },
+            "showLineNumbers": {
+              "type": "boolean",
+              "default": true,
+              "description": "Display line numbers in the left editor gutter."
+            },
+            "autoCloseBrackets": {
+              "type": "boolean",
+              "default": true,
+              "description": "Automatically insert matching closing brackets and braces when typing openers."
+            },
+            "autoCloseQuotes": {
+              "type": "boolean",
+              "default": true,
+              "description": "Automatically insert matching closing quotes when typing quote characters."
+            },
+            "autoCloseHtmlTags": {
+              "type": "boolean",
+              "default": true,
+              "description": "Automatically close opening HTML tags when typing >."
+            },
+            "wordWrap": {
+              "type": "boolean",
+              "default": false,
+              "description": "Wrap long lines visually to fit the editor viewport width."
+            },
+            "autoIndent": {
+              "type": "boolean",
+              "default": true,
+              "description": "Maintain and adjust indentation automatically when inserting new lines."
+            },
+            "rainbowBrackets": {
+              "type": "boolean",
+              "default": true,
+              "description": "Colorize nested bracket pairs by depth for easier visual matching."
+            },
+            "bracketHighlighting": {
+              "type": "boolean",
+              "default": true,
+              "description": "Highlight the matching bracket pair adjacent to the caret."
+            },
+            "matchBrackets": {
+              "type": "boolean",
+              "default": true,
+              "deprecated": true,
+              "description": "Legacy alias for bracketHighlighting; use bracketHighlighting instead."
+            },
+            "enableDiagnostics": {
+              "type": "boolean",
+              "default": true,
+              "description": "Run live syntax and semantic diagnostics inside open files."
+            },
+            "showSquigglyLines": {
+              "type": "boolean",
+              "default": true,
+              "description": "Render squiggly underlines under errors and warnings (disabled when enableDiagnostics is false)."
+            },
+            "deleteMatchingPairs": {
+              "type": "boolean",
+              "default": true,
+              "description": "Delete both characters of an empty bracket or quote pair on Backspace."
+            },
+            "acceptCompletionOnEnter": {
+              "type": "boolean",
+              "default": false,
+              "description": "Accept the highlighted autocomplete item when pressing Enter."
+            },
+            "forceLargeFileHighlighting": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep syntax highlighting enabled even on large files above the default safety threshold."
+            },
+            "showQuickSymbolBar": {
+              "type": "boolean",
+              "default": true,
+              "description": "Show the quick symbol input bar above the soft keyboard."
+            },
+            "quickSymbols": {
+              "type": "array",
+              "description": "Ordered list of symbol labels shown in the quick symbol bar.",
+              "items": {
+                "type": "string",
+                "description": "Symbol token or Tab key label."
+              }
+            }
+          }
+        },
+        "appearance": {
+          "type": "object",
+          "description": "Visual appearance and theme preferences.",
+          "properties": {
+            "theme": {
+              "type": "string",
+              "default": "SYSTEM",
+              "description": "Application color theme mode.",
+              "enum": [
+                "SYSTEM",
+                "DARK",
+                "LIGHT"
+              ],
+              "enumDescriptions": {
+                "SYSTEM": "Follow the Android system light or dark theme setting.",
+                "DARK": "Always use the dark theme.",
+                "LIGHT": "Always use the light theme."
+              }
+            }
+          }
+        },
+        "git": {
+          "type": "object",
+          "description": "Git version control defaults and confirmation prompts.",
+          "properties": {
+            "defaultBranch": {
+              "type": "string",
+              "default": "main",
+              "description": "Default branch name used when initializing new Git repositories."
+            },
+            "confirmHardReset": {
+              "type": "boolean",
+              "default": true,
+              "description": "Prompt for confirmation before executing destructive hard resets."
+            },
+            "showFileTreeStatus": {
+              "type": "boolean",
+              "default": true,
+              "description": "Display Git status indicators beside files in the project tree."
+            },
+            "authorName": {
+              "type": "string",
+              "default": "",
+              "description": "Default Git commit author name."
+            },
+            "authorEmail": {
+              "type": "string",
+              "default": "",
+              "description": "Default Git commit author email address."
+            }
+          }
+        },
+        "general": {
+          "type": "object",
+          "description": "General workspace behavior including preview, auto-save, and tab confirmations.",
+          "properties": {
+            "openPreviewInApp": {
+              "type": "boolean",
+              "default": true,
+              "description": "Open web live previews in the built-in viewer instead of an external browser."
+            },
+            "autoSave": {
+              "type": "boolean",
+              "default": false,
+              "description": "Automatically save modified files after a quiet delay."
+            },
+            "autoSaveDelay": {
+              "type": "integer",
+              "default": 2,
+              "description": "Idle delay in seconds before auto-save writes pending changes (clamped between 1 and 30)."
+            },
+            "confirmOnTabClose": {
+              "type": "boolean",
+              "default": true,
+              "description": "Ask for confirmation before closing a tab with unsaved edits."
+            }
+          }
+        },
+        "formatter": {
+          "type": "object",
+          "$ref": "$defs.formatterOptions",
+          "description": "Code formatter defaults persisted in VCode settings. Note: tabWidth and useTabs are bound to editor.tabSize and editor.insertSpaces when serialized.",
+          "properties": {
+            "formatOnSave": {
+              "type": "boolean",
+              "default": false,
+              "description": "Automatically format supported documents when saving."
+            }
+          }
+        }
+      }
+    },
+    "babel.config.json": {
+      "fileMatch": [
+        ".babelrc",
+        ".babelrc.json",
+        "babel.config.json"
+      ],
+      "schemaUrls": [
+        "schemastore.org/babelrc"
+      ],
+      "jsonc": true,
+      "properties": {
+        "presets": {
+          "type": "array",
+          "description": "Ordered list of Babel presets applied to transform source files."
+        },
+        "plugins": {
+          "type": "array",
+          "description": "Ordered list of Babel plugins applied before presets."
+        },
+        "env": {
+          "type": "object",
+          "description": "Environment-specific config overrides keyed by BABEL_ENV or NODE_ENV."
+        },
+        "overrides": {
+          "type": "array",
+          "description": "Conditional config blocks scoped to matching test/include/exclude patterns."
+        },
+        "ignore": {
+          "type": "array",
+          "isPath": true,
+          "description": "File globs or patterns ignored completely by Babel."
+        },
+        "only": {
+          "type": "array",
+          "isPath": true,
+          "description": "File globs restricting which files Babel processes."
+        },
+        "sourceMaps": {
+          "type": "boolean or string",
+          "description": "Control source map generation (true, false, inline, or both)."
+        },
+        "retainLines": {
+          "type": "boolean",
+          "default": false,
+          "description": "Attempt to preserve original line numbers in generated output."
+        },
+        "comments": {
+          "type": "boolean",
+          "default": true,
+          "description": "Emit comments from input code in the transformed output."
+        },
+        "compact": {
+          "type": "boolean or string",
+          "default": "auto",
+          "description": "Disable extra whitespace and indentation for smaller output."
+        },
+        "minified": {
+          "type": "boolean",
+          "default": false,
+          "description": "Minify emitted code by removing unnecessary whitespace and line breaks."
+        },
+        "targets": {
+          "type": "string or array or object",
+          "description": "Browser and runtime targets used by presets such as @babel/preset-env."
+        },
+        "extends": {
+          "type": "string",
+          "isPath": true,
+          "description": "Path to another Babel config file to inherit settings from."
+        },
+        "assumptions": {
+          "type": "object",
+          "description": "Compiler assumptions enabling smaller or faster transforms."
+        },
+        "babelrcRoots": {
+          "type": "boolean or string or array",
+          "isPath": true,
+          "description": "Directories where Babel searches for package-level .babelrc files."
+        }
+      }
+    },
+    "json-schema-draft-07": {
+      "fileMatch": [
+        "*.schema.json"
+      ],
+      "schemaUrls": [
+        "json-schema.org/draft-07/schema",
+        "json-schema.org/draft/2020-12/schema"
+      ],
+      "jsonc": false,
+      "properties": {
+        "$schema": {
+          "type": "string",
+          "description": "URI identifying the JSON Schema dialect used to validate this schema document."
+        },
+        "$id": {
+          "type": "string",
+          "description": "Canonical URI identifier for this schema used to resolve relative $ref targets."
+        },
+        "$ref": {
+          "type": "string",
+          "description": "JSON Pointer or URI referencing a reusable schema definition."
+        },
+        "$defs": {
+          "type": "object",
+          "description": "Reusable local schema definitions (JSON Schema draft 2019-09 and later)."
+        },
+        "definitions": {
+          "type": "object",
+          "description": "Reusable local schema definitions (JSON Schema draft-07)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short human-readable label for the described schema or property."
+        },
+        "description": {
+          "type": "string",
+          "description": "Documentation explaining the purpose and usage of the described value."
+        },
+        "type": {
+          "type": "string or array",
+          "description": "Allowed JSON data type or list of types.",
+          "enum": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "description": "Map of object property names to their validating sub-schemas."
+        },
+        "required": {
+          "type": "array",
+          "description": "Array of property names that must be present on the object.",
+          "items": {
+            "type": "string",
+            "description": "Required property name."
+          }
+        },
+        "additionalProperties": {
+          "type": "boolean or object",
+          "description": "Controls whether undeclared object properties are allowed and how they are validated."
+        },
+        "items": {
+          "type": "object or array",
+          "description": "Sub-schema applied to elements of an array."
+        },
+        "enum": {
+          "type": "array",
+          "description": "Explicit list of permitted constant values."
+        },
+        "const": {
+          "type": "string or number or boolean or object or array",
+          "description": "Single exact value the instance must match."
+        },
+        "default": {
+          "type": "string or number or boolean or object or array",
+          "description": "Default value assumed when the property is omitted."
+        },
+        "examples": {
+          "type": "array",
+          "description": "Sample valid instances illustrating usage."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Marks the property or schema as deprecated for editors and validators."
+        },
+        "minimum": {
+          "type": "number",
+          "description": "Inclusive lower bound for numeric values."
+        },
+        "maximum": {
+          "type": "number",
+          "description": "Inclusive upper bound for numeric values."
+        },
+        "minLength": {
+          "type": "integer",
+          "description": "Minimum allowed string length in characters."
+        },
+        "maxLength": {
+          "type": "integer",
+          "description": "Maximum allowed string length in characters."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "ECMAScript regular expression the string value must match."
+        },
+        "format": {
+          "type": "string",
+          "description": "Semantic string format annotation such as uri, email, date-time, or ipv4.",
+          "enum": [
+            "date-time",
+            "date",
+            "time",
+            "email",
+            "hostname",
+            "ipv4",
+            "ipv6",
+            "uri",
+            "uri-reference",
+            "uuid",
+            "regex"
+          ]
+        },
+        "minItems": {
+          "type": "integer",
+          "description": "Minimum number of elements required in an array."
+        },
+        "maxItems": {
+          "type": "integer",
+          "description": "Maximum number of elements allowed in an array."
+        },
+        "uniqueItems": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, all elements in the array must be distinct."
+        },
+        "allOf": {
+          "type": "array",
+          "description": "Instance must validate successfully against every sub-schema in the list."
+        },
+        "anyOf": {
+          "type": "array",
+          "description": "Instance must validate successfully against at least one sub-schema in the list."
+        },
+        "oneOf": {
+          "type": "array",
+          "description": "Instance must validate successfully against exactly one sub-schema in the list."
+        },
+        "not": {
+          "type": "object",
+          "description": "Instance is valid only if it fails validation against this sub-schema."
+        },
+        "if": {
+          "type": "object",
+          "description": "Condition sub-schema choosing between then and else branches."
+        },
+        "then": {
+          "type": "object",
+          "description": "Sub-schema applied when the if condition validates."
+        },
+        "else": {
+          "type": "object",
+          "description": "Sub-schema applied when the if condition fails validation."
+        }
+      }
+    }
+  }
 }

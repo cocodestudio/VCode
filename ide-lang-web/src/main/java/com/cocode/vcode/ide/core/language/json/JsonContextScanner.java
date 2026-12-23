@@ -255,7 +255,7 @@ public final class JsonContextScanner {
                         parentKey = parent.activeKey;
                         parent.expectValue = false;
                     } else if (!parent.isObject) {
-                        parentKey = parent.parentKey;
+                        parentKey = "[]";
                     }
                 }
                 stack.push(new Scope(true, parentKey));
@@ -281,7 +281,7 @@ public final class JsonContextScanner {
                         parentKey = parent.activeKey;
                         parent.expectValue = false;
                     } else if (!parent.isObject) {
-                        parentKey = parent.parentKey;
+                        parentKey = "[]";
                     }
                 }
                 stack.push(new Scope(false, parentKey));

@@ -2,82 +2,66 @@ package com.cocode.vcode.ide.core.language.json;
 
 import com.cocode.vcode.ide.core.autocomplete.AutoCompleteEngine;
 import com.cocode.vcode.ide.core.autocomplete.PathAutoCompleteEngine;
+import com.cocode.vcode.ide.core.completion.staticdata.JsonSchemaSpec;
 import com.cocode.vcode.ide.core.completion.staticdata.JsonStaticCompletionDispatcher;
-import com.cocode.vcode.ide.core.completion.staticdata.StaticAssetReader;
+import com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader;
+import com.cocode.vcode.ide.core.language.api.CompletionRanker;
 import com.cocode.vcode.ide.core.language.treesitter.CstContextResolver;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
+import com.cocode.vcode.ide.core.lsp.model.InsertTextFormat;
 import com.cocode.vcode.ide.core.lsp.presentation.CompletionPresentationNormalizer;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Context-aware suggestion provider for JSON documents.
- *
- * <p>Features:
- * <ul>
- *   <li>Fuzzy scoring for snippet matching</li>
- *   <li>Context-aware: key completions on the left of {@code :}, value completions on the right</li>
- *   <li>Document-key indexing — suggests keys already used elsewhere in the document</li>
- *   <li>Schema-aware completions for package.json, tsconfig.json, etc.</li>
- *   <li>Nested object depth awareness via brace counting</li>
- *   <li>Handles arrays, objects, boolean, null, and numbers</li>
- * </ul>
+ * Context-aware JSON/JSONC autocomplete engine backed by {@link JsonSchemaSpec}.
  */
 public class JsonAutoCompleteEngine extends AutoCompleteEngine {
 
-    // Value type templates
-    private static final List<CompletionItem> VALUE_ITEMS;
-    private static final List<CompletionItem> BOOL_NULL_ITEMS;
+    private static final int SCHEMA_KEY_BOOST = 100;
+    private static final int SCHEMA_VALUE_BOOST = 120;
+    private static final int DEPRECATED_PENALTY = -1000;
+    // Allow full JSON schema objects (e.g. 40 tsconfig compilerOptions, 38 package.json keys) without truncation.
+    private static final int MAX_KEY_SUGGESTIONS = 64;
 
-    // Schema-aware key completions for known JSON files
-    private static final Map<String, List<CompletionItem>> SCHEMA_KEYS = new HashMap<>();
-    private static final Object lock = new Object();
-    private static volatile boolean schemasLoaded = false;
+    private static final List<CompletionItem> VALUE_ITEMS;
 
     static {
-        VALUE_ITEMS = new ArrayList<>();
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("\"\"", "\"\"", "", CompletionItem.Type.JSON_KEY, -1), null, "string"));
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("0", "0", "", CompletionItem.Type.VALUE, 0), null, "number"));
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("null", "null", "", CompletionItem.Type.VALUE, 0), null, "null"));
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("{}", "{\n  |\n}", "", CompletionItem.Type.SNIPPET, 0), null, "object"));
-        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("[]", "[\n  |\n]", "", CompletionItem.Type.SNIPPET, 0), null, "array"));
-
-        BOOL_NULL_ITEMS = new ArrayList<>();
-        BOOL_NULL_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-        BOOL_NULL_ITEMS.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-        BOOL_NULL_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(new CompletionItem("null", "null", "", CompletionItem.Type.VALUE, 0), null, "null"));
-
+        VALUE_ITEMS = new ArrayList<>(7);
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(
+                new CompletionItem("\"\"", "\"$0\"", "", CompletionItem.Type.SNIPPET, 0), null, "string"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(
+                new CompletionItem("0", "0", "", CompletionItem.Type.VALUE, 0), null, "number"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyKind(
+                new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyKind(
+                new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(
+                new CompletionItem("null", "null", "", CompletionItem.Type.VALUE, 0), null, "null"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(
+                new CompletionItem("{}", "{\n  $0\n}", "", CompletionItem.Type.SNIPPET, 0), null, "object"));
+        VALUE_ITEMS.add(CompletionPresentationNormalizer.applyOrigin(
+                new CompletionItem("[]", "[\n  $0\n]", "", CompletionItem.Type.SNIPPET, 0), null, "array"));
     }
 
     private final List<CompletionItem> snippetItems = new ArrayList<>();
     private final List<CompletionItem> cachedDocKeys = new ArrayList<>();
-    private CompletionItem[] docKeysRadixArray = new CompletionItem[0];
-    /**
-     * Cache for keys extracted from the document itself.
-     */
     private int lastTextHash = 0;
+    private PathAutoCompleteEngine pathEngine;
 
     public JsonAutoCompleteEngine() {
         super();
         loadSnippets();
     }
 
-    /**
-     * Kept for caller compatibility while the JSON engine is pure Java.
-     */
+    /** Kept for caller compatibility while the JSON engine is pure Java. */
     public JsonAutoCompleteEngine(Object ignoredContext) {
         this();
     }
@@ -89,23 +73,8 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
 
     @Override
     public String getTriggerCharacters() {
-        return "\"':{[/";
+        return "\"':{[/\\.";
     }
-
-    private static void ensureSchemasLoaded() {
-        if (schemasLoaded) return;
-        synchronized (lock) {
-            if (schemasLoaded) return;
-            loadSchemasFromAssets();
-            schemasLoaded = true;
-        }
-    }
-
-    private static void loadSchemasFromAssets() {
-        SCHEMA_KEYS.putAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getJsonSchemaKeysMap());
-    }
-
-    private PathAutoCompleteEngine pathEngine;
 
     @Override
     public void setCurrentFile(File file) {
@@ -115,70 +84,56 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
         }
     }
 
-    /**
-     * Returns the file name of the current JSON file being edited, or null.
-     */
+    private String getCurrentFilePath() {
+        return currentFile != null ? currentFile.getPath() : null;
+    }
+
     private String getCurrentFileName() {
-        if (currentFile == null) return null;
-        String name = currentFile.getPath();
-        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
-        if (slash >= 0) {
-            name = name.substring(slash + 1);
+        String path = getCurrentFilePath();
+        if (path == null) {
+            return null;
         }
-        return name;
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return slash >= 0 ? path.substring(slash + 1) : path;
     }
 
-    // Snippet loading
-
-    /**
-     * Reads complex dictionary keys and developer-defined boilerplate schemas out of the JSON asset.
-     */
     private void loadSnippets() {
-        snippetItems.addAll(com.cocode.vcode.ide.core.completion.staticdata.StaticCompletionLoader.getJsonSnippetCompletionItems());
+        snippetItems.addAll(StaticCompletionLoader.getJsonSnippetCompletionItems());
     }
 
-    // Document key scanning via AST
-
-    /**
-     * Scans the full JSON document for object keys using JsonSyntaxTree and caches them.
-     * Only re-scans when the document content has changed.
-     */
     private void ensureDocKeysIndexed(String text) {
         int hash = text.hashCode();
-        if (hash == lastTextHash) return;
+        if (hash == lastTextHash) {
+            return;
+        }
         lastTextHash = hash;
         cachedDocKeys.clear();
 
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        Set<String> seen = new HashSet<>();
         JsonTokenStream stream = JsonLexer.tokenize(text);
         JsonSyntaxTree tree = JsonParser.parse(stream, text);
         for (int i = 1; i < tree.nodeCount; i++) {
             if (tree.nodeType[i] == JsonSyntaxTree.N_KEY) {
-                String rawKey = tree.nodeName[i];
-                if (rawKey != null) {
-                    String cleanKey = rawKey.startsWith("\"") && rawKey.endsWith("\"") && rawKey.length() >= 2
-                            ? rawKey.substring(1, rawKey.length() - 1) : rawKey;
-                    if (!cleanKey.isEmpty() && seen.add(cleanKey)) {
-                        CompletionItem item = new CompletionItem(
-                                "\"" + cleanKey + "\"",
-                                "\"" + cleanKey + "\": |",
-                                "Document key",
-                                CompletionItem.Type.JSON_KEY, 0);
-                        cachedDocKeys.add(item);
-                    }
+                String cleanKey = JsonSchemaManager.cleanKey(tree.nodeName[i]);
+                if (!cleanKey.isEmpty() && seen.add(cleanKey)) {
+                    CompletionItem item = new CompletionItem(
+                            "\"" + cleanKey + "\"",
+                            "\"" + cleanKey + "\": $0",
+                            "Document key",
+                            CompletionItem.Type.SNIPPET, 0);
+                    item.setSnippet(true);
+                    item.setInsertTextFormat(InsertTextFormat.SNIPPET);
+                    cachedDocKeys.add(item);
                 }
             }
         }
-        CompletionItem[] sorted = cachedDocKeys.toArray(new CompletionItem[0]);
-        java.util.Arrays.sort(sorted, (a, b) -> a.getLabel().compareToIgnoreCase(b.getLabel()));
-        docKeysRadixArray = sorted;
     }
 
-    // Main entry point
     @Override
     public List<CompletionItem> getSuggestions(String fullText, int cursorPos) {
-        if (fullText == null || cursorPos < 0 || cursorPos > fullText.length())
+        if (fullText == null || cursorPos < 0 || cursorPos > fullText.length()) {
             return new ArrayList<>();
+        }
 
         JsonContextScanner.JsonContext ctx;
         try (CstLease lease = acquireActiveCstLease(fullText, "json")) {
@@ -188,20 +143,21 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             return new ArrayList<>();
         }
 
+        String filePath = getCurrentFilePath();
         String fileName = getCurrentFileName();
         if (ctx.type == JsonContextScanner.ContextType.FILE_EMPTY) {
-            return JsonStaticCompletionDispatcher.buildCompletions(JsonStaticCompletionDispatcher.Position.FILE_EMPTY, fileName);
+            return JsonStaticCompletionDispatcher.buildCompletions(
+                    JsonStaticCompletionDispatcher.Position.FILE_EMPTY, fileName);
         }
 
         ensureDocKeysIndexed(fullText);
 
         String query = ctx.word;
         int replaceLen = ctx.replaceLength;
+        boolean hasTrailingQuote = ctx.inQuotes && cursorPos < fullText.length() && fullText.charAt(cursorPos) == '"';
 
-        // Prevent showing all suggestions immediately after typing { or } when query is empty outside quotes
         if (query.isEmpty() && !ctx.inQuotes) {
-            String line = getLineBeforeCursor(fullText, cursorPos);
-            String trimmed = line.trim();
+            String trimmed = getLineBeforeCursor(fullText, cursorPos).trim();
             if (trimmed.endsWith("{") || trimmed.endsWith("}")) {
                 return new ArrayList<>();
             }
@@ -210,23 +166,16 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
+        JsonSchemaSpec.SchemaDefinition schema = JsonSchemaManager.resolveSchema(filePath, fullText);
+
         // 1. Value position completions
         if (ctx.type == JsonContextScanner.ContextType.OBJECT_VALUE) {
             List<CompletionItem> candidates = new ArrayList<>();
-
-            // Specific value completions for package.json, tsconfig.json, manifest.json
-            List<CompletionItem> specificValues = getSpecificValueCompletions(fileName, ctx.activeKey, ctx.inQuotes);
-            if (specificValues != null && !specificValues.isEmpty()) {
-                candidates.addAll(specificValues);
+            JsonSchemaSpec.PropertySpec prop = JsonSchemaManager.resolveProperty(schema, ctx.propertyPath, ctx.activeKey);
+            if (prop != null) {
+                addPropertyValueCandidates(prop, ctx, hasTrailingQuote, candidates);
             }
-
-            // Schema-driven enum and boolean completions
-            addSchemaValueCompletions(fileName, ctx, candidates);
-
-            // Generic values (booleans, null, structural snippets)
-            for (CompletionItem vi : VALUE_ITEMS) {
-                candidates.add(new CompletionItem(vi.getLabel(), vi.getInsertText(), vi.getDetail(), vi.getType(), vi.getCursorOffset()));
-            }
+            appendGenericValueItems(candidates);
 
             List<CompletionItem> filtered = fuzzyFilter(candidates, query);
             for (CompletionItem ci : filtered) {
@@ -235,32 +184,27 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 }
             }
 
-            JsonSchemaManager.SchemaProperty prop = resolveSchemaProperty(fileName, ctx.propertyPath, JsonSchemaManager.cleanKey(ctx.activeKey));
-            boolean isPathKey = (prop != null && prop.isPath) ||
-                    "main".equals(ctx.activeKey) || "module".equals(ctx.activeKey) || "types".equals(ctx.activeKey) ||
-                    "typings".equals(ctx.activeKey) || "outFile".equals(ctx.activeKey) || "outDir".equals(ctx.activeKey) ||
-                    "rootDir".equals(ctx.activeKey) || "baseUrl".equals(ctx.activeKey);
-
-            if (query.startsWith(".") || query.startsWith("/") || query.contains("/") || isPathKey) {
+            boolean isPathKey = prop != null && prop.isPath;
+            if (isPathKey || query.startsWith(".") || query.startsWith("/") || query.contains("/")) {
                 List<CompletionItem> fileCompletions = buildFileCompletions(query);
                 if (fileCompletions != null && !fileCompletions.isEmpty()) {
                     filtered.addAll(fileCompletions);
                 }
             }
-
             return filtered;
         }
 
         // 2. Array element position completions
         if (ctx.type == JsonContextScanner.ContextType.ARRAY_ELEMENT) {
             List<CompletionItem> candidates = new ArrayList<>();
-
-            // Schema-driven array completions (e.g. lib or paths)
-            addSchemaArrayCompletions(fileName, ctx, candidates);
-
-            for (CompletionItem vi : VALUE_ITEMS) {
-                candidates.add(new CompletionItem(vi.getLabel(), vi.getInsertText(), vi.getDetail(), vi.getType(), vi.getCursorOffset()));
+            JsonSchemaSpec.PropertySpec arrayProp = schema != null
+                    ? JsonSchemaSpec.resolvePath(schema, ctx.propertyPath)
+                    : null;
+            JsonSchemaSpec.PropertySpec itemProp = arrayProp != null ? arrayProp.items : null;
+            if (itemProp != null) {
+                addPropertyValueCandidates(itemProp, ctx, hasTrailingQuote, candidates);
             }
+            appendGenericValueItems(candidates);
 
             List<CompletionItem> filtered = fuzzyFilter(candidates, query);
             for (CompletionItem ci : filtered) {
@@ -269,34 +213,35 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
                 }
             }
 
-            JsonSchemaManager.SchemaProperty prop = resolveSchemaProperty(fileName, ctx.propertyPath, JsonSchemaManager.cleanKey(ctx.activeKey));
-            boolean isPathKey = (prop != null && prop.isPath) ||
-                    "files".equals(ctx.activeKey) || "include".equals(ctx.activeKey) || "exclude".equals(ctx.activeKey);
-
-            if (query.startsWith(".") || query.startsWith("/") || query.contains("/") || isPathKey) {
+            boolean isPathKey = (arrayProp != null && arrayProp.isPath) || (itemProp != null && itemProp.isPath);
+            if (isPathKey || query.startsWith(".") || query.startsWith("/") || query.contains("/")) {
                 List<CompletionItem> fileCompletions = buildFileCompletions(query);
                 if (fileCompletions != null && !fileCompletions.isEmpty()) {
                     filtered.addAll(fileCompletions);
                 }
             }
-
             return filtered;
         }
 
         // 3. Key position completions (OBJECT_KEY)
         List<CompletionItem> keyCandidates = new ArrayList<>();
+        if (schema != null) {
+            Map<String, JsonSchemaSpec.PropertySpec> props =
+                    JsonSchemaManager.resolveContainerProperties(schema, ctx.propertyPath);
+            for (JsonSchemaSpec.PropertySpec prop : props.values()) {
+                if (!ctx.existingKeys.contains(prop.name)) {
+                    keyCandidates.add(buildKeyCompletionItem(prop));
+                }
+            }
+        }
 
-        // Schema-aware key suggestions based on file name & active property path
-        addSchemaKeyCompletions(fileName, ctx, keyCandidates);
-
-        // Document keys from document itself
         for (CompletionItem dk : cachedDocKeys) {
             String clean = JsonSchemaManager.cleanKey(dk.getLabel());
             if (!ctx.existingKeys.contains(clean)) {
                 keyCandidates.add(new CompletionItem(dk));
             }
         }
-        // Snippet templates for non-schema files or fallback
+
         if (keyCandidates.isEmpty()) {
             for (CompletionItem si : snippetItems) {
                 String clean = JsonSchemaManager.cleanKey(si.getLabel());
@@ -306,132 +251,159 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        List<CompletionItem> filteredKeys = fuzzyFilter(keyCandidates, query);
+        List<CompletionItem> filteredKeys = CompletionRanker.filterAndRank(keyCandidates, query, MAX_KEY_SUGGESTIONS);
+        boolean colonFollows = (hasTrailingQuote && hasColonAfterQuote(fullText, cursorPos + 1))
+                || (!ctx.inQuotes && hasColonAfterQuote(fullText, cursorPos));
+        if (colonFollows) {
+            // Avoid duplicating `: value` when renaming an existing key that already has a colon.
+            List<CompletionItem> renamedKeys = new ArrayList<>(filteredKeys.size());
+            for (CompletionItem ci : filteredKeys) {
+                String cleanKey = JsonSchemaManager.cleanKey(ci.getLabel());
+                String replacement = ctx.inQuotes ? cleanKey : ("\"" + cleanKey + "\"");
+                CompletionItem copy = ci.toBuilder()
+                        .setInsertText(replacement)
+                        .setInsertTextFormat(InsertTextFormat.PLAIN_TEXT)
+                        .setSnippet(false)
+                        .setType(CompletionItem.Type.JSON_KEY)
+                        .setReplaceLength(query.length())
+                        .setReplaceAfterLength(0)
+                        .build();
+                renamedKeys.add(copy);
+            }
+            return renamedKeys;
+        }
         int keyReplaceLen = (ctx.inQuotes ? 1 : 0) + query.length();
+        // Consume an auto-closed trailing quote when inserting a full `"key": value` pair.
+        int keyReplaceAfter = hasTrailingQuote ? 1 : 0;
         for (CompletionItem ci : filteredKeys) {
             ci.setReplaceLength(keyReplaceLen);
+            ci.setReplaceAfterLength(keyReplaceAfter);
         }
         return filteredKeys;
     }
 
-    private void addSchemaValueCompletions(String fileName, JsonContextScanner.JsonContext ctx, List<CompletionItem> out) {
-        if (ctx.activeKey == null || ctx.activeKey.isEmpty()) return;
-        String clean = JsonSchemaManager.cleanKey(ctx.activeKey);
-        JsonSchemaManager.SchemaProperty prop = resolveSchemaProperty(fileName, ctx.propertyPath, clean);
-        if (prop != null) {
-            if (prop.enumValues != null) {
-                for (String ev : prop.enumValues) {
-                    String insert = ctx.inQuotes ? ev : ("\"" + ev + "\"");
-                    CompletionItem ci = new CompletionItem(ev, insert, "", CompletionItem.Type.VALUE, 0);
-                    CompletionPresentationNormalizer.applyKind(ci, "json.enum");
-                    ci.setReplaceLength(ctx.word.length());
-                    out.add(ci);
-                    String lower = ev.toLowerCase(Locale.ROOT);
-                    if (!lower.equals(ev)) {
-                        String lowerInsert = ctx.inQuotes ? lower : ("\"" + lower + "\"");
-                        CompletionItem lci = new CompletionItem(lower, lowerInsert, "", CompletionItem.Type.VALUE, 0);
-                        CompletionPresentationNormalizer.applyKind(lci, "json.enum");
-                        lci.setReplaceLength(ctx.word.length());
-                        out.add(lci);
-                    }
+    private void addPropertyValueCandidates(JsonSchemaSpec.PropertySpec prop,
+                                            JsonContextScanner.JsonContext ctx,
+                                            boolean hasTrailingQuote,
+                                            List<CompletionItem> out) {
+        Set<String> emitted = new HashSet<>();
+        if (!prop.enumValues.isEmpty()) {
+            for (String ev : prop.enumValues) {
+                String insert = ctx.inQuotes ? ev : ("\"" + ev + "\"");
+                CompletionItem ci = new CompletionItem(ev, insert, "", CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(ci, "json.enum");
+                String enumDoc = prop.enumDescriptions.get(ev);
+                if (enumDoc != null && !enumDoc.isEmpty()) {
+                    ci.setDocumentation("### `" + ev + "`\n\n" + enumDoc + "\n\n*Allowed value for `" + prop.name + "`*");
+                } else {
+                    ci.setDocumentation("### `" + ev + "`\n\nAllowed value for `" + prop.name + "`.");
                 }
-            } else if ("boolean".equals(prop.type)) {
-                int rLen = (ctx.inQuotes ? 1 : 0) + ctx.word.length();
-                CompletionItem t = new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0);
-                CompletionPresentationNormalizer.applyKind(t, "json.boolean");
-                t.setReplaceLength(rLen);
-                out.add(t);
-                CompletionItem f = new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0);
-                CompletionPresentationNormalizer.applyKind(f, "json.boolean");
-                f.setReplaceLength(rLen);
-                out.add(f);
+                ci.setProximityBoost(SCHEMA_VALUE_BOOST);
+                ci.setReplaceLength(ctx.word.length());
+                out.add(ci);
+                emitted.add(ev.toLowerCase(Locale.ROOT));
             }
+        }
+
+        String lowerType = prop.type.toLowerCase(Locale.ROOT);
+        if (lowerType.contains("boolean")) {
+            int rLen = (ctx.inQuotes ? 1 : 0) + ctx.word.length();
+            int rAfter = hasTrailingQuote ? 1 : 0;
+            for (String boolVal : new String[]{"true", "false"}) {
+                CompletionItem bi = new CompletionItem(boolVal, boolVal, "", CompletionItem.Type.VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(bi, "json.boolean");
+                bi.setProximityBoost(SCHEMA_VALUE_BOOST);
+                bi.setReplaceLength(rLen);
+                bi.setReplaceAfterLength(rAfter);
+                out.add(bi);
+                emitted.add(boolVal);
+            }
+        }
+
+        if (prop.defaultValue != null && !prop.defaultValue.isEmpty()
+                && !emitted.contains(prop.defaultValue.toLowerCase(Locale.ROOT))) {
+            boolean isStringLike = lowerType.contains("string");
+            String insert = (isStringLike && !ctx.inQuotes)
+                    ? ("\"" + prop.defaultValue + "\"")
+                    : prop.defaultValue;
+            CompletionItem di = new CompletionItem(prop.defaultValue, insert, "", CompletionItem.Type.VALUE, 0);
+            CompletionPresentationNormalizer.applyOrigin(di, null, "default");
+            di.setDocumentation("Default value for `" + prop.name + "`.");
+            di.setProximityBoost(SCHEMA_VALUE_BOOST - 10);
+            di.setReplaceLength(isStringLike ? ctx.word.length() : (ctx.inQuotes ? 1 : 0) + ctx.word.length());
+            if (!isStringLike && hasTrailingQuote) {
+                di.setReplaceAfterLength(1);
+            }
+            out.add(di);
         }
     }
 
-    private void addSchemaArrayCompletions(String fileName, JsonContextScanner.JsonContext ctx, List<CompletionItem> out) {
-        if (ctx.activeKey == null || ctx.activeKey.isEmpty()) return;
-        String clean = JsonSchemaManager.cleanKey(ctx.activeKey);
-        JsonSchemaManager.SchemaProperty prop = resolveSchemaProperty(fileName, ctx.propertyPath, clean);
-        if (prop != null) {
-            if (prop.enumValues != null) {
-                for (String ev : prop.enumValues) {
-                    String insert = ctx.inQuotes ? ev : ("\"" + ev + "\"");
-                    CompletionItem ci = new CompletionItem(ev, insert, "", CompletionItem.Type.VALUE, 0);
-                    CompletionPresentationNormalizer.applyKind(ci, "json.enum");
-                    ci.setReplaceLength(ctx.word.length());
-                    out.add(ci);
-                }
+    private static void appendGenericValueItems(List<CompletionItem> candidates) {
+        for (CompletionItem vi : VALUE_ITEMS) {
+            CompletionItem copy = new CompletionItem(vi);
+            if (copy.getInsertText().contains("$")) {
+                copy.setSnippet(true);
+                copy.setInsertTextFormat(InsertTextFormat.SNIPPET);
             }
+            candidates.add(copy);
         }
     }
 
-    private void addSchemaKeyCompletions(String fileName, JsonContextScanner.JsonContext ctx, List<CompletionItem> out) {
-        Map<String, JsonSchemaManager.SchemaProperty> schemaMap = null;
-        if ("package.json".equals(fileName)) {
-            if (ctx.propertyPath.isEmpty()) {
-                schemaMap = JsonSchemaManager.getPackageProperties();
-            } else if (ctx.propertyPath.contains("scripts")) {
-                String[] scripts = {"build", "start", "test", "dev", "lint", "clean", "preview", "serve"};
-                for (String s : scripts) {
-                    if (!ctx.existingKeys.contains(s)) {
-                        CompletionItem si = new CompletionItem(s, "\"" + s + "\": \"|\"", "", CompletionItem.Type.JSON_KEY, 0);
-                        CompletionPresentationNormalizer.applyKind(si, "json.key");
-                        out.add(si);
-                    }
-                }
-            }
-        } else if ("tsconfig.json".equals(fileName) || (fileName != null && fileName.startsWith("tsconfig") && fileName.endsWith(".json"))
-                || "jsconfig.json".equals(fileName)) {
-            if (ctx.propertyPath.isEmpty()) {
-                schemaMap = JsonSchemaManager.getTsConfigRootProperties();
-            } else if (ctx.propertyPath.contains("compilerOptions")) {
-                schemaMap = JsonSchemaManager.getTsConfigCompilerOptions();
-            }
+    private static CompletionItem buildKeyCompletionItem(JsonSchemaSpec.PropertySpec prop) {
+        String insert = buildPropertyInsertText(prop);
+        CompletionItem.Type type = insert.contains("$")
+                ? CompletionItem.Type.SNIPPET
+                : CompletionItem.Type.JSON_KEY;
+        CompletionItem ci = new CompletionItem(prop.name, insert, "", type, 0);
+        if (type == CompletionItem.Type.SNIPPET) {
+            ci.setSnippet(true);
+            ci.setInsertTextFormat(InsertTextFormat.SNIPPET);
         }
-
-        if (schemaMap != null) {
-            for (JsonSchemaManager.SchemaProperty prop : schemaMap.values()) {
-                if (!ctx.existingKeys.contains(prop.name)) {
-                    String insert = "\"" + prop.name + "\": " + (prop.defaultValue != null ? prop.defaultValue : "\"|\"");
-                    CompletionItem ci = new CompletionItem(prop.name, insert, "", CompletionItem.Type.JSON_KEY, 0);
-                    String desc = (prop.type != null && !prop.type.isEmpty())
-                            ? prop.type
-                            : CompletionPresentationNormalizer.formatKindLabel("json.key");
-                    CompletionPresentationNormalizer.applyOrigin(ci, null, desc);
-                    if (prop.description != null && !prop.description.isEmpty()) {
-                        ci.setDocumentation(prop.description);
-                    }
-                    out.add(ci);
-                }
-            }
-        } else if (fileName != null) {
-            ensureSchemasLoaded();
-            List<CompletionItem> schemaKeys = SCHEMA_KEYS.get(fileName);
-            if (schemaKeys != null) {
-                for (CompletionItem sk : schemaKeys) {
-                    String clean = JsonSchemaManager.cleanKey(sk.getLabel());
-                    if (!ctx.existingKeys.contains(clean)) {
-                        out.add(new CompletionItem(sk));
-                    }
-                }
-            }
-        }
+        String desc = !prop.type.isEmpty()
+                ? prop.type
+                : CompletionPresentationNormalizer.formatKindLabel("json.key");
+        CompletionPresentationNormalizer.applyOrigin(ci, null, desc);
+        ci.setDocumentation(JsonSchemaSpec.toMarkdown(prop));
+        ci.setProximityBoost(prop.deprecated ? DEPRECATED_PENALTY : SCHEMA_KEY_BOOST);
+        return ci;
     }
 
-    private JsonSchemaManager.SchemaProperty resolveSchemaProperty(String fileName, List<String> path, String key) {
-        if ("package.json".equals(fileName)) {
-            return JsonSchemaManager.getPackageProperties().get(key);
-        } else if ("tsconfig.json".equals(fileName) || (fileName != null && fileName.startsWith("tsconfig") && fileName.endsWith(".json"))
-                || "jsconfig.json".equals(fileName)) {
-            if (path != null && path.contains("compilerOptions")) {
-                return JsonSchemaManager.getTsConfigCompilerOptions().get(key);
-            }
-            JsonSchemaManager.SchemaProperty rootProp = JsonSchemaManager.getTsConfigRootProperties().get(key);
-            if (rootProp != null) return rootProp;
-            return JsonSchemaManager.getTsConfigCompilerOptions().get(key);
+    private static String buildPropertyInsertText(JsonSchemaSpec.PropertySpec prop) {
+        if (prop.insertText != null && !prop.insertText.isEmpty()) {
+            return prop.insertText;
         }
-        return null;
+        if ("object".equals(prop.type)) {
+            return "\"" + prop.name + "\": {\n  $0\n}";
+        }
+        if ("array".equals(prop.type)) {
+            return "\"" + prop.name + "\": [$0]";
+        }
+        if ("boolean".equals(prop.type)) {
+            String def = prop.defaultValue != null ? prop.defaultValue : "true";
+            return "\"" + prop.name + "\": ${1:" + def + "}";
+        }
+        if ("integer".equals(prop.type) || "number".equals(prop.type)) {
+            String def = prop.defaultValue != null ? prop.defaultValue : "0";
+            return "\"" + prop.name + "\": ${1:" + def + "}";
+        }
+        if (prop.defaultValue != null && !prop.defaultValue.isEmpty()) {
+            return "\"" + prop.name + "\": \"${1:" + prop.defaultValue + "}\"";
+        }
+        return "\"" + prop.name + "\": \"$0\"";
+    }
+
+    private static boolean hasColonAfterQuote(String text, int startIdx) {
+        int len = text.length();
+        int i = startIdx;
+        while (i < len) {
+            char c = text.charAt(i);
+            if (c == ' ' || c == '\t') {
+                i++;
+                continue;
+            }
+            return c == ':';
+        }
+        return false;
     }
 
     public List<CompletionItem> buildFileCompletions(String typedPath) {
@@ -440,90 +412,5 @@ public class JsonAutoCompleteEngine extends AutoCompleteEngine {
         }
         pathEngine.setCurrentFile(currentFile);
         return pathEngine.getSuggestionsForPath(typedPath, null);
-    }
-
-    private List<CompletionItem> getSpecificValueCompletions(String fileName, String keyName, boolean inQuotes) {
-        if (keyName == null) return null;
-        List<CompletionItem> list = new ArrayList<>();
-        if ("package.json".equals(fileName)) {
-            if ("type".equals(keyName)) {
-                String[] types = {"module", "commonjs"};
-                for (String t : types) {
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(t, inQuotes ? t : ("\"" + t + "\""), "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                }
-                return list;
-            } else if ("private".equals(keyName) || "sideEffects".equals(keyName)) {
-                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-                return list;
-            }
-        }
-        if ("tsconfig.json".equals(fileName) || (fileName != null && fileName.startsWith("tsconfig") && fileName.endsWith(".json"))) {
-            if ("target".equals(keyName)) {
-                String[] targets = {"ES2022", "ES2021", "ES2020", "ES2019", "ES2018", "ES2015", "ES6", "ESNext"};
-                for (String t : targets) {
-                    String insert = inQuotes ? t : ("\"" + t + "\"");
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(t, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                    String lower = t.toLowerCase(Locale.ROOT);
-                    if (!lower.equals(t)) {
-                        String lowerInsert = inQuotes ? lower : ("\"" + lower + "\"");
-                        list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(lower, lowerInsert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                    }
-                }
-                return list;
-            } else if ("module".equals(keyName)) {
-                String[] mods = {"ESNext", "NodeNext", "Node16", "CommonJS", "AMD", "System", "UMD"};
-                for (String m : mods) {
-                    String insert = inQuotes ? m : ("\"" + m + "\"");
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(m, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                    String lower = m.toLowerCase(Locale.ROOT);
-                    if (!lower.equals(m)) {
-                        String lowerInsert = inQuotes ? lower : ("\"" + lower + "\"");
-                        list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(lower, lowerInsert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                    }
-                }
-                return list;
-            } else if ("moduleResolution".equals(keyName)) {
-                String[] res = {"bundler", "node", "node16", "nodenext", "classic"};
-                for (String r : res) {
-                    String insert = inQuotes ? r : ("\"" + r + "\"");
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(r, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                }
-                return list;
-            } else if ("jsx".equals(keyName)) {
-                String[] jsx = {"react-jsx", "react-jsxdev", "react", "preserve", "react-native"};
-                for (String j : jsx) {
-                    String insert = inQuotes ? j : ("\"" + j + "\"");
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(j, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                }
-                return list;
-            } else if ("strict".equals(keyName) || "esModuleInterop".equals(keyName) || "skipLibCheck".equals(keyName)
-                    || "declaration".equals(keyName) || "sourceMap".equals(keyName) || "resolveJsonModule".equals(keyName)
-                    || "allowJs".equals(keyName) || "noEmit".equals(keyName) || "isolatedModules".equals(keyName)
-                    || "forceConsistentCasingInFileNames".equals(keyName) || "noUnusedLocals".equals(keyName)
-                    || "noUnusedParameters".equals(keyName) || "noFallthroughCasesInSwitch".equals(keyName)) {
-                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("true", "true", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-                list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem("false", "false", "", CompletionItem.Type.VALUE, 0), "json.boolean"));
-                return list;
-            }
-        }
-        if ("manifest.json".equals(fileName)) {
-            if ("display".equals(keyName)) {
-                String[] modes = {"standalone", "fullscreen", "minimal-ui", "browser"};
-                for (String m : modes) {
-                    String insert = inQuotes ? m : ("\"" + m + "\"");
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(m, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                }
-                return list;
-            } else if ("orientation".equals(keyName)) {
-                String[] orients = {"portrait", "landscape", "any", "natural"};
-                for (String o : orients) {
-                    String insert = inQuotes ? o : ("\"" + o + "\"");
-                    list.add(CompletionPresentationNormalizer.applyKind(new CompletionItem(o, insert, "", CompletionItem.Type.VALUE, 0), "json.enum"));
-                }
-                return list;
-            }
-        }
-        return null;
     }
 }
