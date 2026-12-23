@@ -732,13 +732,22 @@ public final class CstContextResolver {
         @NonNull public final CssContextKind kind;
         @NonNull public final String propertyName;
         @NonNull public final String word;
+        @Nullable public final String enclosingAtRule;
 
         public CssCstContext(@NonNull CssContextKind kind,
                              @NonNull String propertyName,
                              @NonNull String word) {
+            this(kind, propertyName, word, null);
+        }
+
+        public CssCstContext(@NonNull CssContextKind kind,
+                             @NonNull String propertyName,
+                             @NonNull String word,
+                             @Nullable String enclosingAtRule) {
             this.kind = Objects.requireNonNull(kind, "kind must not be null");
             this.propertyName = propertyName != null ? propertyName : "";
             this.word = word != null ? word : "";
+            this.enclosingAtRule = enclosingAtRule;
         }
 
         @NonNull
@@ -765,7 +774,8 @@ public final class CstContextResolver {
                     propertyName,
                     false,
                     kind == CssContextKind.COMMENT,
-                    false
+                    false,
+                    enclosingAtRule
             );
         }
     }
@@ -816,7 +826,8 @@ public final class CstContextResolver {
         else if ("MEDIA".equals(typeStr)) kind = CssContextKind.MEDIA_FEATURE;
         else kind = CssContextKind.SELECTOR;
 
-        return new CssCstContext(kind, propName, word);
+        CssContextScanner.CssContext lexical = CssContextScanner.scan(fullText, cursorPos, isInlineStyle);
+        return new CssCstContext(kind, propName, word, lexical.enclosingAtRule);
     }
 
     @NonNull
@@ -830,7 +841,8 @@ public final class CstContextResolver {
                 || lexicalPreCheck.type == CssContextScanner.ContextType.URL_VALUE
                 || lexicalPreCheck.isInsideString
                 || lexicalPreCheck.type == CssContextScanner.ContextType.MEDIA_FEATURE
-                || lexicalPreCheck.type == CssContextScanner.ContextType.AT_RULE) {
+                || lexicalPreCheck.type == CssContextScanner.ContextType.AT_RULE
+                || lexicalPreCheck.enclosingAtRule != null) {
             return lexicalPreCheck;
         }
         long treePtr = (lease != null && !lease.isClosed()) ? lease.nativeTreePtr() : 0L;
@@ -867,7 +879,7 @@ public final class CstContextResolver {
                 kind = legacy.isInsideComment ? CssContextKind.COMMENT : CssContextKind.SELECTOR;
                 break;
         }
-        return new CssCstContext(kind, legacy.propertyName != null ? legacy.propertyName : "", word);
+        return new CssCstContext(kind, legacy.propertyName != null ? legacy.propertyName : "", word, legacy.enclosingAtRule);
     }
 
     // =========================================================================

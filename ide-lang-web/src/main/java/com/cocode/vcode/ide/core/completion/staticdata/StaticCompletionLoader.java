@@ -56,10 +56,11 @@ public final class StaticCompletionLoader {
     public static final String HTML_BLANK_TEMPLATE_ASSET = "templates/template_blank.html";
 
     private static final int BINARY_CACHE_MAGIC = 0x56434D50; // "VCMP"
-    private static final int BINARY_CACHE_VERSION = 11;
+    private static final int BINARY_CACHE_VERSION = 12;
     private static volatile File customCacheDirForTest;
     private static volatile Runnable beforeBinaryCacheAccessHook;
     private static final Object lock = new Object();
+    private static final Object BINARY_CACHE_IO_LOCK = new Object();
 
     // --- Unified Specification Models ---
     private static volatile HtmlSpecification htmlSpecificationCache;
@@ -371,13 +372,23 @@ public final class StaticCompletionLoader {
         if (cssPropertyCompletionItemsCache == null) {
             synchronized (lock) {
                 if (cssPropertyCompletionItemsCache == null) {
-                    StaticCompletionItem[] props = getCssProperties();
+                    CssSpecification spec = getCssSpecification();
+                    StaticCompletionItem[] props = spec != null ? spec.properties : getCssProperties();
                     List<CompletionItem> list = new ArrayList<>(props.length);
                     for (StaticCompletionItem p : props) {
                         CompletionItem propItem = new CompletionItem(p.label, p.label + ": |;",
                                 "", CompletionItem.Type.CSS_PROPERTY, 0);
                         CompletionPresentationNormalizer.applyKind(propItem, "css.property");
-                        String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(p.label);
+                        String lower = p.label.toLowerCase(java.util.Locale.ROOT);
+                        CssSpecification.PropertyMetadata meta = spec != null ? spec.propertyMetadataMap.get(lower) : null;
+                        if (meta != null && meta.deprecated) {
+                            propItem.setProximityBoost(-1000);
+                        } else if (p.label.startsWith("-")) {
+                            propItem.setProximityBoost(-500);
+                        }
+                        String doc = meta != null
+                                ? com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.formatPropertyMarkdown(meta)
+                                : null;
                         if (doc == null || doc.isEmpty()) {
                             doc = StreamingCompletionReader.getLazyDocumentation("css_prop", p.label);
                         }
@@ -460,10 +471,12 @@ public final class StaticCompletionLoader {
     public static List<CompletionItem> getCssColorCompletionItems() {
         if (cssColorCompletionItemsCache == null) {
             // Compute outside lock so ColorParser.parse() never nests under StaticCompletionLoader.lock.
-            String[] colors = getCssColors();
-            String[] colorFuncs = getCssColorFunctions();
-            Map<String, String> colorHexMap = getCssSpecification().colorHexMap;
-            List<CompletionItem> list = new ArrayList<>(colors.length + colorFuncs.length);
+            CssSpecification spec = getCssSpecification();
+            String[] colors = spec != null ? spec.colors : getCssColors();
+            String[] colorFuncs = spec != null ? spec.colorFunctions : getCssColorFunctions();
+            Map<String, String> colorHexMap = spec != null ? spec.colorHexMap : Collections.emptyMap();
+            Map<String, String> systemColors = spec != null ? spec.systemColors : Collections.emptyMap();
+            List<CompletionItem> list = new ArrayList<>(colors.length + systemColors.size() + colorFuncs.length);
             for (String c : colors) {
                 CompletionItem cItem = new CompletionItem(c, c, "", CompletionItem.Type.CSS_VALUE, 0);
                 String hex = colorHexMap.get(c.toLowerCase(java.util.Locale.ROOT));
@@ -473,14 +486,25 @@ public final class StaticCompletionLoader {
                     if (parsed != null) {
                         cItem.setCustomColor(parsed);
                     }
+                    cItem.setDocumentation("### `" + c + "`\n\nNamed CSS color (`" + hex + "`).");
                 } else {
                     CompletionPresentationNormalizer.applyKind(cItem, "css.color");
                     Integer parsed = ColorParser.parse(hex != null ? hex : c);
                     if (parsed != null) {
                         cItem.setCustomColor(parsed);
                     }
+                    cItem.setDocumentation(hex != null && !hex.isEmpty()
+                            ? "### `" + c + "`\n\nCSS color keyword (`" + hex + "`)."
+                            : "### `" + c + "`\n\nCSS color keyword.");
                 }
                 list.add(cItem);
+            }
+            for (Map.Entry<String, String> sys : systemColors.entrySet()) {
+                CompletionItem sysItem = new CompletionItem(sys.getKey(), sys.getKey(), "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyKind(sysItem, "css.color");
+                sysItem.setProximityBoost(-50);
+                sysItem.setDocumentation("### `" + sys.getKey() + "`\n\nCSS Color 4 system color: " + sys.getValue());
+                list.add(sysItem);
             }
             for (String cf : colorFuncs) {
                 String label;
@@ -492,6 +516,18 @@ public final class StaticCompletionLoader {
                 }
                 CompletionItem cfItem = new CompletionItem(label, cf, "", CompletionItem.Type.CSS_VALUE, 0);
                 CompletionPresentationNormalizer.applyKind(cfItem, "css.function");
+                // Keep CSS functions below property-specific values (120) and CSS-wide keywords (60).
+                cfItem.setProximityBoost(10);
+                String fnKey = label;
+                int open = fnKey.indexOf('(');
+                if (open > 0) fnKey = fnKey.substring(0, open);
+                CssSpecification.FunctionMetadata fm = spec != null
+                        ? spec.functionMetadataMap.get(fnKey.toLowerCase(java.util.Locale.ROOT))
+                        : null;
+                String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.formatFunctionMarkdown(fm);
+                if (doc != null && !doc.isEmpty()) {
+                    cfItem.setDocumentation(doc);
+                }
                 list.add(cfItem);
             }
             List<CompletionItem> built = Collections.unmodifiableList(list);
@@ -532,6 +568,8 @@ public final class StaticCompletionLoader {
                         }
                         CompletionItem funcItem = new CompletionItem(label, f, "", CompletionItem.Type.CSS_VALUE, 0);
                         CompletionPresentationNormalizer.applyKind(funcItem, "css.function");
+                        // Keep CSS functions below property-specific values (120) and CSS-wide keywords (60).
+                        funcItem.setProximityBoost(10);
                         String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getFunctionMarkdown(label);
                         if (doc != null && !doc.isEmpty()) {
                             funcItem.setDocumentation(doc);
@@ -989,13 +1027,40 @@ public final class StaticCompletionLoader {
         cssColorsCache = spec.colors;
         cssColorFunctionsCache = spec.colorFunctions;
         cssGlobalFunctionsCache = spec.globalFunctions;
+        String[] globals = spec.globalValues != null && !spec.globalValues.isEmpty()
+                ? spec.globalValues.keySet().toArray(new String[0])
+                : new String[0];
         cssValuesDataCache = new StreamingCompletionReader.CssValuesData(
-                new String[]{"inherit", "initial", "unset", "revert"},
-                spec.colors, spec.colorFunctions, spec.globalFunctions);
+                globals, spec.colors, spec.colorFunctions, spec.globalFunctions);
         if (spec.properties != null) {
             for (StaticCompletionItem p : spec.properties) {
-                if (p.detail != null && !p.detail.isEmpty()) {
-                    StreamingCompletionReader.registerDocumentation("css_prop", p.label, p.detail);
+                CssSpecification.PropertyMetadata meta = spec.propertyMetadataMap.get(p.label.toLowerCase(java.util.Locale.ROOT));
+                String doc = meta != null && !meta.description.isEmpty()
+                        ? com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.formatPropertyMarkdown(meta)
+                        : p.detail;
+                if (doc != null && !doc.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("css_prop", p.label, doc);
+                }
+            }
+        }
+        if (spec.atRuleMetadataMap != null) {
+            for (CssSpecification.AtRuleMetadata ar : spec.atRuleMetadataMap.values()) {
+                if (ar.description != null && !ar.description.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("css_at_rule", ar.name, ar.description);
+                }
+            }
+        }
+        if (spec.pseudoMetadataMap != null) {
+            for (CssSpecification.PseudoMetadata pm : spec.pseudoMetadataMap.values()) {
+                if (pm.description != null && !pm.description.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("css_pseudo", pm.name, pm.description);
+                }
+            }
+        }
+        if (spec.functionMetadataMap != null) {
+            for (CssSpecification.FunctionMetadata fm : spec.functionMetadataMap.values()) {
+                if (fm.description != null && !fm.description.isEmpty()) {
+                    StreamingCompletionReader.registerDocumentation("css_fn", fm.name, fm.description);
                 }
             }
         }
@@ -1290,15 +1355,26 @@ public final class StaticCompletionLoader {
         }
 
         List<StaticCompletionItem> properties = new ArrayList<>();
+        Map<String, CssSpecification.PropertyMetadata> propertyMetadataMap = new LinkedHashMap<>();
         List<String> atRules = new ArrayList<>();
+        Map<String, CssSpecification.AtRuleMetadata> atRuleMetadataMap = new LinkedHashMap<>();
         List<String> pseudoClasses = new ArrayList<>();
         List<String> pseudoElements = new ArrayList<>();
+        Map<String, CssSpecification.PseudoMetadata> pseudoMetadataMap = new LinkedHashMap<>();
         List<CompletionItem> pseudoItems = new ArrayList<>();
         List<CompletionItem> atRuleItems = new ArrayList<>();
         List<String> colors = new ArrayList<>();
         Map<String, String> colorHexMap = new LinkedHashMap<>();
+        Map<String, String> systemColors = new LinkedHashMap<>();
+        Map<String, String> systemColorLowerMap = new LinkedHashMap<>();
         List<String> colorFunctions = new ArrayList<>();
         List<String> globalFunctions = new ArrayList<>();
+        Map<String, CssSpecification.FunctionMetadata> functionMetadataMap = new LinkedHashMap<>();
+        Map<String, String> globalValues = new LinkedHashMap<>();
+        List<CssSpecification.UnitMetadata> units = new ArrayList<>();
+        Map<String, CssSpecification.UnitMetadata> unitMap = new LinkedHashMap<>();
+        Map<String, List<CssSpecification.DescriptorMetadata>> descriptorMap = new LinkedHashMap<>();
+        Map<String, String> valueDocs = new LinkedHashMap<>();
         List<String> mediaKeywords = new ArrayList<>();
         List<CssDefinitions.MediaFeatureEntry> mediaFeatures = new ArrayList<>();
 
@@ -1312,9 +1388,16 @@ public final class StaticCompletionLoader {
                     JSONObject o = propsArr.getJSONObject(i);
                     String name = o.optString("name", o.optString("property", ""));
                     String desc = o.optString("description", o.optString("detail", ""));
+                    String syntax = o.optString("syntax", "");
+                    String mdnUrl = o.optString("mdnUrl", "");
+                    boolean deprecated = o.optBoolean("deprecated", false);
                     String[] vals = readStringArray(o, "values");
                     boolean acceptsColor = o.optBoolean("acceptsColor", false);
                     properties.add(new StaticCompletionItem(name, name, desc, "PROPERTY", null, vals, acceptsColor, false));
+                    if (!name.isEmpty()) {
+                        propertyMetadataMap.put(name.toLowerCase(java.util.Locale.ROOT),
+                                new CssSpecification.PropertyMetadata(name, desc, syntax, mdnUrl, vals, acceptsColor, deprecated));
+                    }
                     if (!desc.isEmpty()) {
                         StreamingCompletionReader.registerDocumentation("css_prop", name, desc);
                     }
@@ -1329,24 +1412,43 @@ public final class StaticCompletionLoader {
                 }
             }
 
-            // At-rule items
+            // At-rule items (with documentation, mdnUrl, deprecated, and ranking boost)
             JSONArray arItemArr = root.optJSONArray("atRuleItems");
             if (arItemArr != null) {
                 for (int i = 0; i < arItemArr.length(); i++) {
                     Object elem = arItemArr.get(i);
                     if (elem instanceof JSONObject) {
                         JSONObject o = (JSONObject) elem;
-                        CompletionItem arItem = new CompletionItem(
-                                o.optString("label", ""),
-                                o.optString("insertText", ""),
-                                "",
-                                CompletionItem.Type.CSS_VALUE, 0);
+                        String label = o.optString("label", "");
+                        String insertText = o.optString("insertText", label + " ");
+                        String detail = o.optString("detail", "");
+                        String mdnUrl = o.optString("mdnUrl", "");
+                        boolean deprecated = o.optBoolean("deprecated", false);
+                        CompletionItem arItem = new CompletionItem(label, insertText, "", CompletionItem.Type.CSS_VALUE, 0);
                         CompletionPresentationNormalizer.applyKind(arItem, "css.atRule");
+                        CssSpecification.AtRuleMetadata meta = new CssSpecification.AtRuleMetadata(label, detail, mdnUrl, deprecated);
+                        if (!label.isEmpty()) {
+                            atRuleMetadataMap.put(label.toLowerCase(java.util.Locale.ROOT), meta);
+                        }
+                        if (deprecated) {
+                            arItem.setProximityBoost(-1000);
+                        } else if (label.startsWith("@-")) {
+                            arItem.setProximityBoost(-500);
+                        }
+                        String md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.formatAtRuleMarkdown(meta);
+                        if (md != null && !md.isEmpty()) {
+                            arItem.setDocumentation(md);
+                        } else if (!detail.isEmpty()) {
+                            arItem.setDocumentation(detail);
+                        }
                         atRuleItems.add(arItem);
                     } else if (elem instanceof String) {
                         String s = (String) elem;
                         CompletionItem arItem = new CompletionItem(s, s + " ", "", CompletionItem.Type.CSS_VALUE, 0);
                         CompletionPresentationNormalizer.applyKind(arItem, "css.atRule");
+                        if (s.startsWith("@-")) {
+                            arItem.setProximityBoost(-500);
+                        }
                         atRuleItems.add(arItem);
                     }
                 }
@@ -1368,7 +1470,7 @@ public final class StaticCompletionLoader {
                 }
             }
 
-            // Pseudos
+            // Pseudos (with documentation, mdnUrl, deprecated, and ranking boost)
             JSONArray pArr = root.optJSONArray("pseudos");
             if (pArr != null) {
                 for (int i = 0; i < pArr.length(); i++) {
@@ -1376,21 +1478,43 @@ public final class StaticCompletionLoader {
                     if (elem instanceof JSONObject) {
                         JSONObject o = (JSONObject) elem;
                         String pLabel = o.optString("label", "");
+                        boolean isElement = pLabel.startsWith("::");
+                        String rawDoc = o.optString("detail", "");
+                        String mdnUrl = o.optString("mdnUrl", "");
+                        boolean deprecated = o.optBoolean("deprecated", false);
                         CompletionItem pItem = new CompletionItem(
                                 pLabel,
                                 o.optString("insertText", ""),
                                 "",
                                 CompletionItem.Type.CSS_VALUE, 0);
                         CompletionPresentationNormalizer.applyKind(pItem,
-                                pLabel.startsWith("::") ? "css.pseudoElement" : "css.pseudoClass");
-                        String rawDoc = o.optString("detail", "");
-                        if (!rawDoc.isEmpty()) pItem.setDocumentation(rawDoc);
+                                isElement ? "css.pseudoElement" : "css.pseudoClass");
+                        CssSpecification.PseudoMetadata meta = new CssSpecification.PseudoMetadata(
+                                pLabel, rawDoc, mdnUrl, isElement, deprecated);
+                        if (!pLabel.isEmpty()) {
+                            pseudoMetadataMap.put(pLabel.toLowerCase(java.util.Locale.ROOT), meta);
+                        }
+                        if (deprecated) {
+                            pItem.setProximityBoost(-1000);
+                        } else if (pLabel.startsWith(":-") || pLabel.startsWith("::-")) {
+                            pItem.setProximityBoost(-500);
+                        }
+                        String md = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.formatPseudoMarkdown(meta);
+                        if (md != null && !md.isEmpty()) {
+                            pItem.setDocumentation(md);
+                        } else if (!rawDoc.isEmpty()) {
+                            pItem.setDocumentation(rawDoc);
+                        }
                         pseudoItems.add(pItem);
                     } else if (elem instanceof String) {
                         String s = (String) elem;
+                        boolean isElement = s.startsWith("::");
                         CompletionItem pItem = new CompletionItem(s, s.startsWith(":") ? s.substring(1) : s, "", CompletionItem.Type.CSS_VALUE, 0);
                         CompletionPresentationNormalizer.applyKind(pItem,
-                                s.startsWith("::") ? "css.pseudoElement" : "css.pseudoClass");
+                                isElement ? "css.pseudoElement" : "css.pseudoClass");
+                        if (s.startsWith(":-") || s.startsWith("::-")) {
+                            pItem.setProximityBoost(-500);
+                        }
                         pseudoItems.add(pItem);
                     }
                 }
@@ -1404,7 +1528,19 @@ public final class StaticCompletionLoader {
                     String name = it.next();
                     String hex = colorsObj.getString(name);
                     colors.add(name);
-                    colorHexMap.put(name.toLowerCase(), hex);
+                    colorHexMap.put(name.toLowerCase(java.util.Locale.ROOT), hex);
+                }
+            }
+
+            // System colors (CSS Color 4)
+            JSONObject sysObj = root.optJSONObject("systemColors");
+            if (sysObj != null) {
+                Iterator<String> it = sysObj.keys();
+                while (it.hasNext()) {
+                    String name = it.next();
+                    String desc = sysObj.optString(name, "");
+                    systemColors.put(name, desc);
+                    systemColorLowerMap.put(name.toLowerCase(java.util.Locale.ROOT), desc);
                 }
             }
 
@@ -1418,6 +1554,83 @@ public final class StaticCompletionLoader {
             JSONArray gfArr = root.optJSONArray("globalFunctions");
             if (gfArr != null) {
                 for (int i = 0; i < gfArr.length(); i++) globalFunctions.add(gfArr.getString(i));
+            }
+
+            // Function docs
+            JSONObject fnDocsObj = root.optJSONObject("functionDocs");
+            if (fnDocsObj != null) {
+                Iterator<String> it = fnDocsObj.keys();
+                while (it.hasNext()) {
+                    String name = it.next();
+                    JSONObject entry = fnDocsObj.optJSONObject(name);
+                    if (entry != null) {
+                        functionMetadataMap.put(name.toLowerCase(java.util.Locale.ROOT),
+                                new CssSpecification.FunctionMetadata(
+                                        name,
+                                        entry.optString("signature", ""),
+                                        entry.optString("description", ""),
+                                        entry.optString("mdnUrl", "")));
+                    }
+                }
+            }
+
+            // Global CSS-wide values
+            JSONObject gvObj = root.optJSONObject("globalValues");
+            if (gvObj != null) {
+                Iterator<String> it = gvObj.keys();
+                while (it.hasNext()) {
+                    String kw = it.next();
+                    globalValues.put(kw.toLowerCase(java.util.Locale.ROOT), gvObj.optString(kw, ""));
+                }
+            }
+
+            // Units
+            JSONArray unitsArr = root.optJSONArray("units");
+            if (unitsArr != null) {
+                for (int i = 0; i < unitsArr.length(); i++) {
+                    JSONObject u = unitsArr.optJSONObject(i);
+                    if (u != null) {
+                        String name = u.optString("name", "");
+                        if (!name.isEmpty()) {
+                            CssSpecification.UnitMetadata um = new CssSpecification.UnitMetadata(
+                                    name, u.optString("category", ""), u.optString("description", ""));
+                            units.add(um);
+                            unitMap.put(name.toLowerCase(java.util.Locale.ROOT), um);
+                        }
+                    }
+                }
+            }
+
+            // At-rule descriptors
+            JSONObject descObj = root.optJSONObject("descriptors");
+            if (descObj != null) {
+                Iterator<String> it = descObj.keys();
+                while (it.hasNext()) {
+                    String atRule = it.next();
+                    JSONArray arr = descObj.optJSONArray(atRule);
+                    if (arr == null) continue;
+                    List<CssSpecification.DescriptorMetadata> list = new ArrayList<>(arr.length());
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject d = arr.optJSONObject(i);
+                        if (d != null) {
+                            list.add(new CssSpecification.DescriptorMetadata(
+                                    d.optString("name", ""),
+                                    d.optString("description", ""),
+                                    readStringArray(d, "values")));
+                        }
+                    }
+                    descriptorMap.put(atRule.toLowerCase(java.util.Locale.ROOT), Collections.unmodifiableList(list));
+                }
+            }
+
+            // Value docs
+            JSONObject vdObj = root.optJSONObject("valueDocs");
+            if (vdObj != null) {
+                Iterator<String> it = vdObj.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    valueDocs.put(k.toLowerCase(java.util.Locale.ROOT), vdObj.optString(k, ""));
+                }
             }
 
             // Media keywords
@@ -1444,15 +1657,26 @@ public final class StaticCompletionLoader {
         return new CssSpecification(
                 propArray,
                 indexCssProperties(propArray),
+                propertyMetadataMap,
                 atRules.toArray(new String[0]),
+                atRuleMetadataMap,
                 pseudoClasses.toArray(new String[0]),
                 pseudoElements.toArray(new String[0]),
+                pseudoMetadataMap,
                 pseudoItems,
                 atRuleItems,
                 colors.toArray(new String[0]),
                 colorHexMap,
+                systemColors,
+                systemColorLowerMap,
                 colorFunctions.toArray(new String[0]),
                 globalFunctions.toArray(new String[0]),
+                functionMetadataMap,
+                globalValues,
+                units,
+                unitMap,
+                descriptorMap,
+                valueDocs,
                 mediaKeywords,
                 mediaFeatures
         );
@@ -2067,6 +2291,12 @@ public final class StaticCompletionLoader {
     }
 
     public static void saveHtmlSpecificationToBinaryCache(File file, HtmlSpecification spec) {
+        synchronized (BINARY_CACHE_IO_LOCK) {
+            saveHtmlSpecificationToBinaryCacheLocked(file, spec);
+        }
+    }
+
+    private static void saveHtmlSpecificationToBinaryCacheLocked(File file, HtmlSpecification spec) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         try {
             try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
@@ -2183,14 +2413,20 @@ public final class StaticCompletionLoader {
 
             int count = dis.readInt();
             StaticCompletionItem[] props = new StaticCompletionItem[count];
+            Map<String, CssSpecification.PropertyMetadata> propertyMetadataMap = new LinkedHashMap<>(count * 2);
             for (int i = 0; i < count; i++) {
                 String label = dis.readUTF();
                 String detail = dis.readUTF();
+                String syntax = dis.readUTF();
+                String mdnUrl = dis.readUTF();
                 boolean acceptsColor = dis.readBoolean();
+                boolean deprecated = dis.readBoolean();
                 int valCount = dis.readShort();
                 String[] vals = new String[valCount];
                 for (int j = 0; j < valCount; j++) vals[j] = dis.readUTF();
                 props[i] = new StaticCompletionItem(label, label, detail, "PROPERTY", null, vals, acceptsColor, false);
+                propertyMetadataMap.put(label.toLowerCase(java.util.Locale.ROOT),
+                        new CssSpecification.PropertyMetadata(label, detail, syntax, mdnUrl, vals, acceptsColor, deprecated));
             }
 
             int atCount = dis.readShort();
@@ -2207,20 +2443,46 @@ public final class StaticCompletionLoader {
 
             int pItemCount = dis.readShort();
             List<CompletionItem> pseudoItems = new ArrayList<>(pItemCount);
+            Map<String, CssSpecification.PseudoMetadata> pseudoMetadataMap = new LinkedHashMap<>(pItemCount * 2);
             for (int i = 0; i < pItemCount; i++) {
                 String pLabel = dis.readUTF();
-                CompletionItem pItem = new CompletionItem(pLabel, dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0);
+                String pInsert = dis.readUTF();
+                String pDetail = dis.readUTF();
+                String pDoc = dis.readUTF();
+                String pDesc = dis.readUTF();
+                String pMdn = dis.readUTF();
+                boolean pIsElement = dis.readBoolean();
+                boolean pDeprecated = dis.readBoolean();
+                int pBoost = dis.readInt();
+                CompletionItem pItem = new CompletionItem(pLabel, pInsert, pDetail, CompletionItem.Type.CSS_VALUE, 0);
                 CompletionPresentationNormalizer.applyKind(pItem,
-                        pLabel.startsWith("::") ? "css.pseudoElement" : "css.pseudoClass");
+                        pIsElement ? "css.pseudoElement" : "css.pseudoClass");
+                if (!pDoc.isEmpty()) pItem.setDocumentation(pDoc);
+                if (pBoost != 0) pItem.setProximityBoost(pBoost);
                 pseudoItems.add(pItem);
+                pseudoMetadataMap.put(pLabel.toLowerCase(java.util.Locale.ROOT),
+                        new CssSpecification.PseudoMetadata(pLabel, pDesc, pMdn, pIsElement, pDeprecated));
             }
 
             int atItemCount = dis.readShort();
             List<CompletionItem> atRuleItems = new ArrayList<>(atItemCount);
+            Map<String, CssSpecification.AtRuleMetadata> atRuleMetadataMap = new LinkedHashMap<>(atItemCount * 2);
             for (int i = 0; i < atItemCount; i++) {
-                CompletionItem arItem = new CompletionItem(dis.readUTF(), dis.readUTF(), dis.readUTF(), CompletionItem.Type.CSS_VALUE, 0);
+                String arLabel = dis.readUTF();
+                String arInsert = dis.readUTF();
+                String arDetail = dis.readUTF();
+                String arDoc = dis.readUTF();
+                String arDesc = dis.readUTF();
+                String arMdn = dis.readUTF();
+                boolean arDeprecated = dis.readBoolean();
+                int arBoost = dis.readInt();
+                CompletionItem arItem = new CompletionItem(arLabel, arInsert, arDetail, CompletionItem.Type.CSS_VALUE, 0);
                 CompletionPresentationNormalizer.applyKind(arItem, "css.atRule");
+                if (!arDoc.isEmpty()) arItem.setDocumentation(arDoc);
+                if (arBoost != 0) arItem.setProximityBoost(arBoost);
                 atRuleItems.add(arItem);
+                atRuleMetadataMap.put(arLabel.toLowerCase(java.util.Locale.ROOT),
+                        new CssSpecification.AtRuleMetadata(arLabel, arDesc, arMdn, arDeprecated));
             }
 
             int colorCount = dis.readShort();
@@ -2233,6 +2495,16 @@ public final class StaticCompletionLoader {
                 colorHexMap.put(dis.readUTF(), dis.readUTF());
             }
 
+            int sysCount = dis.readShort();
+            Map<String, String> systemColors = new LinkedHashMap<>(sysCount);
+            Map<String, String> systemColorLowerMap = new LinkedHashMap<>(sysCount);
+            for (int i = 0; i < sysCount; i++) {
+                String sName = dis.readUTF();
+                String sDesc = dis.readUTF();
+                systemColors.put(sName, sDesc);
+                systemColorLowerMap.put(sName.toLowerCase(java.util.Locale.ROOT), sDesc);
+            }
+
             int cfCount = dis.readShort();
             String[] colorFunctions = new String[cfCount];
             for (int i = 0; i < cfCount; i++) colorFunctions[i] = dis.readUTF();
@@ -2240,6 +2512,58 @@ public final class StaticCompletionLoader {
             int gfCount = dis.readShort();
             String[] globalFunctions = new String[gfCount];
             for (int i = 0; i < gfCount; i++) globalFunctions[i] = dis.readUTF();
+
+            int fnDocCount = dis.readShort();
+            Map<String, CssSpecification.FunctionMetadata> functionMetadataMap = new LinkedHashMap<>(fnDocCount * 2);
+            for (int i = 0; i < fnDocCount; i++) {
+                String fName = dis.readUTF();
+                String fSig = dis.readUTF();
+                String fDesc = dis.readUTF();
+                String fMdn = dis.readUTF();
+                functionMetadataMap.put(fName.toLowerCase(java.util.Locale.ROOT),
+                        new CssSpecification.FunctionMetadata(fName, fSig, fDesc, fMdn));
+            }
+
+            int gvCount = dis.readShort();
+            Map<String, String> globalValues = new LinkedHashMap<>(gvCount);
+            for (int i = 0; i < gvCount; i++) {
+                globalValues.put(dis.readUTF(), dis.readUTF());
+            }
+
+            int unitCount = dis.readShort();
+            List<CssSpecification.UnitMetadata> units = new ArrayList<>(unitCount);
+            Map<String, CssSpecification.UnitMetadata> unitMap = new LinkedHashMap<>(unitCount * 2);
+            for (int i = 0; i < unitCount; i++) {
+                String uName = dis.readUTF();
+                String uCat = dis.readUTF();
+                String uDesc = dis.readUTF();
+                CssSpecification.UnitMetadata um = new CssSpecification.UnitMetadata(uName, uCat, uDesc);
+                units.add(um);
+                unitMap.put(uName.toLowerCase(java.util.Locale.ROOT), um);
+            }
+
+            int descRuleCount = dis.readShort();
+            Map<String, List<CssSpecification.DescriptorMetadata>> descriptorMap = new LinkedHashMap<>(descRuleCount * 2);
+            for (int i = 0; i < descRuleCount; i++) {
+                String ruleName = dis.readUTF();
+                int dCount = dis.readShort();
+                List<CssSpecification.DescriptorMetadata> list = new ArrayList<>(dCount);
+                for (int j = 0; j < dCount; j++) {
+                    String dName = dis.readUTF();
+                    String dDesc = dis.readUTF();
+                    int dvCount = dis.readShort();
+                    String[] dVals = new String[dvCount];
+                    for (int k = 0; k < dvCount; k++) dVals[k] = dis.readUTF();
+                    list.add(new CssSpecification.DescriptorMetadata(dName, dDesc, dVals));
+                }
+                descriptorMap.put(ruleName, Collections.unmodifiableList(list));
+            }
+
+            int vdCount = dis.readShort();
+            Map<String, String> valueDocs = new LinkedHashMap<>(vdCount);
+            for (int i = 0; i < vdCount; i++) {
+                valueDocs.put(dis.readUTF(), dis.readUTF());
+            }
 
             int mkCount = dis.readShort();
             List<String> mediaKeywords = new ArrayList<>(mkCount);
@@ -2251,82 +2575,156 @@ public final class StaticCompletionLoader {
                 mediaFeatures.add(new CssDefinitions.MediaFeatureEntry(dis.readUTF(), dis.readUTF()));
             }
 
-            return new CssSpecification(props, indexCssProperties(props), atRules, pseudoClasses,
-                    pseudoElements, pseudoItems, atRuleItems, colors, colorHexMap, colorFunctions,
-                    globalFunctions, mediaKeywords, mediaFeatures);
+            return new CssSpecification(props, indexCssProperties(props), propertyMetadataMap,
+                    atRules, atRuleMetadataMap,
+                    pseudoClasses, pseudoElements, pseudoMetadataMap,
+                    pseudoItems, atRuleItems,
+                    colors, colorHexMap, systemColors, systemColorLowerMap,
+                    colorFunctions, globalFunctions, functionMetadataMap,
+                    globalValues, units, unitMap, descriptorMap, valueDocs,
+                    mediaKeywords, mediaFeatures);
         } catch (Exception e) {
             return null;
         }
     }
 
     public static void saveCssSpecificationToBinaryCache(File file, CssSpecification spec) {
+        synchronized (BINARY_CACHE_IO_LOCK) {
+            saveCssSpecificationToBinaryCacheLocked(file, spec);
+        }
+    }
+
+    private static void saveCssSpecificationToBinaryCacheLocked(File file, CssSpecification spec) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         try {
             try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {
-            dos.writeInt(BINARY_CACHE_MAGIC);
-            dos.writeInt(BINARY_CACHE_VERSION);
+                dos.writeInt(BINARY_CACHE_MAGIC);
+                dos.writeInt(BINARY_CACHE_VERSION);
 
-            dos.writeInt(spec.properties.length);
-            for (StaticCompletionItem p : spec.properties) {
-                writeSafeUtf(dos, p.label);
-                writeSafeUtf(dos, p.detail);
-                dos.writeBoolean(p.acceptsColor);
-                if (p.values != null) {
-                    dos.writeShort(p.values.length);
-                    for (String v : p.values) writeSafeUtf(dos, v);
-                } else {
-                    dos.writeShort(0);
+                dos.writeInt(spec.properties.length);
+                for (StaticCompletionItem p : spec.properties) {
+                    CssSpecification.PropertyMetadata meta = spec.propertyMetadataMap.get(p.label.toLowerCase(java.util.Locale.ROOT));
+                    writeSafeUtf(dos, p.label);
+                    writeSafeUtf(dos, p.detail);
+                    writeSafeUtf(dos, meta != null ? meta.syntax : "");
+                    writeSafeUtf(dos, meta != null ? meta.mdnUrl : "");
+                    dos.writeBoolean(p.acceptsColor);
+                    dos.writeBoolean(meta != null && meta.deprecated);
+                    if (p.values != null) {
+                        dos.writeShort(p.values.length);
+                        for (String v : p.values) writeSafeUtf(dos, v);
+                    } else {
+                        dos.writeShort(0);
+                    }
                 }
-            }
 
-            dos.writeShort(spec.atRules.length);
-            for (String ar : spec.atRules) writeSafeUtf(dos, ar);
+                dos.writeShort(spec.atRules.length);
+                for (String ar : spec.atRules) writeSafeUtf(dos, ar);
 
-            dos.writeShort(spec.pseudoClasses.length);
-            for (String pc : spec.pseudoClasses) writeSafeUtf(dos, pc);
+                dos.writeShort(spec.pseudoClasses.length);
+                for (String pc : spec.pseudoClasses) writeSafeUtf(dos, pc);
 
-            dos.writeShort(spec.pseudoElements.length);
-            for (String pe : spec.pseudoElements) writeSafeUtf(dos, pe);
+                dos.writeShort(spec.pseudoElements.length);
+                for (String pe : spec.pseudoElements) writeSafeUtf(dos, pe);
 
-            dos.writeShort(spec.pseudoItems.size());
-            for (CompletionItem ci : spec.pseudoItems) {
-                writeSafeUtf(dos, ci.getLabel());
-                writeSafeUtf(dos, ci.getInsertText());
-                writeSafeUtf(dos, ci.getDetail());
-            }
+                dos.writeShort(spec.pseudoItems.size());
+                for (CompletionItem ci : spec.pseudoItems) {
+                    CssSpecification.PseudoMetadata meta = spec.pseudoMetadataMap.get(ci.getLabel().toLowerCase(java.util.Locale.ROOT));
+                    writeSafeUtf(dos, ci.getLabel());
+                    writeSafeUtf(dos, ci.getInsertText());
+                    writeSafeUtf(dos, ci.getDetail());
+                    writeSafeUtf(dos, ci.getDocumentation());
+                    writeSafeUtf(dos, meta != null ? meta.description : "");
+                    writeSafeUtf(dos, meta != null ? meta.mdnUrl : "");
+                    dos.writeBoolean(meta != null ? meta.isElement : ci.getLabel().startsWith("::"));
+                    dos.writeBoolean(meta != null && meta.deprecated);
+                    dos.writeInt(ci.getProximityBoost());
+                }
 
-            dos.writeShort(spec.atRuleItems.size());
-            for (CompletionItem ci : spec.atRuleItems) {
-                writeSafeUtf(dos, ci.getLabel());
-                writeSafeUtf(dos, ci.getInsertText());
-                writeSafeUtf(dos, ci.getDetail());
-            }
+                dos.writeShort(spec.atRuleItems.size());
+                for (CompletionItem ci : spec.atRuleItems) {
+                    CssSpecification.AtRuleMetadata meta = spec.atRuleMetadataMap.get(ci.getLabel().toLowerCase(java.util.Locale.ROOT));
+                    writeSafeUtf(dos, ci.getLabel());
+                    writeSafeUtf(dos, ci.getInsertText());
+                    writeSafeUtf(dos, ci.getDetail());
+                    writeSafeUtf(dos, ci.getDocumentation());
+                    writeSafeUtf(dos, meta != null ? meta.description : "");
+                    writeSafeUtf(dos, meta != null ? meta.mdnUrl : "");
+                    dos.writeBoolean(meta != null && meta.deprecated);
+                    dos.writeInt(ci.getProximityBoost());
+                }
 
-            dos.writeShort(spec.colors.length);
-            for (String c : spec.colors) writeSafeUtf(dos, c);
+                dos.writeShort(spec.colors.length);
+                for (String c : spec.colors) writeSafeUtf(dos, c);
 
-            dos.writeShort(spec.colorHexMap.size());
-            for (Map.Entry<String, String> e : spec.colorHexMap.entrySet()) {
-                writeSafeUtf(dos, e.getKey());
-                writeSafeUtf(dos, e.getValue());
-            }
+                dos.writeShort(spec.colorHexMap.size());
+                for (Map.Entry<String, String> e : spec.colorHexMap.entrySet()) {
+                    writeSafeUtf(dos, e.getKey());
+                    writeSafeUtf(dos, e.getValue());
+                }
 
-            dos.writeShort(spec.colorFunctions.length);
-            for (String cf : spec.colorFunctions) writeSafeUtf(dos, cf);
+                dos.writeShort(spec.systemColors.size());
+                for (Map.Entry<String, String> e : spec.systemColors.entrySet()) {
+                    writeSafeUtf(dos, e.getKey());
+                    writeSafeUtf(dos, e.getValue());
+                }
 
-            dos.writeShort(spec.globalFunctions.length);
-            for (String gf : spec.globalFunctions) writeSafeUtf(dos, gf);
+                dos.writeShort(spec.colorFunctions.length);
+                for (String cf : spec.colorFunctions) writeSafeUtf(dos, cf);
 
-            dos.writeShort(spec.mediaKeywords.size());
-            for (String mk : spec.mediaKeywords) writeSafeUtf(dos, mk);
+                dos.writeShort(spec.globalFunctions.length);
+                for (String gf : spec.globalFunctions) writeSafeUtf(dos, gf);
 
-            dos.writeShort(spec.mediaFeatures.size());
-            for (CssDefinitions.MediaFeatureEntry mfe : spec.mediaFeatures) {
-                writeSafeUtf(dos, mfe.label);
-                writeSafeUtf(dos, mfe.insertText);
-            }
+                dos.writeShort(spec.functionMetadataMap.size());
+                for (CssSpecification.FunctionMetadata fm : spec.functionMetadataMap.values()) {
+                    writeSafeUtf(dos, fm.name);
+                    writeSafeUtf(dos, fm.signature);
+                    writeSafeUtf(dos, fm.description);
+                    writeSafeUtf(dos, fm.mdnUrl);
+                }
 
-            dos.flush();
+                dos.writeShort(spec.globalValues.size());
+                for (Map.Entry<String, String> e : spec.globalValues.entrySet()) {
+                    writeSafeUtf(dos, e.getKey());
+                    writeSafeUtf(dos, e.getValue());
+                }
+
+                dos.writeShort(spec.units.size());
+                for (CssSpecification.UnitMetadata um : spec.units) {
+                    writeSafeUtf(dos, um.name);
+                    writeSafeUtf(dos, um.category);
+                    writeSafeUtf(dos, um.description);
+                }
+
+                dos.writeShort(spec.descriptorMap.size());
+                for (Map.Entry<String, List<CssSpecification.DescriptorMetadata>> e : spec.descriptorMap.entrySet()) {
+                    writeSafeUtf(dos, e.getKey());
+                    List<CssSpecification.DescriptorMetadata> list = e.getValue();
+                    dos.writeShort(list.size());
+                    for (CssSpecification.DescriptorMetadata dm : list) {
+                        writeSafeUtf(dos, dm.name);
+                        writeSafeUtf(dos, dm.description);
+                        dos.writeShort(dm.values.length);
+                        for (String v : dm.values) writeSafeUtf(dos, v);
+                    }
+                }
+
+                dos.writeShort(spec.valueDocs.size());
+                for (Map.Entry<String, String> e : spec.valueDocs.entrySet()) {
+                    writeSafeUtf(dos, e.getKey());
+                    writeSafeUtf(dos, e.getValue());
+                }
+
+                dos.writeShort(spec.mediaKeywords.size());
+                for (String mk : spec.mediaKeywords) writeSafeUtf(dos, mk);
+
+                dos.writeShort(spec.mediaFeatures.size());
+                for (CssDefinitions.MediaFeatureEntry mfe : spec.mediaFeatures) {
+                    writeSafeUtf(dos, mfe.label);
+                    writeSafeUtf(dos, mfe.insertText);
+                }
+
+                dos.flush();
             }
             if (file.exists()) file.delete();
             tmp.renameTo(file);
@@ -2473,6 +2871,12 @@ public final class StaticCompletionLoader {
     }
 
     public static void saveJsSpecificationToBinaryCache(File file, JsSpecification spec) {
+        synchronized (BINARY_CACHE_IO_LOCK) {
+            saveJsSpecificationToBinaryCacheLocked(file, spec);
+        }
+    }
+
+    private static void saveJsSpecificationToBinaryCacheLocked(File file, JsSpecification spec) {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         try {
             try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 8192))) {

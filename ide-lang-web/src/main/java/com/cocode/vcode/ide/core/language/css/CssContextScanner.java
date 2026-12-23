@@ -2,6 +2,7 @@ package com.cocode.vcode.ide.core.language.css;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * High-performance, zero-allocation lexical state scanner for CSS documents.
@@ -24,21 +25,29 @@ public final class CssContextScanner {
         public final boolean isInsideVar;
         public final boolean isInsideComment;
         public final boolean isInsideString;
+        public final String enclosingAtRule;
 
         public CssContext(ContextType type, String propertyName, boolean isInsideVar,
                           boolean isInsideComment, boolean isInsideString) {
+            this(type, propertyName, isInsideVar, isInsideComment, isInsideString, null);
+        }
+
+        public CssContext(ContextType type, String propertyName, boolean isInsideVar,
+                          boolean isInsideComment, boolean isInsideString, String enclosingAtRule) {
             this.type = type;
             this.propertyName = propertyName;
             this.isInsideVar = isInsideVar;
             this.isInsideComment = isInsideComment;
             this.isInsideString = isInsideString;
+            this.enclosingAtRule = enclosingAtRule;
         }
     }
 
     private enum BlockType {
-        STYLE_RULE,       // .class { ... }, div { ... }, @font-face { ... }
-        RULE_CONTAINER,   // @media ... { ... }, @supports ... { ... }, @container ... { ... }
-        KEYFRAMES         // @keyframes ... { ... }
+        STYLE_RULE,       // .class { ... }, div { ... }
+        RULE_CONTAINER,   // @media, @supports, @container, @document, @layer, @scope, @starting-style
+        KEYFRAMES,        // @keyframes ... { ... }
+        DESCRIPTOR_BLOCK  // @font-face, @property, @counter-style, @page, @view-transition, @position-try, @font-palette-values
     }
 
     private CssContextScanner() {
@@ -74,6 +83,12 @@ public final class CssContextScanner {
             return new CssContext(ContextType.SELECTOR, null, false, false, true);
         }
 
+        // Inline style mode inside HTML style="..." must run before AT_RULE checks
+        // so typing '@' inside an inline style attribute never suggests at-rules.
+        if (isInlineStyle) {
+            return scanInlineStyle(fullText, scanLen);
+        }
+
         // At-rule condition check (e.g. inside @media (...) or @supports (...))
         if (isInsideAtRuleCondition(fullText, scanLen)) {
             return new CssContext(ContextType.MEDIA_FEATURE, null, false, false, false);
@@ -84,18 +99,15 @@ public final class CssContextScanner {
         String trimmedLine = lineBefore.trim();
         String wordBefore = getWordBefore(fullText, scanLen);
 
-        // At-rule trigger (e.g. typing "@" or "@med")
-        if (trimmedLine.startsWith("@") || wordBefore.startsWith("@")) {
+        // At-rule trigger only before a block body opens (single-line @property/@layer/@font-face
+        // bodies still start with '@' on the same line).
+        if (wordBefore.startsWith("@") || (trimmedLine.startsWith("@") && trimmedLine.indexOf('{') < 0)) {
             return new CssContext(ContextType.AT_RULE, null, false, false, false);
-        }
-
-        // Inline style mode inside HTML style="..."
-        if (isInlineStyle) {
-            return scanInlineStyle(fullText, scanLen);
         }
 
         // Standard CSS stylesheet forward lexical scan
         List<BlockType> blockStack = new ArrayList<>();
+        List<String> blockAtRuleStack = new ArrayList<>();
         int lastBoundary = 0;
         int lastColon = -1;
         String currentPropertyName = null;
@@ -140,6 +152,7 @@ public final class CssContextScanner {
                     String header = fullText.substring(headerStart, i).trim();
                     BlockType bt = classifyHeader(header);
                     blockStack.add(bt);
+                    blockAtRuleStack.add(bt == BlockType.DESCRIPTOR_BLOCK ? extractAtRuleName(header) : null);
                     lastBoundary = i + 1;
                     lastColon = -1;
                     currentPropertyName = null;
@@ -147,6 +160,7 @@ public final class CssContextScanner {
                 } else if (c == '}') {
                     if (!blockStack.isEmpty()) {
                         blockStack.remove(blockStack.size() - 1);
+                        blockAtRuleStack.remove(blockAtRuleStack.size() - 1);
                     }
                     lastBoundary = i + 1;
                     lastColon = -1;
@@ -175,17 +189,18 @@ public final class CssContextScanner {
         }
 
         BlockType top = blockStack.get(blockStack.size() - 1);
+        String topAtRule = blockAtRuleStack.get(blockAtRuleStack.size() - 1);
         if (top == BlockType.RULE_CONTAINER || top == BlockType.KEYFRAMES) {
-            return new CssContext(ContextType.SELECTOR, null, false, false, false);
+            return new CssContext(ContextType.SELECTOR, null, false, false, false, null);
         }
 
-        // Inside STYLE_RULE
+        // Inside STYLE_RULE or DESCRIPTOR_BLOCK
         if (lastColon != -1 && scanLen > lastColon) {
             boolean inVar = varDepth > 0 || isInsideVar(fullText, scanLen);
-            return new CssContext(ContextType.PROPERTY_VALUE, currentPropertyName, inVar, false, false);
+            return new CssContext(ContextType.PROPERTY_VALUE, currentPropertyName, inVar, false, false, topAtRule);
         }
 
-        return new CssContext(ContextType.PROPERTY_NAME, null, false, false, false);
+        return new CssContext(ContextType.PROPERTY_NAME, null, false, false, false, topAtRule);
     }
 
     private static CssContext scanInlineStyle(String text, int scanLen) {
@@ -216,15 +231,37 @@ public final class CssContextScanner {
     }
 
     private static BlockType classifyHeader(String header) {
-        String lower = header.toLowerCase();
+        String lower = header.toLowerCase(Locale.ROOT);
         if (lower.startsWith("@media") || lower.startsWith("@supports")
-                || lower.startsWith("@container") || lower.startsWith("@document")) {
+                || lower.startsWith("@container") || lower.startsWith("@document")
+                || lower.startsWith("@layer") || lower.startsWith("@scope")
+                || lower.startsWith("@starting-style")) {
             return BlockType.RULE_CONTAINER;
         }
         if (lower.startsWith("@keyframes")) {
             return BlockType.KEYFRAMES;
         }
+        if (lower.startsWith("@font-face") || lower.startsWith("@property")
+                || lower.startsWith("@counter-style") || lower.startsWith("@page")
+                || lower.startsWith("@view-transition") || lower.startsWith("@position-try")
+                || lower.startsWith("@font-palette-values")) {
+            return BlockType.DESCRIPTOR_BLOCK;
+        }
         return BlockType.STYLE_RULE;
+    }
+
+    private static String extractAtRuleName(String header) {
+        if (header == null || !header.startsWith("@")) return null;
+        int end = 1;
+        while (end < header.length()) {
+            char c = header.charAt(end);
+            if (Character.isLetterOrDigit(c) || c == '-' || c == '_') {
+                end++;
+            } else {
+                break;
+            }
+        }
+        return end > 1 ? header.substring(0, end).toLowerCase(Locale.ROOT) : null;
     }
 
     public static boolean isInsideComment(String text, int offset) {

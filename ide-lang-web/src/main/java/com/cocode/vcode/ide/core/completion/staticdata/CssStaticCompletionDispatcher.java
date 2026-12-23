@@ -122,10 +122,21 @@ public final class CssStaticCompletionDispatcher {
 
         List<CompletionItem> names = new ArrayList<>();
         java.util.Map<String, List<CompletionItem>> vals = new java.util.HashMap<>();
+        CssSpecification spec = StaticCompletionLoader.getCssSpecification();
         for (StaticCompletionItem p : StaticCompletionLoader.getCssProperties()) {
             CompletionItem pItem = new CompletionItem(p.label, p.label, "", CompletionItem.Type.CSS_PROPERTY, 0);
             CompletionPresentationNormalizer.applyKind(pItem, "css.property");
-            String doc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(p.label);
+            CssSpecification.PropertyMetadata meta = spec != null
+                    ? spec.propertyMetadataMap.get(p.label.toLowerCase(java.util.Locale.ROOT))
+                    : null;
+            if (meta != null && meta.deprecated) {
+                pItem.setProximityBoost(-1000);
+            } else if (p.label.startsWith("-")) {
+                pItem.setProximityBoost(-500);
+            }
+            String doc = meta != null
+                    ? com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.formatPropertyMarkdown(meta)
+                    : com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getPropertyMarkdown(p.label);
             if (doc == null || doc.isEmpty()) {
                 doc = StreamingCompletionReader.getLazyDocumentation("css_prop", p.label);
             }
@@ -141,7 +152,10 @@ public final class CssStaticCompletionDispatcher {
                 for (String v : p.values) {
                     CompletionItem vItem = new CompletionItem(v, v, "", CompletionItem.Type.CSS_VALUE, 0);
                     CompletionPresentationNormalizer.applyKind(vItem, "css.value");
-                    vItem.setDocumentation("Value \"" + v + "\" for CSS property \"" + p.label + "\"");
+                    String vDoc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getValueMarkdown(p.label, v);
+                    if (vDoc != null && !vDoc.isEmpty()) {
+                        vItem.setDocumentation(vDoc);
+                    }
                     pVals.add(vItem);
                 }
                 vals.put(p.label, pVals);
@@ -168,6 +182,7 @@ public final class CssStaticCompletionDispatcher {
         CACHED_GLOBAL_FUNCS = gFuncs;
 
         java.util.Map<String, String> colorHexMap = StaticCompletionLoader.getCssSpecification().colorHexMap;
+        java.util.Map<String, String> systemColors = StaticCompletionLoader.getCssSpecification().systemColors;
         List<CompletionItem> colors = new ArrayList<>();
         for (String c : StaticCompletionLoader.getCssColors()) {
             CompletionItem cItem = new CompletionItem(c, c, "", CompletionItem.Type.CSS_VALUE, 0);
@@ -185,8 +200,21 @@ public final class CssStaticCompletionDispatcher {
                     cItem.setCustomColor(parsed);
                 }
             }
-            cItem.setDocumentation("Standard CSS color \"" + c + "\"" + (hex != null && hex.startsWith("#") ? " (" + hex + ")" : ""));
+            String cDoc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getColorMarkdown(c);
+            if (cDoc != null && !cDoc.isEmpty()) {
+                cItem.setDocumentation(cDoc);
+            }
             colors.add(cItem);
+        }
+        for (java.util.Map.Entry<String, String> sys : systemColors.entrySet()) {
+            CompletionItem sysItem = new CompletionItem(sys.getKey(), sys.getKey(), "", CompletionItem.Type.CSS_VALUE, 0);
+            CompletionPresentationNormalizer.applyKind(sysItem, "css.color");
+            sysItem.setProximityBoost(-50);
+            String cDoc = com.cocode.vcode.ide.core.language.css.CssDocumentationProvider.getColorMarkdown(sys.getKey());
+            if (cDoc != null && !cDoc.isEmpty()) {
+                sysItem.setDocumentation(cDoc);
+            }
+            colors.add(sysItem);
         }
         CACHED_COLORS = colors;
 

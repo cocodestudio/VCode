@@ -25,8 +25,11 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Contextual suggestion engine for CSS.
@@ -43,6 +46,10 @@ import java.util.Set;
  * </ul>
  */
 public class CssAutoCompleteEngine extends AutoCompleteEngine {
+
+    // Anchor numeric literal so identifiers containing digits (e.g. --h2d) never trigger unit completions.
+    private static final Pattern NUMBER_UNIT_PATTERN =
+            Pattern.compile("(?:^|[\\s:(,/])([+-]?(?:\\d+\\.?\\d*|\\.\\d+))([a-zA-Z%]+)$");
 
     private static final String[] BORDER_STYLES = {
             "none", "hidden", "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset"
@@ -310,12 +317,15 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             String propName = ctx.propertyName != null && !ctx.propertyName.isEmpty()
                     ? ctx.propertyName
                     : extractPropertyBeforeColon(line);
-            return getValueSuggestions(propName, word, fullText, cursorPos);
+            return getValueSuggestions(propName, word, fullText, cursorPos, ctx.enclosingAtRule);
         }
 
         if (ctx.type == CssContextScanner.ContextType.PROPERTY_NAME) {
             if (word.startsWith("&")) {
                 return getNestedSuggestions(word, trimmed, fullText, cursorPos);
+            }
+            if (ctx.enclosingAtRule != null) {
+                return getDescriptorSuggestions(ctx.enclosingAtRule, word);
             }
             return getPropertySuggestions(word, fullText, cursorPos);
         }
@@ -439,7 +449,85 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
         return CssContextScanner.isInsideVarFirstArg(text, cursorPos);
     }
 
-    private List<CompletionItem> getValueSuggestions(String propertyName, String word, String fullText, int cursorPos) {
+    private List<CompletionItem> getDescriptorSuggestions(String atRule, String word) {
+        List<com.cocode.vcode.ide.core.completion.staticdata.CssSpecification.DescriptorMetadata> descriptors =
+                CssDefinitions.getDescriptors(atRule);
+        if (descriptors == null || descriptors.isEmpty()) {
+            return getPropertySuggestions(word, "", 0);
+        }
+        List<CompletionItem> items = new ArrayList<>(descriptors.size());
+        for (com.cocode.vcode.ide.core.completion.staticdata.CssSpecification.DescriptorMetadata dm : descriptors) {
+            CompletionItem item = new CompletionItem(dm.name, dm.name + ": |;", "", CompletionItem.Type.CSS_PROPERTY, 0);
+            CompletionPresentationNormalizer.applyKind(item, "css.property");
+            item.setProximityBoost(120);
+            String doc = CssDocumentationProvider.getDescriptorMarkdown(atRule, dm.name);
+            if (doc != null && !doc.isEmpty()) {
+                item.setDocumentation(doc);
+            }
+            items.add(item);
+        }
+        List<CompletionItem> filtered = fuzzyFilter(items, word);
+        List<CompletionItem> out = new ArrayList<>(filtered.size());
+        for (CompletionItem ci : filtered) {
+            CompletionItem copy = new CompletionItem(ci);
+            copy.setReplaceLength(word.length());
+            out.add(copy);
+        }
+        return out;
+    }
+
+    private List<CompletionItem> getUnitSuggestions(String unitPrefix) {
+        List<com.cocode.vcode.ide.core.completion.staticdata.CssSpecification.UnitMetadata> units =
+                CssDefinitions.getUnits();
+        if (units == null || units.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String lower = unitPrefix.toLowerCase(Locale.ROOT);
+        List<CompletionItem> items = new ArrayList<>();
+        for (com.cocode.vcode.ide.core.completion.staticdata.CssSpecification.UnitMetadata um : units) {
+            if (um.name.toLowerCase(Locale.ROOT).startsWith(lower)) {
+                CompletionItem item = new CompletionItem(um.name, um.name, "", CompletionItem.Type.CSS_VALUE, 0);
+                CompletionPresentationNormalizer.applyOrigin(item, null, um.category);
+                item.setProximityBoost(130);
+                item.setDocumentation(CssDocumentationProvider.getUnitMarkdown(um.name));
+                item.setReplaceLength(unitPrefix.length());
+                items.add(item);
+            }
+        }
+        return fuzzyFilter(items, unitPrefix);
+    }
+
+    private List<CompletionItem> getValueSuggestions(String propertyName,
+                                                     String word,
+                                                     String fullText,
+                                                     int cursorPos,
+                                                     String enclosingAtRule) {
+        // !important completion when cursor token starts with '!'
+        int bangPos = cursorPos - word.length() - 1;
+        boolean startsWithBang = word.startsWith("!") || (bangPos >= 0 && fullText.charAt(bangPos) == '!');
+        if (startsWithBang) {
+            String query = word.startsWith("!") ? word : ("!" + word);
+            if ("!important".startsWith(query.toLowerCase(Locale.ROOT))) {
+                CompletionItem imp = new CompletionItem("!important", "!important", "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(imp, "css.value");
+                imp.setProximityBoost(150);
+                imp.setDocumentation("### `!important`\n\nOverrides normal cascade specificity for this declaration.");
+                imp.setReplaceLength(query.length());
+                return Collections.singletonList(imp);
+            }
+        }
+
+        // CSS unit completion when immediately after a number + 1+ unit chars (e.g. 100d|, 1.5r|)
+        String lineBefore = getLineBeforeCursor(fullText, cursorPos);
+        Matcher unitMatcher = NUMBER_UNIT_PATTERN.matcher(lineBefore);
+        if (unitMatcher.find()) {
+            String unitPrefix = unitMatcher.group(2);
+            List<CompletionItem> unitItems = getUnitSuggestions(unitPrefix);
+            if (!unitItems.isEmpty()) {
+                return unitItems;
+            }
+        }
+
         // First argument of var() only accepts custom properties
         if (isInsideVarFirstArg(fullText, cursorPos)) {
             List<CompletionItem> varItems = new ArrayList<>();
@@ -502,24 +590,59 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             }
         }
 
-        // Property-specific enumerated values
-        List<String> vals = valueMap.get(propertyName);
+        // Case-insensitive lookup for property-specific and descriptor-specific enumerated values
+        String p = propertyName != null ? propertyName.trim().toLowerCase(Locale.ROOT) : "";
+        if (enclosingAtRule != null) {
+            for (com.cocode.vcode.ide.core.completion.staticdata.CssSpecification.DescriptorMetadata dm :
+                    CssDefinitions.getDescriptors(enclosingAtRule)) {
+                if (dm.name.equalsIgnoreCase(p) && dm.values != null) {
+                    for (String v : dm.values) {
+                        if (seen.add(v)) {
+                            CompletionItem item = new CompletionItem(v, v, "", CompletionItem.Type.CSS_VALUE, 0);
+                            CompletionPresentationNormalizer.applyOrigin(item, null, enclosingAtRule);
+                            item.setProximityBoost(140);
+                            String vDoc = CssDocumentationProvider.getValueMarkdown(p, v);
+                            if (vDoc != null && !vDoc.isEmpty()) {
+                                item.setDocumentation(vDoc);
+                            }
+                            items.add(item);
+                        }
+                    }
+                }
+            }
+        }
+
+        List<String> vals = valueMap.get(p);
         if (vals != null) {
             for (String v : vals) {
                 if (seen.add(v)) {
                     CompletionItem item = new CompletionItem(v, v, "", CompletionItem.Type.CSS_VALUE, 0);
                     CompletionPresentationNormalizer.applyOrigin(item, null,
-                            (propertyName != null && !propertyName.isEmpty())
-                                    ? propertyName
-                                    : CompletionPresentationNormalizer.formatKindLabel("css.value"));
-                    item.setProximityBoost(120);
+                            !p.isEmpty() ? p : CompletionPresentationNormalizer.formatKindLabel("css.value"));
+                    item.setProximityBoost(v.startsWith("-") ? -500 : 120);
+                    String vDoc = CssDocumentationProvider.getValueMarkdown(p, v);
+                    if (vDoc != null && !vDoc.isEmpty()) {
+                        item.setDocumentation(vDoc);
+                    }
                     items.add(item);
                 }
             }
         }
 
+        // CSS-wide keywords (inherit, initial, unset, revert, revert-layer)
+        for (Map.Entry<String, String> gv : CssDefinitions.getGlobalValues().entrySet()) {
+            if (seen.add(gv.getKey())) {
+                CompletionItem gvItem = new CompletionItem(gv.getKey(), gv.getKey(), "", CompletionItem.Type.KEYWORD, 0);
+                CompletionPresentationNormalizer.applyKind(gvItem, "css.value");
+                gvItem.setProximityBoost(60);
+                if (gv.getValue() != null && !gv.getValue().isEmpty()) {
+                    gvItem.setDocumentation("### `" + gv.getKey() + "`\n\n" + gv.getValue());
+                }
+                items.add(gvItem);
+            }
+        }
+
         // Shorthand enrichments
-        String p = propertyName != null ? propertyName.toLowerCase() : "";
         if (p.contains("radius")) {
             for (String r : BORDER_RADII) {
                 if (seen.add(r)) {
@@ -579,7 +702,7 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             if (seen.add(ci.getLabel())) items.add(ci);
         }
 
-        if (isColorProperty(propertyName)) {
+        if (isColorProperty(p)) {
             for (CompletionItem ci : colorItems) {
                 if (seen.add(ci.getLabel())) items.add(ci);
             }
@@ -596,19 +719,38 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
     }
 
     private List<CompletionItem> getPropertySuggestions(String word, String fullText, int cursorPos) {
-        // Emmet CSS shorthand (e.g. "m10" → "margin: 10px;")
+        // Emmet CSS shorthand (e.g. "m10" -> "margin: 10px;") — offer at top without hiding
+        // real CSS properties whose name happens to share an Emmet prefix (e.g. "opa" -> "opacity").
         String emmetAbbr = getEmmetAbbreviationBeforeCursor(fullText, cursorPos);
         String expanded = EmmetParser.expandCss(emmetAbbr);
+        CompletionItem emmetItem = null;
         if (expanded != null) {
-            List<CompletionItem> res = new ArrayList<>();
-            CompletionItem emmetItem = new CompletionItem(emmetAbbr, expanded, "", CompletionItem.Type.SNIPPET, 0);
+            emmetItem = new CompletionItem(emmetAbbr, expanded, "", CompletionItem.Type.SNIPPET, 0);
             CompletionPresentationNormalizer.applyKind(emmetItem, "emmet");
+            emmetItem.setProximityBoost(200);
             emmetItem.setReplaceLength(emmetAbbr.length());
-            res.add(emmetItem);
-            return res;
         }
 
         List<CompletionItem> all = new ArrayList<>();
+        if (emmetItem != null) {
+            all.add(emmetItem);
+        }
+        if (word == null || word.isEmpty()) {
+            all.addAll(propertyItems);
+            all.addAll(cachedCustomProps);
+            if (scopedCustomProps != null) {
+                all.addAll(scopedCustomProps);
+            }
+            all.addAll(WorkspaceIndex.getInstance().getCssVariableItems());
+            List<CompletionItem> ranked = fuzzyFilter(all, "");
+            List<CompletionItem> outEmpty = new ArrayList<>(ranked.size());
+            for (CompletionItem ci : ranked) {
+                CompletionItem copy = new CompletionItem(ci);
+                copy.setReplaceLength(0);
+                outEmpty.add(copy);
+            }
+            return outEmpty;
+        }
         List<CompletionItem> matches = propertyIndex != null ? propertyIndex.filter(word, MAX_SUGGESTIONS) : Collections.emptyList();
         if (!matches.isEmpty()) {
             for (CompletionItem ci : matches) {
@@ -637,6 +779,12 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
                 copy.setReplaceLength(word.length());
                 all.add(copy);
             }
+            // Re-sort using boost so standard properties always outrank vendor (-500) and deprecated (-1000).
+            all.sort((a, b) -> {
+                int boostDiff = Integer.compare(b.getProximityBoost(), a.getProximityBoost());
+                if (boostDiff != 0) return boostDiff;
+                return a.getLabel().compareToIgnoreCase(b.getLabel());
+            });
             return all;
         } else {
             List<CompletionItem> fallback = new ArrayList<>(propertyItems);
@@ -646,7 +794,10 @@ public class CssAutoCompleteEngine extends AutoCompleteEngine {
             }
             fallback.addAll(WorkspaceIndex.getInstance().getCssVariableItems());
             List<CompletionItem> filtered = fuzzyFilter(fallback, word);
-            List<CompletionItem> outFallback = new ArrayList<>(filtered.size());
+            List<CompletionItem> outFallback = new ArrayList<>(filtered.size() + (emmetItem != null ? 1 : 0));
+            if (emmetItem != null) {
+                outFallback.add(emmetItem);
+            }
             for (CompletionItem ci : filtered) {
                 CompletionItem copy = new CompletionItem(ci);
                 copy.setReplaceLength(word.length());

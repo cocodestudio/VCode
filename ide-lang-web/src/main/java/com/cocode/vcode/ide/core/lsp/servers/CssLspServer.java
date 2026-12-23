@@ -9,16 +9,15 @@ import com.cocode.vcode.ide.core.diagnostic.DiagnosticCollector;
 import com.cocode.vcode.ide.core.diagnostic.DiagnosticEngine;
 import com.cocode.vcode.ide.core.diagnostic.analyzers.CssDiagnosticAnalyzer;
 import com.cocode.vcode.ide.core.language.ParseResult;
+import com.cocode.vcode.ide.core.hover.CssHoverProvider;
 import com.cocode.vcode.ide.core.language.css.CssAutoCompleteEngine;
 import com.cocode.vcode.ide.core.language.css.CssContextScanner;
-import com.cocode.vcode.ide.core.language.css.CssDocumentationProvider;
 import com.cocode.vcode.ide.core.language.css.CssFormatter;
 import com.cocode.vcode.ide.core.language.css.CssLexer;
 import com.cocode.vcode.ide.core.language.css.CssLinter;
 import com.cocode.vcode.ide.core.language.css.CssParser;
 import com.cocode.vcode.ide.core.language.css.CssSyntaxTree;
 import com.cocode.vcode.ide.core.language.css.CssTokenStream;
-import com.cocode.vcode.ide.core.language.html.HtmlDocumentationProvider;
 import com.cocode.vcode.ide.core.language.treesitter.CstLease;
 import com.cocode.vcode.ide.core.language.treesitter.TreeSitterDiagnosticProvider;
 import com.cocode.vcode.ide.core.lsp.CancellationToken;
@@ -103,6 +102,7 @@ public final class CssLspServer implements LspServer {
     private static final Pattern HSL_COLOR_PAT = Pattern.compile("\\bhsla?\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)%\\s*,\\s*(\\d+)%(?:\\s*,\\s*([\\d\\.]+))?\\s*\\)");
 
     private final CssAutoCompleteEngine completeEngine;
+    private final CssHoverProvider hoverProvider = new CssHoverProvider();
     private final ConcurrentHashMap<String, TextSnapshot> openDocs = new ConcurrentHashMap<>();
     private volatile boolean ready = false;
     private WorkspaceIndex projectIndex;
@@ -682,95 +682,22 @@ public final class CssLspServer implements LspServer {
         String text = doc.getText();
         int len = text.length();
         int offset = doc.toOffset(pos);
-        if (offset < 0 || offset > len) return null;
+        if (offset < 0 || offset > len || len == 0) return null;
+        int safeOffset = Math.min(offset, len - 1);
 
-        if (offset >= len && offset > 0) offset = len - 1;
-        if (len == 0) return null;
-
-        // Check CSS Variable hover
-        String varName = extractCssVariableAtOffset(text, offset);
+        // Preserve workspace-level CSS custom property value resolution before delegating.
+        String varName = extractCssVariableAtOffset(text, safeOffset);
         if (varName != null) {
             String val = resolveCssVariableValue(varName, doc);
-            String md;
             if (val != null && !val.isEmpty()) {
-                md = "```css\n:root {\n  " + varName + ": " + val + ";\n}\n```\n\nCSS Custom Property";
-            } else {
-                md = "```css\n" + varName + "\n```\n\nCSS Custom Property";
-            }
-            int varStart = text.lastIndexOf(varName, offset);
-            if (varStart == -1) varStart = offset;
-            return new Hover(doc.toRange(varStart, varStart + varName.length()), md);
-        }
-
-        // Standard symbol boundary extraction
-        int s = offset;
-        while (s > 0 && isCssNameChar(text.charAt(s - 1))) {
-            s--;
-        }
-        int e = offset;
-        while (e < len && isCssNameChar(text.charAt(e))) {
-            e++;
-        }
-
-        if (s >= 2 && text.charAt(s - 1) == ':' && text.charAt(s - 2) == ':') {
-            s -= 2;
-        } else if (s >= 1 && text.charAt(s - 1) == ':') {
-            s -= 1;
-        } else if (s >= 1 && text.charAt(s - 1) == '@') {
-            s -= 1;
-        } else if (s >= 1 && text.charAt(s - 1) == '.') {
-            s -= 1;
-        } else if (s >= 1 && text.charAt(s - 1) == '#') {
-            s -= 1;
-        }
-
-        if (s >= e) return null;
-        String word = text.substring(s, e).trim();
-        if (word.isEmpty()) return null;
-
-        String md = null;
-
-        if (word.startsWith("@")) {
-            md = CssDocumentationProvider.getAtRuleMarkdown(word);
-        } else if (word.startsWith("::")) {
-            md = CssDocumentationProvider.getPseudoElementMarkdown(word);
-        } else if (word.startsWith(":")) {
-            md = CssDocumentationProvider.getPseudoClassMarkdown(word);
-        } else {
-            boolean isFunction = false;
-            int next = e;
-            while (next < len && Character.isWhitespace(text.charAt(next))) next++;
-            if (next < len && text.charAt(next) == '(') {
-                isFunction = true;
-            }
-
-            if (isFunction) {
-                md = CssDocumentationProvider.getFunctionMarkdown(word);
-            }
-            if (md == null) {
-                md = CssDocumentationProvider.getDocForToken(word);
-            }
-            if (md == null) {
-                md = HtmlDocumentationProvider.getElementMarkdown(word);
-            }
-            if (md == null) {
-                StaticCompletionItem item = StaticCompletionLoader.getCssProperty(word);
-                if (item != null) {
-                    String detail = item.detail != null ? item.detail : "CSS Property";
-                    StringBuilder sb = new StringBuilder("### `").append(item.label).append("`\n\n").append(detail);
-                    if (item.values != null && item.values.length > 0) {
-                        sb.append("\n\n**Common Values:** `").append(String.join("`, `", item.values)).append("`");
-                    }
-                    md = sb.toString();
-                }
+                String md = "```css\n:root {\n  " + varName + ": " + val + ";\n}\n```\n\nCSS Custom Property";
+                int varStart = text.lastIndexOf(varName, safeOffset);
+                if (varStart == -1) varStart = safeOffset;
+                return new Hover(doc.toRange(varStart, varStart + varName.length()), md);
             }
         }
 
-        if (md != null) {
-            return new Hover(doc.toRange(s, e), md);
-        }
-
-        return null;
+        return hoverProvider.provideHover(doc, pos, null);
     }
 
     private String resolveCssVariableValue(String varName, TextSnapshot currentDoc) {

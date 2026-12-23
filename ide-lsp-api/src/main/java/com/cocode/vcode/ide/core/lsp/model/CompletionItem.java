@@ -489,7 +489,8 @@ public final class CompletionItem {
     }
 
     public int getProximityBoost() {
-        if (proximityBoost > 0) {
+        // Explicit non-zero boosts (including negative deprecation/vendor penalties) take precedence over defaults.
+        if (proximityBoost != 0) {
             return proximityBoost;
         }
         return computeDefaultProximityBoost();
