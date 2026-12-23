@@ -13,6 +13,7 @@ import com.cocode.vcode.ide.core.editor.text.Content;
 import com.cocode.vcode.ide.core.editor.text.ContentPosition;
 import com.cocode.vcode.ide.core.editor.text.EditOrigin;
 import com.cocode.vcode.ide.core.editor.text.UndoStack;
+import com.cocode.vcode.ide.core.lsp.model.CompletionItem;
 import com.cocode.vcode.ide.core.model.FileType;
 import com.cocode.vcode.ide.core.snippet.SnippetSession;
 
@@ -70,6 +71,9 @@ public final class CodeInputConnection extends BaseInputConnection {
     public boolean commitText(@Nullable CharSequence text, int newCursorPosition) {
         if (text == null) return false;
         String insertText = text.toString();
+        if ("\n".equals(insertText) && acceptSelectedCompletionIfEnabled()) {
+            return true;
+        }
         Content content = state.getContent();
 
         int composingStart = host.getComposingStart();
@@ -392,10 +396,12 @@ public final class CodeInputConnection extends BaseInputConnection {
                 return true;
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                if (host.isAutoCompletePopupShowing()
-                        || event.isCtrlPressed() || event.isMetaPressed()
+                if (event.isCtrlPressed() || event.isMetaPressed()
                         || event.isShiftPressed() || event.isAltPressed()) {
                     if (controller.onKeyDown(event.getKeyCode(), event)) return true;
+                }
+                if (acceptSelectedCompletionIfEnabled()) {
+                    return true;
                 }
                 commitText("\n", 1);
                 return true;
@@ -414,6 +420,18 @@ public final class CodeInputConnection extends BaseInputConnection {
                 if (controller.onKeyDown(event.getKeyCode(), event)) return true;
                 return super.sendKeyEvent(event);
         }
+    }
+
+    // Soft keyboards report Enter via either sendKeyEvent or commitText("\n"); handle both here
+    // so external hardware key dispatch in EditorInputController.onKeyDown stays unchanged.
+    private boolean acceptSelectedCompletionIfEnabled() {
+        if (!state.getConfig().acceptCompletionOnEnter || !host.isAutoCompletePopupShowing()) {
+            return false;
+        }
+        CompletionItem selected = host.getSelectedCompletionItem();
+        if (selected != null) controller.insertCompletion(selected);
+        else host.dismissAutoCompletePopup();
+        return true;
     }
 
     private void insertAtCursor(@NonNull String text, @Nullable String deletedSel,

@@ -42,6 +42,7 @@ public class AppSettings {
     public boolean enableDiagnostics = true;
     public boolean showSquigglyLines = true;
     public boolean deleteMatchingPairs = true;
+    public boolean acceptCompletionOnEnter = false;
     public boolean forceLargeFileHighlighting = false;
     public boolean showQuickSymbolBar = true;
     public List<String> quickSymbols = null;
@@ -123,6 +124,7 @@ public class AppSettings {
         this.enableDiagnostics = other.enableDiagnostics;
         this.showSquigglyLines = other.showSquigglyLines;
         this.deleteMatchingPairs = other.deleteMatchingPairs;
+        this.acceptCompletionOnEnter = other.acceptCompletionOnEnter;
         this.forceLargeFileHighlighting = other.forceLargeFileHighlighting;
         this.showQuickSymbolBar = other.showQuickSymbolBar;
         this.quickSymbols = other.quickSymbols != null ? new java.util.ArrayList<>(other.quickSymbols) : null;

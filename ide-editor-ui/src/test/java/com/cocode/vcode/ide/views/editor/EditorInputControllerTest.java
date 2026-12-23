@@ -109,9 +109,64 @@ public class EditorInputControllerTest {
         assertEquals(new ContentPosition(0, 4), state.getDecorations().bracketMatchClose);
     }
 
+    @Test
+    public void testSoftKeyboardEnterRespectsAcceptCompletionOnEnterSetting() {
+        EditorState state = new EditorState();
+        state.setFileType(FileType.JAVASCRIPT);
+        TestHost host = new TestHost(state);
+        EditorInputController controller = new EditorInputController(state, host);
+        CodeInputConnection ic = new CodeInputConnection(new View(RuntimeEnvironment.getApplication()), controller);
+        CompletionItem item = new CompletionItem("console", "console", "", CompletionItem.Type.BUILTIN);
+        host.selectedItem = item;
+
+        // Default is false: sendKeyEvent(ENTER) inserts a newline instead of accepting completion.
+        assertFalse(state.getConfig().acceptCompletionOnEnter);
+        state.getContent().loadText("con");
+        state.setCursor(new ContentPosition(0, 3));
+        host.autoCompleteShowing = true;
+        assertTrue(ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)));
+        assertEquals("con\n", state.getContent().getText());
+        assertFalse(host.autoCompleteShowing);
+
+        // Default is false: commitText("\n") also inserts a newline instead of accepting completion.
+        state.getContent().loadText("con");
+        state.setCursor(new ContentPosition(0, 3));
+        host.autoCompleteShowing = true;
+        assertTrue(ic.commitText("\n", 1));
+        assertEquals("con\n", state.getContent().getText());
+        assertFalse(host.autoCompleteShowing);
+
+        // When enabled: sendKeyEvent(ENTER) inserts the selected completion.
+        state.getConfig().acceptCompletionOnEnter = true;
+        state.getContent().loadText("con");
+        state.setCursor(new ContentPosition(0, 3));
+        host.autoCompleteShowing = true;
+        assertTrue(ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)));
+        assertEquals("console", state.getContent().getText());
+        assertFalse(host.autoCompleteShowing);
+
+        // When enabled: commitText("\n") also inserts the selected completion.
+        state.getContent().loadText("con");
+        state.setCursor(new ContentPosition(0, 3));
+        host.autoCompleteShowing = true;
+        assertTrue(ic.commitText("\n", 1));
+        assertEquals("console", state.getContent().getText());
+        assertFalse(host.autoCompleteShowing);
+
+        // Hardware/external key dispatch path still accepts completion even when soft-keyboard setting is off.
+        state.getConfig().acceptCompletionOnEnter = false;
+        state.getContent().loadText("con");
+        state.setCursor(new ContentPosition(0, 3));
+        host.autoCompleteShowing = true;
+        assertTrue(controller.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)));
+        assertEquals("console", state.getContent().getText());
+        assertFalse(host.autoCompleteShowing);
+    }
+
     private static final class TestHost implements EditorInputController.Host {
         private final EditorState state;
         boolean autoCompleteShowing = false;
+        @Nullable CompletionItem selectedItem = null;
         int movedCompletionSelection = 0;
         int superInvalidates = 0;
         int contentChangedDispatches = 0;
@@ -191,7 +246,7 @@ public class EditorInputControllerTest {
         @Override public void cancelAutoComplete() { autoCompleteShowing = false; }
         @Override public void dismissHoverDoc() {}
         @Override public void moveAutoCompleteSelection(int delta) { movedCompletionSelection += delta; }
-        @Nullable @Override public CompletionItem getSelectedCompletionItem() { return null; }
+        @Nullable @Override public CompletionItem getSelectedCompletionItem() { return selectedItem; }
         @Override public boolean refilterAutoCompletePopup() { return false; }
         @Override public boolean shouldScheduleBackgroundCompletionRefresh() { return false; }
         @Nullable @Override public LspEditorBridge getLspBridge() { return null; }

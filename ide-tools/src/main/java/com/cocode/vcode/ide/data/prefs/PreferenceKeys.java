@@ -23,6 +23,7 @@ public final class PreferenceKeys {
     public static final String ENABLE_DIAGNOSTICS = "vcode_pref_enable_diagnostics";
     public static final String SHOW_SQUIGGLY_LINES = "vcode_pref_show_squiggly_lines";
     public static final String DELETE_MATCHING_PAIRS = "vcode_pref_delete_matching_pairs";
+    public static final String ACCEPT_COMPLETION_ON_ENTER = "vcode_pref_accept_completion_on_enter";
     public static final String FORCE_LARGE_FILE_HIGHLIGHTING = "vcode_pref_force_large_file_highlighting";
     public static final String FORMAT_ON_SAVE = "vcode_pref_format_on_save";
     public static final String FORMAT_PRINT_WIDTH = "vcode_pref_format_print_width";

@@ -150,6 +150,12 @@ class EditorSettingsFragment : Fragment() {
                                 checked = settings.deleteMatchingPairs,
                                 onCheckedChange = { viewModel.updateDeleteMatchingPairs(it) }
                             )
+                            SettingsToggleRow(
+                                title = stringResource(R.string.vcode_setting_accept_completion_on_enter),
+                                description = stringResource(R.string.vcode_setting_accept_completion_on_enter_desc),
+                                checked = settings.acceptCompletionOnEnter,
+                                onCheckedChange = { viewModel.updateAcceptCompletionOnEnter(it) }
+                            )
                         }
 
                         SettingsSection(title = stringResource(R.string.vcode_editor_section_highlighting)) {

@@ -67,6 +67,7 @@ public final class SettingsJsonSerializer {
         editor.put("enableDiagnostics", s.enableDiagnostics);
         editor.put("showSquigglyLines", s.showSquigglyLines);
         editor.put("deleteMatchingPairs", s.deleteMatchingPairs);
+        editor.put("acceptCompletionOnEnter", s.acceptCompletionOnEnter);
         editor.put("forceLargeFileHighlighting", s.forceLargeFileHighlighting);
         editor.put("showQuickSymbolBar", s.showQuickSymbolBar);
         if (s.quickSymbols != null) {
@@ -163,6 +164,8 @@ public final class SettingsJsonSerializer {
                     s.showSquigglyLines = ed.optBoolean("showSquigglyLines", s.showSquigglyLines);
                 if (ed.has("deleteMatchingPairs"))
                     s.deleteMatchingPairs = ed.optBoolean("deleteMatchingPairs", s.deleteMatchingPairs);
+                if (ed.has("acceptCompletionOnEnter"))
+                    s.acceptCompletionOnEnter = ed.optBoolean("acceptCompletionOnEnter", s.acceptCompletionOnEnter);
                 if (ed.has("forceLargeFileHighlighting"))
                     s.forceLargeFileHighlighting = ed.optBoolean("forceLargeFileHighlighting", s.forceLargeFileHighlighting);
                 if (ed.has("showQuickSymbolBar"))
@@ -302,6 +305,8 @@ public final class SettingsJsonSerializer {
             s.showSquigglyLines = root.optBoolean("editor.showSquigglyLines", s.showSquigglyLines);
         if (root.has("editor.deleteMatchingPairs"))
             s.deleteMatchingPairs = root.optBoolean("editor.deleteMatchingPairs", s.deleteMatchingPairs);
+        if (root.has("editor.acceptCompletionOnEnter"))
+            s.acceptCompletionOnEnter = root.optBoolean("editor.acceptCompletionOnEnter", s.acceptCompletionOnEnter);
         if (root.has("editor.forceLargeFileHighlighting"))
             s.forceLargeFileHighlighting = root.optBoolean("editor.forceLargeFileHighlighting", s.forceLargeFileHighlighting);
         if (root.has("editor.showQuickSymbolBar"))
@@ -382,7 +387,8 @@ public final class SettingsJsonSerializer {
                 || root.has("editor.rainbowBrackets") || root.has("editor.bracketHighlighting")
                 || root.has("editor.matchBrackets")
                 || root.has("editor.enableDiagnostics") || root.has("editor.showSquigglyLines")
-                || root.has("editor.deleteMatchingPairs") || root.has("editor.forceLargeFileHighlighting")
+                || root.has("editor.deleteMatchingPairs") || root.has("editor.acceptCompletionOnEnter")
+                || root.has("editor.forceLargeFileHighlighting")
                 || root.has("editor.showQuickSymbolBar")
                 || root.has("fontSize") || root.has("theme")
                 || root.has("git.defaultBranch") || root.has("defaultBranch")

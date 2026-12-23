@@ -206,6 +206,14 @@ public class SettingsViewModel extends ViewModel {
         }
     }
 
+    public void updateAcceptCompletionOnEnter(boolean value) {
+        AppSettings current = settingsLiveData.getValue();
+        if (current != null) {
+            current.acceptCompletionOnEnter = value;
+            saveSettings(current);
+        }
+    }
+
     /**
      * Toggles syntax highlighting on large files (> 10k lines).
      */

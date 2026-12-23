@@ -361,6 +361,7 @@ public class SettingsService {
         s.showSquigglyLines = prefs.getBoolean(PreferenceKeys.SHOW_SQUIGGLY_LINES, s.showSquigglyLines);
         if (!s.enableDiagnostics) s.showSquigglyLines = false;
         s.deleteMatchingPairs = prefs.getBoolean(PreferenceKeys.DELETE_MATCHING_PAIRS, s.deleteMatchingPairs);
+        s.acceptCompletionOnEnter = prefs.getBoolean(PreferenceKeys.ACCEPT_COMPLETION_ON_ENTER, s.acceptCompletionOnEnter);
         s.forceLargeFileHighlighting = prefs.getBoolean(PreferenceKeys.FORCE_LARGE_FILE_HIGHLIGHTING, s.forceLargeFileHighlighting);
         s.showQuickSymbolBar = prefs.getBoolean(PreferenceKeys.SHOW_QUICK_SYMBOL_BAR, s.showQuickSymbolBar);
         String quickSymbolsJson = prefs.getString(PreferenceKeys.QUICK_SYMBOLS, null);
@@ -845,6 +846,7 @@ public class SettingsService {
             ed.putBoolean(PreferenceKeys.ENABLE_DIAGNOSTICS, s.enableDiagnostics);
             ed.putBoolean(PreferenceKeys.SHOW_SQUIGGLY_LINES, s.showSquigglyLines);
             ed.putBoolean(PreferenceKeys.DELETE_MATCHING_PAIRS, s.deleteMatchingPairs);
+            ed.putBoolean(PreferenceKeys.ACCEPT_COMPLETION_ON_ENTER, s.acceptCompletionOnEnter);
             ed.putBoolean(PreferenceKeys.FORCE_LARGE_FILE_HIGHLIGHTING, s.forceLargeFileHighlighting);
             ed.putBoolean(PreferenceKeys.SHOW_QUICK_SYMBOL_BAR, s.showQuickSymbolBar);
             if (s.quickSymbols != null) {

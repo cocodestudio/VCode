@@ -30,6 +30,7 @@ public class SettingsJsonSerializerTest {
         s.enableDiagnostics = false;
         s.showSquigglyLines = false;
         s.deleteMatchingPairs = false;
+        s.acceptCompletionOnEnter = true;
         s.forceLargeFileHighlighting = true;
 
         s.theme = AppSettings.Theme.DARK;
@@ -53,9 +54,9 @@ public class SettingsJsonSerializerTest {
         assertTrue(root.has("general"));
         assertTrue(root.has("formatter"));
 
-        // Editor: 16 fields (plus optional quickSymbols)
+        // Editor: 17 fields (plus optional quickSymbols)
         JSONObject editor = root.getJSONObject("editor");
-        assertEquals("Editor must have 16 fields", 16, editor.length());
+        assertEquals("Editor must have 17 fields", 17, editor.length());
         assertEquals(16, editor.getInt("fontSize"));
         assertEquals(2, editor.getInt("tabSize"));
         assertTrue(editor.getBoolean("insertSpaces"));
@@ -70,6 +71,7 @@ public class SettingsJsonSerializerTest {
         assertFalse(editor.getBoolean("enableDiagnostics"));
         assertFalse(editor.getBoolean("showSquigglyLines"));
         assertFalse(editor.getBoolean("deleteMatchingPairs"));
+        assertTrue(editor.getBoolean("acceptCompletionOnEnter"));
         assertTrue(editor.getBoolean("forceLargeFileHighlighting"));
         assertTrue(editor.getBoolean("showQuickSymbolBar"));
 
@@ -107,6 +109,7 @@ public class SettingsJsonSerializerTest {
                 "    \"enableDiagnostics\": false,\n" +
                 "    \"showSquigglyLines\": false,\n" +
                 "    \"deleteMatchingPairs\": false,\n" +
+                "    \"acceptCompletionOnEnter\": true,\n" +
                 "    \"forceLargeFileHighlighting\": true\n" +
                 "  },\n" +
                 "  \"appearance\": {\n" +
@@ -132,6 +135,7 @@ public class SettingsJsonSerializerTest {
         assertFalse(result.settings.enableDiagnostics);
         assertFalse(result.settings.showSquigglyLines);
         assertFalse(result.settings.deleteMatchingPairs);
+        assertTrue(result.settings.acceptCompletionOnEnter);
         assertTrue(result.settings.forceLargeFileHighlighting);
         assertEquals(AppSettings.Theme.LIGHT, result.settings.theme);
         assertEquals("master", result.settings.gitDefaultBranch);
@@ -147,6 +151,7 @@ public class SettingsJsonSerializerTest {
                 "  \"editor.enableDiagnostics\": false,\n" +
                 "  \"editor.showSquigglyLines\": false,\n" +
                 "  \"editor.deleteMatchingPairs\": false,\n" +
+                "  \"editor.acceptCompletionOnEnter\": true,\n" +
                 "  \"editor.forceLargeFileHighlighting\": true,\n" +
                 "  \"appearance.theme\": \"DARK\",\n" +
                 "  \"git.authorName\": \"Test Coder\",\n" +
@@ -164,6 +169,7 @@ public class SettingsJsonSerializerTest {
         assertFalse(result.settings.enableDiagnostics);
         assertFalse(result.settings.showSquigglyLines);
         assertFalse(result.settings.deleteMatchingPairs);
+        assertTrue(result.settings.acceptCompletionOnEnter);
         assertTrue(result.settings.forceLargeFileHighlighting);
         assertEquals(AppSettings.Theme.DARK, result.settings.theme);
         assertEquals("Test Coder", result.settings.gitAuthorName);
@@ -296,6 +302,7 @@ public class SettingsJsonSerializerTest {
     @Test
     public void testAppSettingsQuickSymbolsDefaultsAndCustom() {
         AppSettings s = new AppSettings();
+        assertFalse(s.acceptCompletionOnEnter);
         assertTrue(s.isShowQuickSymbolBar());
         assertEquals(AppSettings.DEFAULT_QUICK_SYMBOLS, s.getQuickSymbolsList());
         assertEquals(18, s.getQuickSymbolsList().size());

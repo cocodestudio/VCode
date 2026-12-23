@@ -51,6 +51,7 @@ public final class EditorState {
         public boolean autoCloseHtmlTags = true;
         public boolean autoIndent = true;
         public boolean deleteMatchingPairs = true;
+        public boolean acceptCompletionOnEnter = false;
         public boolean forceLargeFileHighlighting = false;
         public boolean readOnly = false;
     }
@@ -421,6 +422,7 @@ public final class EditorState {
         config.autoCloseHtmlTags = settings.autoCloseHtmlTags;
         config.autoIndent = settings.autoIndent;
         config.deleteMatchingPairs = settings.deleteMatchingPairs;
+        config.acceptCompletionOnEnter = settings.acceptCompletionOnEnter;
         config.wordWrap = settings.wordWrap;
         config.rainbowBrackets = settings.rainbowBrackets;
         config.bracketHighlighting = settings.bracketHighlighting;
